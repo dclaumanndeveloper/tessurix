@@ -1,0 +1,144 @@
+import { randomUUID } from 'node:crypto'
+
+export const version = '0.6.0-alpha.2'
+const bounds = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 15000, Infinity]
+export function operations({ router, store, logger, timeoutMs = 30000, maxActive = 1024 }) {
+  if (
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > 2147483647 ||
+    !Number.isSafeInteger(maxActive) ||
+    maxActive < 1
+  )
+    throw Error('Invalid request limits')
+  let active = 0,
+    draining = false,
+    dropped = 0
+  const buckets = new Map()
+  const release = router?.release ?? 'local'
+  const ready = () => !draining && (!store || store.status === 'ready')
+  const write =
+    logger === undefined
+      ? (event) => {
+          if (event.failure || process.env.TESSURIX_LOG === 'all') console.log(JSON.stringify(event))
+        }
+      : logger
+  function begin(req, res, path) {
+    const id = randomUUID(),
+      started = performance.now()
+    res.setHeader('X-Request-Id', id)
+    const route = router?.label?.(path) ?? 'other'
+    let failure,
+      ended = false
+    const record = (reason) => {
+      failure ??= ['slot', 'stream', 'render', 'timeout', 'server', 'aborted', 'overload'].includes(
+        reason,
+      )
+        ? reason
+        : 'server'
+    }
+    const timer = setTimeout(() => {
+      if (res.writableFinished || res.destroyed) return
+      record('timeout')
+      if (res.headersSent) return res.destroy()
+      res.setHeader('Cache-Control', 'no-store')
+      res.writeHead(504).end()
+    }, timeoutMs)
+    timer.unref()
+    active++
+    function finish() {
+      if (ended) return
+      ended = true
+      clearTimeout(timer)
+      active--
+      const status = res.writableFinished ? res.statusCode : 499
+      if (status === 499) record('aborted')
+      else if (status >= 500) record('server')
+      const ms = performance.now() - started
+      const cache = res.getHeader('X-Tessurix-Cache')
+      const event = {
+        event: 'http',
+        version,
+        release,
+        id,
+        route,
+        method: ['GET', 'POST', 'HEAD', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].includes(req.method)
+          ? req.method
+          : 'OTHER',
+        status,
+        ms: Math.round(ms * 100) / 100,
+        failure,
+        cache: ['HIT', 'SSG', 'STALE', 'BYPASS', 'MISS'].includes(cache) ? cache : undefined,
+      }
+      if (!buckets.has(route))
+        buckets.set(route, {
+          requests: 0,
+          errors: 0,
+          latency: bounds.map(() => 0),
+          status: {},
+          cache: {},
+        })
+      const b = buckets.get(route)
+      b.requests++
+      if (failure) b.errors++
+      b.latency[bounds.findIndex((n) => ms <= n)]++
+      b.status[status] = (b.status[status] ?? 0) + 1
+      if (event.cache) b.cache[event.cache] = (b.cache[event.cache] ?? 0) + 1
+      try {
+        const promise = write?.(event)
+        if (promise) Promise.resolve(promise).catch(() => dropped++)
+      } catch {
+        dropped++
+      }
+    }
+    res.once('finish', finish)
+    res.once('close', finish)
+    return { record, reject: draining || active > maxActive }
+  }
+  function snapshot() {
+    const routes = Object.fromEntries(buckets)
+    for (const [key, b] of buckets) {
+      const quantile = (q) => {
+        let left = Math.ceil(q * b.requests)
+        const idx = b.latency.findIndex((n) => (left -= n) <= 0)
+        return bounds[idx] === Infinity ? '>15000' : bounds[idx]
+      }
+      routes[key] = {
+        ...structuredClone(b),
+        p50: quantile(0.5),
+        p95: quantile(0.95),
+        p99: quantile(0.99),
+      }
+    }
+    return {
+      version,
+      release,
+      ready: ready(),
+      draining,
+      active,
+      dropped,
+      uptime: process.uptime(),
+      rss: process.memoryUsage().rss,
+      cpu: process.cpuUsage(),
+      bounds: bounds.map((n) => (Number.isFinite(n) ? n : '+Inf')),
+      routes,
+    }
+  }
+  function attach(server) {
+    server.metrics = snapshot
+    let closing
+    server.drain = (ms = 15000) => {
+      if (!Number.isSafeInteger(ms) || ms < 1 || ms > 2147483647) throw Error('Invalid drain timeout')
+      draining = true
+      return (closing ??= new Promise((resolve, reject) => {
+        const timer = setTimeout(() => server.closeAllConnections(), ms)
+        server.close((err) => {
+          clearTimeout(timer)
+          if (err) reject(err)
+          else resolve()
+        })
+      }))
+    }
+  }
+  return { begin, attach, ready, snapshot }
+}

@@ -1,0 +1,37 @@
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#191923,#f7f7fc);
+  --paper: light-dark(#fff,#191922);
+  --canvas: light-dark(#f5f5fa,#101016);
+  --line: light-dark(#dfdfea,#383845);
+  --muted: light-dark(#575767,#b9b9c8);
+  --violet: #5736d9;
+  --accent: light-dark(var(--violet),#bbacff);
+  --action: var(--violet);
+  --on-action: white;
+  --gap: 1rem;
+  font: 16px system-ui,sans-serif;
+}
+:root[data-theme=dark] {color-scheme:dark}
+:root[data-theme=light] {color-scheme:light}
+* { box-sizing:border-box }
+body { margin:0; display:grid; place-items:center; min-height:100svh; background:var(--canvas); color:var(--ink) }
+main { width:min(28rem,92vw); padding:2rem 0 }
+header,footer { display:flex; align-items:center; gap:var(--gap); justify-content:space-between }
+header { margin-bottom:1.4rem; font-size:1.35rem }
+.badge,small { font: bold .75rem monospace; letter-spacing:.08em; color:var(--accent) }
+.badge { border:1px solid var(--line); padding:.4rem .75rem; border-radius:2rem }
+.card { background:var(--paper); border:1px solid var(--line); padding:clamp(1rem,6vw,2rem); border-radius:1.4rem; box-shadow:0 14px 40px #18153109 }
+h1 { letter-spacing:-.05em; margin:.55rem 0 }
+p { color:var(--muted); margin:0; line-height:1.5 }
+.meter { display:grid; text-align:center; gap:.5rem; padding:2.5rem 0; color:var(--accent) }
+b { font: bold 5rem/1 monospace; letter-spacing:-.07em }
+.meter span { font:1rem monospace; letter-spacing:.12em }
+button { flex:1; min-height:3rem; border:1px solid transparent; border-radius:.65rem; background:var(--action); color:var(--on-action); font:inherit; font-weight:600; cursor:pointer; overflow-wrap:anywhere; min-width:0 }
+.outline { background:var(--paper); border-color:var(--line); color:var(--ink) }
+button:hover:enabled { border-color:var(--ink) }
+button:focus-visible { outline:3px solid var(--accent); outline-offset:3px }
+button:disabled { opacity:.5; cursor:default }
+form,label {display:grid;gap:.5rem}
+form {gap:1rem}
+input {font:inherit;padding:.8rem;border-radius:.6rem;border:1px solid var(--line);min-width:0}

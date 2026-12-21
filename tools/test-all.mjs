@@ -1,0 +1,61 @@
+import { spawnSync } from 'node:child_process'
+import { existsSync, writeFileSync } from 'node:fs'
+const pnpm = process.env.npm_execpath
+const report = []
+function test(name, command, args, enabled = true) {
+  if (!enabled) {
+    report.push({ name, status: 'unsupported' })
+    return
+  }
+  const result = spawnSync(command, args, { stdio: 'inherit', windowsHide: true })
+  report.push({ name, status: result.status === 0 ? 'passed' : 'failed' })
+}
+function node(file, ...args) {
+  test([file, ...args].join(' '), process.execPath, [file, ...args])
+}
+test('rust', 'cargo', ['test', '--locked', '--manifest-path', 'compiler/Cargo.toml'])
+test('build', process.execPath, [pnpm, 'run', 'build'])
+if (report.at(-1).status === 'passed') {
+  for (const file of [
+    'test-architecture.mjs',
+    'test-phase2.mjs',
+    'test-phase3.mjs',
+    'test-phase4.mjs',
+    'test.mjs',
+    'test-security.mjs',
+    'test-isr.mjs',
+    'test-ui-cli.mjs',
+  ])
+    node(file)
+  node('tools/redis.mjs', 'test-infra.mjs')
+  node('tools/redis.mjs', 'test-phase5.mjs')
+  for (const browser of ['edge', 'firefox', 'webkit']) node('test-ui.mjs', browser)
+  node('test-virtual-reader.mjs')
+  node('tools/check-ui-api.mjs')
+  node('tools/packages.mjs')
+  if (report.at(-1).status === 'passed') {
+    node('tools/alpha-check.mjs')
+    node('test-release.mjs')
+  }
+  test(
+    'NVDA',
+    process.execPath,
+    ['test-nvda.mjs'],
+    process.platform === 'win32' && existsSync('.tessurix/nvda-a11y/portable/nvda.exe'),
+  )
+  test('Safari', process.execPath, ['test-safari.mjs'], process.platform === 'darwin')
+  if (
+    report.find((r) => r.name === 'NVDA').status !== 'unsupported' && existsSync('nvda-results.json') &&
+    report.filter((r) => r.name.startsWith('test-ui.mjs')).every((r) => r.status === 'passed')
+  )
+    node('tools/ui-report.mjs')
+  node('tools/build-vercel.mjs', '--portable')
+  if (report.at(-1).status === 'passed') {
+    node('test-vercel.mjs')
+    node('test-phase4.mjs', '--compare')
+  }
+  test('restore local build', process.execPath, [pnpm, 'run', 'build'])
+}
+console.table(report)
+writeFileSync('test-results.json', JSON.stringify({ at: new Date(), report }, null, 2) + '\n')
+if (report.some((r) => r.status === 'failed')) process.exitCode = 1

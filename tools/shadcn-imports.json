@@ -1,0 +1,412 @@
+{
+  "accordion": [
+    "Accordion",
+    "AccordionContent",
+    "AccordionItem",
+    "AccordionTrigger"
+  ],
+  "alert": [
+    "AlertAction",
+    "AlertDescription",
+    "AlertTitle"
+  ],
+  "alert-dialog": [
+    "AlertDialog",
+    "AlertDialogAction",
+    "AlertDialogCancel",
+    "AlertDialogContent",
+    "AlertDialogDescription",
+    "AlertDialogFooter",
+    "AlertDialogHeader",
+    "AlertDialogTitle",
+    "AlertDialogTrigger"
+  ],
+  "aspect-ratio": [
+    "AspectRatio"
+  ],
+  "attachment": [
+    "AttachmentAction",
+    "AttachmentActions",
+    "AttachmentContent",
+    "AttachmentDescription",
+    "AttachmentMedia",
+    "AttachmentTitle"
+  ],
+  "avatar": [
+    "Avatar",
+    "AvatarBadge",
+    "AvatarFallback",
+    "AvatarImage"
+  ],
+  "badge": [
+    "Badge"
+  ],
+  "breadcrumb": [
+    "BreadcrumbItem",
+    "BreadcrumbLink",
+    "BreadcrumbList",
+    "BreadcrumbPage",
+    "BreadcrumbSeparator"
+  ],
+  "bubble": [
+    "Bubble",
+    "BubbleContent",
+    "BubbleReactions"
+  ],
+  "button": [
+    "Button"
+  ],
+  "button-group": [
+    "ButtonGroup",
+    "ButtonGroupSeparator",
+    "ButtonGroupText"
+  ],
+  "calendar": [
+    "Calendar"
+  ],
+  "card": [
+    "Card",
+    "CardAction",
+    "CardContent",
+    "CardDescription",
+    "CardFooter",
+    "CardHeader",
+    "CardTitle"
+  ],
+  "carousel": [
+    "Carousel",
+    "CarouselContent",
+    "CarouselItem",
+    "CarouselNext",
+    "CarouselPrevious"
+  ],
+  "chart": [
+    "ChartContainer",
+    "ChartTooltipContent",
+    "ChartTooltip",
+    "ChartLegend",
+    "ChartLegendContent"
+  ],
+  "checkbox": [
+    "Checkbox",
+    "Field"
+  ],
+  "code-block": [
+    "CodeBlock",
+    "CodeBlockActions",
+    "CodeBlockContent",
+    "CodeBlockCopyButton",
+    "CodeBlockFooter",
+    "CodeBlockHeader",
+    "CodeBlockLine",
+    "CodeBlockTitle"
+  ],
+  "collapsible": [
+    "Collapsible",
+    "CollapsibleContent",
+    "CollapsibleTrigger"
+  ],
+  "combobox": [
+    "ComboboxContent",
+    "ComboboxEmpty",
+    "ComboboxInput",
+    "ComboboxItem",
+    "ComboboxList",
+    "Combobox",
+    "ComboboxChip",
+    "ComboboxChips",
+    "ComboboxChipsInput",
+    "ComboboxValue"
+  ],
+  "command": [
+    "Calculator",
+    "Calendar",
+    "CommandDialog",
+    "CommandEmpty",
+    "CommandGroup",
+    "CommandInput",
+    "CommandItem",
+    "CommandList",
+    "CommandSeparator",
+    "CommandShortcut"
+  ],
+  "context-menu": [
+    "ContextMenu",
+    "ContextMenuCheckboxItem",
+    "ContextMenuContent",
+    "ContextMenuItem",
+    "ContextMenuTrigger"
+  ],
+  "data-table": [],
+  "date-picker": [],
+  "dialog": [
+    "Dialog",
+    "DialogContent",
+    "DialogDescription",
+    "DialogHeader",
+    "DialogTitle",
+    "DialogTrigger"
+  ],
+  "direction": [
+    "DirectionProvider"
+  ],
+  "drawer": [
+    "Drawer",
+    "DrawerClose",
+    "DrawerContent",
+    "DrawerDescription",
+    "DrawerFooter",
+    "DrawerHeader",
+    "DrawerTitle",
+    "DrawerTrigger"
+  ],
+  "dropdown-menu": [
+    "DropdownMenu",
+    "DropdownMenuContent",
+    "DropdownMenuGroup",
+    "DropdownMenuItem",
+    "DropdownMenuLabel",
+    "DropdownMenuSeparator",
+    "DropdownMenuTrigger"
+  ],
+  "empty": [
+    "Empty",
+    "EmptyContent",
+    "EmptyDescription",
+    "EmptyHeader",
+    "EmptyMedia",
+    "EmptyTitle"
+  ],
+  "field": [
+    "FieldContent",
+    "FieldDescription",
+    "FieldError",
+    "FieldGroup",
+    "FieldLabel",
+    "FieldLegend",
+    "FieldSeparator",
+    "FieldSet",
+    "FieldTitle",
+    "Field"
+  ],
+  "hover-card": [
+    "Avatar",
+    "AvatarFallback",
+    "HoverCardContent",
+    "HoverCardTrigger"
+  ],
+  "input": [
+    "Field",
+    "FieldDescription",
+    "Input"
+  ],
+  "input-group": [
+    "InputGroupAddon",
+    "InputGroupButton",
+    "InputGroupInput",
+    "InputGroupText",
+    "InputGroupTextarea"
+  ],
+  "input-otp": [
+    "InputOTP",
+    "InputOTPGroup",
+    "InputOTPSeparator",
+    "InputOTPSlot"
+  ],
+  "item": [
+    "Item",
+    "ItemActions",
+    "ItemContent",
+    "ItemDescription",
+    "ItemMedia",
+    "ItemTitle"
+  ],
+  "kbd": [
+    "Kbd",
+    "KbdGroup"
+  ],
+  "label": [
+    "Label"
+  ],
+  "marker": [
+    "Marker",
+    "MarkerContent",
+    "MarkerIcon"
+  ],
+  "menubar": [
+    "Menubar",
+    "MenubarCheckboxItem",
+    "MenubarContent",
+    "MenubarGroup",
+    "MenubarItem",
+    "MenubarMenu",
+    "MenubarSeparator",
+    "MenubarShortcut",
+    "MenubarTrigger"
+  ],
+  "message": [
+    "Message",
+    "MessageAvatar",
+    "MessageContent"
+  ],
+  "message-scroller": [
+    "MessageScroller",
+    "MessageScrollerButton",
+    "MessageScrollerContent",
+    "MessageScrollerItem",
+    "MessageScrollerProvider",
+    "MessageScrollerViewport"
+  ],
+  "native-select": [
+    "NativeSelect",
+    "NativeSelectOption",
+    "NativeSelectOptGroup"
+  ],
+  "navigation-menu": [
+    "NavigationMenu",
+    "NavigationMenuContent",
+    "NavigationMenuItem",
+    "NavigationMenuLink",
+    "NavigationMenuList",
+    "NavigationMenuTrigger"
+  ],
+  "pagination": [
+    "Pagination",
+    "PaginationContent",
+    "PaginationEllipsis",
+    "PaginationItem",
+    "PaginationLink",
+    "PaginationNext",
+    "PaginationPrevious"
+  ],
+  "popover": [
+    "Popover",
+    "PopoverContent",
+    "PopoverDescription",
+    "PopoverHeader",
+    "PopoverTitle",
+    "PopoverTrigger"
+  ],
+  "progress": [
+    "Progress",
+    "ProgressLabel",
+    "ProgressValue"
+  ],
+  "questionnaire": [
+    "Questionnaire",
+    "QuestionnaireActions",
+    "QuestionnaireChoice",
+    "QuestionnaireChoices",
+    "QuestionnaireDescription",
+    "QuestionnaireError",
+    "QuestionnaireInput",
+    "QuestionnaireItem",
+    "QuestionnaireNext",
+    "QuestionnairePrevious",
+    "QuestionnaireProgress",
+    "QuestionnaireSkip",
+    "QuestionnaireSubmit",
+    "QuestionnaireTitle"
+  ],
+  "radio-group": [
+    "RadioGroup",
+    "RadioGroupItem"
+  ],
+  "resizable": [
+    "ResizableHandle",
+    "ResizablePanel",
+    "ResizablePanelGroup"
+  ],
+  "scroll-area": [
+    "ScrollArea",
+    "ScrollBar"
+  ],
+  "select": [
+    "Select",
+    "SelectContent",
+    "SelectGroup",
+    "SelectItem",
+    "SelectTrigger",
+    "SelectValue"
+  ],
+  "separator": [
+    "Separator"
+  ],
+  "sheet": [
+    "Sheet",
+    "SheetClose",
+    "SheetContent",
+    "SheetDescription",
+    "SheetFooter",
+    "SheetHeader",
+    "SheetTitle",
+    "SheetTrigger"
+  ],
+  "sidebar": [
+    "SidebarProvider",
+    "SidebarTrigger",
+    "Sidebar",
+    "SidebarContent",
+    "SidebarFooter",
+    "SidebarGroup",
+    "SidebarHeader"
+  ],
+  "skeleton": [
+    "Skeleton"
+  ],
+  "slider": [
+    "Slider"
+  ],
+  "spinner": [
+    "Item",
+    "ItemContent",
+    "Spinner"
+  ],
+  "switch": [
+    "Switch"
+  ],
+  "table": [
+    "Table",
+    "TableBody",
+    "TableCaption",
+    "TableCell",
+    "TableHead",
+    "TableHeader",
+    "TableRow"
+  ],
+  "tabs": [
+    "Card",
+    "CardContent",
+    "TabsContent",
+    "TabsList",
+    "TabsTrigger",
+    "Tabs"
+  ],
+  "textarea": [
+    "Textarea"
+  ],
+  "toast": [
+    "Toaster"
+  ],
+  "toggle": [
+    "Toggle"
+  ],
+  "toggle-group": [
+    "ToggleGroupItem"
+  ],
+  "tooltip": [
+    "Tooltip",
+    "TooltipContent",
+    "TooltipTrigger"
+  ],
+  "trace": [
+    "Trace",
+    "TraceIcon",
+    "TraceLine",
+    "TraceTitle",
+    "TraceCollapsible",
+    "TraceCollapsibleContent",
+    "TraceCollapsibleTrigger"
+  ],
+  "typography": []
+}

@@ -1,0 +1,25 @@
+node_modules/
+compiler/target/
+dist/
+*.log
+.lume/
+bench-next/.next/
+.tessurix/
+.vercel/
+.env*
+
+.tessurix-releases/
+# Artefatos e diagnósticos locais
+*.zip
+*.tgz
+*.pem
+*.key
+.npmrc
+/benchmark*.json*
+/benchmark*.html
+/isr-*.json
+/*-results.json
+/phase*-retries.json
+/alpha-packages.json
+/baseline-isr-http/
+*.tsbuildinfo

@@ -1,0 +1,429 @@
+import { metadata, resources, language } from './seo.mjs'
+import { match, pathname, localPath } from './patterns.mjs'
+import { createHash, randomUUID } from 'node:crypto'
+import { renderScheduler } from './scheduler.mjs'
+import { sharedPage } from './store.mjs'
+import { readFile, writeFile, stat } from 'node:fs/promises'
+import { escape } from './renderer.mjs'
+
+async function load(route) {
+  if (route.kind === 'island') return route
+  const mod = await import(new URL('../.tessurix/' + route.id + '.mjs', import.meta.url).href)
+  return { ...route, ...mod }
+}
+
+function documentParts(route, props, meta = {}) {
+  const { page, id, frames, layouts, serverOnly } = route
+  const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="/style.css">'
+  const script = serverOnly ? '' : '/_tessurix/' + route.asset + '.js'
+  const preload = script ? '<link rel="modulepreload" href="' + script + '">' : ''
+  let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(meta.title ?? page.title ?? 'Tessurix')}</title>${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${preload}<script type="module" src="/_tessurix/navigation.js"></script></head><body><div id="tessurix">`
+  let tail = '</div></body></html>'
+  frames.forEach(([before, after], i) => {
+    head += '<div data-layout="' + escape(layouts[i]) + '">' + before + '<div data-outlet>'
+    tail = '</div>' + after + '</div>' + tail
+  })
+  const identity = page.identity
+    ? ' data-identity="' +
+      escape(JSON.stringify({ user: props.user, ssoEnabled: props.ssoEnabled })) +
+      '"'
+    : ''
+  const intercept = page.interceptFrom
+    ? ' data-intercept="' + escape(localPath(page.interceptFrom)) + '"'
+    : ''
+  head +=
+    '<div' +
+    identity +
+    intercept +
+    ' data-locale="' +
+    escape(meta.locale ?? 'pt-BR') +
+    '" data-page="' +
+    script +
+    '" data-params="' +
+    escape(JSON.stringify(props.params)) +
+    '">'
+  return [head, '</div>' + tail]
+}
+
+function auxiliary(route, props) {
+  return Object.entries(route.boundaries ?? {})
+    .filter(([key]) => key.startsWith('slot:'))
+    .map(([key, fn]) => [key.slice(5), Promise.resolve().then(() => fn(props))])
+}
+async function output(route, props) {
+  const [head, tail] = documentParts(route, props, await metadata(route, props))
+  const slots = auxiliary(route, props)
+  const [tree, ...views] = await Promise.all([route.page.default(props), ...slots.map(([, p]) => p)])
+  return (
+    head +
+    route.render(tree) +
+    views
+      .map((view, i) => '<div data-parallel="' + slots[i][0] + '">' + route.render(view) + '</div>')
+      .join('') +
+    tail
+  )
+}
+const publicProps = (params = {}) => ({ params, query: new URLSearchParams() })
+export async function generateStatic(route, site) {
+  const mod = await load(route)
+  mod.site = site
+  const { page } = mod
+  if (
+    (page.stream || Object.keys(mod.boundaries).some((k) => k.startsWith('slot:'))) &&
+    !route.serverOnly
+  )
+    throw Error('Streaming and parallel slots require .server.tsx')
+  if (!page.prerender && page.revalidate === undefined && !page.generateStaticParams) return
+  if (!route.serverOnly || page.stream || page.identity || page.exists)
+    throw Error('Static pages must be public and server-only')
+  if (page.revalidate !== undefined && (!Number.isSafeInteger(page.revalidate) || page.revalidate < 1))
+    throw Error('Invalid revalidate interval')
+  if (route.segments.some((s) => s.startsWith(':'))) {
+    route.dynamic = true
+    route.entries = []
+    const unique = new Set()
+    for (const params of (await page.generateStaticParams?.()) ?? []) {
+      const path = pathname(route.segments, params)
+      if (unique.has(path)) throw Error('Duplicate static params ' + path)
+      unique.add(path)
+      const file = route.id + '-' + route.entries.length + '.html'
+      route.entries.push({ file, path })
+    }
+    mod.entries = route.entries
+    for (const { path, file } of route.entries) {
+      await writeFile('.tessurix/' + file, await output(mod, publicProps(match(route.segments, path))))
+    }
+    if (!route.entries.length && !page.revalidate) throw Error('Missing static params')
+  } else {
+    route.static = true
+    await writeFile('.tessurix/' + route.id + '.html', await output(mod, publicProps()))
+  }
+}
+
+export function cachedPage(body, created, seconds, produce, now = Date.now, waitUntil) {
+  let pending,
+    retryAt = 0
+  const get = () => {
+    if (!seconds || now() - created < seconds * 1000) return { body, cache: seconds ? 'HIT' : 'SSG' }
+    if (!pending && now() >= retryAt) {
+      pending = Promise.resolve()
+        .then(produce)
+        .then((next) => {
+          body = next
+          created = now()
+        })
+        .catch((error) => {
+          retryAt = now() + 1000
+          console.error('ISR regeneration failed', error.message)
+        })
+        .finally(() => {
+          pending = undefined
+        })
+      waitUntil?.(pending)
+    }
+    return { body, cache: 'STALE' }
+  }
+  get.invalidate = async () => {
+    if (pending) await pending
+    created = -Infinity
+    retryAt = 0
+  }
+  return get
+}
+
+export async function loadRoutes(redis, waitUntil) {
+  const manifest = JSON.parse(await readFile('.tessurix/routes.json', 'utf8'))
+  const routes = await Promise.all(manifest.map(load))
+  const scripts = new Map([['/_tessurix/navigation.js', await readFile('.tessurix/navigation.js')]])
+  for (const [name, body] of Object.entries(JSON.parse(await readFile('.tessurix/chunks.json', 'utf8'))))
+    scripts.set('/_tessurix/' + name, Buffer.from(body))
+  for (const route of routes) {
+    if (!route.serverOnly)
+      scripts.set('/_tessurix/' + route.asset + '.js', await readFile('.tessurix/' + route.id + '.js'))
+    if (route.dynamic || route.static) {
+      route.files = new Map(
+        (route.entries ?? [{ path: pathname(route.segments, {}), file: route.id + '.html' }]).map(
+          (item) => [item.path, item.file],
+        ),
+      )
+      route.digest = createHash('sha256')
+        .update(await readFile('.tessurix/' + route.id + '.mjs'))
+        .digest('hex')
+    }
+  }
+  if (process.env.TESSURIX_PREVIOUS) {
+    const base = process.env.TESSURIX_PREVIOUS + '/.tessurix/'
+    const previous = JSON.parse(await readFile(base + 'routes.json', 'utf8'))
+    for (const r of previous)
+      if (
+        Number.isSafeInteger(r.id) &&
+        /^[a-f0-9]{24}$/.test(r.asset) &&
+        !scripts.has('/_tessurix/' + r.asset + '.js')
+      )
+        scripts.set('/_tessurix/' + r.asset + '.js', await readFile(base + r.id + '.js'))
+    for (const [name, body] of Object.entries(JSON.parse(await readFile(base + 'chunks.json', 'utf8'))))
+      if (/^chunk-[A-Z0-9]+\.js$/.test(name) && !scripts.has('/_tessurix/' + name))
+        scripts.set('/_tessurix/' + name, Buffer.from(body))
+  }
+  const config = routes.find((r) => r.kind === 'config')?.page ?? {}
+  const pages = routes.filter((r) => r.kind === 'page')
+  const cdn = new Map()
+  for (const r of pages) {
+    r.site = config.site
+    if (r.page.cdn !== undefined) {
+      const age = r.page.cdn
+      if (
+        !Number.isSafeInteger(age) ||
+        age < 1 ||
+        age > 86400 ||
+        (!r.static && !r.entries) ||
+        r.page.identity ||
+        age > (r.page.revalidate ?? Infinity)
+      )
+        throw Error('Invalid static CDN lifetime')
+      for (const path of r.entries?.map((x) => x.path) ?? [pathname(r.segments, {})]) cdn.set(path, age)
+    }
+  }
+  const assets = resources(config, pages, JSON.parse(await readFile('.tessurix/assets.json', 'utf8')))
+  const missing = pages.filter((r) => r.missing).sort((a, b) => b.missing.length - a.missing.length)
+  const apis = routes.filter((r) => r.kind === 'api')
+  const admit = renderScheduler()
+  const namespace = process.env.TESSURIX_CACHE_NAMESPACE ?? 'local'
+  const cache = new Map(),
+    pending = new Map()
+  const key = (type, value) =>
+    'tessurix:invalid:' +
+    createHash('sha256')
+      .update(JSON.stringify([namespace, type, value]))
+      .digest('hex')
+  function labels(route, params) {
+    const value = route.page.tags
+    const tags = typeof value === 'function' ? value(params) : (value ?? [])
+    if (!Array.isArray(tags) || tags.some((t) => typeof t !== 'string' || !t || t.length > 256))
+      throw Error('Invalid tags')
+    return tags
+  }
+  async function invalidate(type, value) {
+    if (type === 'path') localPath(value)
+    if (typeof value !== 'string' || !value || value.length > 2048)
+      throw Error('Invalid revalidation target')
+    if (redis) await redis.set(key(type, value), randomUUID(), 'EX', 86400 * 30)
+    for (const [path, entry] of [...cache]) {
+      if (type === 'path' ? path !== value : !entry.tags.includes(value)) continue
+      if (entry.indirect || !entry.ttl) {
+        cache.delete(path)
+        if (!redis) await initialize(entry.route, path, entry.params, true)
+      } else await entry.get.invalidate()
+    }
+  }
+  const revalidatePath = (path) => invalidate('path', path)
+  const revalidateTag = (tag) => invalidate('tag', tag)
+  async function initialize(route, path, params, force = false, epoch = '') {
+    const file = route.files.get(path)
+    const produce = () => output(route, publicProps(params))
+    const disk = file && !force && !epoch ? '.tessurix/' + file : null
+    const body = disk ? await readFile(disk, 'utf8') : await produce()
+    const stamp = disk ? (await stat(disk)).mtimeMs : Date.now()
+    const ttl = route.page.revalidate
+    const identity = JSON.stringify([namespace, route.digest, path, epoch, file && !epoch ? body : null])
+    const get =
+      redis && ttl
+        ? sharedPage(redis, identity, body, stamp, ttl, produce, { waitUntil })
+        : cachedPage(body, stamp, ttl, produce, Date.now, waitUntil)
+    const tags = labels(route, params)
+    const entry = {
+      route,
+      params,
+      ttl,
+      get,
+      tags,
+      epoch,
+      indirect: route.dynamic || tags.length > 0 || !ttl,
+    }
+    if (route.dynamic && cache.size >= 512) {
+      for (const [k, v] of cache)
+        if (v.route.dynamic) {
+          cache.delete(k)
+          break
+        }
+    }
+    cache.set(path, entry)
+    return entry
+  }
+  for (const route of pages)
+    if (route.static) {
+      const path = pathname(route.segments, {})
+      await initialize(route, path, {})
+    }
+  async function serveStatic(route, params) {
+    const path = pathname(route.segments, params)
+    if (!route.files.has(path) && (!route.page.revalidate || route.page.dynamicParams === false)) return
+    let entry = cache.get(path)
+    let epoch = ''
+    if (redis && (entry?.indirect ?? true)) {
+      const keys = [key('path', path), ...labels(route, params).map((t) => key('tag', t))]
+      if (redis.status === 'ready') {
+        try {
+          const tokens = await redis.mget(...keys)
+          if (tokens.some(Boolean)) epoch = JSON.stringify(tokens)
+        } catch {
+          return { body: await output(route, publicProps(params)), cache: 'BYPASS' }
+        }
+      } else return { body: await output(route, publicProps(params)), cache: 'BYPASS' }
+    }
+    if (!entry || entry.epoch !== epoch) {
+      const id = path + '|' + epoch
+      if (!pending.has(id))
+        pending.set(
+          id,
+          initialize(route, path, params, false, epoch).finally(() => pending.delete(id)),
+        )
+      entry = await pending.get(id)
+    }
+    return entry.get()
+  }
+  function boundary(route, props, name, status) {
+    const view = route.boundaries[name]
+    if (!view) return { status, body: status === 404 ? 'Página não encontrada' : 'Erro interno' }
+    const [head, tail] = documentParts({ ...route, serverOnly: true }, props)
+    return { status, body: head + route.render(view(props)) + tail }
+  }
+  async function streaming(route, props) {
+    const [head, tail] = documentParts(route, props, await metadata(route, props))
+    return {
+      async *chunks() {
+        yield head
+        try {
+          if (route.page.stream) {
+            for await (const block of route.page.default(props)) yield route.render(block)
+          } else {
+            const jobs = new Map()
+            for (const [name, task] of [
+              ['main', Promise.resolve().then(() => route.page.default(props))],
+              ...auxiliary(route, props),
+            ]) {
+              if (jobs.has(name)) throw Error('Duplicate slot')
+              jobs.set(
+                name,
+                task
+                  .then((v) => ({ name, html: route.render(v) }))
+                  .catch(() => {
+                    props.reportFailure?.('slot')
+                    return {
+                      name,
+                      html: route.boundaries.error
+                        ? route.render(route.boundaries.error(props))
+                        : '<p role="alert">Falha ao carregar conteúdo.</p>',
+                    }
+                  }),
+              )
+            }
+            const loading = route.boundaries.loading
+            if (loading)
+              yield '<div data-tx-loading role="status">' + route.render(loading(props)) + '</div>'
+            while (jobs.size) {
+              const { name, html } = await Promise.race(jobs.values())
+              jobs.delete(name)
+              yield '<div data-parallel="' + name + '">' + html + '</div>'
+            }
+          }
+        } catch {
+          props.reportFailure?.('stream')
+          yield '<p role="alert">Falha ao carregar conteúdo.</p>'
+        }
+        yield tail
+      },
+    }
+  }
+  const release = createHash('sha256')
+    .update(JSON.stringify(manifest))
+    .update(JSON.stringify(config.site ?? {}))
+  for (const r of routes)
+    if (r.kind !== 'island') release.update(await readFile('.tessurix/' + r.id + '.mjs'))
+  release
+    .update(await readFile('.tessurix/assets.json'))
+    .update(await readFile('.tessurix/navigation.js'))
+    .update(await readFile('dist/style.css'))
+  const fixedLabels = new Map()
+  for (const r of [...apis, ...pages])
+    if (!r.segments.some((x) => x.startsWith(':')))
+      fixedLabels.set('/' + r.segments.join('/'), '/' + r.segments.join('/'))
+  return {
+    release: release.digest('hex').slice(0, 16),
+    label(path) {
+      if (path.startsWith('/_actions/')) return 'action'
+      if (assets.has(path) || scripts.has(path) || path === '/style.css') return 'asset'
+      if (fixedLabels.has(path)) return fixedLabels.get(path)
+      for (const r of path.startsWith('/api/') ? apis : pages)
+        if (match(r.segments, path)) return '/' + r.segments.join('/')
+      return 'other'
+    },
+    scripts,
+    assets,
+    cdn,
+    config,
+    revalidatePath,
+    revalidateTag,
+    api(path) {
+      if (path !== '/api' && !path.startsWith('/api/')) return
+      for (const route of apis) {
+        const params = match(route.segments, path)
+        if (params) return { page: route.page, params }
+      }
+    },
+    async resolve(path, query, user, ssoEnabled, response, context = {}) {
+      const fixed = cache.get(path)
+      if (fixed?.route.static && !fixed.indirect) return { status: 200, ...(await fixed.get()) }
+      for (const route of pages) {
+        const params = match(route.segments, path)
+        if (!params) continue
+        const locale = language(route.site, params)
+        if (!locale) return { status: 404, body: 'Locale unavailable' }
+        const props = { locale, params, query: new URLSearchParams(query), user, ssoEnabled, ...context }
+        try {
+          if (route.files) {
+            const result = await serveStatic(route, params)
+            if (result) return { status: 200, ...result }
+            return boundary(route, props, 'not-found', 404)
+          }
+          if (route.page.exists && !(await route.page.exists(props)))
+            return boundary(route, props, 'not-found', 404)
+          if (
+            route.page.stream ||
+            (route.serverOnly &&
+              (route.boundaries.loading ||
+                Object.keys(route.boundaries).some((k) => k.startsWith('slot:'))))
+          )
+            return await streaming(route, props)
+          await admit()
+          if (response?.destroyed) return
+          return { status: 200, body: await output(route, props) }
+        } catch (error) {
+          if (error?.txRedirect) return { redirect: localPath(error.txRedirect) }
+          if (error?.txNotFound) return boundary(route, props, 'not-found', 404)
+          context.reportFailure?.('render')
+          if (!route.boundaries.error) throw error
+          return boundary(route, props, 'error', 500)
+        }
+      }
+      if (!path.startsWith('/api/') && !path.startsWith('/_')) {
+        for (const route of missing) {
+          const prefix =
+            '/' +
+            path
+              .split('/')
+              .slice(1, route.missing.length + 1)
+              .join('/')
+          const params = match(route.missing, prefix)
+          if (params)
+            return boundary(
+              route,
+              { params, query: new URLSearchParams(query), user, ssoEnabled, ...context },
+              'not-found',
+              404,
+            )
+        }
+      }
+    },
+  }
+}

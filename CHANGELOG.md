@@ -1,0 +1,52 @@
+# Histórico do Tessurix
+
+## 0.6.0-alpha.2
+
+- Licença Apache-2.0 e identificação do repositório nos seis pacotes.
+- Adaptador da Vercel no projeto gerado, incluindo teste da função empacotada.
+- Inspeção dos arquivos de distribuição e geração de hashes SHA-256 por pnpm alpha:check.
+- Melhoria dos diagnósticos de foco no teste de acessibilidade do NVDA.
+
+## 0.6.0-alpha.1
+
+- Inventário de aplicações App Router pela CLI com tessurix migrate-next.
+- Referências de conteúdo e orçamentos com ISR, validação de formulários e controle de acesso por sessão.
+- Comparação local com Next.js, incluindo axe, cache, isolamento, bytes de JavaScript e latência.
+- Matriz de componentes e nomes de imports do shadcn/ui. Veja [FASE-5.md](FASE-5.md) e [UI-PARIDADE.md](UI-PARIDADE.md).
+
+## 0.5.0-alpha.1
+
+- Logs estruturados, métricas locais, identificação de versão, prontidão, prazo HTTP e drenagem de conexões.
+- Entrega de módulos estáticos no adaptador da Vercel e comparação das respostas de referência entre os builds Rust e portátil.
+- Verificação da cobertura do catálogo oficial de componentes e remoção do override de Redux Toolkit.
+- Consulte [FASE-4.md](FASE-4.md) e [SUPORTE.md](SUPORTE.md) para atualizar e revisar os novos limites.
+
+## 0.4.0-alpha.1
+
+- Metadados dinâmicos, Open Graph, canonical, idiomas, robots.txt e sitemap.xml.
+- Imagens WebP responsivas, fontes locais e arquivos públicos na CLI e na função da Vercel.
+- Pré-busca de páginas públicas, cache HTTP com ETag e hidratação seletiva.
+- Recompile o projeto para gerar o manifesto de arquivos públicos. Consulte [FASE-3.md](FASE-3.md).
+
+## 0.3.0-alpha.1
+
+- Handlers de API com Request e Response, métodos HTTP, streams e cookies.
+- Parâmetros opcionais, catch-all, painéis paralelos, interceptação por diálogo e estados por segmento.
+- Componentes .client.tsx dentro de páginas .server.tsx com hidratação independente.
+- Pré-geração com parâmetros e invalidação por caminho e tag, inclusive entre instâncias com Redis.
+- Formulários POST progressivos com validação de origem e política de referência same-origin.
+- Novos testes funcionais, de distribuição e de compatibilidade com o adaptador Vercel.
+
+## 0.2.0-alpha.1
+
+Prévia local para desenvolvedores. Veja [instalação, contratos e limites](FASE-1.md).
+
+- Distribuição em cinco pacotes do framework e um criador de projetos. O projeto inicial dispensa o código da demonstração, Next.js e React.
+- CLI com desenvolvimento, compilação, inicialização e retorno à versão anterior. O servidor de desenvolvimento troca CSS e módulos de página após um build válido.
+- Módulos de página identificados pelo conteúdo e divisão dos imports dinâmicos. O teste de arquitetura limita a entrada do contador a 8 KiB em gzip.
+- A hidratação lê a identidade declarada pela página. O compilador deixou de depender dos nomes das páginas de conta.
+- A tabela remota monta células TSX com descarte dos efeitos e bloqueia a edição de linhas antigas durante a consulta.
+- Testes de instalação isolada, falha de compilação, rollback e atualização local. Fluxo de CI para Windows e Linux com geração de artefatos em tags versionadas.
+
+Os pacotes ainda não foram publicados. A licença pública e o registro de distribuição ainda precisam ser definidos pelo titular.
+

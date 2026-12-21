@@ -1,0 +1,155 @@
+import { mkdir, writeFile, readFile, readdir, mkdtemp } from 'node:fs/promises'
+import { join, resolve, dirname } from 'node:path'
+import { execFileSync } from 'node:child_process'
+const pkg = JSON.parse(await readFile('package.json', 'utf8'))
+const { version, engines } = pkg
+const pnpm = process.env.npm_execpath
+if (!pnpm) throw Error('Use pnpm release:pack')
+const base = await mkdtemp(resolve('.tessurix/pack-'))
+const packs = {}
+const all = { ...pkg.dependencies, ...pkg.devDependencies }
+const deps = (...names) => Object.fromEntries(names.map((k) => [k, all[k]]))
+const tools = deps('sharp', 'typescript', 'esbuild', '@tailwindcss/cli', 'tailwindcss')
+const server = deps('@vercel/functions','ioredis', 'otpauth', 'openid-client')
+const ui = deps('chart.js', '@tanstack/table-core')
+const packages = ['runtime', 'ui', 'compiler', 'server', 'cli']
+for (const name of [...packages, 'create-tessurix']) {
+  const folder = join(base, name)
+  const spec = {
+    name: name === 'create-tessurix' ? name : '@tessurix/' + name,
+    version,
+    engines,
+    type: 'module',
+    license: pkg.license,author:pkg.author,repository:pkg.repository,homepage:pkg.homepage,bugs:pkg.bugs,
+    description:'Tessurix · '+name+' · TypeScript, TSX, SSR and file-based routing',
+    publishConfig: { access: 'public',tag:'alpha' },
+  }
+  async function put(path, data) {
+    const dest = join(folder, path)
+    await mkdir(dirname(dest), { recursive: true })
+    await writeFile(dest, data)
+  }
+  async function copy(path, dest = path) {
+    await put(dest, await readFile(path))
+  }
+  await copy('LICENSE')
+  await copy('NOTICE')
+  await put('README.md','# '+spec.name+'\n\nTessurix '+version+' · prévia pública em preparação. Node 24 e pnpm 11.3.0.\n\nApós a publicação, execute `pnpm create tessurix@alpha meu-app`, entre na pasta e execute `pnpm install` e `pnpm dev`.\n\n[Guia e limitações]('+pkg.homepage+') · Apache-2.0\n')
+  if (name === 'runtime') {
+    await copy('src/runtime.ts')
+    await copy('dist/runtime.js')
+    spec.exports = { '.': { types: './src/runtime.ts', default: './dist/runtime.js' } }
+  }
+  if (name === 'ui') {
+    spec.dependencies = ui
+    spec.peerDependencies = { '@tessurix/runtime': version }
+    const barrel = (await readFile('src/ui.tsx', 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime')
+    await put('src/ui.tsx', barrel)
+    await put('dist/ui.js', barrel)
+    spec.exports = { '.': { types: './src/ui.tsx', default: './dist/ui.js' } }
+    for (const f of await readdir('src/ui-kit')) {
+      if (!f.endsWith('.tsx')) continue
+      const slug = f.slice(0, -4)
+      for (const path of ['src/ui-kit/' + f, 'dist/ui-kit/' + slug + '.js']) {
+        const source = (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime')
+        await put(path, source)
+      }
+      spec.exports['./' + slug] = {
+        types: './src/ui-kit/' + f,
+        default: './dist/ui-kit/' + slug + '.js',
+      }
+    }
+    await copy('tools/tessurix.mjs')
+    spec.bin = { 'tessurix-ui': 'tools/tessurix.mjs' }
+  }
+  if (name === 'compiler') {
+    spec.dependencies = tools
+    spec.exports = { './manifest': './compiler/Cargo.toml', './package.json': './package.json' }
+    await copy('ssr/build.mjs')
+    await copy('tools/build-vercel.mjs')
+    await copy('tools/package-vercel.mjs')
+    for (const path of ['Cargo.toml', 'Cargo.lock', 'src/main.rs']) await copy('compiler/' + path)
+  }
+  if (name === 'server') {
+    spec.dependencies = server
+    await copy('dist/runtime.js')
+    spec.exports = {
+      '.': './tessurix-server.mjs',
+      './actions': './ssr/actions.mjs',
+      './store': './ssr/store.mjs',
+      './auth': './ssr/auth.mjs',
+    }
+    for (const f of await readdir('ssr'))
+      if (f.endsWith('.mjs') && f!=='build.mjs') await copy('ssr/' + f)
+    await copy('server.mjs')
+    await copy('tessurix-server.mjs')
+    await put(
+      'application.mjs',
+      `import {createApp} from './tessurix-server.mjs'
+import {loadRoutes} from './ssr/routes.mjs'
+import {connectStore} from './ssr/store.mjs'
+export async function createApplication({origin,waitUntil}={}){
+ const redis=connectStore(process.env.TESSURIX_REDIS_URL)
+ return createApp({origin,redis,router:await loadRoutes(redis,waitUntil)})
+}`,
+    )
+  }
+  if (name === 'cli') {
+    await copy('tools/project.mjs')
+    await copy('tools/migrate-next.mjs')
+    spec.bin = { tessurix: 'tools/project.mjs' }
+  }
+  if (name === 'create-tessurix') {
+    await copy('tools/create.mjs', 'create.mjs')
+    spec.bin = { 'create-tessurix': 'create.mjs' }
+    for (const path of ['tsconfig.json', 'src/style.css', 'src/base.css'])
+      await copy(path, 'template/' + path)
+    await copy('vercel.json','template/vercel.json')
+    await put('template/ignore', 'node_modules/\n.vercel/\n.tessurix/\n.tessurix-releases/\n.env*\n')
+    await put('template/src/runtime.ts', "export * from '@tessurix/runtime'\n")
+    await put(
+      'template/src/pages/index.tsx',
+      `import {h,signal} from '@tessurix/runtime'
+import {Button} from '@tessurix/ui/button'
+export const title='Tessurix'
+export default function Home(){
+ const count=signal(0)
+ return <main><h1>Meu projeto</h1><Button onClick={()=>count.set(count.get()+1)}>Contador {count.bind(String)}</Button></main>
+}`,
+    )
+    await put(
+      'template/app.json',
+      JSON.stringify({
+        private: true,
+        type: 'module',
+        version: '0.1.0',
+        engines,
+        packageManager: pkg.packageManager,
+        scripts: {
+          build: 'tessurix build',
+          'build:vercel':'tessurix build --vercel',
+          dev: 'tessurix dev',
+          start: 'tessurix start',
+          rollback: 'tessurix rollback',
+          update: 'pnpm update "@tessurix/*@alpha"',
+        },
+        dependencies: {
+          ...Object.fromEntries(packages.map((k) => ['@tessurix/' + k, version])),
+          ...server,
+          ...ui,
+        },
+        devDependencies: tools,
+      }),
+    )
+  }
+  await put('package.json', JSON.stringify(spec, null, 2))
+  execFileSync(process.execPath, [pnpm, 'pack', '--pack-destination', folder], {
+    cwd: folder,
+    stdio: 'pipe',
+  })
+  const file = (await readdir(folder)).find((f) => f.endsWith('.tgz'))
+  if (!file) throw Error('Falha no pacote ' + name)
+  packs[spec.name] = join(folder, file)
+  console.log(spec.name, version, file)
+}
+await writeFile('.tessurix/packs.json', JSON.stringify(packs, null, 2))
