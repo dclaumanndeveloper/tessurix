@@ -41,6 +41,7 @@
     "test:cache": "node test-cache.mjs && node tools/redis.mjs test-cache.mjs",
     "test:delivery": "node test-delivery.mjs",
     "test:react": "node test-react.mjs",
+    "test:migration": "node test-migration.mjs",
     "bench:latency": "pnpm run build && node tools/redis.mjs bench-next/latency.mjs",
     "test:reactivity": "node test-reactivity.mjs",
     "test:all": "node tools/test-all.mjs",

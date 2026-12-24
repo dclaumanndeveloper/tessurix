@@ -1,0 +1,82 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import type { RouteContext } from '../runtime.js'
+
+type Context = RouteContext
+interface Call {
+  context: Context
+  work: Promise<void>[]
+}
+// Each bundle has its copy of this file. All of them share one store.
+const slot = Symbol.for('tessurix.react.actions')
+const shared = globalThis as { [slot]?: AsyncLocalStorage<Call> }
+const calls = () => (shared[slot] ??= new AsyncLocalStorage<Call>())
+function current(name: string) {
+  const call = calls().getStore()
+  if (!call) throw Error(name + '() only works while an action runs')
+  return call
+}
+/** The page and the data are refreshed before the answer of the action. */
+export function revalidatePath(path: string): void {
+  const { work, context } = current('revalidatePath')
+  work.push(context.revalidatePath(path))
+}
+export function revalidateTag(tag: string): void {
+  const { work, context } = current('revalidateTag')
+  work.push(context.revalidateTag(tag))
+}
+/** User, cookies and values of the middleware, inside an action. */
+export const actionContext = (): Context => current('actionContext').context
+
+export interface ActionOptions {
+  /** Mandatory: each function is a public address, so decide who may call it. */
+  authorize: (name: string, context: Context) => boolean | Promise<boolean>
+  /** Limit of the whole request, files included. Default: 1 MiB. */
+  maxBytes?: number
+}
+const refuse = (status: number) => new Response(null, { status })
+/** export const POST = actionHandler(actions, { authorize }) in a route.server.ts file. */
+export function actionHandler(actions: object, { authorize, maxBytes = 1024 * 1024 }: ActionOptions) {
+  if (typeof authorize !== 'function') throw Error('actionHandler() needs authorize()')
+  return async (request: Request, context: Context): Promise<Response> => {
+    // Other sites cannot send this header without permission.
+    if (request.headers.get('x-tessurix-action') !== '1') return refuse(403)
+    const chunks: Uint8Array[] = []
+    let size = 0
+    for await (const chunk of (request.body ?? []) as AsyncIterable<Uint8Array>) {
+      size += chunk.length
+      if (size > maxBytes) return refuse(413)
+      chunks.push(chunk)
+    }
+    let name: string
+    let args: unknown[]
+    try {
+      const type = request.headers.get('content-type') ?? ''
+      const body = await new Response(new Blob(chunks as BlobPart[]), { headers: { 'content-type': type } }).formData()
+      const call = JSON.parse(String(body.get('call'))) as { name: string; args: { value?: unknown; form?: boolean }[] }
+      name = call.name
+      args = call.args.map(({ value, form }, i) => {
+        if (!form) return value
+        const data = new FormData()
+        for (const [key, item] of body) if (key.startsWith(i + '.')) data.append(key.slice(String(i).length + 1), item)
+        return data
+      })
+    } catch {
+      return refuse(400)
+    }
+    const run = Object.hasOwn(actions, name) ? Reflect.get(actions, name) : undefined
+    if (typeof run !== 'function') return refuse(404)
+    if (!(await authorize(name, context))) return refuse(403)
+    const work: Promise<void>[] = []
+    try {
+      const value = await calls().run({ context, work }, () => run(...args))
+      await Promise.all(work)
+      return Response.json({ value, refresh: work.length > 0 })
+    } catch (error) {
+      await Promise.all(work)
+      const { txRedirect, txNotFound } = (error ?? {}) as { txRedirect?: string; txNotFound?: boolean }
+      if (txRedirect) return Response.json({ redirect: context.redirect(txRedirect).headers.get('location') })
+      if (txNotFound) return refuse(404)
+      throw error
+    }
+  }
+}

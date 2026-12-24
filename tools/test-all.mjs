@@ -44,6 +44,7 @@ if (report.at(-1).status === 'passed') {
     node('test-applications.mjs')
     node('test-delivery.mjs')
     node('test-react.mjs')
+    node('test-migration.mjs')
   }
   test(
     'NVDA',

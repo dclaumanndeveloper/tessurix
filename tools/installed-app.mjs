@@ -68,7 +68,7 @@ export async function installedApp(name, extra = {}) {
       }
     }
   }
-  return { app, put, build, serve, remove: () => rm(root, { recursive: true, force: true }) }
+  return { app, root, cli, put, build, serve, remove: () => rm(root, { recursive: true, force: true }) }
 }
 export const launchBrowser = () =>
   chromium.launch({

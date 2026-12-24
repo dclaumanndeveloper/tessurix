@@ -14,10 +14,24 @@ const base = resolve('.tessurix-releases'),
   current = join(base, 'current.json')
 const cmd = process.argv[2]
 if (cmd === 'migrate-next') {
-  const { migrationPlan } = await import('./migrate-next.mjs')
-  console.log(JSON.stringify(await migrationPlan(process.argv[3] ?? '.'), null, 2))
+  const [from = '.', ...options] = process.argv.slice(3)
+  const write = options.indexOf('--write')
+  if (write < 0) {
+    const { migrationPlan } = await import('./migrate-next.mjs')
+    console.log(JSON.stringify(await migrationPlan(from), null, 2))
+  } else {
+    const { writeMigration } = await import('./migrate-next-write.mjs')
+    try {
+      const { counts, review } = writeMigration(from, options[write + 1] ?? '.', { force: options.includes('--force') })
+      console.log(counts.source + ' arquivos lidos, ' + counts.clean + ' sem pendência. ' + review.length + ' itens em MIGRACAO-NEXT.md')
+      console.log('Instale as dependências e rode tessurix build.')
+    } catch (error) {
+      console.error(error.message)
+      process.exitCode = 1
+    }
+  }
 } else if (!['dev', 'build', 'start', 'rollback'].includes(cmd)) {
-  console.log('tessurix dev | build | start | rollback | migrate-next [path]')
+  console.log('tessurix dev | build | start | rollback | migrate-next [projeto] [--write destino]')
   if (cmd && !['help', '--help'].includes(cmd)) process.exitCode = 1
 } else await main()
 async function read() {
@@ -65,6 +79,14 @@ function explain(output, cwd) {
 }
 const moduleTypes =
   "declare module '*.module.css' {\n  const classes: Readonly<Record<string, string>>\n  export default classes\n}\n"
+/** Folders and files the server reads, such as texts in Markdown: "tessurix": { "files": ["textos"] }. */
+async function dataFiles() {
+  const list = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.files ?? []
+  for (const path of list)
+    if (typeof path !== 'string' || !/^[\w-][\w.-]*(\/[\w-][\w.-]*)*$/.test(path) || /^(node_modules|src|ssr|dist|tools)(\/|$)/.test(path))
+      throw Error('Caminho inválido em tessurix.files: ' + path)
+  return list
+}
 async function compile() {
   const stage = await mkdtemp(join(base, 'release-'))
   try {
@@ -94,6 +116,7 @@ async function fill(stage) {
   if (existsSync('application.mjs')) await copy(root, 'application.mjs')
   else await copy(source('server'), 'application.mjs')
   if (existsSync('actions.server.mjs')) await copy(root, 'actions.server.mjs')
+  for (const path of await dataFiles()) await copy(root, path)
   await copy(source('server'), 'server.mjs')
   // Projects created before CSS Modules do not have the declaration.
   if (!existsSync(join(stage, 'src/tessurix.d.ts')))
@@ -289,6 +312,7 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first)loca
   }
   const watcher = watch(resolve('src'), { recursive: true }, onChange)
   if (existsSync('public')) watch(resolve('public'), { recursive: true }, onChange)
+  for (const path of await dataFiles()) watch(resolve(path), { recursive: true }, onChange)
   const checker = await checkTypes((text) => {
     if (text && text !== types) console.error(text)
     if (!text && types) console.log('Tipos corrigidos')

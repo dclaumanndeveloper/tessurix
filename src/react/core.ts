@@ -6,6 +6,7 @@ import {
   useMemo,
   useSyncExternalStore,
   type ComponentType,
+  type JSX as ReactJSX,
   type ReactElement,
   type ReactNode,
 } from 'react'
@@ -84,7 +85,13 @@ function convert(value: unknown, parts: Embedded[], signals: Binding[]): () => u
 
 export function bridge({ toHtml, start }: Engine) {
   /** Makes a component of React work as a component of Tessurix. */
-  return function reactComponent<P extends object>(View: ComponentType<P>) {
+  function reactComponent<K extends keyof ReactJSX.IntrinsicElements>(
+    View: K,
+  ): (props: ReactProps<ReactJSX.IntrinsicElements[K]> & { children?: Child | ReactNode }) => HTMLElement
+  function reactComponent<P extends object>(
+    View: ComponentType<P>,
+  ): (props: ReactProps<P> & { children?: Child | ReactNode }) => HTMLElement
+  function reactComponent<P extends object>(View: ComponentType<P> | string) {
     return function ReactRegion(props: ReactProps<P> & { children?: Child | ReactNode }): HTMLElement {
       const parts: Embedded[] = []
       const signals: Binding[] = []
@@ -166,6 +173,7 @@ export function bridge({ toHtml, start }: Engine) {
       })
     }
   }
+  return reactComponent
 }
 
 function here() {

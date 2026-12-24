@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "files": { "includes": ["src/**", "ssr/**", "tools/**", "*.mjs", "bench-next/*.mjs", "!bench-list"] },
+  "files": { "includes": ["src/**", "ssr/**", "tools/**", "*.mjs", "bench-next/*.mjs", "!!**/.tessurix", "!!**/dist", "!!**/node_modules"] },
   "formatter": { "enabled": false },
   "assist": { "enabled": false },
   "css": { "parser": { "tailwindDirectives": true, "cssModules": true } },

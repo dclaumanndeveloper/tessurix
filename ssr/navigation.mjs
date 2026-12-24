@@ -102,6 +102,31 @@ function visibleLinks() {
   for (const link of container.querySelectorAll('a[data-prefetch=visible]')) observer.observe(link)
 }
 visibleLinks()
+// Islands of React that pass to the next version of the same page, with their state.
+const live = new Map()
+const moving = new Map()
+/** Pairs each new island with the one it repeats: same component, same props and no children. */
+function keepIslands(next) {
+  moving.clear()
+  const islands = (root) =>
+    [...root.querySelectorAll('[data-page] [data-island]')].filter(
+      (el) => el.firstElementChild?.matches('[data-foreign]') && !el.dataset.slots && !el.parentElement.closest('[data-island]'),
+    )
+  const old = islands(container).filter((el) => live.has(el))
+  const fresh = islands(next)
+  for (const el of fresh) {
+    const i = old.findIndex((other) => other.dataset.island === el.dataset.island && other.dataset.props === el.dataset.props)
+    if (i >= 0) moving.set(el, old.splice(i, 1)[0])
+  }
+  // Two regions with the same prefix would repeat the ids of React.
+  const prefix = (el) => el.firstElementChild.dataset.foreign
+  for (let changed = true; changed; ) {
+    changed = false
+    const taken = new Set(fresh.filter((el) => !moving.has(el)).map(prefix))
+    for (const [el, other] of moving)
+      if (taken.has(prefix(other))) changed = moving.delete(el)
+  }
+}
 const hydrateIslands = (root, saved) => hydrateAll(root.querySelectorAll('[data-island]'), saved)
 async function hydrateAll(islands, saved) {
   let active = true
@@ -110,8 +135,17 @@ async function hydrateAll(islands, saved) {
       active = false
     },
   ]
+  const hold = (el, stop) => {
+    live.set(el, stop)
+    stops.push(() => {
+      if ([...moving.values()].includes(el)) return
+      live.delete(el)
+      stop?.()
+    })
+  }
   try {
     for (const el of islands) {
+      if (moving.has(el)) continue
       const id = el.dataset.island
       if (!/^[a-f0-9]{24}$/.test(id)) throw Error('Invalid client boundary')
       let task,
@@ -119,7 +153,7 @@ async function hydrateAll(islands, saved) {
       const start = () =>
         (task ??= import('/_tessurix/' + id + '.js').then((mod) => {
           if (active) {
-            stops.push(__TX_DEV__ ? mountDev(mod, el, undefined, saved) : mod.start(el))
+            hold(el, __TX_DEV__ ? mountDev(mod, el, undefined, saved) : mod.start(el))
             ready = true
           }
         }))
@@ -307,7 +341,11 @@ function keepField() {
   if (index < 0) return () => false
   const { localName, type, name, value, selectionStart, selectionEnd } = active
   return () => {
-    if (active.isConnected) return true
+    if (active.isConnected) {
+      // An island that moved to the new page keeps its fields, but not the focus.
+      if (document.activeElement !== active) active.focus({ preventScroll: true })
+      return true
+    }
     const next = container.querySelectorAll(fields)[index]
     if (next?.localName !== localName || next.type !== type || next.name !== name) return false
     if (/^(input|textarea)$/.test(localName) && !/^(checkbox|radio|file|hidden|submit|button)$/.test(type)) {
@@ -360,6 +398,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     // The scripts of a page that answers its own form already ran.
     if (!(submitted && provided) && needsLoad(outlets(next)[1])) throw Error('Scripts need a full load')
     const state = __TX_DEV__ && refresh ? snapshot(container) : undefined
+    if (pop === 'replace' && !refresh) keepIslands(next)
+    else moving.clear()
     const cleanup = await activate(next, url, state)
     if (seq !== version) {
       cleanup?.()
@@ -392,6 +432,16 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       controller.abort()
       releases.splice(0).forEach((release) => release?.())
     }
+    for (const [el, old] of moving) {
+      const stop = live.get(old)
+      el.replaceWith(old)
+      releases.push(() => {
+        if ([...moving.values()].includes(old)) return
+        live.delete(old)
+        stop?.()
+      })
+    }
+    moving.clear()
     swap(next)
     sweep()
     layouts.forEach(([layout, release]) => own(layout, release))

@@ -526,6 +526,9 @@ export function island(View, id, mode, props) {
     if (thenable(tree)) throw Error('Async components only work in .server.tsx pages and layouts')
     return rooted(tree)
   })
+  // A component of React takes the place of its own elements in a flex or grid parent.
+  // One that waits to be visible needs a box to be observed.
+  if (view.element && mode !== 'visible') attrs.class = 'contents'
   const root = h('div', attrs, view)
   root.unused = slots
   if (slots.some((slot) => slot.pending)) root.pending = true
