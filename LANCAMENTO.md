@@ -10,6 +10,17 @@ Distribua o ZIP validado aos testadores autorizados com os guias, limitações e
 
 O workflow [release.yml](.github/workflows/release.yml) publica somente quando o repositório original recebe uma nova tag Git `vX.Y.Z-alpha.N` correspondente à versão do projeto. Pull requests, pushes em branches e execuções manuais apenas validam. A publicação usa a tag npm `alpha` e preserva `latest`.
 
+### Configuração pelo terminal
+
+Com Node 24, npm 11.19.1 ou superior e GitHub CLI autenticado como administrador, execute na raiz do repositório:
+
+```sh
+node tools/setup-publishing.mjs --dry-run
+node tools/setup-publishing.mjs --apply
+```
+
+O primeiro comando simula os vínculos no npm. O segundo solicita login no npm quando necessário, cria o ambiente caso esteja ausente, confere a regra de tags e configura os seis pacotes. Confirme os pedidos de autenticação de dois fatores no terminal ou no navegador oficial. Se houver uma configuração conflitante, revise-a antes de repetir. Nenhum comando publica pacotes. Restrinja também a criação das tags com um ruleset.
+
 ### Configuração única
 
 1. Em **GitHub → Settings → Environments**, configure o ambiente `npm` para aceitar apenas tags `v*-alpha.*`. Restrinja a criação e a alteração dessas tags aos responsáveis por releases com um ruleset. Para publicação sem intervenção, deixe o ambiente sem aprovação manual.
