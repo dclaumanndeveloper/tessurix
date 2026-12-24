@@ -107,5 +107,5 @@ Node 24.24.0, Intel(R) Xeon(R) Processor @ 2.30GHz com 4 núcleos, Next.js 16.5.
 - Cada linha tem de 1.800 a 4.800 amostras por servidor. Uma execução anterior completa deu p95 menor para o Tessurix nas mesmas 12 linhas.
 - São aplicações pequenas, em loopback, sem TLS, banco ou CDN. O resultado não prevê o comportamento de um produto em produção.
 - As respostas não têm o mesmo tamanho: a página do Next.js inclui os dados do React. O Next.js comprime também respostas pequenas, o Tessurix não.
-- A medição anterior, em `FASE-5.md`, tinha 100 amostras por rota, em Windows, e mostrou p95 pior no Tessurix. Ela não foi repetida naquela máquina.
+- A medição anterior, em `FASE-5.md`, tinha 100 amostras por rota, em um Core i5-1334U, e mostrou p95 pior no Tessurix. Ela não foi repetida naquela máquina.
 - O primeiro acesso `STALE` relatado antes é esperado: um HTML gerado há mais tempo que `revalidate` já nasce vencido e é renovado nessa visita.
