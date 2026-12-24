@@ -94,6 +94,23 @@ export async function release(packages, upload, verify = confirm) {
   }
 }
 
+// npmjs.com shows the version tagged latest. Keep it on a stable release if one exists.
+// Runs after every upload, so a missing dist-tag permission never blocks a publication.
+export async function promote(packages, setLatest, read = lookup) {
+  const failed = []
+  for (const pkg of packages) {
+    const latest = (await read(pkg.name))['dist-tags']?.latest
+    if (latest === pkg.version) continue
+    if (latest && !alpha.test(latest)) {
+      console.log(pkg.name + ': keeping latest on ' + latest)
+      continue
+    }
+    try { await setLatest(pkg) } catch { failed.push(pkg.name) }
+  }
+  if (failed.length) throw Error('Published, but latest was not updated for ' + failed.join(', ') +
+    '. Enable "Allow npm dist-tag" in each trusted publisher on npm and re-run the failed job.')
+}
+
 if (import.meta.main) {
   const { version, private: isPrivate } = JSON.parse(await readFile('package.json', 'utf8'))
   assert(isPrivate)
@@ -106,5 +123,8 @@ if (import.meta.main) {
     '--ignore-scripts', ...(live ? ['--provenance'] : ['--dry-run', '--offline']),
   ], { stdio: 'inherit' })
   await release(pending, upload, live ? confirm : () => {})
+  if (live) await promote(files, pkg => execFileSync('npm', [
+    'dist-tag', 'add', pkg.name + '@' + pkg.version, 'latest', '--registry', registry,
+  ], { stdio: 'inherit' }))
   console.log(live ? 'Published or verified' : 'Dry run completed', version)
 }

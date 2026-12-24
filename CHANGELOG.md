@@ -4,6 +4,7 @@
 
 - Publicação dos seis pacotes na mesma versão. A 0.6.0-alpha.4 foi interrompida depois do envio de `@tessurix/runtime`.
 - Espera pelo processamento do npm antes de confirmar cada envio, com o gerador publicado após todas as bibliotecas.
+- Tag `latest` do npm atualizada para o alpha mais recente enquanto não houver versão estável.
 
 ## 0.6.0-alpha.4
 

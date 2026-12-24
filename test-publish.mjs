@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { artifacts, authorize, confirm, names, plan, release } from './tools/publish-alpha.mjs'
+import { artifacts, authorize, confirm, names, plan, promote, release } from './tools/publish-alpha.mjs'
 
 const version = '0.6.0-alpha.10'
 const env = {
@@ -87,4 +87,20 @@ test('publish the generator only after every library is confirmed', async () => 
   await assert.rejects(release(packages, pkg => { uploads.push(pkg.name) },
     async () => { throw Error('not confirmed') }), /not confirmed/)
   assert.deepEqual(uploads, names.slice(0, -1))
+})
+
+test('move latest to the new alpha, keep stable releases and report every failure', async () => {
+  const packages = names.map(name => ({ name, version }))
+  const tags = latest => async () => ({ 'dist-tags': { latest } })
+  const updated = []
+  const set = pkg => { updated.push(pkg.name) }
+  await promote(packages, set, tags('0.6.0-alpha.2'))
+  assert.deepEqual(updated, names)
+  await promote(packages, set, tags(version))
+  await promote(packages, set, tags('1.0.0'))
+  assert.equal(updated.length, names.length)
+  let attempts = 0
+  await assert.rejects(promote(packages, () => { attempts++; throw Error('forbidden') },
+    tags('0.6.0-alpha.2')), /Allow npm dist-tag/)
+  assert.equal(attempts, names.length)
 })
