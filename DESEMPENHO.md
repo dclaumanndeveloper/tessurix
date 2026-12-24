@@ -54,7 +54,7 @@ Sem Redis, cada processo tem o seu cache, com limite de 64 MiB. Com `TESSURIX_RE
 A página e os layouts são enviados primeiro. Cada região entra no lugar dela quando fica pronta, em qualquer ordem, e pode conter outras. A página já responde a cliques antes da última região. Combine com `cache()` para ter várias partes estáticas e dinâmicas na mesma página.
 
 - O conteúdo é uma função. Vale em `.server.tsx`, inclusive na navegação sem recarregar.
-- Status, metadados, cookies e redirecionamentos são decididos antes da primeira região. Dentro dela, `redirect` e `notFound` contam como falha.
+- Status, metadados, cookies e redirecionamentos são decididos antes da primeira região. Dentro dela, `redirect` conta como falha, e `notFound`, `forbidden` e `unauthorized` mostram a tela correspondente.
 - Uma falha mostra `_error.server.tsx` só naquela região.
 - Em páginas estáticas, ISR, componentes em cache e layouts, a região faz parte do HTML e a página espera por ela.
 - Sem JavaScript, o texto alternativo permanece e as regiões aparecem no fim da página.

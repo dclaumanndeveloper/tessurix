@@ -99,6 +99,7 @@ export async function metadata(route, props) {
         JSON.stringify(data).replaceAll('<', '\\u003c') +
         '</script>',
     )
+  if (site.manifest) tags.push('<link data-tx-head rel="manifest" href="/manifest.webmanifest">')
   tags.push('<link data-tx-head rel="canonical" href="' + e(canonical) + '">')
   if (segments.includes(':locale'))
     for (const lang of site.locales ?? []) {
@@ -156,6 +157,13 @@ export function resources(config, pages, files) {
     })
     .join('\n')
   if (css) map.set('/_tessurix/fonts.css', { type: 'text/css', body: css })
+  if (site.manifest) {
+    if (typeof site.manifest !== 'object' || !(site.manifest.name || site.manifest.short_name))
+      throw Error('site.manifest needs name or short_name')
+    for (const { src } of site.manifest.icons ?? [])
+      if (typeof src === 'string' && src.startsWith('/') && !map.has(src)) throw Error('Missing icon in public: ' + src)
+    map.set('/manifest.webmanifest', { type: 'application/manifest+json', body: JSON.stringify(site.manifest) })
+  }
   const denied = [
     ...new Set(
       [

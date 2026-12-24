@@ -21,6 +21,7 @@ const files = [
     }),
   ),
   '.tessurix/chunks.json',
+  '.tessurix/draft',
   ...JSON.parse(await readFile('.tessurix/shared.json', 'utf8')).map((name) => {
     if (!/^shared-[a-f0-9]{24}\.mjs$/.test(name)) throw Error('Invalid shared module')
     return '.tessurix/' + name

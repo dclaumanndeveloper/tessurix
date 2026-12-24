@@ -1,0 +1,86 @@
+// The request being answered, for after() and draftMode(), which any function of the server may call.
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { createHmac, timingSafeEqual } from 'node:crypto'
+
+const slot = Symbol.for('tessurix.request')
+const storage = new AsyncLocalStorage()
+globalThis[slot] ??= { get: () => storage.getStore(), run: (request, fn) => storage.run(request, fn) }
+export const requests = globalThis[slot]
+
+/** Tasks that run when the answer ends. idle(ms) waits for the ones that already started. */
+export function background(waitUntil) {
+  const active = new Set()
+  return {
+    collector(res, report) {
+      const tasks = []
+      let ended = false
+      const start = (task) => {
+        const job = Promise.resolve()
+          .then(task)
+          .catch(report)
+          .finally(() => active.delete(job))
+        active.add(job)
+        return job
+      }
+      const finish = () => {
+        if (ended) return
+        ended = true
+        for (const run of tasks) run()
+      }
+      return (task) => {
+        if (typeof task !== 'function') throw Error('after() needs a function')
+        // The task still sees the request, wherever the end of the answer is noticed.
+        const bound = AsyncLocalStorage.bind(task)
+        if (ended) {
+          const job = start(bound)
+          return void waitUntil?.(job)
+        }
+        if (!tasks.length) {
+          res.once('finish', finish)
+          res.once('close', finish)
+        }
+        waitUntil?.(new Promise((done) => tasks.push(() => start(bound).then(done))))
+        if (!waitUntil) tasks.push(() => start(bound))
+      }
+    },
+    async idle(ms) {
+      const limit = Date.now() + ms
+      while (active.size && Date.now() < limit) {
+        let timer
+        await Promise.race([
+          Promise.allSettled(active),
+          new Promise((done) => {
+            timer = setTimeout(done, limit - Date.now())
+          }),
+        ])
+        clearTimeout(timer)
+      }
+    },
+  }
+}
+/** secret changes on each build, so old links stop working and nobody can guess the cookie. */
+export function draft(secret, { req, res, cookies, secure }) {
+  const name = secure ? '__Host-tessurixDraft' : 'tessurixDraft'
+  const token = () => createHmac('sha256', secret).update('draft').digest('hex')
+  let enabled = false
+  if (secret && req.headers.cookie?.includes(name + '=')) {
+    const value = Buffer.from(cookies().get(name) ?? '')
+    const expected = Buffer.from(token())
+    enabled = value.length === expected.length && timingSafeEqual(value, expected)
+  }
+  const change = (on) => {
+    if (!secret) throw Error('draftMode() needs the Tessurix build')
+    if (res.headersSent) throw Error('draftMode() must change before the answer starts')
+    // An editor often shows the site inside its own page, in another domain.
+    if (on) cookies().set(name, token(), { sameSite: secure ? 'None' : 'Lax' })
+    else cookies().delete(name)
+    enabled = on
+  }
+  return {
+    get isEnabled() {
+      return enabled
+    },
+    enable: () => change(true),
+    disable: () => change(false),
+  }
+}

@@ -56,6 +56,8 @@ jobs:
         run: pnpm test:migration
       - if: runner.os == 'Windows'
         run: pnpm test:tooling
+      - if: runner.os == 'Windows'
+        run: pnpm test:parity
       - run: node tools/alpha-check.mjs --stage
       - run: node --test test-publish.mjs
       - if: runner.os == 'Linux'
@@ -100,6 +102,7 @@ jobs:
       - run: pnpm test:foundations
       - run: pnpm test:react
       - run: pnpm test:tooling
+      - run: pnpm test:parity
 
   # The Safari of macOS, which differs from the WebKit of Playwright. VoiceOver needs a person.
   safari:

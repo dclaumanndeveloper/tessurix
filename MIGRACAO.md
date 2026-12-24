@@ -34,9 +34,11 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `className`, `htmlFor`, `style` com objeto | Atributos HTML |
 | Tailwind 3 com `@tailwind` | Tailwind 4 |
 | `NEXT_PUBLIC_` | `PUBLIC_` |
+| `redirects`, `rewrites` e `headers` do `next.config` | As mesmas funções em `_routes.server.ts`, quando não usam outros valores do arquivo |
+| `after`, `draftMode`, `forbidden`, `unauthorized` | Os mesmos nomes em `@tessurix/runtime` |
 | Arquivos lidos de `process.cwd()` | `tessurix.files` no `package.json` |
 
-Ficam para você: NextAuth, `middleware.ts` ou `proxy.ts`, `next.config`, fontes do Google, scripts escritos dentro da página, `next/script` com estratégias, internacionalização, ações declaradas dentro de componentes e pacotes que dependem de `next/*`. O Pages Router não é convertido.
+Ficam para você: NextAuth, `middleware.ts` ou `proxy.ts`, o restante do `next.config`, fontes do Google, scripts escritos dentro da página, `next/script` com estratégias, internacionalização, ações declaradas dentro de componentes e pacotes que dependem de `next/*`. O Pages Router não é convertido.
 
 ## Resultado em dois projetos
 

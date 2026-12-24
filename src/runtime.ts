@@ -1062,6 +1062,8 @@ export interface SitemapEntry {
   priority?: number
 }
 export interface ServerProps<P = RouteParams> {
+  /** The visitor is in draft mode. */
+  draft?: boolean
   /** Present while the page answers a form. */
   action?: ActionState
   /** Address of the page, without the query. */
@@ -1246,6 +1248,43 @@ export function cache<A extends unknown[], T>(
 export function notFound(): never {
   throw Error('notFound() only works in .server files')
 }
+/** 403 with the closest _forbidden.server.tsx: the visitor is known, but may not see this page. */
+export function forbidden(): never {
+  throw Error('forbidden() only works in .server files')
+}
+/** 401 with the closest _unauthorized.server.tsx: the visitor has to sign in. */
+export function unauthorized(): never {
+  throw Error('unauthorized() only works in .server files')
+}
+/**
+ * Runs a task when the answer ends, such as a log or a statistic. The visitor does not wait for it.
+ * It is not repeated after a failure. Use a queue for what cannot be lost.
+ */
+export function after(_task: () => unknown): void {
+  throw Error('after() only works in .server files')
+}
+/** Unpublished content for who has the cookie of enable(). Pages and cache() skip what is stored. */
+export function draftMode(): { readonly isEnabled: boolean; enable(): void; disable(): void } {
+  throw Error('draftMode() only works in .server files')
+}
+/** One condition of a rule. Without value, any value matches. A group (?<name>…) becomes :name. */
+export type RuleCondition =
+  | { type: 'header' | 'cookie' | 'query'; key: string; value?: string }
+  | { type: 'host'; value: string }
+interface Rule {
+  /** /blog/:slug, /docs/:path*, /post/:id(\\d+) */
+  source: string
+  has?: readonly RuleCondition[]
+  missing?: readonly RuleCondition[]
+}
+/** export const redirects: Redirect[] in _routes.server.ts. */
+export type Redirect = Rule & { destination: string } & ({ permanent: boolean } | { statusCode: 301 | 302 | 303 | 307 | 308 })
+/** Local path, or an address in a fixed https origin, which answers through this server. */
+export type Rewrite = Rule & { destination: string }
+export type Rewrites =
+  | readonly Rewrite[]
+  | { beforeFiles?: readonly Rewrite[]; afterFiles?: readonly Rewrite[]; fallback?: readonly Rewrite[] }
+export type HeaderRule = Rule & { headers: readonly { key: string; value: string }[] }
 /** Local path, or an absolute URL whose origin is in redirectOrigins (_routes.server.ts). */
 export function redirect(_path: string): never {
   throw Error('redirect() only works in .server files. In the browser, use navigate()')

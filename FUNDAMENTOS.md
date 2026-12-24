@@ -32,6 +32,36 @@ export const redirectOrigins = ['https://checkout.exemplo.com']
 
 A lista vale para `redirect` em páginas, layouts e handlers, para `Response.redirect` em handlers e para o mapa `redirects`. Uma origem ausente da lista causa erro 500 e a origem recusada aparece no log. As mesmas origens entram em `form-action`, porque o navegador também aplica essa regra ao redirecionamento que segue um formulário.
 
+## Regras de endereço
+
+`redirects`, `rewrites` e `headers` em `_routes.server.ts` aceitam a sintaxe do `next.config.js`, como lista ou função:
+
+```ts
+import type { HeaderRule, Redirect, Rewrites } from '@tessurix/runtime'
+
+export const redirects: Redirect[] = [
+  { source: '/blog-antigo/:slug*', destination: '/blog/:slug*', permanent: true },
+]
+export const rewrites: Rewrites = {
+  fallback: [{ source: '/:path*', destination: 'https://antigo.exemplo.com/:path*' }],
+}
+export const headers: HeaderRule[] = [
+  { source: '/docs/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex' }] },
+]
+```
+
+- `has` e `missing` testam `header`, `cookie`, `query` e `host`. Um grupo `(?<nome>…)` em `value` vira `:nome` no destino.
+- Uma lista em `rewrites` vale depois dos arquivos e páginas fixas e antes das rotas dinâmicas. `beforeFiles`, `afterFiles` e `fallback` escolhem o momento.
+- Uma reescrita para outra origem responde por este servidor, com qualquer método. Os cookies do Tessurix não são enviados, e a CSP da resposta é a do outro servidor.
+- Redirecionamentos rodam antes do middleware. Reescritas são escolhidas antes dele, que recebe o endereço final. Por isso `protectedPaths` e `matcher` devem usar o endereço de destino.
+- As regras não valem para `/_tessurix/`, `/_actions/` e `/auth/`, exceto `headers`. Um parâmetro com `..` ou uma barra codificada não combina com nenhuma regra.
+- O domínio do destino é fixo. `basePath` e `locale` não são aceitos. Uma regra errada interrompe o build.
+- Objetos como `{ '/antigo': '/novo' }` continuam funcionando.
+
+## Site estático
+
+`tessurix build --export pasta` grava o site em arquivos, para qualquer hospedagem estática. A pasta padrão é `out`. `/a/b` vira `a/b.html`, e `_not-found` vira `404.html`. Páginas dinâmicas precisam de `generateStaticParams`, e páginas `.server.tsx`, de `prerender = true`. Um handler `GET` com endereço fixo e `prerender = true` também vira arquivo. O comando lista o que precisa de um servidor, como ações e middleware, e não substitui uma pasta que ele não criou. A CSP vai no HTML, sem `frame-ancestors`, que só funciona em cabeçalho.
+
 ## Layouts
 
 ```tsx

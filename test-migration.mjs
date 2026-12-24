@@ -13,7 +13,15 @@ const { app, root, cli, build, serve } = await installedApp('migracao', {
 const files = {
   'package.json': JSON.stringify({ dependencies: { next: 'latest', react: '^19', clsx: '^2.1.1' }, devDependencies: { tailwindcss: '^3.4.0', '@types/node': '^24' } }),
   'tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./*"] } } } // comentário',
-  'next.config.ts': 'export default { images: { remotePatterns: [] } }',
+  'next.config.ts': `import type { NextConfig } from 'next'
+const config: NextConfig = {
+  images: { remotePatterns: [] },
+  async redirects() {
+    return [{ source: '/antigo/:id', destination: '/produtos/:id', permanent: true }]
+  },
+  headers: async () => [{ source: '/:path*', headers: [{ key: 'X-Loja', value: 'sim' }] }],
+}
+export default config`,
   'middleware.ts': 'export function middleware() {}',
   'textos/sobre.md': 'Texto lido do disco',
   '.env.example': 'NEXT_PUBLIC_NOME=loja\nSEGREDO=\n',
@@ -170,6 +178,9 @@ const send = (base) => {
 }
 await serve('start', async (base) => {
   assert.equal((await send(base)({ 'x-tessurix-action': '1' })).status, 403, 'actions start closed')
+  const moved = await fetch(base + '/antigo/7', { redirect: 'manual' })
+  assert.deepEqual([moved.status, moved.headers.get('location')], [308, '/produtos/7'], 'rules of next.config')
+  assert.equal((await fetch(base + '/')).headers.get('x-loja'), 'sim')
 })
 const route = 'src/pages/api/actions/lib-acoes.server.ts'
 await writeFile(join(app, route), (await read(route)).replace('() => false', "(name) => name === 'enviar'"))

@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 const chunks = {}
@@ -15,6 +15,7 @@ import { generateStatic, pathMatcher } from './routes.mjs'
 
 import { parseSegments, rank, isGroup, canonicalPath } from './patterns.mjs'
 import { unknownMetadata } from './seo.mjs'
+import { compileRules } from './rules.mjs'
 import { imageSettings, widths } from './images.mjs'
 import { publicVariables, checkEnvironment, cssModules } from './project.mjs'
 const islands = new Map()
@@ -273,7 +274,7 @@ for (const path of files) {
     (address[0] === 'api' || leaf === 'route.server.ts')
   if (
     !(path.endsWith('.tsx') || config || api || middleware || instrumentation) ||
-    /^_(layout|loading|error|not-found|slot-[\w-]+)\.server\.tsx$/.test(leaf)
+    /^_(layout|loading|error|not-found|forbidden|unauthorized|slot-[\w-]+)\.server\.tsx$/.test(leaf)
   )
     continue
   const serverOnly = config || api || middleware || instrumentation || path.endsWith('.server.tsx')
@@ -285,7 +286,7 @@ for (const path of files) {
     const folder = parts.slice(0, i)
     const file = (name) => [...folder, name + '.server.tsx'].join('/')
     if (files.includes(file('_layout'))) layouts.push(file('_layout'))
-    for (const name of ['loading', 'error', 'not-found'])
+    for (const name of ['loading', 'error', 'not-found', 'forbidden', 'unauthorized'])
       if (files.includes(file('_' + name))) special[name] = file('_' + name)
     for (const candidate of files) {
       const key = /^_slot-([\w-]+)\.server\.tsx$/.exec(candidate.split('/').at(-1))?.[1]
@@ -377,6 +378,8 @@ for (const path of files) {
   if (config) {
     const { page } = await import('../.tessurix/' + route.id + '.mjs')
     site = page.site ?? {}
+    // Reports a wrong rule here instead of when the server starts.
+    await compileRules(page)
     protectedPaths = page.protectedPaths ?? []
     const extra = unknownMetadata(site.metadata)
     if (extra) throw Error('Unknown metadata key: ' + extra)
@@ -415,6 +418,8 @@ await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promis
 if (externals.size && process.env.TESSURIX_TARGET === 'vercel')
   throw Error('Pacotes com código nativo não funcionam no build da Vercel: ' + [...externals].join(', '))
 await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
+// Signs the cookie of draftMode(). A new build ends the drafts that were open.
+await writeFile('.tessurix/draft', randomBytes(32).toString('hex'), { mode: 0o600 })
 await writeFile('.tessurix/navigation.js', client.outputFiles[0].contents)
 await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
 

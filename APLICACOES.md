@@ -67,6 +67,36 @@ export default async function middleware(request: Request, ctx: MiddlewareContex
 - `locals` chega a páginas, layouts, handlers e ações. Declare os campos com `declare module '@tessurix/runtime' { interface Locals { conta?: string } }`.
 - Páginas desses caminhos não são guardadas pela CDN.
 
+### Acesso negado
+
+`unauthorized()` responde com status 401 e a tela `_unauthorized.server.tsx` mais próxima. `forbidden()` responde com 403 e `_forbidden.server.tsx`. As duas funcionam em páginas, componentes, handlers, ações e no middleware. Dentro de `Defer` a tela aparece no lugar da região, mas o status já foi enviado.
+
+### Depois da resposta
+
+```ts
+import { after } from '@tessurix/runtime'
+
+after(() => registrarVisita(id))
+```
+
+A tarefa começa quando a resposta termina, mesmo com erro ou redirecionamento, e o visitante não espera. Uma falha vai para o log e para `onRequestError`, sem nova tentativa. Ao encerrar, o servidor espera pelas tarefas até o limite de encerramento. Na Vercel é usado `waitUntil`. Em páginas geradas no build, a tarefa roda no build e a cada regeneração.
+
+### Rascunhos
+
+```ts
+// src/pages/api/rascunho.server.ts
+import { draftMode, forbidden, redirect } from '@tessurix/runtime'
+
+export function GET(request: Request) {
+  const { searchParams } = new URL(request.url)
+  if (searchParams.get('segredo') !== process.env.SEGREDO_CMS) forbidden()
+  draftMode().enable()
+  redirect('/noticias')
+}
+```
+
+`enable()` envia um cookie que ninguém consegue criar sem a chave do build. Com ele, páginas estáticas e `cache()` são lidos de novo a cada visita, sem alterar o que os outros visitantes recebem. Leia `draftMode().isEnabled` para escolher o conteúdo. `disable()` apaga o cookie, e um novo build encerra todos os rascunhos. Proteja o endereço, como no exemplo.
+
 ## Formulários e ações
 
 ```tsx
@@ -129,6 +159,7 @@ O tipo `Metadata` cobre `title`, `description`, `keywords`, `canonical`, `robots
 
 - `export function openGraphImage(props)` devolve um `<svg>` com largura e altura. Em páginas estáticas o PNG sai no build, nas demais sob demanda. As fontes de `public/fonts` são usadas em Linux e macOS. Páginas protegidas não têm imagem.
 - `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`.
+- `site.manifest` em `_routes.server.ts` cria `/manifest.webmanifest` e o endereço dele em todas as páginas.
 
 ## CSS Modules
 

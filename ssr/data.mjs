@@ -2,6 +2,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomUUID } from 'node:crypto'
 import { deserialize, serialize } from 'node:v8'
+import { requests } from './request.mjs'
 
 const digest = (text) => createHash('sha256').update(text).digest('hex')
 const slot = Symbol.for('tessurix.cache')
@@ -180,6 +181,8 @@ export function dataCache({
   }
   const cache = {
     async read(options, args, run) {
+      // A draft is read again on each request and never reaches the other visitors.
+      if (requests.get()?.draft.isEnabled) return deserialize(serialize(await run()))
       const { key, revalidate } = options
       if (typeof key !== 'string' || !key || key.length > 256) throw Error('cache() needs a key')
       const tags = typeof options.tags === 'function' ? options.tags(...args) : (options.tags ?? [])

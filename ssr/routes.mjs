@@ -15,6 +15,7 @@ import { renderScheduler } from './scheduler.mjs'
 import { sharedPage } from './store.mjs'
 import { dataCache, installCache, recordTags, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
+import { compileRules } from './rules.mjs'
 import { escape } from './renderer.mjs'
 
 // Used by the build. loadRoutes() installs the store of the server.
@@ -126,11 +127,14 @@ async function output(route, props, regions) {
 const boot = '<script type="module" src="/_tessurix/navigation.js">'
 const streamed = (head) => head.replace(boot, boot.replace(' src', ' async data-tx-stream src'))
 async function fallbackView(route, props, error) {
+  const answer = route.boundaries[denied[error?.txDenied] ?? (error?.txNotFound ? 'not-found' : '')]
+  if (answer) return route.render(await route.settle(await answer(props)), at(props, 'e'))
   props.reportFailure?.('slot', error)
   return route.boundaries.error
     ? route.render(await route.settle(await route.boundaries.error(props)), at(props, 'e'))
     : '<p role="alert">Falha ao carregar conteúdo.</p>'
 }
+const denied = { 401: 'unauthorized', 403: 'forbidden' }
 /** Yields each part as soon as it is ready, with the regions that the parts declare. */
 async function* arrivals(route, props, jobs, regions) {
   let next = 0
@@ -294,6 +298,7 @@ export function cachedPage(body, created, seconds, produce, now = Date.now, wait
   return get
 }
 
+const plainText = { 404: 'Página não encontrada', 401: 'Login necessário', 403: 'Acesso negado' }
 export async function loadRoutes(redis, waitUntil) {
   const manifest = JSON.parse(await readFile('.tessurix/routes.json', 'utf8'))
   // First, so the libraries it registers are ready before the code of the pages.
@@ -340,6 +345,8 @@ export async function loadRoutes(redis, waitUntil) {
         scripts.set('/_tessurix/' + name, Buffer.from(body))
   }
   const config = routes.find((r) => r.kind === 'config')?.page ?? {}
+  const rules = await compileRules(config)
+  const draftSecret = await readFile('.tessurix/draft', 'utf8').catch(() => undefined)
   const origins = redirectOrigins(config.redirectOrigins)
   const pages = routes.filter((r) => r.kind === 'page')
   const cdn = new Map()
@@ -580,12 +587,12 @@ export async function loadRoutes(redis, waitUntil) {
   }
   async function boundary(route, props, name, status) {
     const view = route.boundaries[name]
-    if (!view) return { status, body: status === 404 ? 'Página não encontrada' : 'Erro interno' }
+    if (!view) return { status, body: plainText[status] ?? 'Erro interno' }
     const plain = { ...route, serverOnly: true }
     const [head, tail] = await documentParts(plain, props).catch((error) => {
       if (error?.txRedirect) throw error
       // The layout itself may be what failed or called notFound().
-      if (!error?.txNotFound) props.reportFailure?.('render', error)
+      if (!error?.txNotFound && !error?.txDenied) props.reportFailure?.('render', error)
       return documentParts({ ...plain, wrappers: [], layouts: [] }, props)
     })
     return { status, body: head + route.render(await route.settle(await view(props)), at(props, 'b')) + tail }
@@ -651,6 +658,15 @@ export async function loadRoutes(redis, waitUntil) {
   id = release.digest('hex').slice(0, 16)
   return {
     release: id,
+    rules,
+    draftSecret,
+    waitUntil,
+    /** How an address is answered, to choose between the application and a rewrite. */
+    known(path) {
+      if (assets.has(path) || scripts.has(path) || path === '/style.css') return 'fixed'
+      for (const r of answers)
+        if (match(r.segments, path)) return r.segments.some((part) => part.startsWith(':')) ? 'dynamic' : 'fixed'
+    },
     label(path) {
       if (path.startsWith('/_actions/')) return 'action'
       if (assets.has(path) || scripts.has(path) || path === '/style.css') return 'asset'
@@ -694,7 +710,7 @@ export async function loadRoutes(redis, waitUntil) {
   }
   async function resolvePage(path, query, user, ssoEnabled, response, context = {}, status = 200) {
     // A page that answers a form shows its result, so it never comes from the cache.
-    const live = !!context.action
+    const live = !!context.action || !!context.draft
     const fixed = live ? undefined : cache.get(path)
     if (fixed?.route.static && !fixed.indirect) return { status: 200, ...(await fixed.get()) }
     for (const route of pages) {
@@ -727,6 +743,7 @@ export async function loadRoutes(redis, waitUntil) {
       } catch (error) {
         if (error?.txRedirect) throw error
         if (error?.txNotFound) return boundary(route, props, 'not-found', 404)
+        if (error?.txDenied) return boundary(route, props, denied[error.txDenied], error.txDenied)
         context.reportFailure?.('render', error)
         if (!route.boundaries.error) throw error
         return boundary(route, props, 'error', 500)

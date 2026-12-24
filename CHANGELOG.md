@@ -28,6 +28,12 @@
 - `tessurix test` com `renderToString`, e `_instrumentation.server.ts` com `register`, `tracing` e `onRequestError`. Veja [FERRAMENTAS.md](FERRAMENTAS.md).
 - Suporte a Node 22.18 ou mais novo, 24 e 26. Política de versões em [SUPORTE.md](SUPORTE.md).
 - Menos dependências: projetos novos deixam de instalar `@vercel/functions`, `otpauth`, `ioredis` e `openid-client`. Os dois primeiros saíram do framework.
+- `redirects`, `rewrites` e `headers` com os padrões do Next.js, inclusive reescrita para outro servidor. Veja [FUNDAMENTOS.md](FUNDAMENTOS.md).
+- `after()`, `draftMode()`, `forbidden()`, `unauthorized()` e `site.manifest`. Veja [APLICACOES.md](APLICACOES.md).
+- `tessurix build --export` grava o site em arquivos.
+- `notFound()` e `redirect()` funcionam em handlers. Dentro de `Defer`, `notFound()` mostra `_not-found` em vez da tela de erro.
+- Corrigido: com um `_not-found` ou uma rota `[...resto]` na raiz, `/style.css` respondia com a página em vez do estilo.
+- [PARIDADE.md](PARIDADE.md) lista cada função do Next.js e o que falta.
 - Mudança: para usar `TESSURIX_REDIS_URL`, instale `ioredis`. Para usar `TESSURIX_SSO`, instale `openid-client`. O servidor não inicia sem eles e informa o comando. Projetos existentes já os têm.
 - `tessurix.files` no `package.json` leva pastas de dados para o build.
 - Corrigido: aplicações instaladas rodavam as bibliotecas com `NODE_ENV` de desenvolvimento também em produção.

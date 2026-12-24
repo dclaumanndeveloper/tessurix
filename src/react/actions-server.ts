@@ -73,9 +73,14 @@ export function actionHandler(actions: object, { authorize, maxBytes = 1024 * 10
       return Response.json({ value, refresh: work.length > 0 })
     } catch (error) {
       await Promise.all(work)
-      const { txRedirect, txNotFound } = (error ?? {}) as { txRedirect?: string; txNotFound?: boolean }
+      const { txRedirect, txNotFound, txDenied } = (error ?? {}) as {
+        txRedirect?: string
+        txNotFound?: boolean
+        txDenied?: number
+      }
       if (txRedirect) return Response.json({ redirect: context.redirect(txRedirect).headers.get('location') })
       if (txNotFound) return refuse(404)
+      if (txDenied) return refuse(txDenied)
       throw error
     }
   }

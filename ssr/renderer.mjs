@@ -311,7 +311,7 @@ export function controlled(state, view) {
   return root
 }
 /** A redirect or notFound() is an answer, not a failure. */
-const control = (error) => error?.txRedirect || error?.txNotFound
+const control = (error) => error?.txRedirect || error?.txNotFound || error?.txDenied
 export function errorBoundary(view, fallback) {
   const build = keepContext(view)
   const recover = keepContext(fallback)
@@ -456,6 +456,38 @@ export function notFound() {
 /** Local path, or an absolute URL whose origin is in redirectOrigins. */
 export function redirect(path) {
   throw Object.assign(Error('redirect'), { txRedirect: String(path) })
+}
+
+/** 403 with the closest _forbidden: the visitor is known, but may not see this page. */
+export function forbidden() {
+  throw Object.assign(Error('forbidden'), { txDenied: 403 })
+}
+/** 401 with the closest _unauthorized: the visitor has to sign in. */
+export function unauthorized() {
+  throw Object.assign(Error('unauthorized'), { txDenied: 401 })
+}
+const current = () => globalThis[Symbol.for('tessurix.request')]?.get()
+/** Runs a task when the answer ends. In the build, it runs right after the page. */
+export function after(task) {
+  serverOnly('after()')
+  const request = current()
+  if (request) return request.after(task)
+  if (typeof task !== 'function') throw Error('after() needs a function')
+  setImmediate(async () => {
+    try {
+      await task()
+    } catch (error) {
+      console.error('after() failed', error)
+    }
+  })
+}
+/** Shows unpublished content to who has the cookie that enable() sends. */
+export function draftMode() {
+  serverOnly('draftMode()')
+  const refuse = () => {
+    throw Error('draftMode() can only change while a request is answered')
+  }
+  return current()?.draft ?? { isEnabled: false, enable: refuse, disable: refuse }
 }
 
 const serverOnly = (name) => {

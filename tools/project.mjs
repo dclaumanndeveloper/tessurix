@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdir, rm, cp, writeFile, readFile, rename, mkdtemp, lstat, realpath } from 'node:fs/promises'
 import { existsSync, watch } from 'node:fs'
-import { resolve, join, basename } from 'node:path'
+import { resolve, join, basename, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { fork, spawn } from 'node:child_process'
 import { createServer, request } from 'node:http'
@@ -35,7 +35,7 @@ if (cmd === 'migrate-next') {
   loadEnvironment()
   process.exitCode = await runTests(root, base, process.argv.slice(3))
 } else if (!['dev', 'build', 'start', 'rollback'].includes(cmd)) {
-  console.log('tessurix dev | build | start | test | rollback | migrate-next [projeto] [--write destino]')
+  console.log('tessurix dev | build [--export pasta] | start | test | rollback | migrate-next [projeto] [--write destino]')
   if (cmd && !['help', '--help'].includes(cmd)) process.exitCode = 1
 } else await main()
 async function read() {
@@ -224,6 +224,12 @@ async function main() {
         if ((await realpath(path)) !== path) throw Error('Invalid Vercel output path')
       }
       await run(dir(id), ['tools/package-vercel.mjs', '--project', output], process.env)
+    }
+    const folder = process.argv.indexOf('--export')
+    if (folder > 0) {
+      const target = resolve(process.argv[folder + 1] ?? 'out')
+      if (!target.startsWith(root + sep)) throw Error('Exporte para uma pasta dentro do projeto')
+      await run(dir(id), ['ssr/export.mjs', target], { ...process.env, TESSURIX_REDIS_URL: '', TESSURIX_COMPRESS: '' })
     }
     await publish(id, old.id)
     console.log('Build', id)

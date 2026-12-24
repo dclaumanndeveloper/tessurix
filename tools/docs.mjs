@@ -11,6 +11,7 @@ const guides = [
   ['FERRAMENTAS.md', 'Ferramentas'],
   ['REACT.md', 'React'],
   ['MIGRACAO.md', 'Migração'],
+  ['PARIDADE.md', 'Paridade com o Next.js'],
   ['FASE-4.md', 'Operação'],
   ['FASE-5.md', 'Identidade e referência'],
   ['ACESSIBILIDADE-UI.md', 'Acessibilidade da UI'],
