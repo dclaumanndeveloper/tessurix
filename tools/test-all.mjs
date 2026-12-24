@@ -36,6 +36,7 @@ if (report.at(-1).status === 'passed') {
   if (report.at(-1).status === 'passed') {
     node('tools/alpha-check.mjs')
     node('test-release.mjs')
+    node('test-foundations.mjs')
   }
   test(
     'NVDA',

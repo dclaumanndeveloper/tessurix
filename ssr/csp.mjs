@@ -1,0 +1,43 @@
+const base = {
+  'default-src': ["'none'"],
+  'script-src': ["'self'"],
+  'style-src': ["'self'"],
+  // Only style="..." attributes. Inline <style> stays blocked.
+  'style-src-attr': ["'unsafe-inline'"],
+  'connect-src': ["'self'"],
+  'img-src': ["'self'"],
+  'media-src': ["'self'"],
+  'font-src': ["'self'"],
+  'frame-src': [],
+  'base-uri': ["'none'"],
+  'frame-ancestors': ["'none'"],
+  'form-action': ["'self'"],
+}
+const extensible = new Set(
+  'script-src style-src connect-src img-src media-src font-src frame-src frame-ancestors form-action'.split(' '),
+)
+const source = /^(?:https?|wss?):\/\/(?:\*\.)?[a-z0-9.-]+(?::\d+)?$/i
+/** Default policy plus the origins listed in `csp` (_routes.server.ts). */
+export function contentSecurityPolicy(extra = {}, origins = []) {
+  const policy = structuredClone(base)
+  // Browsers also apply form-action to the redirect that follows a form submission.
+  policy['form-action'].push(...origins)
+  for (const [name, values] of Object.entries(extra)) {
+    if (name === 'style-src-attr' && values.length === 1 && values[0] === "'none'") {
+      policy[name] = values
+      continue
+    }
+    if (!extensible.has(name) || !Array.isArray(values)) throw Error('Unsupported CSP directive: ' + name)
+    for (const value of values)
+      if (
+        typeof value !== 'string' ||
+        !(source.test(value) || (/^(data|blob):$/.test(value) && /^(img|media|font)-src$/.test(name)))
+      )
+        throw Error('Invalid CSP source in ' + name + ': ' + value)
+    policy[name] = [...policy[name].filter((v) => v !== "'none'"), ...values]
+  }
+  return Object.entries(policy)
+    .filter(([, values]) => values.length)
+    .map(([name, values]) => name + ' ' + values.join(' '))
+    .join('; ')
+}

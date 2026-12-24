@@ -84,6 +84,34 @@ export function pathname(segments, params) {
       .join('/')
   )
 }
+/** Exact origins that server redirects may leave to. */
+export function redirectOrigins(list = []) {
+  if (!Array.isArray(list)) throw Error('redirectOrigins must be a list')
+  for (const origin of list) {
+    const url = typeof origin === 'string' && URL.canParse(origin) ? new URL(origin) : null
+    if (!url || url.origin !== origin || !['https:', 'http:'].includes(url.protocol))
+      throw Error('Invalid redirect origin: ' + origin)
+  }
+  return new Set(list)
+}
+/** Local path with optional query and hash, or a URL in an allowed origin. */
+export function destination(value, origins = new Set()) {
+  const text = String(value)
+  const split = text.search(/[?#]/)
+  const path = split < 0 ? text : text.slice(0, split)
+  if (/^\/(?![\\/])/.test(text) && !/[\\\s]/.test(text)) {
+    localPath(path)
+    const url = new URL(text, 'http://local')
+    return url.pathname + url.search + url.hash
+  }
+  const url = !/[\\\s]/.test(text) && /^https?:\/\//i.test(text) && URL.canParse(text) ? new URL(text) : null
+  if (url && !url.username && !url.password && origins.has(url.origin)) return url.href
+  throw Error(
+    url
+      ? 'Redirect to ' + url.origin + ' is not in redirectOrigins (_routes.server.ts)'
+      : 'Expected canonical local path',
+  )
+}
 export function localPath(value) {
   if (
     typeof value !== 'string' ||

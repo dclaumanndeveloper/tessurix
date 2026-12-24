@@ -1,6 +1,6 @@
 import { uiComponent } from '../runtime.js'
 import { h, type Attrs, type Child } from '../runtime.js'
-type Props = Attrs & {
+type Props = Omit<Attrs, 'loading'> & {
   variant?: 'default' | 'primary' | 'secondary' | 'destructive' | 'outline' | 'ghost' | 'danger' | 'link'
   size?: 'default' | 'xs' | 'sm' | 'lg' | 'icon' | 'icon-xs' | 'icon-sm' | 'icon-lg'
   asChild?: (attrs: Attrs) => HTMLElement

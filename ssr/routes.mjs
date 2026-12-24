@@ -1,11 +1,13 @@
 import { metadata, resources, language } from './seo.mjs'
-import { match, pathname, localPath, parseSegments } from './patterns.mjs'
+import { match, pathname, localPath, parseSegments, destination, redirectOrigins } from './patterns.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { renderScheduler } from './scheduler.mjs'
 import { sharedPage } from './store.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { escape } from './renderer.mjs'
 
+// Stacks point to src/ instead of the generated bundles.
+process.setSourceMapsEnabled(true)
 async function load(route) {
   if (route.kind === 'island') return route
   const mod = await import(new URL('../.tessurix/' + route.id + '.mjs', import.meta.url).href)
@@ -25,15 +27,18 @@ function interception(source) {
   return ' data-intercept-patterns="' + escape(JSON.stringify(patterns)) + '"'
 }
 
-function documentParts(route, props, meta = {}) {
-  const { page, id, frames, layouts, serverOnly } = route
+async function documentParts(route, props, meta = {}) {
+  const { page, wrappers, layouts, serverOnly } = route
+  const frames = await Promise.all(wrappers.map((Layout) => route.frame(Layout, props)))
   const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="/style.css">'
   const script = serverOnly ? '' : '/_tessurix/' + route.asset + '.js'
   const preload = script ? '<link rel="modulepreload" href="' + script + '">' : ''
   let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(meta.title ?? page.title ?? 'Tessurix')}</title>${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${preload}<script type="module" src="/_tessurix/navigation.js"></script></head><body><div id="tessurix">`
   let tail = '</div></body></html>'
   frames.forEach(([before, after], i) => {
-    head += '<div data-layout="' + escape(layouts[i]) + '">' + before + '<div data-outlet>'
+    // The browser keeps a layout, and the state inside it, while its HTML is the same.
+    const key = createHash('sha256').update(before).update('\0').update(after).digest('base64url')
+    head += `<div data-layout="${escape(layouts[i])}" data-key="${key.slice(0, 16)}">` + before + '<div data-outlet>'
     tail = '</div>' + after + '</div>' + tail
   })
   const identity = page.identity
@@ -61,9 +66,17 @@ function auxiliary(route, props) {
     .map(([key, fn]) => [key.slice(5), Promise.resolve().then(() => fn(props))])
 }
 async function output(route, props) {
-  const [head, tail] = documentParts(route, props, await metadata(route, props))
   const slots = auxiliary(route, props)
-  const [tree, ...views] = await Promise.all([route.page.default(props), ...slots.map(([, p]) => p)])
+  const jobs = await Promise.allSettled([
+    metadata(route, props).then((meta) => documentParts(route, props, meta)),
+    (async () =>
+      route.serverOnly ? route.page.default(props) : route.hydrated(() => route.page.default(props)))(),
+    ...slots.map(([, p]) => p),
+  ])
+  // A redirect in the layout must win over an error in the page it protects.
+  const failed = jobs.find((job) => job.status === 'rejected')
+  if (failed) throw failed.reason
+  const [[head, tail], tree, ...views] = jobs.map((job) => job.value)
   return (
     head +
     route.render(tree) +
@@ -133,7 +146,7 @@ export function cachedPage(body, created, seconds, produce, now = Date.now, wait
         })
         .catch((error) => {
           retryAt = now() + 1000
-          console.error('ISR regeneration failed', error.message)
+          console.error('ISR regeneration failed', error)
         })
         .finally(() => {
           pending = undefined
@@ -185,6 +198,7 @@ export async function loadRoutes(redis, waitUntil) {
         scripts.set('/_tessurix/' + name, Buffer.from(body))
   }
   const config = routes.find((r) => r.kind === 'config')?.page ?? {}
+  const origins = redirectOrigins(config.redirectOrigins)
   const pages = routes.filter((r) => r.kind === 'page')
   const cdn = new Map()
   for (const r of pages) {
@@ -301,14 +315,20 @@ export async function loadRoutes(redis, waitUntil) {
     }
     return entry.get()
   }
-  function boundary(route, props, name, status) {
+  async function boundary(route, props, name, status) {
     const view = route.boundaries[name]
     if (!view) return { status, body: status === 404 ? 'Página não encontrada' : 'Erro interno' }
-    const [head, tail] = documentParts({ ...route, serverOnly: true }, props)
+    const plain = { ...route, serverOnly: true }
+    const [head, tail] = await documentParts(plain, props).catch((error) => {
+      if (error?.txRedirect) throw error
+      // The layout itself may be what failed or called notFound().
+      if (!error?.txNotFound) props.reportFailure?.('render', error)
+      return documentParts({ ...plain, wrappers: [], layouts: [] }, props)
+    })
     return { status, body: head + route.render(view(props)) + tail }
   }
   async function streaming(route, props) {
-    const [head, tail] = documentParts(route, props, await metadata(route, props))
+    const [head, tail] = await documentParts(route, props, await metadata(route, props))
     return {
       progressive: !route.page.interceptFrom,
       async *chunks(progressive = false) {
@@ -328,8 +348,8 @@ export async function loadRoutes(redis, waitUntil) {
                 name,
                 task
                   .then((v) => ({ name, html: route.render(v) }))
-                  .catch(() => {
-                    props.reportFailure?.('slot')
+                  .catch((error) => {
+                    props.reportFailure?.('slot', error)
                     return {
                       name,
                       html: route.boundaries.error
@@ -348,8 +368,8 @@ export async function loadRoutes(redis, waitUntil) {
               yield '<div data-parallel="' + name + '">' + html + '</div>'
             }
           }
-        } catch {
-          props.reportFailure?.('stream')
+        } catch (error) {
+          props.reportFailure?.('stream', error)
           yield '<p role="alert">Falha ao carregar conteúdo.</p>'
         }
         if (!progressive) yield tail
@@ -383,6 +403,7 @@ export async function loadRoutes(redis, waitUntil) {
     assets,
     cdn,
     config,
+    origins,
     revalidatePath,
     revalidateTag,
     api(path) {
@@ -392,60 +413,68 @@ export async function loadRoutes(redis, waitUntil) {
         if (params) return { page: route.page, params }
       }
     },
-    async resolve(path, query, user, ssoEnabled, response, context = {}) {
-      const fixed = cache.get(path)
-      if (fixed?.route.static && !fixed.indirect) return { status: 200, ...(await fixed.get()) }
-      for (const route of pages) {
-        const params = match(route.segments, path)
-        if (!params) continue
-        const locale = language(route.site, params)
-        if (!locale) return { status: 404, body: 'Locale unavailable' }
-        const props = { locale, params, query: new URLSearchParams(query), user, ssoEnabled, ...context }
-        try {
-          if (route.files) {
-            const result = await serveStatic(route, params)
-            if (result) return { status: 200, ...result }
-            return boundary(route, props, 'not-found', 404)
-          }
-          if (route.page.exists && !(await route.page.exists(props)))
-            return boundary(route, props, 'not-found', 404)
-          if (
-            route.shell !== undefined ||
-            route.page.stream ||
-            (route.serverOnly &&
-              (route.boundaries.loading ||
-                Object.keys(route.boundaries).some((k) => k.startsWith('slot:'))))
-          )
-            return await streaming(route, props)
-          await admit()
-          if (response?.destroyed) return
-          return { status: 200, body: await output(route, props) }
-        } catch (error) {
-          if (error?.txRedirect) return { redirect: localPath(error.txRedirect) }
-          if (error?.txNotFound) return boundary(route, props, 'not-found', 404)
-          context.reportFailure?.('render')
-          if (!route.boundaries.error) throw error
-          return boundary(route, props, 'error', 500)
-        }
-      }
-      if (!path.startsWith('/api/') && !path.startsWith('/_')) {
-        for (const route of missing) {
-          const prefix =
-            '/' +
-            path
-              .split('/')
-              .slice(1, route.missing.length + 1)
-              .join('/')
-          const params = match(route.missing, prefix)
-          if (params)
-            return boundary(
-              route,
-              { params, query: new URLSearchParams(query), user, ssoEnabled, ...context },
-              'not-found',
-              404,
-            )
-        }
+    async resolve(...args) {
+      try {
+        return await resolvePage(...args)
+      } catch (error) {
+        if (error?.txRedirect) return { redirect: destination(error.txRedirect, origins) }
+        throw error
       }
     },
+  }
+  async function resolvePage(path, query, user, ssoEnabled, response, context = {}) {
+    const fixed = cache.get(path)
+    if (fixed?.route.static && !fixed.indirect) return { status: 200, ...(await fixed.get()) }
+    for (const route of pages) {
+      const params = match(route.segments, path)
+      if (!params) continue
+      const locale = language(route.site, params)
+      if (!locale) return { status: 404, body: 'Locale unavailable' }
+      const props = { locale, params, query: new URLSearchParams(query), user, ssoEnabled, ...context }
+      try {
+        if (route.files) {
+          const result = await serveStatic(route, params)
+          if (result) return { status: 200, ...result }
+          return await boundary(route, props, 'not-found', 404)
+        }
+        if (route.page.exists && !(await route.page.exists(props)))
+          return boundary(route, props, 'not-found', 404)
+        if (
+          route.shell !== undefined ||
+          route.page.stream ||
+          (route.serverOnly &&
+            (route.boundaries.loading ||
+              Object.keys(route.boundaries).some((k) => k.startsWith('slot:'))))
+        )
+          return await streaming(route, props)
+        await admit()
+        if (response?.destroyed) return
+        return { status: 200, body: await output(route, props) }
+      } catch (error) {
+        if (error?.txRedirect) throw error
+        if (error?.txNotFound) return boundary(route, props, 'not-found', 404)
+        context.reportFailure?.('render', error)
+        if (!route.boundaries.error) throw error
+        return boundary(route, props, 'error', 500)
+      }
+    }
+    if (!path.startsWith('/api/') && !path.startsWith('/_')) {
+      for (const route of missing) {
+        const prefix =
+          '/' +
+          path
+            .split('/')
+            .slice(1, route.missing.length + 1)
+            .join('/')
+        const params = match(route.missing, prefix)
+        if (params)
+          return boundary(
+            route,
+            { params, query: new URLSearchParams(query), user, ssoEnabled, ...context },
+            'not-found',
+            404,
+          )
+      }
+    }
   }
 }

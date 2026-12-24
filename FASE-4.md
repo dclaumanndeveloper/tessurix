@@ -4,7 +4,7 @@ Esta fase cobre operação, observabilidade, resiliência e preparação para la
 
 ## Instrumentação padrão
 
-O servidor atribui X-Request-Id antes do middleware. Para rastrear uma falha, obtenha esse ID na resposta e procure o evento JSON correspondente nos logs. Cada evento inclui a versão do framework, uma impressão do build (release), método, padrão da rota, status, duração em milissegundos e, quando disponíveis, cache e categoria da falha. Não se gravam URL bruta, parâmetros, cookies, corpo, mensagem da exceção nem stack. APIs recebem requestId no segundo argumento. Em respostas já iniciadas, uma falha de streaming pode aparecer como status 200 com failure. Encerramento pelo cliente aparece como 499 na telemetria.
+O servidor atribui X-Request-Id antes do middleware. Para rastrear uma falha, obtenha esse ID na resposta e procure o evento JSON correspondente nos logs. Cada evento inclui a versão do framework, uma impressão do build (release), método, padrão da rota, status, duração em milissegundos e, quando disponíveis, cache e categoria da falha. Os eventos não contêm URL bruta, parâmetros, cookies, corpo, mensagem da exceção nem stack. A mensagem e o stack vão separadamente para stderr, com o mesmo ID. Use `TESSURIX_ERRORS=off` para desativar essa saída. APIs recebem requestId no segundo argumento. Em respostas já iniciadas, uma falha de streaming pode aparecer como status 200 com failure. Encerramento pelo cliente aparece como 499 na telemetria.
 
 Por padrão são emitidas falhas. Defina TESSURIX_LOG=all para registrar todas as respostas que passam pelo Node. Para integrar um coletor, configure o módulo src/pages/_routes.server.ts.
 

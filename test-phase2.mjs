@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium, firefox, webkit } from 'playwright'
 import { loadRoutes } from './ssr/routes.mjs'
-import { match, parseSegments, localPath } from './ssr/patterns.mjs'
+import { match, parseSegments, localPath, destination, redirectOrigins } from './ssr/patterns.mjs'
 import { h, render } from './ssr/renderer.mjs'
 import { createApp } from './tessurix-server.mjs'
 for (const value of ['//other', '/x/../y', 'https://invalid.example', '/a\\b'])
@@ -12,7 +12,22 @@ for (const value of ['//other', '/x/../y', 'https://invalid.example', '/a\\b'])
 for (const path of ['/x/%2f', '/x/..', '/x/%zz', '/x//z'])
   assert.equal(match(parseSegments(['x', '[...id]']), path), undefined)
 assert.throws(() => parseSegments(['[[a]]', 'tail']))
-assert.throws(() => render(h('img', { src: '//other' })))
+const allowed = redirectOrigins(['https://pay.example'])
+assert.equal(destination('/x?next=%2Fy#z', allowed), '/x?next=%2Fy#z')
+assert.equal(destination('https://pay.example/c?id=1', allowed), 'https://pay.example/c?id=1')
+for (const value of [
+  'https://pay.example.evil.test/',
+  'https://user@pay.example/',
+  'https://pay.example@evil.test/',
+  'http://pay.example/',
+  '//pay.example/',
+  '/\\\\evil.test',
+  '/x\r\nset-cookie:a',
+  'javascript:alert(1)',
+])
+  assert.throws(() => destination(value, allowed), undefined, value)
+for (const value of ['https://pay.example/', '*', 'javascript:', 'https://a b'])
+  assert.throws(() => redirectOrigins([value]))
 assert.throws(() => render(h('form', { method: 'post', action: '//other' })))
 assert.match(render(h('img', { src: '/photo.png', alt: '<foto>' })), /&lt;foto&gt;/)
 const router = await loadRoutes()

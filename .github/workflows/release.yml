@@ -44,6 +44,8 @@ jobs:
         run: pnpm run pack:artifacts
       - if: runner.os == 'Windows'
         run: pnpm test:release
+      - if: runner.os == 'Windows'
+        run: pnpm test:foundations
       - run: node tools/alpha-check.mjs --stage
       - run: node --test test-publish.mjs
       - if: runner.os == 'Linux'
