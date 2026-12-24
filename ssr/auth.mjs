@@ -3,6 +3,7 @@ import {promisify} from 'node:util'
 import {readFileSync,readdirSync} from 'node:fs'
 import {TOTP,Secret} from 'otpauth'
 import {oidcMiddleware} from './oidc.mjs'
+import {canonicalPath} from './patterns.mjs'
 
 const derive=promisify(scrypt)
 const options={N:32768,r:8,p:3,maxmem:64*1024*1024}
@@ -81,7 +82,7 @@ export function auth({redis,account,accounts=account?[account]:readAccounts(),or
     return value && /^[a-f0-9]{64}$/.test(value)?prefix+'session:'+digest(value):null
   }
   function issue(res,value,age){
-    res.setHeader('Set-Cookie',cookie+'='+value+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+age+(secure?'; Secure':''))
+    res.appendHeader('Set-Cookie',cookie+'='+value+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+age+(secure?'; Secure':''))
   }
   async function revoke(req){
     const key=keyFor(req)
@@ -159,15 +160,18 @@ export function auth({redis,account,accounts=account?[account]:readAccounts(),or
   }
   const oidc=oidcMiddleware({sso,origin,once,establish,users})
   const protectedRoutes=['/conta','/api/me',...protectedPaths]
+  const isProtected=path=>protectedRoutes.some(p=>path===p||path.startsWith(p+'/'))
   async function guard(ctx,next){
     if(ctx.path.startsWith('/auth/')) return oidc(ctx)
-    if(protectedRoutes.some(p=>ctx.path===p||ctx.path.startsWith(p+'/'))){
+    // /%61dmin and /admin are the same page for a catch-all route.
+    const path=canonicalPath(ctx.path)
+    if(isProtected(path)){
       try{ctx.user=await identify(ctx.req)}
       catch{return ctx.send('text/plain','Sessão indisponível',503)}
       if(!ctx.user) return ctx.send('text/plain','Login necessário',401)
     }
     return next()
   }
-  return {actions,guard,identify,ssoEnabled:Boolean(sso)}
+  return {actions,guard,identify,isProtected,ssoEnabled:Boolean(sso)}
 }
 

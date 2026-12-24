@@ -1,0 +1,147 @@
+# Aplicações completas
+
+Estado no cliente, rotas, formulários, variáveis, scripts, metadados e imagens. `pnpm test:applications` cria um site de conteúdo e um SaaS em pastas independentes, instala os pacotes gerados e verifica os contratos desta página no navegador. São aplicações de teste escritas para esse fim, não produtos em uso. A saída para a Vercel é conferida por arquivo, sem publicação na plataforma.
+
+## Interface e estado
+
+```tsx
+import { h, Fragment, signal, computed, effect, batch } from '@tessurix/runtime'
+
+export default function Carrinho() {
+  const preco = signal(10)
+  const quantidade = signal(2)
+  const total = computed(() => preco.get() * quantidade.get())
+  effect(() => {
+    document.title = 'Total ' + total.get()
+    return () => {} // executado antes da próxima vez e na saída
+  })
+  return <>
+    <p class={total.bind((v) => (v > 50 ? 'caro' : 'barato'))}>{total}</p>
+    <button onClick={() => quantidade.set(quantidade.get() + 1)}>mais</button>
+  </>
+}
+```
+
+- `<>…</>` exige importar `h` e `Fragment`.
+- `{sinal}` atualiza o texto. Qualquer atributo aceita um sinal ou `sinal.bind(fn)`. O valor `null` remove o atributo. Eventos, `ref` e `method` não são reativos.
+- `computed` só recalcula quando um sinal lido muda. `batch` agrupa alterações e `untrack` lê sem criar dependência.
+- `effect` não roda no servidor. No navegador ele começa depois que o componente entra na página e termina com ela.
+- `createContext(padrão)` oferece `provide(valor, () => tela)` e `use()`. O TSX avalia os filhos antes do pai, por isso a tela é passada como função. Em um componente assíncrono, chame `use()` antes do primeiro `await`.
+- `errorBoundary(() => tela, (erro, tentar) => alternativa)` cobre a montagem, os sinais e os efeitos da tela, inclusive componentes assíncronos no servidor. Erros em eventos de clique ou digitação não passam por ele.
+- Em páginas e layouts `.server.tsx`, um componente pode ser assíncrono e usado como `<Pedidos />`. A página espera todos eles. Para enviar partes antes, use `_slot-*`, `_loading` ou `stream`.
+- Não há portais. Para diálogos e menus, use os componentes da biblioteca, que recorrem a `dialog` e `popover` do navegador.
+
+## Módulos do servidor
+
+Um módulo `.server.ts` importado por páginas, handlers ou ações é carregado uma vez por processo. Um pool de banco criado nele é o mesmo em todas as rotas. Dois módulos que importam um ao outro ficam no mesmo arquivo e podem ter mais de uma cópia: não guarde estado neles.
+
+## Rotas
+
+| Arquivo em `src/pages` | Endereço |
+| --- | --- |
+| `(site)/sobre.server.tsx` | `/sobre`, com o layout de `(site)` |
+| `feed.xml/route.server.ts` | `/feed.xml` |
+| `webhook/route.server.ts` | `/webhook` |
+| `api/pedidos.server.ts` | `/api/pedidos` |
+
+- Pastas entre parênteses organizam arquivos, layouts e telas de erro sem mudar o endereço.
+- Fora de `api/`, somente `route.server.ts` responde a requisições. O build recusa uma página e um handler no mesmo endereço.
+- Um parâmetro aceita qualquer texto de até 512 caracteres, exceto barras, caracteres de controle, `.` e `..`. O valor chega decodificado: valide-o antes de usar.
+
+### Middleware
+
+```ts
+// src/pages/_middleware.server.ts
+import type { MiddlewareContext } from '@tessurix/runtime'
+
+export const matcher = ['/painel/[[...resto]]']
+export default async function middleware(request: Request, ctx: MiddlewareContext) {
+  const conta = await sessao(ctx.cookies.get('sessao'))
+  if (!conta) return ctx.redirect('/entrar')
+  ctx.locals.conta = conta
+}
+```
+
+- Roda antes de páginas, handlers e ações dos caminhos do `matcher`. Sem `matcher`, vale para todos. Arquivos públicos e o JavaScript da página não passam por ele.
+- Retornar uma `Response` encerra a requisição. `rewrite('/outra')` responde com outra página sem mudar o endereço, e `headers` entra na resposta final.
+- `locals` chega a páginas, layouts, handlers e ações. Declare os campos com `declare module '@tessurix/runtime' { interface Locals { conta?: string } }`.
+- Páginas desses caminhos não são guardadas pela CDN.
+
+## Formulários e ações
+
+```tsx
+import { h, Form, defineAction, type ServerProps } from '@tessurix/runtime'
+
+export const actions = {
+  criar: defineAction({
+    maxBytes: 5_000_000,
+    authorize: ({ locals }) => !!locals.conta,
+    parse(form, invalid) {
+      const nome = String(form.get('nome') ?? '').trim()
+      if (nome.length < 3) invalid({ nome: 'Use ao menos 3 letras' })
+      return { nome, anexo: form.get('anexo') as File }
+    },
+    async run({ nome, anexo }, { redirect }) {
+      const id = await salvar(nome, anexo)
+      redirect('/projetos/' + id)
+    },
+  }),
+}
+export default function Novo({ action }: ServerProps) {
+  return <Form<typeof actions> action="criar">
+    <input name="nome" value={action?.values.nome} aria-invalid={action?.errors.nome ? 'true' : undefined} />
+    <p>{action?.errors.nome}</p>
+    <input name="anexo" type="file" />
+    <button>Criar</button>
+  </Form>
+}
+```
+
+- `authorize`, `parse` e `run` são obrigatórios. O tipo de `run` vem do retorno de `parse`. As ações só existem em `.server.tsx`.
+- Um erro com a lista `issues`, como os do Zod, vira mensagens por campo. `invalid` também está no contexto de `run`, para regras que dependem do banco.
+- Com erro, a página volta com status 422 e `action` preenchido. Senhas e campos com nome de segredo não voltam em `values`. Arquivos precisam ser escolhidos de novo.
+- Sem retorno em `run`, o navegador volta à página com dados novos. Com retorno, o valor chega em `action.data`.
+- Funciona sem JavaScript. Com JavaScript, o envio não recarrega o documento, o layout mantém seu estado e o foco vai para o primeiro campo inválido. `enhance={false}` desliga esse modo.
+- Sem JavaScript, a consulta do endereço (`?pagina=2`) não é enviada com o formulário. Use um campo oculto se precisar dela.
+- O limite padrão é de 1 MiB para a requisição inteira, mantida em memória. Acima dele a resposta é 413. Envie arquivos grandes direto ao armazenamento.
+- A origem da requisição é conferida. Outras falhas disparam `tessurix:form-error`, com `detail.status`.
+
+## Variáveis de ambiente
+
+`tessurix` lê `.env.local` e depois `.env`. Variáveis já definidas no processo prevalecem. No código do navegador só existem nomes com o prefixo `PUBLIC_`, escritos por extenso como `process.env.PUBLIC_NOME`, com o valor do momento do build. Qualquer outro nome interrompe o build. Reinicie `tessurix dev` depois de editar esses arquivos.
+
+## Scripts e CSP
+
+```ts
+export const csp = { 'script-src': ["'nonce'", 'https://metricas.exemplo.com'] }
+```
+
+```tsx
+<Script nonce={nonce}>{'window.fila = []'}</Script>
+<Script src="https://metricas.exemplo.com/m.js" async />
+```
+
+`nonce` chega nas propriedades de páginas e layouts e muda a cada resposta. Páginas estáticas não têm nonce e aceitam somente `src`. `Script` existe apenas em `.server.tsx`. Ao navegar para uma página com script embutido ou ainda não carregado, o documento é carregado por inteiro.
+
+## Metadados
+
+O tipo `Metadata` cobre `title`, `description`, `keywords`, `canonical`, `robots`, `dir`, `themeColor`, `openGraph`, `twitter`, `icons`, `jsonLd` e `other`. Uma chave desconhecida em `metadata` interrompe o build. Em `generateMetadata` ela gera um aviso.
+
+- `export function openGraphImage(props)` devolve um `<svg>` com largura e altura. Em páginas estáticas o PNG sai no build, nas demais sob demanda. As fontes de `public/fonts` são usadas em Linux e macOS. Páginas protegidas não têm imagem.
+- `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`.
+
+## CSS Modules
+
+`import estilos from './cartao.module.css'` devolve os nomes das classes. Endereços em `url()` devem começar com `/` e apontar para `public/`. Todos os módulos entram em `/style.css`. `@apply` do Tailwind não funciona neles.
+
+## Imagens remotas
+
+```ts
+export const images = { remote: ['https://cdn.exemplo.com/fotos/'], maxBytes: 5_000_000, maxAge: 86400 }
+```
+
+`Image` com um endereço dessa lista recebe versões em WebP de 320 a 1920 pixels. O servidor recusa outros endereços, redirecionamentos, SVG, arquivos acima de `maxBytes` (padrão de 10 MiB) e imagens acima de 40 megapixels. As versões ficam em memória, com limite de 64 MiB por processo.
+
+## Vercel
+
+As imagens remotas usam o serviço da plataforma, que tem cobrança própria. `openGraphImage` funciona só em páginas geradas no build, e o empacotamento lista as que ficam sem imagem. O corpo de uma requisição é limitado pela plataforma, independentemente de `maxBytes`.

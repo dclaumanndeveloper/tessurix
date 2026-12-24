@@ -1,5 +1,15 @@
-import { metadata, resources, language } from './seo.mjs'
-import { match, pathname, localPath, parseSegments, destination, redirectOrigins } from './patterns.mjs'
+import { metadata, resources, language, unknownMetadata, sitemapXml } from './seo.mjs'
+import {
+  match,
+  pathname,
+  localPath,
+  canonicalPath,
+  parseSegments,
+  destination,
+  redirectOrigins,
+} from './patterns.mjs'
+import { checkActions } from './forms.mjs'
+import { imageCache, imageSettings, remoteImages, renderPng } from './images.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { renderScheduler } from './scheduler.mjs'
 import { sharedPage } from './store.mjs'
@@ -37,7 +47,14 @@ async function documentParts(route, props, meta = {}) {
   let tail = '</div></body></html>'
   frames.forEach(([before, after], i) => {
     // The browser keeps a layout, and the state inside it, while its HTML is the same.
-    const key = createHash('sha256').update(before).update('\0').update(after).digest('base64url')
+    // The nonce changes on each response, so it is not part of the key.
+    const stable = (html) =>
+      props.nonce ? html.replaceAll(' nonce="' + escape(props.nonce) + '"', '') : html
+    const key = createHash('sha256')
+      .update(stable(before))
+      .update('\0')
+      .update(stable(after))
+      .digest('base64url')
     head += `<div data-layout="${escape(layouts[i])}" data-key="${key.slice(0, 16)}">` + before + '<div data-outlet>'
     tail = '</div>' + after + '</div>' + tail
   })
@@ -63,14 +80,19 @@ async function documentParts(route, props, meta = {}) {
 function auxiliary(route, props) {
   return Object.entries(route.boundaries ?? {})
     .filter(([key]) => key.startsWith('slot:'))
-    .map(([key, fn]) => [key.slice(5), Promise.resolve().then(() => fn(props))])
+    .map(([key, fn]) => [
+      key.slice(5),
+      Promise.resolve()
+        .then(() => fn(props))
+        .then(route.settle),
+    ])
 }
 async function output(route, props) {
   const slots = auxiliary(route, props)
   const jobs = await Promise.allSettled([
     metadata(route, props).then((meta) => documentParts(route, props, meta)),
     (async () =>
-      route.serverOnly ? route.page.default(props) : route.hydrated(() => route.page.default(props)))(),
+      route.serverOnly ? route.settle(await route.page.default(props)) : route.hydrated(() => route.page.default(props)))(),
     ...slots.map(([, p]) => p),
   ])
   // A redirect in the layout must win over an error in the page it protects.
@@ -86,11 +108,44 @@ async function output(route, props) {
     tail
   )
 }
-const publicProps = (params = {}) => ({ params, query: new URLSearchParams() })
-export async function generateStatic(route, site) {
+const publicProps = (params = {}) => ({ params, query: new URLSearchParams(), locals: {} })
+const covers = (paths = [], path) => paths.some((p) => path === p || path.startsWith(p + '/'))
+/** Paths that go through _middleware.server.ts. Without a matcher, every page and handler does. */
+export function pathMatcher(matcher) {
+  if (matcher === undefined) return () => true
+  if (!Array.isArray(matcher)) throw Error('matcher must be a list of paths')
+  const patterns = matcher.map((path) => {
+    if (typeof path !== 'string' || !path.startsWith('/')) throw Error('Invalid matcher: ' + path)
+    return path === '/' ? [] : parseSegments(path.slice(1).split('/'))
+  })
+  return (path) => {
+    const canonical = canonicalPath(path)
+    return patterns.some((segments) => match(segments, path) || match(segments, canonical))
+  }
+}
+async function draw(route, props) {
+  props.locale = language(route.site, props.params)
+  return renderPng(route.render(await route.settle(await route.page.openGraphImage(props))))
+}
+export async function generateStatic(route, site, closed = () => false) {
   const mod = await load(route)
   mod.site = site
   const { page } = mod
+  const extra = unknownMetadata(page.metadata)
+  if (extra) throw Error('Unknown metadata key: ' + extra)
+  checkActions(page.actions, route.serverOnly)
+  mod.open = (path) => !closed.protected?.(path)
+  // Pages that change get a fresh image on request. Vercel has no image renderer, so it uses the build.
+  const fixed = page.revalidate === undefined || process.env.TESSURIX_TARGET === 'vercel'
+  if (page.openGraphImage && !page.identity && !(page.prerender || page.generateStaticParams || page.revalidate))
+    route.drawsLater = true
+  async function drawn(path, params) {
+    if (!page.openGraphImage || !fixed || page.identity || closed(path)) return
+    const png = await draw(mod, publicProps(params))
+    const hash = createHash('sha256').update(png).digest('hex')
+    await writeFile('.tessurix/' + hash + '.asset', png)
+    mod.og = route.og = { ...route.og, [path]: hash }
+  }
   if (
     (page.stream || Object.keys(mod.boundaries).some((k) => k.startsWith('slot:'))) &&
     !route.serverOnly
@@ -102,7 +157,7 @@ export async function generateStatic(route, site) {
     if (page.prerender || page.generateStaticParams || page.revalidate !== undefined || page.cdn !== undefined)
       throw Error('staticShell cannot be combined with full-page caching or static generation')
     // Only this fragment is public. Request data and metadata stay out of the manifest.
-    route.shell = mod.render(await page.staticShell())
+    route.shell = mod.render(await mod.settle(await page.staticShell()))
     return
   }
   if (!page.prerender && page.revalidate === undefined && !page.generateStaticParams) return
@@ -123,11 +178,13 @@ export async function generateStatic(route, site) {
     }
     mod.entries = route.entries
     for (const { path, file } of route.entries) {
+      await drawn(path, match(route.segments, path))
       await writeFile('.tessurix/' + file, await output(mod, publicProps(match(route.segments, path))))
     }
     if (!route.entries.length && !page.revalidate) throw Error('Missing static params')
   } else {
     route.static = true
+    await drawn(pathname(route.segments, {}), {})
     await writeFile('.tessurix/' + route.id + '.html', await output(mod, publicProps()))
   }
 }
@@ -201,8 +258,10 @@ export async function loadRoutes(redis, waitUntil) {
   const origins = redirectOrigins(config.redirectOrigins)
   const pages = routes.filter((r) => r.kind === 'page')
   const cdn = new Map()
+  const closed = (path) => covers(config.protectedPaths, canonicalPath(path))
   for (const r of pages) {
     r.site = config.site
+    r.open = (path) => !closed(path)
     if (r.page.cdn !== undefined) {
       const age = r.page.cdn
       if (
@@ -220,6 +279,62 @@ export async function loadRoutes(redis, waitUntil) {
   const assets = resources(config, pages, JSON.parse(await readFile('.tessurix/assets.json', 'utf8')))
   const missing = pages.filter((r) => r.missing).sort((a, b) => b.missing.length - a.missing.length)
   const apis = routes.filter((r) => r.kind === 'api')
+  // Pages and handlers share the addresses. The most specific one answers.
+  const answers = routes.filter((r) => r.kind === 'page' || r.kind === 'api')
+  const outside = apis.some((r) => r.segments[0] !== 'api')
+  function api(path) {
+    if (!outside && path !== '/api' && !path.startsWith('/api/')) return
+    for (const route of answers) {
+      const params = match(route.segments, path)
+      if (params) return route.kind === 'api' ? { page: route.page, params } : undefined
+    }
+  }
+  const file = routes.find((r) => r.kind === 'middleware')?.page
+  if (file && typeof file.default !== 'function') throw Error('_middleware.server.ts needs a default function')
+  const matches = file && pathMatcher(file.matcher)
+  const middleware = file && {
+    run: file.default,
+    matches: (path) =>
+      !path.startsWith('/_tessurix/') &&
+      path !== '/style.css' &&
+      (!assets.has(path) || !!api(path)) &&
+      matches(path),
+  }
+  const settings = imageSettings(config.images)
+  const drawings = imageCache()
+  // Changes when any path or tag is revalidated.
+  let generation = 0
+  /** Social image of a page, drawn for an anonymous visitor. */
+  async function drawing(path) {
+    for (const route of answers) {
+      const params = match(route.segments, path)
+      if (!params) continue
+      const { page } = route
+      const address = canonicalPath(path)
+      if (route.kind !== 'page' || !page.openGraphImage || page.identity || !language(route.site, params))
+        return
+      if (closed(address)) return
+      const props = {
+        ...publicProps(params),
+        redirect() {
+          throw Object.assign(Error('not found'), { txNotFound: true })
+        },
+        notFound() {
+          throw Object.assign(Error('not found'), { txNotFound: true })
+        },
+      }
+      try {
+        const { body } = await drawings(generation + address, page.revalidate ?? 3600, async () => {
+          if (page.exists && !(await page.exists(props))) props.notFound()
+          return { body: await draw(route, props) }
+        })
+        return body
+      } catch (error) {
+        if (error.txNotFound || error.txRedirect) return
+        throw error
+      }
+    }
+  }
   const admit = renderScheduler()
   const namespace = process.env.TESSURIX_CACHE_NAMESPACE ?? 'local'
   const cache = new Map(),
@@ -237,9 +352,14 @@ export async function loadRoutes(redis, waitUntil) {
     return tags
   }
   async function invalidate(type, value) {
-    if (type === 'path') localPath(value)
+    if (type === 'path') {
+      if (typeof value !== 'string' || /[?#\\\s]/.test(value)) throw Error('Expected canonical local path')
+      value = localPath(canonicalPath(value))
+    }
     if (typeof value !== 'string' || !value || value.length > 2048)
       throw Error('Invalid revalidation target')
+    generation++
+    if (value === '/sitemap.xml') sitemap = undefined
     if (redis) await redis.set(key(type, value), randomUUID(), 'EX', 86400 * 30)
     for (const [path, entry] of [...cache]) {
       if (type === 'path' ? path !== value : !entry.tags.includes(value)) continue
@@ -248,6 +368,30 @@ export async function loadRoutes(redis, waitUntil) {
         if (!redis) await initialize(entry.route, path, entry.params, true)
       } else await entry.get.invalidate()
     }
+  }
+  // Addresses that come from data, added to the pages found in the build.
+  let sitemap
+  if (config.sitemap) {
+    if (typeof config.sitemap !== 'function') throw Error('sitemap must be a function')
+    const target = '/sitemap.xml'
+    const { paths } = assets
+    assets.set(target, {
+      type: 'application/xml',
+      async body() {
+        const token = redis?.status === 'ready' ? await redis.get(key('path', target)).catch(() => null) : null
+        if (!sitemap || sitemap.token !== token || sitemap.until < Date.now()) {
+          const next = { token, until: Date.now() + 3600000 }
+          next.xml = Promise.resolve()
+            .then(() => config.sitemap())
+            .then((entries) => sitemapXml(config.site, paths, entries))
+          sitemap = next
+          next.xml.catch(() => {
+            if (sitemap === next) sitemap = undefined
+          })
+        }
+        return sitemap.xml
+      },
+    })
   }
   const revalidatePath = (path) => invalidate('path', path)
   const revalidateTag = (tag) => invalidate('tag', tag)
@@ -325,7 +469,7 @@ export async function loadRoutes(redis, waitUntil) {
       if (!error?.txNotFound) props.reportFailure?.('render', error)
       return documentParts({ ...plain, wrappers: [], layouts: [] }, props)
     })
-    return { status, body: head + route.render(view(props)) + tail }
+    return { status, body: head + route.render(await route.settle(await view(props))) + tail }
   }
   async function streaming(route, props) {
     const [head, tail] = await documentParts(route, props, await metadata(route, props))
@@ -336,11 +480,16 @@ export async function loadRoutes(redis, waitUntil) {
         yield progressive ? prefix + tail : prefix
         try {
           if (route.page.stream) {
-            for await (const block of route.page.default(props)) yield route.render(block)
+            for await (const block of route.page.default(props)) yield route.render(await route.settle(block))
           } else {
             const jobs = new Map()
             for (const [name, task] of [
-              ['main', Promise.resolve().then(() => route.page.default(props))],
+              [
+                'main',
+                Promise.resolve()
+                  .then(() => route.page.default(props))
+                  .then(route.settle),
+              ],
               ...auxiliary(route, props),
             ]) {
               if (jobs.has(name)) throw Error('Duplicate slot')
@@ -348,12 +497,12 @@ export async function loadRoutes(redis, waitUntil) {
                 name,
                 task
                   .then((v) => ({ name, html: route.render(v) }))
-                  .catch((error) => {
+                  .catch(async (error) => {
                     props.reportFailure?.('slot', error)
                     return {
                       name,
                       html: route.boundaries.error
-                        ? route.render(route.boundaries.error(props))
+                        ? route.render(await route.settle(await route.boundaries.error(props)))
                         : '<p role="alert">Falha ao carregar conteúdo.</p>',
                     }
                   }),
@@ -361,7 +510,7 @@ export async function loadRoutes(redis, waitUntil) {
             }
             const loading = route.boundaries.loading
             if (loading)
-              yield '<div data-tx-loading role="status">' + route.render(loading(props)) + '</div>'
+              yield '<div data-tx-loading role="status">' + route.render(await route.settle(await loading(props))) + '</div>'
             while (jobs.size) {
               const { name, html } = await Promise.race(jobs.values())
               jobs.delete(name)
@@ -395,7 +544,7 @@ export async function loadRoutes(redis, waitUntil) {
       if (path.startsWith('/_actions/')) return 'action'
       if (assets.has(path) || scripts.has(path) || path === '/style.css') return 'asset'
       if (fixedLabels.has(path)) return fixedLabels.get(path)
-      for (const r of path.startsWith('/api/') ? apis : pages)
+      for (const r of answers)
         if (match(r.segments, path)) return '/' + r.segments.join('/')
       return 'other'
     },
@@ -406,13 +555,22 @@ export async function loadRoutes(redis, waitUntil) {
     origins,
     revalidatePath,
     revalidateTag,
-    api(path) {
-      if (path !== '/api' && !path.startsWith('/api/')) return
-      for (const route of apis) {
+    api,
+    middleware,
+    drawing,
+    image: settings.allow.length ? remoteImages(settings) : undefined,
+    /** The page that receives a form, with the action chosen by the form. */
+    form(path, name) {
+      for (const route of pages) {
         const params = match(route.segments, path)
-        if (params) return { page: route.page, params }
+        if (!params) continue
+        const { actions } = route.page
+        const action = actions && Object.hasOwn(actions, name) ? actions[name] : undefined
+        return { path, name, params, action }
       }
     },
+    renderForm: (form, query, user, ssoEnabled, context, response, status) =>
+      resolvePage(form.path, query, user, ssoEnabled, response, context, status),
     async resolve(...args) {
       try {
         return await resolvePage(...args)
@@ -422,8 +580,10 @@ export async function loadRoutes(redis, waitUntil) {
       }
     },
   }
-  async function resolvePage(path, query, user, ssoEnabled, response, context = {}) {
-    const fixed = cache.get(path)
+  async function resolvePage(path, query, user, ssoEnabled, response, context = {}, status = 200) {
+    // A page that answers a form shows its result, so it never comes from the cache.
+    const live = !!context.action
+    const fixed = live ? undefined : cache.get(path)
     if (fixed?.route.static && !fixed.indirect) return { status: 200, ...(await fixed.get()) }
     for (const route of pages) {
       const params = match(route.segments, path)
@@ -432,7 +592,7 @@ export async function loadRoutes(redis, waitUntil) {
       if (!locale) return { status: 404, body: 'Locale unavailable' }
       const props = { locale, params, query: new URLSearchParams(query), user, ssoEnabled, ...context }
       try {
-        if (route.files) {
+        if (route.files && !live) {
           const result = await serveStatic(route, params)
           if (result) return { status: 200, ...result }
           return await boundary(route, props, 'not-found', 404)
@@ -446,10 +606,10 @@ export async function loadRoutes(redis, waitUntil) {
             (route.boundaries.loading ||
               Object.keys(route.boundaries).some((k) => k.startsWith('slot:'))))
         )
-          return await streaming(route, props)
+          return { status, ...(await streaming(route, props)) }
         await admit()
         if (response?.destroyed) return
-        return { status: 200, body: await output(route, props) }
+        return { status, body: await output(route, props) }
       } catch (error) {
         if (error?.txRedirect) throw error
         if (error?.txNotFound) return boundary(route, props, 'not-found', 404)

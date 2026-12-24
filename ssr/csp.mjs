@@ -17,7 +17,10 @@ const extensible = new Set(
   'script-src style-src connect-src img-src media-src font-src frame-src frame-ancestors form-action'.split(' '),
 )
 const source = /^(?:https?|wss?):\/\/(?:\*\.)?[a-z0-9.-]+(?::\d+)?$/i
-/** Default policy plus the origins listed in `csp` (_routes.server.ts). */
+/**
+ * Default policy plus the origins listed in `csp` (_routes.server.ts). Returns a function,
+ * because "'nonce'" in script-src asks for a different value on each response.
+ */
 export function contentSecurityPolicy(extra = {}, origins = []) {
   const policy = structuredClone(base)
   // Browsers also apply form-action to the redirect that follows a form submission.
@@ -28,16 +31,21 @@ export function contentSecurityPolicy(extra = {}, origins = []) {
       continue
     }
     if (!extensible.has(name) || !Array.isArray(values)) throw Error('Unsupported CSP directive: ' + name)
-    for (const value of values)
+    for (const value of values) {
+      if (name === 'script-src' && value === "'nonce'") continue
       if (
         typeof value !== 'string' ||
         !(source.test(value) || (/^(data|blob):$/.test(value) && /^(img|media|font)-src$/.test(name)))
       )
         throw Error('Invalid CSP source in ' + name + ': ' + value)
+    }
     policy[name] = [...policy[name].filter((v) => v !== "'none'"), ...values]
   }
-  return Object.entries(policy)
+  const nonce = policy['script-src'].includes("'nonce'")
+  const text = Object.entries(policy)
     .filter(([, values]) => values.length)
     .map(([name, values]) => name + ' ' + values.join(' '))
     .join('; ')
+  const header = (value) => text.replace(" 'nonce'", value ? " 'nonce-" + value + "'" : '')
+  return { nonce, header }
 }

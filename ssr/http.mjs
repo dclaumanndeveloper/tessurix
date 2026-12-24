@@ -34,6 +34,9 @@ export function cookies(req, res, secure) {
         (httpOnly ? '; HttpOnly' : '') +
         (maxAge === undefined ? '' : '; Max-Age=' + maxAge),
     )
+    // A page rendered in the same request sees the new value.
+    if (maxAge === undefined || maxAge > 0) values.set(name, String(value))
+    else values.delete(name)
   }
   return {
     get: (key) => values.get(key),
@@ -78,31 +81,36 @@ export async function endpoint(ctx, entry, origin, router) {
     requestId: ctx.requestId,
     params,
     user,
-    cookies: cookies(req, res, url.protocol === 'https:'),
+    locals: ctx.locals,
+    cookies: ctx.cookies,
     revalidatePath: router.revalidatePath,
     revalidateTag: router.revalidateTag,
     redirect: (path, status = 303) =>
       new Response(null, { status, headers: { location: destination(path, router.origins) } }),
   })
-  if (!(response instanceof Response)) throw Error('Route must return a Response')
-  for (const [key, value] of response.headers) {
-    if (
-      [
-        'x-request-id',
-        'connection',
-        'transfer-encoding',
-        'set-cookie',
-        'content-length',
-        'keep-alive',
-        'upgrade',
-      ].includes(key)
-    )
-      continue
+  await writeResponse(response, req, res, router)
+}
+const hopByHop = new Set([
+  'x-request-id',
+  'connection',
+  'transfer-encoding',
+  'set-cookie',
+  'content-length',
+  'keep-alive',
+  'upgrade',
+])
+export function copyHeaders(headers, res, router) {
+  for (const [key, value] of headers) {
+    if (hopByHop.has(key)) continue
     res.setHeader(key, key === 'location' ? destination(value, router.origins) : value)
   }
-  for (const value of response.headers.getSetCookie()) res.appendHeader('Set-Cookie', value)
+  for (const value of headers.getSetCookie()) res.appendHeader('Set-Cookie', value)
+}
+export async function writeResponse(response, req, res, router) {
+  if (!(response instanceof Response)) throw Error('Route must return a Response')
+  copyHeaders(response.headers, res, router)
   res.writeHead(response.status)
-  if (method === 'HEAD' || !response.body) {
+  if (req.method === 'HEAD' || !response.body) {
     await response.body?.cancel()
     res.end()
     return

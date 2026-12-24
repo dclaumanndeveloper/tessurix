@@ -1,11 +1,14 @@
-import { makeImage, makeLink } from '../dist/runtime.js'
+import { makeImage, makeLink, makeForm } from '../dist/runtime.js'
+export const Form = /* @__PURE__ */ makeForm(h)
 export const Image = /* @__PURE__ */ makeImage(h)
 export const Link = /* @__PURE__ */ makeLink(h)
 import { h as dom, mount as domMount, focusSnapshot } from '../dist/runtime.js'
 import { eachAttribute, activateAttributes, svgTags } from '../dist/runtime.js'
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
+import { effect as domEffect, superviseView, keepContext, read } from '../dist/runtime.js'
 import { signal as createSignal } from '../dist/runtime.js'
 export { createTranslator, localFont, visibleRange, focusSnapshot, imageSet } from '../dist/runtime.js'
+export { computed, batch, untrack, createContext, defineAction } from '../dist/runtime.js'
 
 let collecting
 export function capture(signals, mount) {
@@ -30,7 +33,8 @@ const tags = /* @__PURE__ */ words(
   'a abbr address area article aside audio b bdi bdo blockquote br button canvas caption cite code col colgroup data datalist dd del details dfn dialog div dl dt em fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr i iframe img input ins kbd label legend li main map mark menu meter nav ol optgroup option output p picture pre progress q rp rt ruby s samp search section select small source span strong sub summary sup table tbody td textarea tfoot th thead time tr track u ul var video wbr',
 )
 const voids = /* @__PURE__ */ words('area br col hr img input source track wbr')
-const marker = Symbol('element')
+// Shared by the copies of this file in the page bundles and in the server modules.
+const marker = Symbol.for('tessurix.element')
 const outlet = { [marker]: true }
 const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export function escape(value) {
@@ -38,26 +42,49 @@ export function escape(value) {
   return /[&<>"']/.test(text) ? text.replace(/[&<>"']/g, (c) => entities[c]) : text
 }
 const binding = (value) => typeof value?.subscribe === 'function'
-function read(value) {
-  if (!binding(value)) return value
-  let result
-  const unsubscribe = value.subscribe((v) => {
-    result = v
-  })
-  unsubscribe()
-  return result
-}
-
 const empty = Object.freeze({})
 
 function omitted(value) {
   return value == null || typeof value === 'boolean'
 }
 function normalize(items) {
-  for (const item of items) {
-    if (Array.isArray(item) || omitted(item)) return items.flat(Infinity).filter((x) => !omitted(x))
-  }
+  for (const item of items) if (Array.isArray(item) || omitted(item) || item.fragment) return flatten(items, [])
   return items
+}
+function flatten(items, out) {
+  for (const item of items) {
+    if (Array.isArray(item)) flatten(item, out)
+    else if (item?.fragment) flatten(item.items, out)
+    else if (!omitted(item)) out.push(item)
+  }
+  return out
+}
+const thenable = (value) => typeof value?.then === 'function'
+const waiting = (item) => item.pending === true || thenable(item)
+export function Fragment({ children }) {
+  return finish({ [marker]: true, fragment: true, items: normalize([children]) })
+}
+/** Only the server waits for async components. Mark the path to them, so other trees cost nothing. */
+function finish(node) {
+  if ((typeof __TX_BROWSER__ === 'undefined' || !__TX_BROWSER__) && node.items.some(waiting))
+    node.pending = true
+  return node
+}
+/** Await the async components of a tree. */
+export async function settle(value) {
+  const node = await value
+  if (Array.isArray(node)) return Promise.all(node.map(settle))
+  if (!node?.pending) return node
+  const { unused, recover } = node
+  try {
+    const [items] = await Promise.all([Promise.all(node.items.map(settle)), ...(unused ?? []).map(settle)])
+    node.items = normalize(items)
+  } catch (error) {
+    if (!recover) throw error
+    node.items = normalize([await settle(recover(error))])
+  }
+  node.pending = false
+  return node
 }
 function check(tag, props) {
   if (!tags.has(tag) && !svgTags.has(tag)) throw Error('Unsupported SSR element: ' + tag)
@@ -65,29 +92,40 @@ function check(tag, props) {
   if (tag === 'form' && props?.action != null) eachAttribute(tag, props, () => {})
 }
 export function h(tag, props, ...children) {
-  if (typeof tag === 'function') return tag(children.length ? { ...props, children } : { ...props })
+  if (typeof tag === 'function') {
+    const view = tag(children.length ? { ...props, children } : { ...props })
+    if ((typeof __TX_BROWSER__ === 'undefined' || !__TX_BROWSER__) && thenable(view)) {
+      if (inline) throw Error('Async components only work in .server.tsx: ' + (tag.name || 'component'))
+      // It may fail before anyone awaits it. The awaited copy still reports the error.
+      view.then(undefined, () => {})
+    }
+    return view
+  }
   // The server already validated this tree, so browser bundles drop the check and its lists.
   if (typeof __TX_BROWSER__ === 'undefined' || !__TX_BROWSER__) check(tag, props)
   const attrs = props == null ? empty : { ...props }
   const items = normalize(children.length || attrs.children === undefined ? children : [attrs.children])
-  return { [marker]: true, tag, attrs, items }
+  return finish({ [marker]: true, tag, attrs, items })
 }
 export async function frame(Layout, props) {
-  const pair = render(await Layout({ ...props, children: outlet })).split('<!--outlet-->')
+  const pair = render(await settle(Layout({ ...props, children: outlet }))).split('<!--outlet-->')
   if (pair.length !== 2) throw Error('Layout must render children exactly once')
   return pair
 }
 
 export function render(node) {
   if (node === outlet) return '<!--outlet-->'
+  if (thenable(node)) throw Error('Async components only work in .server.tsx pages and layouts')
   if (!node?.[marker]) throw Error('Expected a TSX element')
   if (node.slot) return renderSlot(node)
+  if (node.raw) return node.raw
+  if (node.fragment) return renderItems(node.items)
   const { tag, attrs, items } = node
   let html = '<' + tag
   if (attrs !== empty || tag === 'img')
     eachAttribute(tag, attrs, (name, value, kind) => {
       if (kind === 'text') html += ' ' + name + '="' + escape(value) + '"'
-      else if (read(value)) html += ' ' + name
+      else if (value) html += ' ' + name
     })
   html += '>'
   if (voids.has(tag)) return html
@@ -96,52 +134,90 @@ export function render(node) {
   return html + '</' + tag + '>'
 }
 
-// Validate the complete tree before installing handlers. Keep server nodes in place.
-export function hydrate(root, tree) {
-  const effects = [],
-    cleanup = []
-  function visit(el, node) {
-    if (el?.localName !== node.tag) throw Error('Hydration mismatch: ' + node.tag)
-    const { attrs, items } = node
-    if (node.dynamic) {
-      effects.push(() => activateAttributes(el, attrs, (fn) => cleanup.push(fn)))
-      effects.push(() => node.dynamic(el))
-      return
-    }
-    if (attrs !== empty) effects.push(() => activateAttributes(el, attrs, (fn) => cleanup.push(fn)))
-    let cursor = el.firstChild
-    for (const item of items) {
-      if (cursor?.nodeType === 8 && cursor.data === 'sep') cursor = cursor.nextSibling
-      const child = cursor
-      if (!child) throw Error('Missing SSR child')
-      cursor = child.nextSibling
-      if (item.slot) cursor = adoptSlot(child, item)
-      else if (item[marker]) visit(child, item)
-      else {
-        const empty = child.nodeType === 8 && child.data === 'empty'
-        if (!empty && child.nodeType !== 3) throw Error('Expected SSR text')
-        if (binding(item))
-          effects.push(() => {
-            const text = empty ? document.createTextNode('') : child
-            if (empty) child.replaceWith(text)
-            return item.subscribe((value) => {
-              if (text.data !== String(value)) text.data = String(value)
-            })
-          })
-        else if ((empty ? '' : child.data) !== String(item).replace(/\r\n?/g, '\n'))
-          throw Error('SSR text mismatch')
-      }
-    }
-    if (cursor) throw Error('Extra SSR child')
+// Effects declared while a view is built run only after its HTML was validated.
+let declared
+function collect(view) {
+  const previous = declared
+  const effects = (declared = [])
+  try {
+    return { tree: view(), effects }
+  } finally {
+    declared = previous
   }
-  visit(root, tree)
+}
+export function effect(run) {
+  if (typeof document === 'undefined') return () => {}
+  if (!declared) return domEffect(run)
+  let stop
+  declared.push(() => {
+    if (stop) return
+    stop = domEffect(run)
+    return stop
+  })
+  return () => {
+    stop?.()
+    stop ??= () => {}
+  }
+}
+// Validate the complete tree before installing handlers. Keep server nodes in place.
+export function hydrate(root, tree, declared = []) {
+  const effects = []
+  visit(root, tree, effects)
+  return activate(effects, declared)
+}
+function hydrateItems(root, { tree, effects: declared }) {
+  const effects = []
+  visitItems(root, normalize([tree]), effects)
+  return activate(effects, declared)
+}
+/** A shared page may return one element, a fragment or text. */
+export function hydratePage(root, view) {
+  return hydrateItems(root, collect(view))
+}
+function visit(el, node, effects) {
+  if (el?.localName !== node.tag) throw Error('Hydration mismatch: ' + node.tag)
+  const { attrs, items } = node
+  if (attrs !== empty) effects.push((own) => activateAttributes(el, attrs, own))
+  if (node.dynamic) effects.push(() => node.dynamic(el))
+  else visitItems(el, items, effects)
+}
+function visitItems(el, items, effects) {
+  let cursor = el.firstChild
+  for (const item of items) {
+    if (cursor?.nodeType === 8 && cursor.data === 'sep') cursor = cursor.nextSibling
+    const child = cursor
+    if (!child) throw Error('Missing SSR child')
+    cursor = child.nextSibling
+    if (item.slot) cursor = adoptSlot(child, item)
+    else if (item[marker]) visit(child, item, effects)
+    else {
+      const empty = child.nodeType === 8 && child.data === 'empty'
+      if (!empty && child.nodeType !== 3) throw Error('Expected SSR text')
+      if (binding(item))
+        effects.push(() => {
+          const text = empty ? document.createTextNode('') : child
+          if (empty) child.replaceWith(text)
+          return item.subscribe((value) => {
+            const next = String(value ?? '')
+            if (text.data !== next) text.data = next
+          })
+        })
+      else if ((empty ? '' : child.data) !== String(item).replace(/\r\n?/g, '\n'))
+        throw Error('SSR text mismatch')
+    }
+  }
+  if (cursor) throw Error('Extra SSR child')
+}
+function activate(effects, declared) {
+  const cleanup = []
+  const own = (fn) => cleanup.push(fn)
   const dispose = () => {
     for (const fn of cleanup.splice(0)) fn()
   }
   try {
-    for (const effect of effects) {
-      const release = effect()
-      if (typeof release === 'function') cleanup.push(release)
+    for (const effect of [...effects, ...declared]) {
+      const release = effect(own)
+      if (typeof release === 'function') own(release)
     }
   } catch (error) {
     dispose()
@@ -161,9 +237,11 @@ export function uiComponent(slot, view) {
 }
 
 function materialize(tree) {
+  if (Array.isArray(tree)) return tree.map(materialize)
   if (!tree?.[marker]) return tree
   if (tree.slot) return slotNodes(tree)
   const { tag, attrs, items } = tree
+  if (tree.fragment) return items.map(materialize)
   if (tree.dynamic) return dom(tag, { ...attrs, ref: (el) => tree.dynamic(el, false) })
   return dom(tag, attrs, ...items.map(materialize))
 }
@@ -171,23 +249,22 @@ export function mount(root, view) {
   return domMount(root, () => materialize(view()))
 }
 export function controlled(state, view) {
-  const initial = view(state.get())
-  const root = h('div', { class: 'contents' }, initial)
+  const build = keepContext(view)
+  const initial = collect(() => build(state.get()))
+  const root = h('div', { class: 'contents' }, initial.tree)
   root.dynamic = (el, first = true) => {
     let release = () => {}
-    const unsubscribe = state
-      .bind(() => '')
-      .subscribe(() => {
-        if (first) {
-          first = false
-          release = hydrate(el.firstElementChild, initial)
-          return
-        }
-        const focus = focusSnapshot(el)
-        release()
-        release = mount(el, () => view(state.get()))
-        focus()
-      })
+    const unsubscribe = state.subscribe((value) => {
+      if (first) {
+        first = false
+        release = hydrateItems(el, initial)
+        return
+      }
+      const focus = focusSnapshot(el)
+      release()
+      release = mount(el, () => build(value))
+      focus()
+    })
     return () => {
       unsubscribe()
       release()
@@ -195,36 +272,98 @@ export function controlled(state, view) {
   }
   return root
 }
+/** A redirect or notFound() is an answer, not a failure. */
+const control = (error) => error?.txRedirect || error?.txNotFound
+export function errorBoundary(view, fallback) {
+  const build = keepContext(view)
+  const recover = keepContext(fallback)
+  let initial, failed
+  const onServer = (error) => {
+    if (control(error)) throw error
+    console.error(error)
+    return recover(error, () => {})
+  }
+  try {
+    initial = collect(build)
+  } catch (error) {
+    failed = true
+    if (typeof document === 'undefined') initial = { tree: onServer(error) }
+  }
+  // When the server failed, the browser builds the view again instead of adopting the fallback.
+  const root = h('div', { class: 'contents', 'data-failed': failed ? '' : undefined }, initial?.tree)
+  root.recover = (error) => {
+    const tree = onServer(error)
+    root.attrs['data-failed'] = ''
+    return tree
+  }
+  root.dynamic = (el, first = true) =>
+    superviseView(
+      build,
+      recover,
+      (next) => mount(el, next),
+      first && !failed && !el.hasAttribute('data-failed') ? () => hydrateItems(el, initial) : undefined,
+    )
+  return root
+}
 
-const rowView = (view) => (row, bind) => materialize(view(row, bind))
+function rowView(view) {
+  return (row, bind) => {
+    const node = materialize(view(row, bind))
+    if (node?.nodeType !== 1) throw Error('Each list row needs one root element')
+    return node
+  }
+}
 export function keyedList(host, key, view, windowing) {
   return domList(host, key, rowView(view), windowing)
 }
 /** Render every row on the server, then keep those nodes and update them by key. */
 export function List({ each, by, as = 'ul', children, ...attrs }) {
-  const view = listView(children)
+  const view = keepContext(listView(children))
   const rows = each.get().map((row) => {
     const state = createSignal(row)
-    return { key: by(row), state, tree: view(row, state.bind) }
+    return { key: by(row), state, ...collect(() => view(row, state.bind)) }
   })
   if (new Set(rows.map((row) => row.key)).size !== rows.length) throw Error('Duplicate list key')
+  if (rows.some(({ tree }) => !tree?.tag && !thenable(tree)))
+    throw Error('Each list row needs one root element')
   const root = h(as, attrs, ...rows.map((row) => row.tree))
   root.dynamic = (el, first = true) => {
     const adopted = first
-      ? rows.map(({ key, state, tree }, i) => {
+      ? rows.map(({ key, state, tree, effects }, i) => {
           const node = el.children[i]
-          return [key, { node, update: state.set, dispose: hydrate(node, tree) }]
+          return [key, { node, update: state.set, dispose: hydrate(node, tree, effects) }]
         })
       : []
     if (first && el.childNodes.length !== rows.length) throw Error('Hydration mismatch: ' + as)
     const list = keyedRows(el, by, rowView(view), undefined, adopted)
-    const stop = each.bind(() => '').subscribe(() => list.set(each.get()))
+    const stop = each.subscribe((next) => list.set(next))
     return () => {
       stop()
       list.dispose()
     }
   }
   return root
+}
+
+/** Third-party or inline script. Runs on full page loads; the navigation reloads when it is needed. */
+export function Script({ src, children, ...attrs }) {
+  if (inline || typeof document !== 'undefined')
+    throw Error('Script only works in .server.tsx pages and layouts')
+  const code = [children ?? ''].flat().join('')
+  const data = attrs.type === 'application/ld+json'
+  if (src ? code || !/^(https:\/\/|\/(?!\/))/.test(src) : !code)
+    throw Error('Script needs either src (https or local path) or inline code')
+  if (!src && !data && !attrs.nonce)
+    throw Error("Inline scripts need nonce={nonce} and \"'nonce'\" in csp['script-src']")
+  if (/<\/script|<!--/i.test(code)) throw Error('Inline script cannot contain </script or <!--')
+  let html = '<script' + (data ? '' : ' data-tx-script')
+  for (const [name, value] of Object.entries({ src, ...attrs })) {
+    if (value == null || value === false) continue
+    if (!/^(src|type|nonce|async|defer|id|crossorigin|integrity|data-[a-z0-9-]+)$/.test(name))
+      throw Error('Unsupported script attribute: ' + name)
+    html += ' ' + name + (value === true ? '' : '="' + escape(value) + '"')
+  }
+  return { [marker]: true, raw: html + '>' + code + '</script>', items: [] }
 }
 
 // Client boundaries. JSON props travel in an attribute. Elements stay in the HTML as
@@ -241,10 +380,12 @@ export function hydrated(view) {
   }
 }
 const hasElement = (value) =>
-  Array.isArray(value) ? value.some(hasElement) : typeof value === 'object' && !!value?.[marker]
-const slotNode = (slot, items) => ({ [marker]: true, slot, items })
+  Array.isArray(value)
+    ? value.some(hasElement)
+    : typeof value === 'object' && (!!value?.[marker] || thenable(value))
+const slotNode = (slot, items) => finish({ [marker]: true, slot, items })
 function rooted(tree) {
-  return tree?.slot ? h('div', { class: 'contents' }, tree) : tree
+  return tree?.tag ? tree : h('div', { class: 'contents' }, tree)
 }
 export function island(View, id, mode, props) {
   if (inline) return View(props)
@@ -263,11 +404,14 @@ export function island(View, id, mode, props) {
   })
   const attrs = { 'data-island': id, 'data-hydrate': mode ?? 'eager', 'data-props': json }
   if (slots.length) attrs['data-slots'] = slots.map((s) => s.slot).join(' ')
-  const view = hydrated(() =>
-    rooted(View({ ...JSON.parse(json), ...Object.fromEntries(slots.map((s) => [s.slot, s])) })),
-  )
+  const view = hydrated(() => {
+    const tree = View({ ...JSON.parse(json), ...Object.fromEntries(slots.map((s) => [s.slot, s])) })
+    if (thenable(tree)) throw Error('Async components only work in .server.tsx pages and layouts')
+    return rooted(tree)
+  })
   const root = h('div', attrs, view)
   root.unused = slots
+  if (slots.some((slot) => slot.pending)) root.pending = true
   return root
 }
 function renderItems(items) {
@@ -275,7 +419,7 @@ function renderItems(items) {
   let previousText = false
   for (const item of items) {
     if (item[marker]) html += render(item)
-    else html += (previousText ? '<!--sep-->' : '') + (escape(read(item)) || '<!--empty-->')
+    else html += (previousText ? '<!--sep-->' : '') + (escape(read(item) ?? '') || '<!--empty-->')
     previousText = !item[marker]
   }
   return html
@@ -327,8 +471,8 @@ export function hydrateIsland(root, View) {
     node.template = [...root.children].find((el) => el.localName === 'template' && el.dataset.slot === name)
     return [name, node]
   })
-  return hydrate(
-    root.firstElementChild,
+  const { tree, effects } = collect(() =>
     rooted(View({ ...JSON.parse(root.dataset.props), ...Object.fromEntries(slots) })),
   )
+  return hydrate(root.firstElementChild, tree, effects)
 }

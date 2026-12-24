@@ -9,10 +9,10 @@ const base = await mkdtemp(resolve('.tessurix/pack-'))
 const packs = {}
 const all = { ...pkg.dependencies, ...pkg.devDependencies }
 const deps = (...names) => Object.fromEntries(names.map((k) => [k, all[k]]))
-const tools = deps('sharp', 'typescript', 'esbuild', '@tailwindcss/cli', 'tailwindcss')
+const tools = deps('typescript', 'esbuild', '@tailwindcss/cli', 'tailwindcss')
 const esbuild = JSON.parse(await readFile('node_modules/esbuild/package.json', 'utf8'))
 tools.esbuild = esbuild.version
-const server = deps('@vercel/functions','ioredis', 'otpauth', 'openid-client')
+const server = deps('sharp','@vercel/functions','ioredis', 'otpauth', 'openid-client')
 const ui = deps('chart.js', '@tanstack/table-core')
 const packages = ['runtime', 'ui', 'compiler', 'server', 'cli']
 for (const name of [...packages, 'create-tessurix']) {
@@ -65,7 +65,7 @@ for (const name of [...packages, 'create-tessurix']) {
     spec.bin = { 'tessurix-ui': 'tools/tessurix.mjs' }
   }
   if (name === 'compiler') {
-    spec.dependencies = tools
+    spec.dependencies = { ...tools, ...deps('sharp') }
     spec.exports = { './manifest': './compiler/Cargo.toml', './package.json': './package.json' }
     await copy('ssr/build.mjs')
     await copy('tools/build-vercel.mjs')
@@ -104,7 +104,7 @@ export async function createApplication({origin,waitUntil}={}){
   if (name === 'create-tessurix') {
     await copy('tools/create.mjs', 'create.mjs')
     spec.bin = { 'create-tessurix': 'create.mjs' }
-    for (const path of ['tsconfig.json', 'src/style.css', 'src/base.css'])
+    for (const path of ['tsconfig.json', 'src/style.css', 'src/base.css', 'src/tessurix.d.ts'])
       await copy(path, 'template/' + path)
     await copy('vercel.json','template/vercel.json')
     await put('template/pnpm-workspace.yaml',

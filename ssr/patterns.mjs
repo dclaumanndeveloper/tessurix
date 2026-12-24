@@ -2,7 +2,7 @@ const key = '[a-zA-Z][\\w]*'
 export function parseSegments(parts) {
   const used = new Set()
   return parts.map((part, i) => {
-    if (/^[a-zA-Z0-9_-]+$/.test(part)) return part
+    if (/^[\w-][\w.-]*$/.test(part)) return part
     for (const [left, right, mode] of [
       ['[[...', ']]', '?*'],
       ['[...', ']', '*'],
@@ -36,7 +36,9 @@ function valid(value) {
   return (
     typeof value === 'string' &&
     value.length <= 512 &&
-    /^[\p{L}\p{M}\p{N}._~-]+$/u.test(value) &&
+    value !== '' &&
+    // Decoded separators and control characters never reach the application.
+    !/[\/\\\p{Cc}\p{Cs}]/u.test(value) &&
     value !== '.' &&
     value !== '..'
   )
@@ -122,3 +124,16 @@ export function localPath(value) {
     throw Error('Expected canonical local path')
   return value
 }
+/** One spelling per path: /%61dmin becomes /admin, and /@ana becomes /%40ana. */
+export function canonicalPath(path) {
+  try {
+    return path
+      .split('/')
+      .map((part) => encodeURIComponent(decodeURIComponent(part)))
+      .join('/')
+  } catch {
+    return path
+  }
+}
+/** Folders such as (site) organize files and layouts without changing the address. */
+export const isGroup = (part) => /^\([\w-]+\)$/.test(part)

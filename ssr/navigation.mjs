@@ -227,6 +227,13 @@ function outlets(next) {
     next = next.querySelector('[data-outlet]')
   }
 }
+/** Scripts only run on a full load, so a page with new ones needs it. */
+function needsLoad(root) {
+  return [...root.querySelectorAll('script[data-tx-script]')].some((script) => {
+    const src = script.getAttribute('src')
+    return !src || ![...document.scripts].some((el) => el.getAttribute('src') === src)
+  })
+}
 function swap(next) {
   const [old, fresh] = outlets(next)
   old.replaceChildren(...fresh.childNodes)
@@ -254,20 +261,29 @@ async function* fragments(body) {
     await reader.cancel().catch(() => {})
   }
 }
-async function navigate(url, pop = false, provided, refresh = false) {
+/** After a form, go to the field that needs attention. */
+function focusInvalid(root) {
+  const field = root.querySelector('[aria-invalid=true]')
+  field?.focus()
+  return !!field
+}
+/** submitted: the page is the answer to a form. It replaces the current one and keeps the scroll. */
+async function navigate(url, pop = false, provided, refresh = false, submitted = false) {
+  const top = scrollY
   pending?.abort()
   pending = new AbortController()
   const seq = ++version
   if (overlay) {
     const restore = overlay.from === url.href
     dismiss()
-    if (restore) {
+    // The page under the modal is still valid, except after a form changed the data.
+    if (restore && !submitted) {
       if (!pop) history.replaceState({}, '', url)
       return
     }
   }
   try {
-    const hintResponse = !provided && !document.cookie ? hints.get(url.href) : undefined
+    const hintResponse = !provided && !submitted && !document.cookie ? hints.get(url.href) : undefined
     hints.clear()
     const saved = await hintResponse
     if (seq !== version) return
@@ -280,12 +296,14 @@ async function navigate(url, pop = false, provided, refresh = false) {
         headers: { Accept: window.TextDecoderStream ? streamType : 'text/html' },
       }))
     const type = response.headers.get('content-type')?.split(';')[0]
-    if (!response.ok || (type !== 'text/html' && type !== streamType)) throw Error()
+    if (!(response.ok || (submitted && response.status === 422)) || (type !== 'text/html' && type !== streamType)) throw Error()
     const blocks = type === streamType ? fragments(response.body) : null
     const html = blocks ? (await blocks.next()).value : await response.text()
     const doc = new DOMParser().parseFromString(html, 'text/html')
     const next = doc.getElementById('tessurix')
     if (!next || seq !== version) throw Error()
+    // The scripts of a page that answers its own form already ran.
+    if (!(submitted && provided) && needsLoad(outlets(next)[1])) throw Error('Scripts need a full load')
     const state = __TX_DEV__ && refresh ? snapshot(container) : undefined
     const cleanup = await activate(next, url, state)
     if (seq !== version) {
@@ -296,6 +314,7 @@ async function navigate(url, pop = false, provided, refresh = false) {
     const from = pop ? history.state?.from : location.href
     if (from && canIntercept(page, new URL(from).pathname)) {
       intercept(next, doc, url, cleanup, pop, from)
+      if (submitted) focusInvalid(overlay.dialog)
       return
     }
     const layouts = await hydrateLayouts(outlets(next)[1], state)
@@ -332,12 +351,16 @@ async function navigate(url, pop = false, provided, refresh = false) {
     if (!style) document.querySelector(link)?.remove()
     if (blocks) {
       page.setAttribute('aria-busy', 'true')
-      scrollTo(0, 0)
+      if (!submitted || !pop) scrollTo(0, 0)
       try {
         for await (const html of blocks) {
           if (controller.signal.aborted) return
           const template = document.createElement('template')
           template.innerHTML = html
+          if (!(submitted && provided) && needsLoad(template.content)) {
+            location.assign(url)
+            return
+          }
           const release = await hydrateIslands(template.content, state)
           if (controller.signal.aborted) {
             release()
@@ -355,8 +378,10 @@ async function navigate(url, pop = false, provided, refresh = false) {
     }
     const heading = container.querySelector('h1')
     heading?.setAttribute('tabindex', '-1')
+    if (submitted && focusInvalid(container)) return
     if (!blocks || !page.contains(document.activeElement)) heading?.focus({ preventScroll: true })
-    if (!blocks || pop) scrollTo(0, pop ? (history.state?.y ?? 0) : 0)
+    if (submitted && pop) scrollTo(0, top)
+    else if (!blocks || pop) scrollTo(0, pop ? (history.state?.y ?? 0) : 0)
     if (url.hash) document.getElementById(decodeURIComponent(url.hash.slice(1)))?.scrollIntoView()
     performance.mark('tessurix:navigation')
   } catch {
@@ -398,31 +423,64 @@ document.addEventListener('submit', async (event) => {
     !(form instanceof HTMLFormElement) ||
     !form.hasAttribute('data-enhance') ||
     form.method !== 'post' ||
-    form.target ||
-    !/^\/_actions\/[\w-]+$/.test(form.getAttribute('action') ?? '')
+    form.target
   )
     return
+  const action = form.getAttribute('action') ?? ''
+  const page = /^\?_action=([\w-]+)$/.exec(action)?.[1]
+  if (!page && !/^\/_actions\/[\w-]+$/.test(action)) return
   const data = new FormData(form, event.submitter)
-  if ([...data.values()].some((v) => typeof v !== 'string')) return
+  if (!page && [...data.values()].some((v) => typeof v !== 'string')) return
   event.preventDefault()
   if (form.getAttribute('aria-busy') === 'true') return
   const start = version
   form.setAttribute('aria-busy', 'true')
   const status = form.querySelector('[role=status]')
   if (status) status.textContent = 'Enviando…'
+  let code
   try {
+    if (page) {
+      const target = new URL(location.href)
+      target.hash = ''
+      target.searchParams.set('_action', page)
+      const res = await fetch(target, {
+        method: 'POST',
+        body: data,
+        mode: 'same-origin',
+        headers: {
+          'X-Tessurix-Action': '1',
+          Accept: window.TextDecoderStream ? streamType : 'text/html',
+        },
+      })
+      if (!form.isConnected || version !== start) return
+      code = res.status
+      const next = res.headers.get('x-tessurix-location')
+      if (next) {
+        const to = new URL(next, location.href)
+        if (to.origin !== location.origin || /^\/(api|auth)\//.test(to.pathname)) return location.assign(to)
+        const same = to.pathname + to.search === location.pathname + location.search
+        return await navigate(to, same, undefined, false, true)
+      }
+      if (![200, 422].includes(code)) throw Error('Submission failed')
+      return await navigate(new URL(location.href), true, res, false, true)
+    }
     const res = await fetch(form.action, {
       method: 'POST',
       body: new URLSearchParams(data),
       mode: 'same-origin',
     })
     if (!form.isConnected || version !== start) return
+    code = res.status
     if (!res.ok || !res.redirected || !res.headers.get('content-type')?.startsWith('text/html'))
       throw Error('Submission failed')
     await navigate(new URL(res.url), false, res)
   } catch {
-    if (status) status.textContent = 'Não foi possível enviar. Confira os dados.'
-    form.dispatchEvent(new CustomEvent('tessurix:form-error', { bubbles: true }))
+    if (status)
+      status.textContent =
+        code === 413
+          ? 'O envio é maior que o permitido.'
+          : 'Não foi possível enviar. Confira os dados.'
+    form.dispatchEvent(new CustomEvent('tessurix:form-error', { bubbles: true, detail: { status: code } }))
   } finally {
     form.removeAttribute('aria-busy')
   }

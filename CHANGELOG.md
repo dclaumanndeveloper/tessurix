@@ -9,6 +9,14 @@
 - Componentes de cliente aninhados e com `children` do servidor.
 - Erros com arquivo e linha no terminal e, em desenvolvimento, no navegador.
 - CSP padrão passa a permitir o atributo `style`. Veja [FUNDAMENTOS.md](FUNDAMENTOS.md) para os contratos e mudanças.
+- Fragmentos, atributos reativos, `computed`, `effect`, `batch`, contexto e `errorBoundary`. Componentes assíncronos em páginas de servidor. Veja [APLICACOES.md](APLICACOES.md).
+- Pastas de grupo `(nome)`, `route.server.ts` em qualquer pasta, parâmetros com qualquer texto e `_middleware.server.ts`.
+- Ações declaradas na página com `defineAction` e `Form`, envio de arquivos, erros por campo e atualização da tela.
+- Variáveis `PUBLIC_` no navegador, com recusa das demais, e leitura de `.env`.
+- `Script` com nonce, metadados tipados, `openGraphImage`, `sitemap` a partir de dados, CSS Modules e imagens remotas.
+- Módulos `.server` importados pelo projeto passam a existir uma vez por processo, em vez de uma cópia por rota.
+- Corrigido: um caminho protegido escrito com `%` podia chegar sem login a uma página com parâmetro de vários segmentos.
+- Mudança: `_middleware.server.ts`, `route.server.ts` fora de `api/` e pastas entre parênteses têm significado próprio. Chaves desconhecidas em `metadata` interrompem o build.
 
 ## 0.6.0-alpha.5
 

@@ -5,10 +5,11 @@ import { contentSecurityPolicy } from './ssr/csp.mjs'
 import { describe, errorPage } from './ssr/errors.mjs'
 import { auth } from './ssr/auth.mjs'
 import { connectStore } from './ssr/store.mjs'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { loadRoutes } from './ssr/routes.mjs'
-import { pipeline } from './ssr/middleware.mjs'
+import { pipeline, fileMiddleware } from './ssr/middleware.mjs'
 import { dispatch } from './ssr/actions.mjs'
+import { submit } from './ssr/forms.mjs'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -51,7 +52,7 @@ export function createApp({
   const redirects = new Map(
     Object.entries(config.redirects ?? {}).map(([a, b]) => [localPath(a), destination(b, router?.origins)]),
   )
-  const csp = contentSecurityPolicy(config.csp, router?.origins)
+  const policy = contentSecurityPolicy(config.csp, router?.origins)
   const session = auth({
     ...identity,
     origin,
@@ -59,22 +60,44 @@ export function createApp({
     protectedPaths: [...protectedPaths, ...(config.protectedPaths ?? [])],
   })
   const ops = operations({ ...config.monitoring, ...monitoring, store, router })
-  const chain = [session.guard, ...middleware]
+  const chain = [
+    session.guard,
+    ...(router?.middleware ? [fileMiddleware(router, origin, session.guard)] : []),
+    ...middleware,
+  ]
   actions = { ...config.actions, ...actions, ...session.actions }
   api = { ...api, '/api/me': (_, ctx) => ({ name: ctx.user }) }
   let builtins
   const server = createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Content-Security-Policy', csp)
+    // Pages read it from props.nonce. Without "'nonce'" in the configuration there is none.
+    const nonce = policy.nonce ? randomBytes(16).toString('base64') : undefined
+    res.setHeader('Content-Security-Policy', policy.header(nonce))
     res.setHeader('Referrer-Policy', 'same-origin')
     res.setHeader('Cache-Control', 'no-store')
 
     const [original, query] = req.url.split(/\?(.*)/s)
-    const path = rewrites.get(original) ?? original
+    // The social image of a page passes the same checks as the page.
+    const target =
+      original === '/_tessurix/og.png' && router ? (new URLSearchParams(query).get('path') ?? '') : undefined
+    const path = target ?? rewrites.get(original) ?? original
     const send = (type, body, status = 200) =>
       res.writeHead(status, { 'Content-Type': type + '; charset=utf-8' }).end(body)
-    const trace = ops.begin(req, res, path)
-    const ctx = { path, req, res, send, user: null, requestId: res.getHeader('X-Request-Id') }
+    const trace = ops.begin(req, res, target === undefined ? path : original)
+    let jar
+    const ctx = {
+      path,
+      original: target ?? original,
+      req,
+      res,
+      send,
+      user: null,
+      locals: {},
+      requestId: res.getHeader('X-Request-Id'),
+      get cookies() {
+        return (jar ??= cookies(req, res, origin?.startsWith('https:')))
+      },
+    }
     try {
       if (['GET', 'HEAD'].includes(req.method) && original === '/_tessurix/live')
         return send('text/plain', 'ok')
@@ -85,7 +108,15 @@ export function createApp({
         res.setHeader('Retry-After', '1')
         return res.writeHead(503).end()
       }
+      if (target !== undefined) {
+        try {
+          localPath(target)
+        } catch {
+          return res.writeHead(400).end()
+        }
+      }
       await pipeline(chain, ctx, async () => {
+        const { path } = ctx
         const age = router?.cdn?.get(path)
         const share =
           age &&
@@ -97,15 +128,18 @@ export function createApp({
           path === original &&
           !middleware.length &&
           !Object.hasOwn(api, path) &&
-          !router?.api?.(path)
+          !router?.api?.(path) &&
+          !router?.middleware?.matches(path)
         if (age) res.setHeader('Vary', 'Cookie, Authorization')
         if (req.headers['x-tessurix-prefetch'] && (!share || req.method !== 'GET'))
           return res.writeHead(204).end()
-        function cached(type, body, seconds, hash) {
+        function cached(type, body, seconds, hash, browser = 0) {
           if (res.hasHeader('Set-Cookie')) return res.writeHead(200, { 'Content-Type': type }).end(body)
           const tag = '"' + (hash ?? createHash('sha256').update(body).digest('hex')) + '"'
           res.setHeader('ETag', tag)
-          res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate, s-maxage=' + seconds)
+          res.setHeader('Cache-Control',
+            'public, max-age=' + browser + (browser ? '' : ', must-revalidate') + ', s-maxage=' + seconds,
+          )
           if (
             req.headers['if-none-match']
               ?.split(/,\s*/)
@@ -114,37 +148,57 @@ export function createApp({
             return res.writeHead(304).end()
           return res.writeHead(200, { 'Content-Type': type }).end(body)
         }
+        if (target !== undefined) {
+          const body = await router.drawing(path)
+          return body ? cached('image/png', body, 0) : res.writeHead(404).end()
+        }
+        // Vercel answers /_vercel/image itself. Here it keeps the same build working outside Vercel.
+        if (router?.image && ['/_tessurix/image', '/_vercel/image'].includes(path)) {
+          const { type, body } = await router.image(query)
+          return cached(type, body, router.image.maxAge, undefined, router.image.maxAge)
+        }
         if (redirects.has(original))
           return res.writeHead(307, { Location: redirects.get(original) }).end()
         if (path.startsWith('/_actions/'))
-          return await dispatch(req, res, actions, path.slice(10), origin, router)
+          return await dispatch(req, res, actions, path.slice(10), origin, router, ctx.locals)
         const handler = router?.api?.(path)
         if (handler) return endpoint(ctx, handler, origin, router)
-        if (!['GET', 'HEAD'].includes(req.method))
-          return res.writeHead(405, { Allow: 'GET, HEAD' }).end()
-        if (Object.hasOwn(api, path)) {
-          const result = await api[path](new URLSearchParams(query), ctx)
-          return send('application/json', JSON.stringify(result))
-        }
-        const builtin = path === '/login' || path === '/conta' || path.startsWith('/_tessurix/')
-        const routes = router ?? (builtin ? await (builtins ??= loadRoutes(store)) : null)
-        const asset = routes?.assets?.get(path)
-        if (asset) return cached(asset.type, asset.body ?? (await readFile(asset.file)), 0, asset.hash)
-        if (routes?.scripts.has(path)) {
-          if (/^\/_tessurix\/(?:[a-f0-9]{24}|chunk-[A-Z0-9]+)\.js$/.test(path))
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
-          return send(types['.js'], routes.scripts.get(path))
-        }
-        const route = await routes?.resolve(path, query, ctx.user, session.ssoEnabled, res, {
+        const context = {
           reportFailure: trace.record,
-          cookies: cookies(req, res, origin?.startsWith('https:')),
+          cookies: ctx.cookies,
+          locals: ctx.locals,
+          nonce,
           redirect(target) {
             throw Object.assign(Error('redirect'), { txRedirect: target })
           },
           notFound() {
             throw Object.assign(Error('not found'), { txNotFound: true })
           },
-        })
+        }
+        const name = req.method === 'POST' && query ? new URLSearchParams(query).get('_action') : null
+        const form = name ? router?.form?.(path, name) : undefined
+        const posted =
+          form && (await submit(ctx, form, { origin, router, context, query, ssoEnabled: session.ssoEnabled }))
+        if (form && !posted) return
+        if (!posted && !['GET', 'HEAD'].includes(req.method))
+          return res.writeHead(405, { Allow: 'GET, HEAD' }).end()
+        if (!posted && Object.hasOwn(api, path)) {
+          const result = await api[path](new URLSearchParams(query), ctx)
+          return send('application/json', JSON.stringify(result))
+        }
+        const builtin = path === '/login' || path === '/conta' || path.startsWith('/_tessurix/')
+        const routes = router ?? (builtin ? await (builtins ??= loadRoutes(store)) : null)
+        const asset = routes?.assets?.get(path)
+        const body =
+          asset && (typeof asset.body === 'function' ? await asset.body() : (asset.body ?? (await readFile(asset.file))))
+        if (asset) return cached(asset.type, body, 0, asset.hash)
+        if (routes?.scripts.has(path)) {
+          if (/^\/_tessurix\/(?:[a-f0-9]{24}|chunk-[A-Z0-9]+)\.js$/.test(path))
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+          return send(types['.js'], routes.scripts.get(path))
+        }
+        const route =
+          posted ?? (await routes?.resolve(path, query, ctx.user, session.ssoEnabled, res, context))
         if (res.destroyed) return
         if (route?.redirect) return res.writeHead(303, { Location: route.redirect }).end()
         if (route?.cache) res.setHeader('X-Tessurix-Cache', route.cache)
@@ -152,8 +206,8 @@ export function createApp({
           const progressive = route.progressive && req.headers.accept === 'application/x-tessurix-stream'
           const type = progressive ? 'application/x-tessurix-stream' : 'text/html'
           res.appendHeader('Vary', 'Accept')
-          res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' })
-          if (req.method === 'GET') {
+          res.writeHead(route.status, { 'Content-Type': type + '; charset=utf-8' })
+          if (req.method !== 'HEAD') {
             for await (const chunk of route.chunks(progressive)) {
               if (res.destroyed) return
               const data = progressive ? JSON.stringify(chunk) + '\n' : chunk
@@ -192,12 +246,15 @@ export function createApp({
         )
           return res.writeHead(404).end()
         if (!/^\/[\w-]+(\/[\w-]+)*\.(html|js|css)$/.test(file)) return res.writeHead(404).end()
-        const body = await readFile('dist' + file).catch((error) => {
+        const content = await readFile('dist' + file).catch((error) => {
           if (error.code !== 'ENOENT') throw error
         })
-        return body ? send(types[extname(file)], body) : res.writeHead(404).end()
+        return content ? send(types[extname(file)], content) : res.writeHead(404).end()
       })
     } catch (error) {
+      // Expected refusals, such as an image outside the allowed origins.
+      if (error?.txStatus && !res.headersSent)
+        return res.writeHead(error.txStatus, { 'Cache-Control': 'no-store' }).end()
       trace.record('server', error)
       if (res.headersSent || res.destroyed) return res.destroy()
       if (process.env.TESSURIX_DEV === '1')

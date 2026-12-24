@@ -1,31 +1,293 @@
+export type Primitive = string | number | boolean | null | undefined
 export interface Binding {
-  subscribe(render: (value: string | boolean) => void): () => void
+  subscribe: (render: (value: Primitive) => void) => () => void
 }
-export function signal<T>(initial: T) {
-  let value = initial
-  const listeners = new Set<() => void>()
+type Job = () => void
+interface Source<T = unknown> {
+  get(): T
+  /** Calls stale when the value may have changed. The reader compares the values itself. */
+  watch(stale: Job): Job
+}
+export interface Readable<T> {
+  get: () => T
+  bind: (format: (value: T) => Primitive) => Binding
+  subscribe: (render: (value: T) => void) => () => void
+}
+export interface Signal<T> extends Readable<T> {
+  set: (next: T) => void
+}
+
+let tracker: Map<Source, unknown> | undefined
+let guard: ((error: unknown) => void) | undefined
+let depth = 0
+const queue = new Set<Job>()
+
+function track<T>(deps: typeof tracker, run: () => T): T {
+  const previous = tracker
+  tracker = deps
+  try {
+    return run()
+  } finally {
+    tracker = previous
+  }
+}
+/** Read signals without making the current computed or effect depend on them. */
+export function untrack<T>(run: () => T): T {
+  return track(undefined, run)
+}
+/** Errors thrown now, or later by effects and bindings created now, go to the handler. */
+export function withGuard<T>(handler: typeof guard, run: () => T): T {
+  const previous = guard
+  guard = handler
+  try {
+    return run()
+  } finally {
+    guard = previous
+  }
+}
+function guarded(handler: typeof guard, run: Job) {
+  try {
+    withGuard(handler, () => untrack(run))
+  } catch (error) {
+    if (!handler) throw error
+    handler(error)
+  }
+}
+function flush() {
+  if (depth) return
+  depth++
+  const errors: unknown[] = []
+  let left = 100_000
+  try {
+    for (const job of queue) {
+      queue.delete(job)
+      if (!left--) {
+        queue.clear()
+        throw Error('Atualização em ciclo: um efeito altera o sinal que ele mesmo lê')
+      }
+      try {
+        job()
+      } catch (error) {
+        errors.push(error)
+      }
+    }
+  } finally {
+    depth--
+  }
+  if (errors.length) throw errors[0]
+}
+/** Group several changes into one update of the page. */
+export function batch<T>(run: () => T): T {
+  depth++
+  try {
+    return run()
+  } finally {
+    depth--
+    flush()
+  }
+}
+function unchanged(deps: Map<Source, unknown>) {
+  try {
+    for (const [source, value] of deps) if (!Object.is(source.get(), value)) return false
+    return true
+  } catch {
+    return false
+  }
+}
+function readable<T>(source: Source<T>): Readable<T> {
+  const subscribe = (render: (value: T) => void) => {
+    const handler = guard
+    const run = () =>
+      guarded(handler, () => {
+        const next = source.get()
+        if (Object.is(next, last)) return
+        last = next
+        render(next)
+      })
+    const stop = source.watch(() => queue.add(run))
+    const release = () => {
+      stop()
+      queue.delete(run)
+    }
+    let last: T
+    try {
+      untrack(() => render((last = source.get())))
+    } catch (error) {
+      release()
+      throw error
+    }
+    return release
+  }
   return {
-    get: (): T => value,
+    get: source.get,
+    subscribe,
+    bind: (format) => ({ subscribe: (render) => subscribe((value) => render(format(value))) }),
+  }
+}
+export function signal<T>(initial: T): Signal<T> {
+  let value = initial
+  const watchers = new Set<Job>()
+  const source = {
+    get(): T {
+      tracker?.set(source, value)
+      return value
+    },
+    watch(stale: Job) {
+      watchers.add(stale)
+      return () => void watchers.delete(stale)
+    },
+  }
+  return {
+    ...readable<T>(source),
     set(next: T): void {
       if (Object.is(next, value)) return
       value = next
-      for (const notify of listeners) notify()
+      for (const stale of watchers) stale()
+      flush()
     },
-    bind(format: (value: T) => string | boolean): Binding {
-      return {
-        subscribe(render) {
-          const notify = () => render(format(value))
-          notify()
-          listeners.add(notify)
-          return () => listeners.delete(notify)
-        },
+  }
+}
+/** A read-only value derived from the signals read inside the function. */
+export function computed<T>(compute: () => T): Readable<T> {
+  const watchers = new Set<Job>()
+  let deps = new Map<Source, unknown>()
+  const links: Links = new Map()
+  let fresh = false
+  let result: () => T
+  const stale = () => {
+    if (!fresh) return
+    fresh = false
+    for (const notify of [...watchers]) notify()
+  }
+  function read(): T {
+    if (fresh) return result()
+    if (!deps.size || !untrack(() => unchanged(deps))) {
+      const next = new Map<Source, unknown>()
+      try {
+        const value = track(next, compute)
+        result = () => value
+      } catch (error) {
+        result = () => {
+          throw error
+        }
+      }
+      deps = next
+    }
+    if (watchers.size) relink(links, deps, stale)
+    // Without readers nothing reports a change, so the next read compares the sources.
+    fresh = watchers.size > 0
+    return result()
+  }
+  const source = {
+    get(): T {
+      const value = read()
+      tracker?.set(source, value)
+      return value
+    },
+    watch(notify: Job) {
+      watchers.add(notify)
+      if (watchers.size === 1)
+        try {
+          read()
+        } catch {
+          // The reader gets the same error from get().
+        }
+      return () => {
+        watchers.delete(notify)
+        if (watchers.size) return
+        relink(links, new Map(), stale)
+        fresh = false
       }
     },
   }
+  return readable<T>(source)
+}
+type Links = Map<Source, Job>
+// Sources read again keep their link, so a shared computed is not torn down and built again.
+function relink(links: Links, next: Map<Source, unknown>, stale: Job) {
+  for (const source of next.keys()) if (!links.has(source)) links.set(source, source.watch(stale))
+  for (const [source, stop] of links)
+    if (!next.has(source)) {
+      links.delete(source)
+      stop()
+    }
+}
+/**
+ * Runs in the browser after the component enters the page, and again when a signal it read changes.
+ * The returned function runs before each new execution and when the component leaves.
+ */
+export function effect(run: () => void | (() => void)): () => void {
+  const handler = guard
+  let deps: Map<Source, unknown> | undefined
+  const links: Links = new Map()
+  let clean: void | Job
+  let stopped = false
+  const release = () => {
+    const last = clean
+    clean = undefined
+    last?.()
+  }
+  const start = () => {
+    guarded(handler, () => {
+      if (stopped || (deps && unchanged(deps))) return
+      release()
+      const next = new Map<Source, unknown>()
+      try {
+        clean = track(next, run)
+      } finally {
+        if (stopped) release()
+        else {
+          relink(links, next, stale)
+          deps = next
+          // The effect itself may have changed what it read.
+          if (!unchanged(next)) stale()
+        }
+      }
+    })
+    flush()
+  }
+  const stale = () => void queue.add(start)
+  const stop = () => {
+    if (stopped) return
+    stopped = true
+    queue.delete(start)
+    relink(links, new Map(), stale)
+    release()
+  }
+  if (scope) {
+    scope.cleanups.add(stop)
+    scope.ready.push(start)
+  } else start()
+  return stop
+}
+
+let context: ReadonlyMap<object, unknown> | undefined
+function within<T>(values: typeof context, run: () => T): T {
+  const previous = context
+  context = values
+  try {
+    return run()
+  } finally {
+    context = previous
+  }
+}
+/** A value available to the components created inside provide(), without passing props. */
+export function createContext<T>(fallback: T) {
+  const id = {}
+  return {
+    use: (): T => (context?.has(id) ? (context.get(id) as T) : fallback),
+    provide: <R>(value: T, view: () => R): R => within(new Map(context).set(id, value), view),
+  }
+}
+/** Views created later, such as list rows, still see the context of the place that declared them. */
+export function keepContext<A extends unknown[], R>(view: (...args: A) => R): (...args: A) => R {
+  const values = context
+  return values ? (...args) => within(values, () => view(...args)) : view
 }
 
 export type Child = Node | string | number | Binding | undefined | null | boolean | readonly Child[]
 type Text = string | number
+type EventHandler<E = Event> = (event: E) => void
 type SvgAttribute =
   | 'viewBox' | 'xmlns' | 'fill' | 'stroke' | 'stroke-width' | 'stroke-linecap' | 'stroke-linejoin'
   | 'stroke-dasharray' | 'stroke-dashoffset' | 'stroke-miterlimit' | 'stroke-opacity' | 'fill-rule'
@@ -147,6 +409,32 @@ export type Attrs = Partial<Record<SvgAttribute, Text>> & {
   [key: `data-${string}`]: string | number | boolean
   ref?: (el: HTMLElement) => void | (() => void)
   onInput?: (event: Event) => void
+  onInvalid?: EventHandler
+  onReset?: EventHandler
+  onSelect?: EventHandler
+  onToggle?: EventHandler
+  onLoad?: EventHandler
+  onError?: EventHandler
+  onScroll?: EventHandler
+  onKeyUp?: EventHandler<KeyboardEvent>
+  onDblClick?: EventHandler<MouseEvent>
+  onMouseEnter?: EventHandler<MouseEvent>
+  onMouseLeave?: EventHandler<MouseEvent>
+  onPointerUp?: EventHandler<PointerEvent>
+  onPointerMove?: EventHandler<PointerEvent>
+  onPointerCancel?: EventHandler<PointerEvent>
+  onWheel?: EventHandler<WheelEvent>
+  onCopy?: EventHandler<ClipboardEvent>
+  onCut?: EventHandler<ClipboardEvent>
+  onPaste?: EventHandler<ClipboardEvent>
+  onDragStart?: EventHandler<DragEvent>
+  onDragOver?: EventHandler<DragEvent>
+  onDragEnter?: EventHandler<DragEvent>
+  onDragLeave?: EventHandler<DragEvent>
+  onDragEnd?: EventHandler<DragEvent>
+  onDrop?: EventHandler<DragEvent>
+  onTransitionEnd?: EventHandler<TransitionEvent>
+  onAnimationEnd?: EventHandler<AnimationEvent>
   onChange?: (event: Event) => void
   onKeyDown?: (event: KeyboardEvent) => void
   onFocus?: (event: FocusEvent) => void
@@ -175,40 +463,45 @@ export type Attrs = Partial<Record<SvgAttribute, Text>> & {
 declare global {
   namespace JSX {
     type Element = HTMLElement
+    /** Async components are awaited on the server, in .server.tsx pages and layouts. */
+    type ElementType =
+      | keyof IntrinsicElements
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      | ((props: any) => HTMLElement | Promise<HTMLElement | null> | null)
     interface ElementChildrenAttribute {
       children: unknown
     }
     type IntrinsicElements = Record<
       Exclude<keyof HTMLElementTagNameMap, UnsupportedTag> | SvgTag,
-      { [K in keyof Attrs]: Attrs[K] | undefined }
+      {
+        [K in keyof Attrs]:
+          | Attrs[K]
+          | undefined
+          | (K extends `on${string}` | 'ref' | 'children' | 'method' ? never : Binding)
+      }
     >
   }
 }
 
-let scope: Set<() => void> | undefined
+interface Scope {
+  cleanups: Set<Job>
+  ready: Job[]
+}
+let scope: Scope | undefined
 
 const mounts = new WeakMap<Element, () => void>()
 
-export function mount(root: Element, view: () => Node): () => void {
+/** Collect the subscriptions made while a view is built. start() runs its effects. */
+function scoped<T>(create: () => T) {
   const previous = scope
-  const cleanups = new Set<() => void>()
-  scope = cleanups
+  const { cleanups, ready } = (scope = { cleanups: new Set<Job>(), ready: [] as Job[] })
   const dispose = () => {
     for (const remove of cleanups) remove()
     cleanups.clear()
   }
   try {
-    const node = view()
-    root.replaceChildren(node)
-    mounts.get(root)?.()
-    const unmount = () => {
-      if (mounts.get(root) !== unmount) return
-      mounts.delete(root)
-      dispose()
-      if (node.parentNode === root) root.removeChild(node)
-    }
-    mounts.set(root, unmount)
-    return unmount
+    const value = untrack(create)
+    return { value, dispose, start: () => ready.splice(0).forEach((run) => run()) }
   } catch (error) {
     dispose()
     throw error
@@ -217,20 +510,44 @@ export function mount(root: Element, view: () => Node): () => void {
   }
 }
 
-function observe(binding: Binding, render: Parameters<Binding['subscribe']>[0]): void {
-  if (!scope) throw new Error('Use mount para criar uma interface reativa')
-  scope.add(binding.subscribe(render))
+export function mount(root: Element, view: () => Child): () => void {
+  const outer = scope
+  const { value, dispose, start } = scoped(() => Fragment({ children: view() }))
+  const nodes = [...value.childNodes]
+  // Nodes reused by the new view are already in the fragment, so the old view cannot remove them.
+  mounts.get(root)?.()
+  root.replaceChildren(value)
+  const unmount = () => {
+    if (mounts.get(root) !== unmount) return
+    mounts.delete(root)
+    dispose()
+    for (const node of nodes) if (node.parentNode === root) root.removeChild(node)
+  }
+  mounts.set(root, unmount)
+  if (outer) outer.ready.push(start)
+  else start()
+  return unmount
 }
 
-function append(parent: HTMLElement, child: Child): void {
+/** Groups children without adding an element. <>…</> compiles to it. */
+export function Fragment({ children }: { children?: Child }): HTMLElement {
+  const box = document.createDocumentFragment()
+  append(box, children)
+  return box as Node as HTMLElement
+}
+
+function append(parent: Node & ParentNode, child: Child): void {
   if (child == null || typeof child === 'boolean') return
   if (child instanceof Node) parent.append(child)
   else if (typeof child !== 'object') parent.append(String(child))
   else if ('subscribe' in child) {
+    if (!scope) throw new Error('Use mount para criar uma interface reativa')
     const text = document.createTextNode('')
-    observe(child, (value) => {
-      text.data = String(value)
-    })
+    scope.cleanups.add(
+      child.subscribe((value) => {
+        text.data = String(value ?? '')
+      }),
+    )
     parent.append(text)
   } else for (const item of child) append(parent, item)
 }
@@ -246,7 +563,7 @@ export const svgTags = /* @__PURE__ */ words(
   'svg g path circle ellipse line polyline polygon rect text tspan textPath defs symbol use marker mask pattern clipPath linearGradient radialGradient stop filter feGaussianBlur feOffset feBlend feColorMatrix feMerge feMergeNode feFlood feComposite feDropShadow image desc title',
 )
 const events = /* @__PURE__ */ words(
-  'onPointerDown onClick onSubmit onInput onChange onKeyDown onFocus onBlur onClose onContextMenu onPointerEnter onPointerLeave',
+  'onPointerDown onClick onSubmit onInput onChange onKeyDown onFocus onBlur onClose onContextMenu onPointerEnter onPointerLeave onInvalid onReset onSelect onToggle onLoad onError onScroll onKeyUp onDblClick onMouseEnter onMouseLeave onPointerUp onPointerMove onPointerCancel onWheel onCopy onCut onPaste onDragStart onDragOver onDragEnter onDragLeave onDragEnd onDrop onTransitionEnd onAnimationEnd',
 )
 /**
  * The type checker owns the list of attribute names. At run time only the unsafe ones are refused:
@@ -265,6 +582,18 @@ function safeUrl(tag: string, value: unknown) {
   if (media.has(tag) && /^data:(image|audio|video)\//i.test(compact)) return url
   console.warn('Tessurix: endereço bloqueado em <' + tag + '>. Use http, https ou um caminho local.')
 }
+export function isBinding(value: unknown): value is Binding {
+  return typeof (value as Binding | null | undefined)?.subscribe === 'function'
+}
+/** Current value of a binding. */
+export function read(value: unknown): unknown {
+  if (!isBinding(value)) return value
+  let current: unknown
+  value.subscribe((next) => {
+    current = next
+  })()
+  return current
+}
 /** One set of rules for HTML and DOM output, so SSR and later client renders agree. */
 export function eachAttribute(
   tag: string,
@@ -272,7 +601,7 @@ export function eachAttribute(
   emit: (name: string, value: unknown, kind: 'text' | 'flag') => void,
 ) {
   if (tag === 'form' && attrs.action != null) {
-    const action = String(attrs.action)
+    const action = String(read(attrs.action))
     if (/^([a-z][a-z\d+.-]*:|[\\/]{2})/i.test(action.replace(/[\0- ]+/g, '')))
       throw Error('Form action must be a local path')
     if (action.startsWith('/_actions/') && (attrs.method !== 'post' || !/^\/_actions\/[\w-]+$/.test(action)))
@@ -281,22 +610,42 @@ export function eachAttribute(
   if (tag === 'img') {
     if (attrs.alt == null) emit('alt', '', 'text')
     const set = attrs.responsiveSet
-    if (
-      typeof set === 'string' &&
-      /^\/_tessurix\/img\/[\w./ -]+(?:, \/_tessurix\/img\/[\w./ -]+)*$/.test(set)
-    )
+    const candidate =
+      /^\/_(tessurix\/img\/[\w./ -]+|(tessurix|vercel)\/image\?url=[\w.%!~*'()-]+&w=\d+&q=75) \d+w$/
+    if (typeof set === 'string' && set.split(', ').every((item) => candidate.test(item)))
       emit('srcset', set, 'text')
   }
   for (const name of Object.keys(attrs)) {
-    const value = attrs[name]
-    if (value == null) continue
     const kind = attributeKind(name)
+    const value = kind && read(attrs[name])
+    if (value == null) continue
     if (kind === 'url') {
       const url = safeUrl(tag, value)
       if (url !== undefined) emit(name, url, 'text')
     } else if (kind === 'flag' || (kind && typeof value !== 'object' && typeof value !== 'function'))
       emit(name, value, kind)
   }
+}
+// The attribute only sets the initial state of a field. After that the property is what the user sees.
+const properties = /* @__PURE__ */ words('value checked selected muted')
+function applyAttribute(
+  el: HTMLElement,
+  name: string,
+  value: Primitive,
+  method: string | undefined,
+  first: boolean,
+) {
+  let text: string | undefined
+  eachAttribute(el.localName, { method, [name]: value }, (key, next, kind) => {
+    if (key === name && (kind === 'text' || next)) text = kind === 'text' ? String(next) : ''
+  })
+  // Text typed before hydration wins over the initial value.
+  const typed = first && el.getAttribute(name) === (text ?? null)
+  if (text === undefined) el.removeAttribute(name)
+  else if (el.getAttribute(name) !== text) el.setAttribute(name, text)
+  if (typed || !properties.has(name) || !(name in el)) return
+  const next = attributeKind(name) === 'flag' ? text !== undefined : (text ?? '')
+  if (Reflect.get(el, name) !== next) Reflect.set(el, name, next)
 }
 export function activateAttributes(el: HTMLElement, attrs: Attrs, own: (dispose: () => void) => void) {
   for (const [name, value] of Object.entries(attrs)) {
@@ -305,10 +654,16 @@ export function activateAttributes(el: HTMLElement, attrs: Attrs, own: (dispose:
       const listener = value as EventListener
       el.addEventListener(event, listener)
       own(() => el.removeEventListener(event, listener))
+    } else if (attributeKind(name) && isBinding(value)) {
+      let first = true
+      own(
+        value.subscribe((next) => {
+          applyAttribute(el, name, next, attrs.method, first)
+          first = false
+        }),
+      )
     }
   }
-  if (typeof attrs.disabled === 'object' && attrs.disabled)
-    own(attrs.disabled.subscribe((v) => el.toggleAttribute('disabled', Boolean(v))))
   const dispose = attrs.ref?.(el)
   if (typeof dispose === 'function') own(dispose)
 }
@@ -325,11 +680,10 @@ export function h<P extends object>(
   const native: Attrs = attrs
   eachAttribute(tag, attrs as Record<string, unknown>, (name, value, kind) => {
     if (kind === 'text') el.setAttribute(name, String(value))
-    // Reactive flags are applied by activateAttributes.
-    else if (typeof value !== 'object') el.toggleAttribute(name, Boolean(value))
+    else el.toggleAttribute(name, Boolean(value))
   })
   append(el, native.children ?? null)
-  activateAttributes(el, native, (dispose) => scope?.add(dispose))
+  activateAttributes(el, native, (dispose) => scope?.cleanups.add(dispose))
   return el
 }
 
@@ -379,23 +733,11 @@ export function keyedRows<T, K>(
   windowing?: ListWindow,
   adopted: readonly (readonly [K, ListEntry<T>])[] = [],
 ) {
+  const build = keepContext(view)
   function create(item: T) {
-    const previous = scope
-    const cleanups = new Set<() => void>()
-    const dispose = () => {
-      for (const fn of cleanups) fn()
-    }
-    scope = cleanups
-    try {
-      const state = signal(item)
-      const node = view(item, state.bind)
-      return { node, update: state.set, dispose }
-    } catch (error) {
-      dispose()
-      throw error
-    } finally {
-      scope = previous
-    }
+    const state = signal(item)
+    const { value: node, dispose, start } = scoped(() => build(item, state.bind))
+    return { node, update: state.set, dispose, start }
   }
 
   type Entry = ListEntry<T>
@@ -411,7 +753,7 @@ export function keyedRows<T, K>(
       end = range?.end ?? rows.length
     if (scrolling && first === start && last === end) return
     const next = new Map<K, Entry>()
-    const added: Entry[] = []
+    const added: ReturnType<typeof create>[] = []
     try {
       for (let i = start; i < end; i++) {
         const item = rows[i]!
@@ -419,8 +761,9 @@ export function keyedRows<T, K>(
         if (next.has(id)) throw new Error('Duplicate list key')
         let entry = current.get(id)
         if (!entry) {
-          entry = create(item)
-          added.push(entry)
+          const made = create(item)
+          added.push(made)
+          entry = made
         }
         next.set(id, entry)
       }
@@ -449,6 +792,9 @@ export function keyedRows<T, K>(
     last = end
     current = next
     data = rows
+    const activate = () => added.forEach((entry) => entry.start())
+    if (scope) scope.ready.push(activate)
+    else activate()
   }
   const scroll = () => reconcile(data, true)
   const viewport = windowing?.viewport
@@ -479,13 +825,13 @@ export function keyedRows<T, K>(
     host.replaceChildren()
     data = []
   }
-  scope?.add(dispose)
+  scope?.cleanups.add(dispose)
   return { set: (rows: readonly T[]) => reconcile(rows), dispose }
 }
 
 export interface ListProps<T, K> extends Omit<Attrs, 'ref' | 'children'> {
   /** A signal with immutable rows. */
-  each: { get: () => readonly T[]; bind: (f: (rows: readonly T[]) => string) => Binding }
+  each: Pick<Readable<readonly T[]>, 'get' | 'subscribe'>
   /** Stable and unique key. Rows with the same key keep their DOM nodes. */
   by: (row: T) => K
   as?: 'ul' | 'ol' | 'div' | 'section' | 'tbody' | 'dl' | 'nav' | 'g'
@@ -498,7 +844,7 @@ export function List<T, K>({ each, by, as = 'ul', children, ...attrs }: ListProp
     ...attrs,
     ref: (el: HTMLElement) => {
       const list = keyedList(el, by, view)
-      const stop = each.bind(() => '').subscribe(() => list.set(each.get()))
+      const stop = each.subscribe((rows) => list.set(rows))
       return () => {
         stop()
         list.dispose()
@@ -525,28 +871,74 @@ export function uiComponent<P extends object>(slot: string, render: (props: P) =
   }
 }
 
+type Watchable<T> = Pick<Readable<T>, 'get' | 'subscribe'>
 /** A state-driven subtree. The factory must build fresh nodes on each update. */
-export function controlled<T>(
-  state: { get: () => T; bind: (f: (value: T) => string) => Binding },
-  view: (value: T) => HTMLElement,
-) {
+export function controlled<T>(state: Watchable<T>, view: (value: T) => Child) {
+  const build = keepContext(view)
   return h('div', {
     class: 'contents',
     ref: (el: HTMLElement) => {
       let release: () => void = () => {}
-      const unsubscribe = state
-        .bind(() => '')
-        .subscribe(() => {
-          const focus = focusSnapshot(el)
-          release = mount(el, () => view(state.get()))
-          focus()
-        })
+      const unsubscribe = state.subscribe((value) => {
+        const focus = focusSnapshot(el)
+        release = mount(el, () => build(value))
+        focus()
+      })
       return () => {
         unsubscribe()
         release()
       }
     },
   })
+}
+type Fallback = (error: unknown, retry: () => void) => Child
+/**
+ * Shows the fallback when the view, one of its bindings or one of its effects throws.
+ * Errors in event handlers do not reach it: the page is still consistent when they happen.
+ */
+export function errorBoundary(view: () => Child, fallback: Fallback): HTMLElement {
+  const [build, recover] = [keepContext(view), keepContext(fallback)]
+  return h('div', {
+    class: 'contents',
+    ref: (el: HTMLElement) => superviseView(build, recover, (next) => mount(el, next)),
+  })
+}
+/** Shared with the SSR adapter, whose first start hydrates instead of mounting. */
+export function superviseView(
+  view: () => Child,
+  fallback: Fallback,
+  show: (view: () => Child) => () => void,
+  first: () => () => void = () => show(view),
+) {
+  const outer = guard
+  let release: Job | undefined
+  let turn = 0
+  function attempt(handler: typeof guard, start: () => Job) {
+    const id = ++turn
+    release?.()
+    release = undefined
+    const stop = withGuard(handler, start)
+    // The view may have failed and been replaced while it was starting.
+    if (id === turn) release = stop
+    else stop()
+  }
+  function fail(error: unknown) {
+    if (turn < 0) return
+    console.error(error)
+    attempt(outer, () => show(() => fallback(error, () => run(() => show(view)))))
+  }
+  function run(start: () => Job) {
+    try {
+      attempt(fail, start)
+    } catch (error) {
+      fail(error)
+    }
+  }
+  run(first)
+  return () => {
+    turn = -Infinity
+    release?.()
+  }
 }
 export function focusSnapshot(root: HTMLElement) {
   const selector = 'button,input,textarea,select,a,[tabindex]'
@@ -575,11 +967,101 @@ export interface RouteContext<P = RouteParams> {
   params: P
   user: string | null
   cookies: ServerCookies
+  locals: Locals
   redirect(path: string, status?: 301 | 302 | 303 | 307 | 308): Response
   revalidatePath(path: string): Promise<void>
   revalidateTag(tag: string): Promise<void>
 }
+/** Values set by _middleware.server.ts. Extend it with declare module '@tessurix/runtime'. */
+export interface Locals {
+  [name: string]: unknown
+}
+/** Result of the form that was just sent to this page. */
+export interface ActionState<T = unknown> {
+  name: string
+  ok: boolean
+  data?: T
+  errors: Record<string, string>
+  /** Text fields to fill the form again. Passwords are left out. */
+  values: Record<string, string>
+}
+export interface ActionContext<P = RouteParams>
+  extends Pick<ServerProps<P>, 'params' | 'query' | 'cookies' | 'notFound' | 'redirect'> {
+  locals: Locals
+  user: string | null
+  requestId: string
+  revalidatePath(path: string): Promise<void>
+  revalidateTag(tag: string): Promise<void>
+  /** Reject after a rule that needs data, such as an address already in use. */
+  invalid(errors: Record<string, string>): never
+}
+export interface PageAction<I = unknown, R = unknown> {
+  /** Mandatory, so that every action decides who may call it. */
+  authorize: (context: ActionContext) => boolean | Promise<boolean>
+  /** Reads and validates the form. Call invalid() with one message per field. */
+  parse: (form: FormData, invalid: (errors: Record<string, string>) => never) => I | Promise<I>
+  /** Without a result, the browser returns to the page with fresh data. */
+  run: (input: I, context: ActionContext) => R | Promise<R>
+  /** Limit of the whole request, files included. Default: 1 MiB. */
+  maxBytes?: number
+}
+/** Declares an action of a page: export const actions = { save: defineAction({…}) }. */
+export function defineAction<I, R>(action: PageAction<I, R>): PageAction<I, R> {
+  return action
+}
+export interface MiddlewareContext {
+  path: string
+  requestId: string
+  cookies: ServerCookies
+  /** Headers added to the final response. */
+  headers: Headers
+  locals: Locals
+  redirect(path: string, status?: 302 | 303 | 307 | 308): Response
+  /** Answer with another page of the application, keeping the address. */
+  rewrite(path: string): void
+}
+export interface Metadata {
+  title?: string
+  description?: string
+  keywords?: string | readonly string[]
+  canonical?: string
+  robots?: string
+  dir?: 'ltr' | 'rtl'
+  themeColor?: string
+  openGraph?: {
+    title?: string
+    description?: string
+    type?: string
+    siteName?: string
+    image?: string
+    imageAlt?: string
+  }
+  twitter?: {
+    card?: 'summary' | 'summary_large_image'
+    site?: string
+    creator?: string
+    title?: string
+    description?: string
+    image?: string
+  }
+  /** Local paths, or https URLs allowed by the CSP. */
+  icons?: string | { icon?: string; apple?: string }
+  jsonLd?: object | readonly object[]
+  /** Other <meta name> tags, such as site verification. */
+  other?: Record<string, string>
+}
+export interface SitemapEntry {
+  path: string
+  lastModified?: string | Date
+  changeFrequency?: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never'
+  priority?: number
+}
 export interface ServerProps<P = RouteParams> {
+  /** Present while the page answers a form. */
+  action?: ActionState
+  locals: Locals
+  /** For <Script nonce>. Requires "'nonce'" in csp['script-src']. */
+  nonce?: string
   locale?: string
   params: P
   user?: string | null
@@ -592,11 +1074,12 @@ export interface ServerProps<P = RouteParams> {
 /** Props of _layout.server.tsx. Request data is absent when the page is static. */
 export interface LayoutProps<P = RouteParams>
   extends Pick<ServerProps<P>, 'params' | 'query' | 'locale' | 'user'>,
-    Partial<Pick<ServerProps<P>, 'cookies' | 'notFound' | 'redirect'>> {
+    Partial<Pick<ServerProps<P>, 'cookies' | 'notFound' | 'redirect' | 'locals' | 'nonce'>> {
   children: HTMLElement
 }
 
 declare const __TX_IMAGES__: string
+declare const __TX_REMOTE__: string
 let imageWidths: Record<string, number[]> | undefined
 export function createTranslator<K extends string>(
   messages: Record<string, Record<K, string>>,
@@ -616,6 +1099,21 @@ export function imageSet(src: string) {
   if (typeof __TX_IMAGES__ === 'undefined' || !/^\/[\w./-]+$/.test(src)) return ''
   const widths = (imageWidths ??= JSON.parse(__TX_IMAGES__) as Record<string, number[]>)
   return widths[src]?.map((w) => '/_tessurix/img/' + w + src + '.webp ' + w + 'w').join(', ') ?? ''
+}
+/** Resized versions of an image whose origin is listed in images.remote (_routes.server.ts). */
+export function remoteSet(src: string, width: number) {
+  if (typeof __TX_REMOTE__ === 'undefined' || !/^https?:/i.test(src) || !URL.canParse(src)) return
+  const { allow, widths, path } = JSON.parse(__TX_REMOTE__) as {
+    allow: string[]
+    widths: number[]
+    path: string
+  }
+  const url = new URL(src).href
+  if (!allow.some((prefix) => url.startsWith(prefix))) return
+  const enough = widths.findIndex((w) => w >= width * 2)
+  const list = enough < 0 ? widths : widths.slice(0, enough + 1)
+  const at = (w: number) => path + '?url=' + encodeURIComponent(url) + '&w=' + w + '&q=75'
+  return { src: at(list.at(-1)!), set: list.map((w) => at(w) + ' ' + w + 'w').join(', ') }
 }
 export function makeImage(create: typeof h) {
   return function Image({
@@ -637,14 +1135,15 @@ export function makeImage(create: typeof h) {
   }) {
     if (typeof alt !== 'string' || ![width, height].every((n) => Number.isSafeInteger(n) && n > 0))
       throw Error('Image requires alt and dimensions')
+    const remote = remoteSet(src, width)
     return create('img', {
-      src,
+      src: remote?.src ?? src,
       alt,
       width,
       height,
       sizes,
       class: cls,
-      responsiveSet: imageSet(src),
+      responsiveSet: remote?.set ?? imageSet(src),
       loading: priority ? 'eager' : 'lazy',
       decoding: 'async',
       fetchpriority: priority ? 'high' : 'auto',
@@ -661,6 +1160,52 @@ export function makeLink(create: typeof h) {
     return create('a', { ...rest, href, 'data-prefetch': prefetch }, children)
   }
 }
+type FormProps<A> = Omit<Attrs, 'action' | 'method' | 'enctype'> & {
+  /** Name of an action exported by this page. */
+  action: keyof A & string
+  /** false sends the form with a full page load. */
+  enhance?: boolean
+  children?: Child
+}
+export function makeForm(create: typeof h) {
+  return function Form<A = Record<string, unknown>>({
+    action,
+    enhance = true,
+    children,
+    ...rest
+  }: FormProps<A>) {
+    if (!/^[\w-]+$/.test(action)) throw Error('Invalid action name: ' + action)
+    return create(
+      'form',
+      {
+        ...rest,
+        action: '?_action=' + action,
+        method: 'post',
+        enctype: 'multipart/form-data',
+        'data-enhance': enhance ? '' : undefined,
+      },
+      children,
+    )
+  }
+}
+export interface ScriptProps {
+  src?: string
+  /** Inline code. Requires the nonce of the page props. */
+  children?: string
+  nonce?: string | undefined
+  type?: string
+  async?: boolean
+  defer?: boolean
+  id?: string
+  crossorigin?: string
+  integrity?: string
+  [key: `data-${string}`]: string
+}
+/** External or inline script, only in .server.tsx pages and layouts. */
+export function Script(_: ScriptProps): HTMLElement {
+  throw Error('Script only works in .server.tsx pages and layouts')
+}
+export const Form = /* @__PURE__ */ makeForm(h)
 export const Image = /* @__PURE__ */ makeImage(h)
 export const Link = /* @__PURE__ */ makeLink(h)
 export function localFont(options: {

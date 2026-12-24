@@ -1,40 +1,9 @@
 // Everyday HTML, layouts, redirects, lists, composition and error messages,
 // checked in an independent app that installs the generated packages.
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-import { tmpdir } from 'node:os'
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { once } from 'node:events'
-import { setTimeout as sleep } from 'node:timers/promises'
-import { chromium } from 'playwright'
+import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 
-const pnpm = process.env.npm_execpath
-const packs = JSON.parse(await readFile('.tessurix/packs.json', 'utf8'))
-const root = await mkdtemp(join(tmpdir(), 'tessurix-foundations-'))
-const app = join(root, 'app')
-const file = (name) => 'file:' + packs[name].replaceAll('\\', '/')
-const put = async (path, text) => {
-  await mkdir(dirname(join(app, path)), { recursive: true })
-  await writeFile(join(app, path), text)
-}
-const install = (cwd) =>
-  execFileSync(
-    process.execPath,
-    [pnpm, 'install', '--ignore-scripts', '--reporter=append-only', '--prefer-offline'],
-    { cwd, stdio: 'inherit', windowsHide: true },
-  )
-await writeFile(
-  join(root, 'package.json'),
-  JSON.stringify({ private: true, dependencies: { 'create-tessurix': file('create-tessurix') } }),
-)
-install(root)
-execFileSync(process.execPath, ['node_modules/create-tessurix/create.mjs', 'app'], { cwd: root })
-const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'))
-for (const name of Object.keys(pkg.dependencies)) if (packs[name]) pkg.dependencies[name] = file(name)
-await put('package.json', JSON.stringify(pkg))
-install(app)
-
+const { put, build, serve, remove } = await installedApp('foundations')
 const rt = (names) => `import {${names}} from '@tessurix/runtime'\n`
 const page = (body, imports = '', names = 'h') =>
   rt(names) + imports + `export default function Page(){return <main>${body}</main>}\n`
@@ -139,38 +108,10 @@ export const csp={'img-src':['https://cdn.example'],'frame-src':['https://video.
 }
 for (const [path, text] of Object.entries(pages)) await put('src/pages/' + path, text)
 
-const cli = join(app, 'node_modules/@tessurix/cli/tools/project.mjs')
-const build = () => spawnSync(process.execPath, [cli, 'build'], { cwd: app, encoding: 'utf8', windowsHide: true })
 const first = build()
 assert.equal(first.status, 0, first.stdout + first.stderr)
 
-async function serve(cmd, fn) {
-  const child = spawn(process.execPath, [cli, cmd], {
-    cwd: app,
-    env: { ...process.env, PORT: '0' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-  })
-  let log = ''
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => (log += data))
-  try {
-    for (let n = 0; n < 300; n++) {
-      const found = /Tessurix(?: dev)? (\d{2,5})/.exec(log)
-      if (found) return await fn('http://127.0.0.1:' + found[1], () => log)
-      if (child.exitCode !== null) break
-      await sleep(100)
-    }
-    throw Error('Startup failed ' + log.slice(-1500))
-  } finally {
-    if (child.exitCode === null) {
-      child.kill()
-      await once(child, 'exit')
-    }
-  }
-}
-const browser = await chromium.launch({
-  channel: process.env.BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : 'chromium'),
-})
+const browser = await launchBrowser()
 try {
   await serve('start', async (base, log) => {
     const get = (path, init) => fetch(base + path, { redirect: 'manual', ...init })
@@ -336,5 +277,5 @@ await put('src/pages/falha.server.tsx', page('<script src="/x.js"></script>'))
 const rejected = build()
 assert.notEqual(rejected.status, 0)
 assert.match(rejected.stdout + rejected.stderr, /falha\.server\.tsx\(2,\d+\): error/)
-await rm(root, { recursive: true, force: true })
+await remove()
 console.log('OK · foundations in an independent app')

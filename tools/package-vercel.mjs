@@ -21,6 +21,10 @@ const files = [
     }),
   ),
   '.tessurix/chunks.json',
+  ...JSON.parse(await readFile('.tessurix/shared.json', 'utf8')).map((name) => {
+    if (!/^shared-[a-f0-9]{24}\.mjs$/.test(name)) throw Error('Invalid shared module')
+    return '.tessurix/' + name
+  }),
   '.tessurix/routes.json',
   '.tessurix/navigation.js',
   ...(project?['runtime.js','style.css']:['runtime.js', 'style.css', 'index.html', 'main.js', 'ui.js', 'pages/index.js']).map(
@@ -49,7 +53,7 @@ for (const entry of await readdir(fn, { recursive: true, withFileTypes: true }))
     if (
       !allowed.has(path) &&
       (/^\.tessurix\/[a-f0-9]{64}\.asset$/.test(path) ||
-        /^\.tessurix\/\d+(?:-\d+)?\.(m?js|html)$/.test(path))
+        /^\.tessurix\/(?:shared-[a-f0-9]{24}|\d+(?:-\d+)?)\.(m?js|html)$/.test(path))
     ) {
       const old = resolve(fn, path)
       if ((await realpath(old)) !== old) throw Error('Unexpected link in route output')
@@ -74,6 +78,8 @@ await build({
   format: 'esm',
   target: 'node24',
   bundle: true,
+  // Vercel resizes the images. The social images were drawn in the build.
+  external: ['sharp'],
   outfile: fn + '/ssr/handler.mjs',
   banner: {
     js: "import {createRequire as makeRequire} from 'node:module';const require=makeRequire(import.meta.url);",
@@ -109,8 +115,33 @@ for (const entry of await readdir(staticDir, { withFileTypes: true })) {
   }
 }
 for (const [name, bytes] of outputs) await writeFile(staticDir + '/' + name, bytes)
+const { allow, widths, maxAge } = JSON.parse(await readFile('.tessurix/images.json', 'utf8'))
+const exact = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const images = {
+  sizes: widths,
+  domains: [],
+  qualities: [75],
+  formats: ['image/webp'],
+  minimumCacheTTL: maxAge,
+  remotePatterns: allow.map((prefix) => {
+    const url = new URL(prefix)
+    return {
+      protocol: url.protocol.slice(0, -1),
+      hostname: '^' + exact(url.hostname) + '$',
+      port: url.port,
+      pathname: '^' + exact(url.pathname) + '.*$',
+    }
+  }),
+}
+const later = manifest.filter((r) => r.drawsLater)
+if (later.length)
+  console.warn(
+    'openGraphImage só funciona na Vercel em páginas geradas no build. Sem imagem: ' +
+      later.map((r) => '/' + r.segments.join('/')).join(', '),
+  )
 await json(root + '/config.json', {
   version: 3,
+  ...(allow.length ? { images } : {}),
   routes: [
     {
       src: '^/_tessurix/([a-f0-9]{24}|chunk-[A-Z0-9]+)\\.js$',

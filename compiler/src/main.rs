@@ -21,6 +21,7 @@ fn compile(path: &Path, source: &str) -> Result<String> {
     let mut options = TransformOptions::default();
     options.jsx.runtime = JsxRuntime::Classic;
     options.jsx.pragma = Some("h".into());
+    options.jsx.pragma_frag = Some("Fragment".into());
     options.jsx.pure = false;
     let result = Transformer::new(&arena, path, &options)
         .build_with_scoping(analysis.semantic.into_scoping(), &mut program);
@@ -136,5 +137,6 @@ fn transforms_tsx() {
     )
     .unwrap();
     assert!(js.contains("h(\"div\"") && !js.contains(": number"));
+    assert!(compile(path, "const x = <><b/></>").unwrap().contains("h(Fragment"));
     assert!(compile(path, "const x = <div>").is_err());
 }
