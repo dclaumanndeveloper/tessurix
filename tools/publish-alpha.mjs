@@ -68,10 +68,10 @@ export async function plan(packages, read = lookup) {
   return pending
 }
 
-// The public registry may briefly return metadata from before the upload.
+// npm accepts an upload minutes before serving it, and caches metadata for 5 minutes.
 export async function confirm(pkg, read = lookup, pause = sleep) {
-  for (let attempt = 0; attempt < 7; attempt++) {
-    if (attempt) await pause(5000)
+  for (let attempt = 0; attempt < 41; attempt++) {
+    if (attempt) await pause(15000)
     const remote = await read(pkg.name)
     const published = remote.versions?.[pkg.version]
     if (!published) continue
@@ -81,6 +81,36 @@ export async function confirm(pkg, read = lookup, pause = sleep) {
   throw Error(pkg.name + ': alpha publication not confirmed')
 }
 
+// Upload the libraries together and share one wait. The generator goes out only
+// after every library it depends on is publicly available.
+export async function release(packages, upload, verify = confirm) {
+  const generator = names.at(-1)
+  for (const group of [
+    packages.filter(p => p.name !== generator),
+    packages.filter(p => p.name === generator),
+  ]) {
+    for (const pkg of group) await upload(pkg)
+    await Promise.all(group.map(pkg => verify(pkg)))
+  }
+}
+
+// npmjs.com shows the version tagged latest. Keep it on a stable release if one exists.
+// Runs after every upload, so a missing dist-tag permission never blocks a publication.
+export async function promote(packages, setLatest, read = lookup) {
+  const failed = []
+  for (const pkg of packages) {
+    const latest = (await read(pkg.name))['dist-tags']?.latest
+    if (latest === pkg.version) continue
+    if (latest && !alpha.test(latest)) {
+      console.log(pkg.name + ': keeping latest on ' + latest)
+      continue
+    }
+    try { await setLatest(pkg) } catch { failed.push(pkg.name) }
+  }
+  if (failed.length) throw Error('Published, but latest was not updated for ' + failed.join(', ') +
+    '. Enable "Allow npm dist-tag" in each trusted publisher on npm and re-run the failed job.')
+}
+
 if (import.meta.main) {
   const { version, private: isPrivate } = JSON.parse(await readFile('package.json', 'utf8'))
   assert(isPrivate)
@@ -88,12 +118,13 @@ if (import.meta.main) {
   if (live) authorize(process.env, version)
   const files = await artifacts('.tessurix/npm', version)
   const pending = live ? await plan(files) : files
-  for (const pkg of pending) {
-    execFileSync('npm', [
-      'publish', pkg.file, '--registry', registry, '--access', 'public', '--tag', 'alpha',
-      '--ignore-scripts', ...(live ? ['--provenance'] : ['--dry-run', '--offline']),
-    ], { stdio: 'inherit' })
-    if (live) await confirm(pkg)
-  }
+  const upload = pkg => execFileSync('npm', [
+    'publish', pkg.file, '--registry', registry, '--access', 'public', '--tag', 'alpha',
+    '--ignore-scripts', ...(live ? ['--provenance'] : ['--dry-run', '--offline']),
+  ], { stdio: 'inherit' })
+  await release(pending, upload, live ? confirm : () => {})
+  if (live) await promote(files, pkg => execFileSync('npm', [
+    'dist-tag', 'add', pkg.name + '@' + pkg.version, 'latest', '--registry', registry,
+  ], { stdio: 'inherit' }))
   console.log(live ? 'Published or verified' : 'Dry run completed', version)
 }

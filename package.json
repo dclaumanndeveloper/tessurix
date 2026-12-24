@@ -18,7 +18,7 @@
     "typescript": "^5.9.3"
   },
   "private": true,
-  "version": "0.6.0-alpha.4",
+  "version": "0.6.0-alpha.5",
   "scripts": {
     "check": "tsc --noEmit",
     "build": "pnpm run check && cargo run --manifest-path compiler/Cargo.toml && node ssr/build.mjs",

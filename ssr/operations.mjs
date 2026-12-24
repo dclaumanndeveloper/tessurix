@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-export const version = '0.6.0-alpha.4'
+export const version = '0.6.0-alpha.5'
 const bounds = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 15000, Infinity]
 export function operations({ router, store, logger, timeoutMs = 30000, maxActive = 1024 }) {
   if (

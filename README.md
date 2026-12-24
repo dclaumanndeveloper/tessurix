@@ -4,7 +4,7 @@ Framework TypeScript com TSX, renderização no servidor, módulos ES e atualiza
 
 Para incidentes de segurança, siga a [política de relato privado](SECURITY.md).
 
-## Prévia 0.6.0-alpha.4
+## Prévia 0.6.0-alpha.5
 
 A distribuição pública está em preparação. Para testar o código-fonte, use Node 24, pnpm 11.3.0 e Rust. Em um checkout limpo execute os comandos abaixo.
 

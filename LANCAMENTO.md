@@ -8,7 +8,7 @@ Distribua o ZIP validado aos testadores autorizados com os guias, limitações e
 
 ## Publicação automática no npm pelo GitHub Actions
 
-O workflow [release.yml](.github/workflows/release.yml) publica somente quando o repositório original recebe uma nova tag Git `vX.Y.Z-alpha.N` correspondente à versão do projeto. Pull requests, pushes em branches e execuções manuais apenas validam. A publicação usa a tag npm `alpha` e preserva `latest`.
+O workflow [release.yml](.github/workflows/release.yml) publica somente quando o repositório original recebe uma nova tag Git `vX.Y.Z-alpha.N` correspondente à versão do projeto. Pull requests, pushes em branches e execuções manuais apenas validam. A publicação usa a tag npm `alpha` e depois move `latest` para a mesma versão, que passa a ser a principal na página do npm. Se `latest` já apontar para uma versão estável, ela é preservada.
 
 ### Configuração pelo terminal
 
@@ -24,8 +24,8 @@ O primeiro comando simula os vínculos no npm. O segundo solicita login no npm q
 ### Configuração única
 
 1. Em **GitHub → Settings → Environments**, configure o ambiente `npm` para aceitar apenas tags `v*-alpha.*`. Restrinja a criação e a alteração dessas tags aos responsáveis por releases com um ruleset. Para publicação sem intervenção, deixe o ambiente sem aprovação manual.
-2. Em **npm → Settings → Trusted publishing** de cada um dos seis pacotes, selecione GitHub Actions. Informe o proprietário `dclaumanndeveloper`, repositório `tessurix`, arquivo `release.yml` e ambiente `npm`. Autorize a publicação direta. O job solicita um token OIDC temporário e envia a proveniência. Não é necessário cadastrar `NPM_TOKEN`. Consulte a [documentação do npm](https://docs.npmjs.com/trusted-publishers/).
-3. Confirme que o repositório de origem é público para emitir a proveniência e que o runner usa npm 11.5.1 ou superior. Apenas o job de publicação recebe `id-token: write`.
+2. Em **npm → Settings → Trusted publishing** de cada um dos seis pacotes, selecione GitHub Actions. Informe o proprietário `dclaumanndeveloper`, repositório `tessurix`, arquivo `release.yml` e ambiente `npm`. Autorize a publicação direta e marque **Allow npm dist-tag**, necessário para atualizar `latest`. O configurador do terminal não habilita essa opção. O job solicita um token OIDC temporário e envia a proveniência. Não é necessário cadastrar `NPM_TOKEN`. Consulte a [documentação do npm](https://docs.npmjs.com/trusted-publishers/).
+3. Confirme que o repositório de origem é público para emitir a proveniência e que o runner usa npm 11.21.0 ou superior. Apenas o job de publicação recebe `id-token: write`.
 
 ### Preparação da versão
 
@@ -49,9 +49,9 @@ git push origin "refs/tags/v$version"
 
 ### Verificação e recuperação
 
-Após aprovação das verificações do Linux e do Windows, o job `publish` baixa os seis arquivos validados no Linux e confere os hashes SHA-256. Ele consulta o registro antes do primeiro envio e verifica a integridade SHA-512 e a tag pública após cada envio. O gerador `create-tessurix` sai por último.
+Após aprovação das verificações do Linux e do Windows, o job `publish` baixa os seis arquivos validados no Linux e confere os hashes SHA-256. Ele consulta o registro antes do primeiro envio, envia as cinco bibliotecas e verifica a integridade SHA-512 e a tag pública de cada uma. O npm pode levar alguns minutos para disponibilizar um envio aceito, por isso a verificação aguarda até cerca de 10 minutos. O gerador `create-tessurix` sai por último, somente depois que todas as bibliotecas estiverem confirmadas.
 
-Em caso de falha parcial, corrija a configuração e use **Re-run failed jobs** na mesma execução enquanto os artefatos estiverem disponíveis (14 dias). O job pula versões idênticas já publicadas com a tag correta. Se houver divergência de conteúdo ou uma versão mais nova em `alpha`, ele interrompe o processo. Não mova a tag Git nem tente sobrescrever uma versão publicada.
+Em caso de falha parcial, corrija a configuração e use **Re-run failed jobs** na mesma execução enquanto os artefatos estiverem disponíveis (14 dias). O job pula versões idênticas já publicadas com a tag correta e tenta atualizar `latest` novamente. Se houver divergência de conteúdo ou uma versão mais nova em `alpha`, ele interrompe o processo. Não mova a tag Git nem tente sobrescrever uma versão publicada.
 
 ## Alpha público
 
@@ -67,7 +67,7 @@ pnpm create tessurix@alpha meu-app
 npm create tessurix@alpha outro-app
 ```
 
-A tag latest deve apontar para uma versão aprovada para uso por padrão. Para executar a CLI do projeto use pnpm exec tessurix dev. O executável vem de @tessurix/cli. Não há necessidade de um pacote sem escopo chamado tessurix para o fluxo create.
+Enquanto não houver versão estável, a tag latest acompanha o alpha mais recente. Depois disso, deve apontar para a versão estável aprovada. Para executar a CLI do projeto use pnpm exec tessurix dev. O executável vem de @tessurix/cli. Não há necessidade de um pacote sem escopo chamado tessurix para o fluxo create.
 
 Referências — [pnpm create](https://pnpm.io/cli/create), [npm init](https://docs.npmjs.com/cli/v11/commands/npm-init/), [pacotes públicos com escopo](https://docs.npmjs.com/creating-and-publishing-scoped-public-packages/).
 
