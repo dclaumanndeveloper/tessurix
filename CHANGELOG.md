@@ -1,5 +1,10 @@
 # Histórico do Tessurix
 
+## 0.6.0-alpha.5
+
+- Publicação dos seis pacotes na mesma versão. A 0.6.0-alpha.4 foi interrompida depois do envio de `@tessurix/runtime`.
+- Espera pelo processamento do npm antes de confirmar cada envio, com o gerador publicado após todas as bibliotecas.
+
 ## 0.6.0-alpha.4
 
 - Navegação progressiva com hidratação dos painéis durante a resposta e cancelamento ao mudar de página.
