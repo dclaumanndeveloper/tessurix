@@ -18,6 +18,7 @@ import { readFile, writeFile, stat } from 'node:fs/promises'
 import { compileRules } from './rules.mjs'
 import { withoutVisitor } from './request.mjs'
 import { escape } from './renderer.mjs'
+import { setBase, withBase } from './base.mjs'
 
 // Used by the build. loadRoutes() installs the store of the server.
 installCache(dataCache())
@@ -53,10 +54,10 @@ function at({ path = '/', query, params }, scope) {
 async function documentParts(route, props, meta = {}) {
   const { page, wrappers, layouts, serverOnly } = route
   const frames = await Promise.all(wrappers.map((Layout, i) => route.frame(Layout, props, at(props, 'l' + i))))
-  const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="/style.css">'
-  const script = serverOnly ? '' : '/_tessurix/' + route.asset + '.js'
+  const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="' + withBase('/style.css') + '">'
+  const script = serverOnly ? '' : withBase('/_tessurix/' + route.asset + '.js')
   const preload = script ? '<link rel="modulepreload" href="' + script + '">' : ''
-  let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(meta.title ?? page.title ?? 'Tessurix')}</title>${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${preload}<script type="module" src="/_tessurix/navigation.js"></script></head><body><div id="tessurix">`
+  let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(meta.title ?? page.title ?? 'Tessurix')}</title>${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${preload}${boot()}</script></head><body><div id="tessurix">`
   let tail = '</div></body></html>'
   frames.forEach(([before, after, changes], i) => {
     // The browser keeps a layout, and the state inside it, while its HTML is the same.
@@ -127,8 +128,8 @@ async function output(route, props, regions) {
   return regions?.length ? [streamed(head), body, tail] : head + body + tail
 }
 // The page becomes interactive before the last region arrives.
-const boot = '<script type="module" src="/_tessurix/navigation.js">'
-const streamed = (head) => head.replace(boot, boot.replace(' src', ' async data-tx-stream src'))
+const boot = () => '<script type="module" src="' + withBase('/_tessurix/navigation.js') + '">'
+const streamed = (head) => head.replace(boot(), boot().replace(' src', ' async data-tx-stream src'))
 async function fallbackView(route, props, error) {
   const answer = route.boundaries[denied[error?.txDenied] ?? (error?.txNotFound ? 'not-found' : '')]
   if (answer) return route.render(await route.settle(await answer(props)), at(props, 'e'))
@@ -331,6 +332,7 @@ export async function loadRoutes(redis, waitUntil) {
       )
       route.digest = createHash('sha256')
         .update(await readFile('.tessurix/' + route.id + '.mjs'))
+        .update(await readFile('.tessurix/base.json'))
         .digest('hex')
     }
   }
@@ -349,6 +351,7 @@ export async function loadRoutes(redis, waitUntil) {
         scripts.set('/_tessurix/' + name, Buffer.from(body))
   }
   const config = routes.find((r) => r.kind === 'config')?.page ?? {}
+  setBase(config.basePath)
   const rules = await compileRules(config)
   const draftSecret = await readFile('.tessurix/draft', 'utf8').catch(() => undefined)
   const origins = redirectOrigins(config.redirectOrigins)

@@ -613,7 +613,7 @@ export function eachAttribute(
     const candidate =
       /^\/_(tessurix\/img\/[\w./ -]+|(tessurix|vercel)\/image\?url=[\w.%!~*'()-]+&w=\d+&q=\d+) \d+w$/
     if (typeof set === 'string' && set.split(', ').every((item) => candidate.test(item)))
-      emit('srcset', set, 'text')
+      emit('srcset', set.split(', ').map(withBase).join(', '), 'text')
   }
   for (const name of Object.keys(attrs)) {
     const kind = attributeKind(name)
@@ -621,7 +621,7 @@ export function eachAttribute(
     if (value == null) continue
     if (kind === 'url') {
       const url = safeUrl(tag, value)
-      if (url !== undefined) emit(name, url, 'text')
+      if (url !== undefined) emit(name, withBase(url), 'text')
     } else if (kind === 'flag' || (kind && typeof value !== 'object' && typeof value !== 'function'))
       emit(name, value, kind)
   }
@@ -1092,6 +1092,16 @@ export interface LayoutProps<P = RouteParams>
 }
 
 declare const __TX_IMAGES__: string
+declare const __TX_BASE__: string
+/** basePath of _routes.server.ts, for addresses that the framework does not write, such as in fetch(). */
+export const basePath: string = /* @__PURE__ */ (() => (typeof __TX_BASE__ === 'undefined' ? '' : __TX_BASE__))()
+/** /a becomes /loja/a. Addresses of Vercel stay in the root. */
+export function withBase(url: string) {
+  return basePath && /^\/(?![\\/]|_vercel\/)/.test(url) ? basePath + url.replace(/^\/(?=[?#]|$)/, '') : url
+}
+/** Path of the page, from the address of the browser. */
+export const withoutBase = (path: string) =>
+  basePath && (path + '/').startsWith(basePath + '/') ? path.slice(basePath.length) || '/' : path
 declare const __TX_REMOTE__: string
 let imageWidths: Record<string, number[]> | undefined
 export function createTranslator<K extends string>(
@@ -1147,7 +1157,7 @@ export function imageLook(src: string, { fill, fit, placeholder }: ImageLook): [
       ? [['object-fit', fit]]
       : []
   if (placeholder && imageSet(src))
-    style.push(['background', 'url("/_tessurix/img/blur' + src + '.webp") center/' + (fit === 'contain' ? 'contain' : 'cover') + ' no-repeat'])
+    style.push(['background', 'url("' + withBase('/_tessurix/img/blur' + src) + '.webp") center/' + (fit === 'contain' ? 'contain' : 'cover') + ' no-repeat'])
   return style
 }
 export function checkImage(alt: unknown, fill: boolean | undefined, sizes: (number | undefined)[]) {
@@ -1260,7 +1270,7 @@ export function loadScript(src: string, attributes: Record<string, string> = {})
     job = new Promise((resolve, reject) => {
       const script = document.createElement('script')
       for (const [name, value] of Object.entries(attributes)) script.setAttribute(name, value)
-      script.src = src
+      script.src = withBase(src)
       script.async = true
       script.onload = () => resolve()
       script.onerror = () => {
@@ -1399,7 +1409,7 @@ export function redirect(_path: string): never {
 }
 /** Opens a page from browser code. Without a path, it loads the current page again. */
 export function navigate(path?: string, options: { replace?: boolean } = {}): void {
-  const url = new URL(path ?? location.href, location.href)
+  const url = new URL(path === undefined ? location.href : withBase(path), location.href)
   const detail = { url, replace: options.replace || path === undefined }
   // Without the navigation script, the browser opens the address.
   if (!document.dispatchEvent(new CustomEvent('tessurix:navigate', { detail, cancelable: true }))) return

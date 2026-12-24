@@ -31,6 +31,8 @@
 - `redirects`, `rewrites` e `headers` com os padrões do Next.js, inclusive reescrita para outro servidor. Veja [FUNDAMENTOS.md](FUNDAMENTOS.md).
 - `after()`, `draftMode()`, `forbidden()`, `unauthorized()` e `site.manifest`. Veja [APLICACOES.md](APLICACOES.md).
 - `headers()`, `cookies()`, `userAgent()` e `permanentRedirect()` em qualquer função do servidor. `life` em `cache()`. Sitemap dividido, com imagens e idiomas.
+- `basePath` coloca o aplicativo dentro de um endereço, como `/loja`.
+- `tessurix build --standalone` grava uma pasta com o servidor e só o que ele usa.
 - `Image` com `fill`, `placeholder="blur"`, `quality` e AVIF. `Script` com `strategy`, e `loadScript()`.
 - `_template.server.tsx`, `_instrumentation.client.ts` com web vitals, `viewTransitions` e `data-pending` no link em andamento.
 - `/pagina/` redireciona para `/pagina`, em vez de responder 404.

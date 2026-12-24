@@ -16,6 +16,7 @@ import { generateStatic, pathMatcher } from './routes.mjs'
 import { parseSegments, rank, isGroup, canonicalPath } from './patterns.mjs'
 import { unknownMetadata } from './seo.mjs'
 import { compileRules } from './rules.mjs'
+import { basePath, setBase } from './base.mjs'
 import { imageSettings, widths } from './images.mjs'
 import { publicVariables, checkEnvironment, cssModules } from './project.mjs'
 const islands = new Map()
@@ -204,6 +205,7 @@ const defines = (client, track) => ({
   __TX_CAPTURE__: String(track),
   __TX_BROWSER__: String(client),
   __TX_REMOTE__: remote,
+  __TX_BASE__: JSON.stringify(basePath()),
   'process.env.NODE_ENV': JSON.stringify(track || process.env.TESSURIX_DEV_ID ? 'development' : 'production'),
   ...environment,
   ...(client && {
@@ -326,10 +328,10 @@ for (const path of files) {
        export function start(root){return hydrateIsland(root,Component)}`
       : client
         ? `import Page from '${page}'
-       import {hydratePage} from './ssr/renderer.mjs'
+       import {hydratePage,withoutBase} from './ssr/renderer.mjs'
        export function start(root,url){
          const params=JSON.parse(root.dataset.params)
-         const dispose=hydratePage(root,()=>Page({locale:root.dataset.locale,path:url.pathname,params,query:url.searchParams,...JSON.parse(root.dataset.identity??"{}")}))
+         const dispose=hydratePage(root,()=>Page({locale:root.dataset.locale,path:withoutBase(url.pathname),params,query:url.searchParams,...JSON.parse(root.dataset.identity??"{}")}))
          performance.mark('ready')
          return dispose
        }`
@@ -379,6 +381,7 @@ for (const path of files) {
   if (config) {
     const { page } = await import('../.tessurix/' + route.id + '.mjs')
     site = page.site ?? {}
+    setBase(page.basePath)
     transitions = page.viewTransitions === true
     // Reports a wrong rule here instead of when the server starts.
     await compileRules(page)
@@ -438,6 +441,8 @@ if (!files.includes('_routes.server.ts'))
 await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promise.all(shared.values()))]))
 if (externals.size && process.env.TESSURIX_TARGET === 'vercel')
   throw Error('Pacotes com código nativo não funcionam no build da Vercel: ' + [...externals].join(', '))
+await writeFile('.tessurix/externals.json', JSON.stringify([...externals]))
+await writeFile('.tessurix/base.json', JSON.stringify(basePath()))
 await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
 // Signs the cookie of draftMode(). A new build ends the drafts that were open.
 await writeFile('.tessurix/draft', randomBytes(32).toString('hex'), { mode: 0o600 })

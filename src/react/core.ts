@@ -10,7 +10,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react'
-import { embed, foreign, isBinding, read, type Binding, type Child, type Embedded } from '../runtime.js'
+import { embed, foreign, isBinding, read, type Binding, type Child, type Embedded, withoutBase } from '../runtime.js'
 
 /** Accepts what the React component accepts. Where it takes a ReactNode, Tessurix elements work too. */
 type Accept<T> =
@@ -178,7 +178,7 @@ export function bridge({ toHtml, start }: Engine) {
 
 function here() {
   const params = document.querySelector<HTMLElement>('#tessurix [data-page]')?.dataset.params ?? '{}'
-  return JSON.stringify([location.pathname, location.search.slice(1), JSON.parse(params)])
+  return JSON.stringify([withoutBase(location.pathname), location.search.slice(1), JSON.parse(params)])
 }
 const moved = (notify: () => void) => {
   document.addEventListener('tessurix:navigated', notify)

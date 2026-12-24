@@ -1,0 +1,120 @@
+// basePath and the folder of --standalone, in an app installed from the packages.
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import sharp from 'sharp'
+import { installedApp, launchBrowser } from './tools/installed-app.mjs'
+
+const rt = (names) => `import {${names}} from '@tessurix/runtime'\n`
+const { app, put, build, serve, remove } = await installedApp('hospedagem')
+// The whole app inside an address, and a server that runs without node_modules.
+await rm(join(app, 'src/pages'), { recursive: true })
+const noise = Buffer.from(Array.from({ length: 400 * 200 * 3 }, (_, i) => (i * 7919) % 97))
+await mkdir(join(app, 'public'), { recursive: true })
+await writeFile(join(app, 'public/foto.jpg'), await sharp(noise, { raw: { width: 400, height: 200, channels: 3 } }).jpeg().toBuffer())
+for (const [path, text] of Object.entries({
+  '_routes.server.ts': `import {destination} from '../destino.server.js'\nexport const basePath='/loja'
+    export const images={remote:['http://127.0.0.1:9/f/']}
+    export const site={origin:'https://site.example',metadata:{icons:'/foto.jpg'},manifest:{name:'L',start_url:'/',icons:[{src:'/foto.jpg'}]}}
+    export const redirects=[{source:'/velho',destination:destination,permanent:false}]\n`,
+  '_layout.server.tsx': rt('h,Link,type LayoutProps') + `import Menu from './menu.client.js'\nexport default function L({children}:LayoutProps){return <div><Menu/><Link href="/">Início</Link> <Link href="/item/1">Item</Link> <a href="/api/ola">API</a>{children}</div>}\n`,
+  'menu.client.tsx': rt('h,navigate,basePath') + `export default function M(){return <p><button onClick={()=>navigate('/item/2')}>Ir</button><button onClick={async()=>{document.title=await (await fetch(basePath+'/api/ola')).text()}}>Pedir</button></p>}\n`,
+  'index.server.tsx': rt('h,Image,Form,redirect,defineAction') + `export const prerender=false
+    export const actions={ir:defineAction({authorize:()=>true,parse:(f)=>String(f.get('n')),run(n){redirect('/item/'+n)}})}
+    export default function I(){return <main><h1>Início</h1><Image src="/foto.jpg" alt="Foto" width={80} height={40}/><Form action="ir"><input name="n" aria-label="n"/><button>Enviar</button></Form></main>}\n`,
+  'item/[id].server.tsx': rt('h,type ServerProps') + `export const interceptFrom='/nunca'\nexport default function I({params,path}:ServerProps<{id:string}>){return <main><h1>Item {params.id}</h1><i>{path}</i></main>}\n`,
+  'tela.tsx': rt('h') + `export default function T({path}:{path:string}){return <main><h1>Tela</h1><i>{path}</i></main>}\n`,
+  'fixa.server.tsx': rt('h') + `export const prerender=true\nexport default function F(){return <main><a href="/tela">Tela</a></main>}\n`,
+  'api/ola.server.ts': `// @ts-ignore: this app has no types of Node\nimport {readFileSync} from 'node:fs'\nexport const GET=(r:Request)=>new URL(r.url).pathname==='/api/ola'?new Response('olá '+readFileSync('textos/a.txt','utf8')):new Response('erro',{status:500})\n`,
+}))
+  await put('src/pages/' + path, text)
+await put('src/destino.server.ts', "export const destination='/item/9'\n")
+await put('textos/a.txt', 'texto')
+const spec = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'))
+await writeFile(join(app, 'package.json'), JSON.stringify({ ...spec, tessurix: { files: ['textos'] } }))
+const result = build({}, '--standalone', 'servidor')
+assert.equal(result.status, 0, result.stdout + result.stderr)
+const based = async (url, forms) => {
+  const get = (path, options = {}) => fetch(url + path, { redirect: 'manual', ...options })
+  for (const path of ['/', '/item/1', '/lojas', '/style.css']) assert.equal((await get(path)).status, 404, path)
+  assert.equal((await get('/_tessurix/live')).status, 200)
+  const html = await (await get('/loja')).text()
+  for (const [, address] of html.matchAll(/ (?:href|src)="(\/[^"]*)"/g)) assert.match(address, /^\/loja(\/|$)/)
+  for (const [, set] of html.matchAll(/srcset="([^"]*)"/g)) for (const item of set.split(', ')) assert.match(item, /^\/loja\/_tessurix\/img\//)
+  assert.match(html, /rel="canonical" href="https:\/\/site\.example\/loja"/)
+  for (const [, address] of html.matchAll(/ (?:href|src|srcset)="(\/[^" ]*)/g)) assert.equal((await get(address)).status, 200, address)
+  const res = await get('/loja/velho')
+  assert.deepEqual([res.status, res.headers.get('location')], [307, '/loja/item/9'])
+  assert.equal((await get('/loja/item/1/')).headers.get('location'), '/loja/item/1')
+  assert.match(await (await get('/loja/item/1')).text(), /<i>\/item\/1<\/i>/)
+  assert.match(await (await get('/loja/fixa')).text(), /<a href="\/loja\/tela">/)
+  assert.match(await (await get('/loja/sitemap.xml')).text(), /site\.example\/loja\/fixa</)
+  assert.equal((await (await get('/loja/manifest.webmanifest')).json()).icons[0].src, '/loja/foto.jpg')
+  assert.equal(await (await get('/loja/api/ola')).text(), 'olá texto')
+  const browser = await launchBrowser()
+  try {
+    const page = await browser.newPage()
+    const errors = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    page.on('response', (r) => r.status() >= 400 && !r.url().endsWith('/favicon.ico') && errors.push(r.status() + ' ' + r.url()))
+    await page.goto(url + '/loja')
+    await page.evaluate(() => (globalThis.mesma = true))
+    await page.click('text=Item')
+    await page.waitForSelector('text=Item 1')
+    await page.click('text=Ir')
+    await page.waitForSelector('text=Item 2')
+    assert.equal(new URL(page.url()).pathname, '/loja/item/2')
+    await page.click('text=Início')
+    // Forms check the origin, and the development server does not know a port chosen by the system.
+    if (forms) {
+      await page.fill('[name=n]', '3')
+      await page.click('text=Enviar')
+      await page.waitForSelector('text=Item 3')
+      assert.equal(new URL(page.url()).pathname, '/loja/item/3')
+    }
+    await page.click('text=Pedir')
+    await page.waitForFunction(() => document.title === 'olá texto')
+    assert(await page.evaluate(() => globalThis.mesma), 'one document')
+    await page.goto(url + '/loja/tela')
+    await page.waitForFunction(() => document.querySelector('i').textContent === '/tela')
+    assert.deepEqual(errors, [])
+  } finally {
+    await browser.close()
+  }
+}
+await serve('dev', (url) => based(url, false))
+// Outside of the project, so nothing comes from its node_modules.
+const alone = await mkdtemp(join(tmpdir(), 'tessurix-solo-'))
+await rename(join(app, 'servidor'), join(alone, 'app'))
+{
+  const child = spawn(process.execPath, [join(alone, 'app/server.mjs')], { cwd: alone, env: { ...process.env, PORT: '0', TESSURIX_ORIGIN: '' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let log = ''
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => (log += data))
+  for (let i = 0; i < 100 && !/Tessurix (\d+)/.test(log) && child.exitCode === null; i++) await sleep(100)
+  const port = /Tessurix (\d+)/.exec(log)?.[1]
+  assert(port, log)
+  try {
+    await based('http://127.0.0.1:' + port, true)
+    // sharp is in the folder, because the remote images need it.
+    assert.equal((await fetch('http://127.0.0.1:' + port + '/loja/_tessurix/image?w=320&q=75&url=' + encodeURIComponent('http://127.0.0.1:9/f/a.png'))).status, 502)
+    const { status, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', "await import('sharp')"], { cwd: join(alone, 'app'), encoding: 'utf8' })
+    assert.equal(status, 0, stderr)
+  } finally {
+    child.kill()
+    await once(child, 'exit')
+  }
+}
+await rm(alone, { recursive: true })
+// Vercel serves the static files by the whole address.
+const vercel = build({}, '--vercel')
+assert.equal(vercel.status, 0, vercel.stdout + vercel.stderr)
+const output = join(app, '.vercel/output')
+assert((await readdir(join(output, 'static/loja/_tessurix'))).some((name) => name.endsWith('.js')))
+const { routes } = JSON.parse(await readFile(join(output, 'config.json'), 'utf8'))
+assert.match('/loja/_tessurix/' + 'a'.repeat(24) + '.js', new RegExp(routes[0].src))
+await remove()
+console.log('OK hosting: basePath in the server and in the browser, and a standalone folder')

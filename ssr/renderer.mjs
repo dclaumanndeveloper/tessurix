@@ -4,11 +4,11 @@ export const Form = /* @__PURE__ */ makeForm(h)
 export const Image = /* @__PURE__ */ makeImage(h)
 export const Link = /* @__PURE__ */ makeLink(h)
 import { h as dom, mount as domMount, focusSnapshot } from '../dist/runtime.js'
-import { eachAttribute, activateAttributes, svgTags } from '../dist/runtime.js'
+import { eachAttribute, activateAttributes, svgTags, withBase } from '../dist/runtime.js'
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
 import { effect as domEffect, superviseView, keepContext, read } from '../dist/runtime.js'
 import { signal as createSignal } from '../dist/runtime.js'
-export { createTranslator, localFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, loadScript, remoteSet } from '../dist/runtime.js'
+export { basePath, withBase, withoutBase, createTranslator, localFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, loadScript, remoteSet } from '../dist/runtime.js'
 export { computed, batch, untrack, createContext, defineAction, navigate, isBinding, read } from '../dist/runtime.js'
 
 let collecting
@@ -447,8 +447,8 @@ export function Script({ src, children, strategy, ...attrs }) {
   const lazy = strategy === 'lazyOnload'
   if (lazy && attrs.type && attrs.type !== 'module') throw Error('Unsupported type with lazyOnload')
   if (strategy === 'afterInteractive') attrs.async ??= true
-  let html = lazy ? '<script type="tessurix/lazy" data-src="' + escape(src) + '"' : '<script' + (data ? '' : ' data-tx-script')
-  for (const [name, value] of Object.entries({ src: lazy ? undefined : src, ...attrs, type: lazy ? undefined : attrs.type })) {
+  let html = lazy ? '<script type="tessurix/lazy" data-src="' + escape(withBase(src)) + '"' : '<script' + (data ? '' : ' data-tx-script')
+  for (const [name, value] of Object.entries({ src: lazy ? undefined : src && withBase(src), ...attrs, type: lazy ? undefined : attrs.type })) {
     if (value == null || value === false) continue
     if (!/^(src|type|nonce|async|defer|id|crossorigin|integrity|data-[a-z0-9-]+)$/.test(name))
       throw Error('Unsupported script attribute: ' + name)

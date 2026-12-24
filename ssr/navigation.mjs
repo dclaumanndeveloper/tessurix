@@ -3,6 +3,11 @@ import './theme.mjs'
 import { vitals } from './vitals.mjs'
 import { snapshot, mountDev } from './hot.mjs'
 import { match } from './patterns.mjs'
+const base = __TX_BASE__
+/** Path inside the app, or undefined for another app of the same domain. */
+const local = (path) => (!base ? path : (path + '/').startsWith(base + '/') ? path.slice(base.length) || '/' : undefined)
+/** Addresses that only the server answers. */
+const foreign = (url) => url.origin !== location.origin || /^\/(api|auth)\/|^$/.test(local(url.pathname) ?? '')
 if (hooks.reportWebVitals) vitals(hooks.reportWebVitals)
 // A page with deferred regions starts while the document is still arriving.
 const arriving = !!document.querySelector('script[data-tx-stream]')
@@ -201,7 +206,7 @@ async function hydrateAll(islands, saved) {
       if (!/^[a-f0-9]{24}$/.test(id)) throw Error('Invalid client boundary')
       const mode = el.dataset.hydrate
       const lazy = ['visible', 'idle', 'interaction'].includes(mode)
-      const load = () => import('/_tessurix/' + id + '.js')
+      const load = () => import(base + '/_tessurix/' + id + '.js')
       let task
       const start = () =>
         (task ??= load().then((mod) => {
@@ -322,7 +327,7 @@ async function activate(root, url, saved) {
   const src = page.dataset.page
   page.querySelector('[data-tx-loading]')?.remove()
   if (!src) return hydrateIslands(page, saved)
-  if (!/^\/_tessurix\/[a-f0-9]{24}\.js$/.test(src)) throw Error('Invalid page bundle')
+  if (!/^\/_tessurix\/[a-f0-9]{24}\.js$/.test(local(src))) throw Error('Invalid page bundle')
   const started = import(src).then((mod) => (__TX_DEV__ ? mountDev(mod, page, url, saved) : mod.start(page, url)))
   const release = holdClicks(page, () => started.catch(() => {}))
   try {
@@ -464,7 +469,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     }
     const page = next.querySelector('[data-page]')
     const from = pop === 'replace' ? undefined : pop ? history.state?.from : location.href
-    if (from && canIntercept(page, new URL(from).pathname)) {
+    if (from && canIntercept(page, local(new URL(from).pathname))) {
       intercept(next, doc, url, cleanup, pop, from)
       if (submitted) focusInvalid(overlay.dialog)
       return
@@ -608,9 +613,7 @@ document.addEventListener('click', (event) => {
     return
   const url = new URL(link.href)
   if (
-    url.origin !== location.origin ||
-    url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/auth/') ||
+    foreign(url) ||
     (url.pathname === location.pathname && url.search === location.search && url.hash)
   )
     return
@@ -625,7 +628,7 @@ document.addEventListener('click', (event) => {
 })
 document.addEventListener('tessurix:navigate', (event) => {
   const { url, replace } = event.detail
-  if (url.origin !== location.origin || /^\/(api|auth)\//.test(url.pathname)) return
+  if (foreign(url)) return
   event.preventDefault()
   navigate(url, replace && 'replace')
 })
@@ -641,7 +644,7 @@ document.addEventListener('submit', async (event) => {
     return
   const action = form.getAttribute('action') ?? ''
   const page = /^\?_action=([\w-]+)$/.exec(action)?.[1]
-  if (!page && !/^\/_actions\/[\w-]+$/.test(action)) return
+  if (!page && !/^\/_actions\/[\w-]+$/.test(local(action))) return
   const data = new FormData(form, event.submitter)
   if (!page && [...data.values()].some((v) => typeof v !== 'string')) return
   event.preventDefault()
@@ -670,7 +673,7 @@ document.addEventListener('submit', async (event) => {
       const next = res.headers.get('x-tessurix-location')
       if (next) {
         const to = new URL(next, location.href)
-        if (to.origin !== location.origin || /^\/(api|auth)\//.test(to.pathname)) return location.assign(to)
+        if (foreign(to)) return location.assign(to)
         const same = to.pathname + to.search === location.pathname + location.search
         return await navigate(to, same, undefined, false, true)
       }
@@ -736,7 +739,7 @@ if (__TX_DEV__) {
     if (busy || document.hidden) return
     busy = true
     try {
-      const res = await fetch('/_tessurix/dev', { cache: 'no-store' })
+      const res = await fetch(base + '/_tessurix/dev', { cache: 'no-store' })
       if (!res.ok) return
       const { id, cssOnly, error, types } = await res.json()
       showError(error, types)
@@ -744,7 +747,7 @@ if (__TX_DEV__) {
       const style = document.querySelector('link[rel=stylesheet]')
       if (style) {
         const next = style.cloneNode()
-        next.href = '/style.css?v=' + encodeURIComponent(id)
+        next.href = base + '/style.css?v=' + encodeURIComponent(id)
         next.onload = () => style.remove()
         next.onerror = () => next.remove()
         document.head.append(next)

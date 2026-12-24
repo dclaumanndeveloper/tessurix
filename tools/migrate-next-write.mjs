@@ -826,8 +826,10 @@ ${embedded ? "export const csp = { 'img-src': ['data:'] }\n" : ''}${rules.text}`
   const next = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
   if (next) {
     const text = readFileSync(join(base, next), 'utf8')
-    for (const [name, to] of Object.entries({ images: 'images.remote', ...(rules.text ? {} : { redirects: 'redirects', rewrites: 'rewrites', headers: 'headers' }), i18n: 'site.locales', basePath: 'um proxy' }))
+    for (const [name, to] of Object.entries({ images: 'images.remote', ...(/ (redirects|rewrites|headers) = /.test(rules.text) ? {} : { redirects: 'redirects', rewrites: 'rewrites', headers: 'headers' }), i18n: 'site.locales', ...(rules.base ? {} : { basePath: 'basePath' }) }))
       if (new RegExp('\\b' + name + '\\b').test(text)) general(next, 'configuração', name + ': use ' + to + ' em _routes.server.ts.')
+    const output = /\boutput:\s*['"](export|standalone)['"]/.exec(text)?.[1]
+    if (output) general(next, 'configuração', 'output: use tessurix build --' + output + '.')
   }
   const dropped = /^(next|next-auth|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@auth\/.*)$/
   const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => !dropped.test(name)))
@@ -862,9 +864,18 @@ function nextRules(base, general) {
         outside.add(node.name.text)
     })
   let text = ''
+  let prefix = ''
   visit(source, (node) => {
     if (!(ts.isMethodDeclaration(node) || ts.isPropertyAssignment(node)) || !ts.isIdentifier(node.name)) return
     const name = node.name.text
+    if (name === 'basePath' && ts.isPropertyAssignment(node) && ts.isStringLiteralLike(node.initializer)) {
+      const value = node.initializer.text
+      if (value && !prefix) {
+        prefix = value
+        text += 'export const basePath = ' + JSON.stringify(value).replaceAll('"', "'") + '\n'
+      }
+      return
+    }
     if (!['redirects', 'rewrites', 'headers'].includes(name)) return
     const run = ts.isMethodDeclaration(node) ? node : node.initializer
     if (!ts.isMethodDeclaration(node) && !ts.isArrowFunction(run) && !ts.isFunctionExpression(run)) return
@@ -879,9 +890,9 @@ function nextRules(base, general) {
     if (missing) return void general(file, 'configuração', name + ' usa outros valores do arquivo. Copie a função para _routes.server.ts: a sintaxe é a mesma.')
     const body = run.body.getText()
     text += 'export const ' + name + ' = async () => ' + body + '\n'
-    general(file, 'conferir', name + ' foi copiado para _routes.server.ts. basePath, locale e destinos com partes variáveis no domínio não são aceitos.')
+    general(file, 'conferir', name + ' foi copiado para _routes.server.ts. basePath: false, locale e destinos com partes variáveis no domínio não são aceitos.')
   })
-  return { text }
+  return { text, base: prefix }
 }
 
 export function reportText({ review, counts }) {

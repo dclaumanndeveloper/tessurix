@@ -206,6 +206,29 @@ export const images = { remote: ['https://cdn.exemplo.com/fotos/'], maxBytes: 5_
 
 `Image` com um endereço dessa lista recebe versões em WebP de 320 a 1920 pixels. O servidor recusa outros endereços, redirecionamentos, SVG, arquivos acima de `maxBytes` (padrão de 10 MiB) e imagens acima de 40 megapixels. As versões ficam em memória, com limite de 64 MiB por processo.
 
+## Aplicativo dentro de um endereço
+
+```ts
+export const basePath = '/loja'
+```
+
+Com `basePath` em `_routes.server.ts`, o aplicativo responde só em `/loja`. Continue escrevendo os endereços sem o prefixo: `Link`, `<a>`, `Image`, `navigate()`, `redirect()`, regras, sitemap e metadados o recebem sozinhos, e `path` e `usePathname()` chegam sem ele. Dois casos ficam com você: em `fetch()` use `basePath + '/api/…'`, importado de `@tessurix/runtime`, e em `src/style.css` escreva o endereço completo em `url()`. Em componentes React, use `Link` e `Image`: um `<a>` comum não recebe o prefixo. `/_tessurix/live` e `/_tessurix/ready` também respondem na raiz, para a verificação do servidor. A troca exige novo build.
+
+## Servidor em uma pasta
+
+`tessurix build --standalone pasta` grava um servidor que roda sem o `node_modules` do projeto. A pasta padrão é `standalone`. Ela leva as páginas, `public/`, os arquivos de `tessurix.files` e só os pacotes com código nativo que forem usados.
+
+```dockerfile
+FROM node:24-slim
+WORKDIR /app
+COPY standalone ./
+ENV HOST=0.0.0.0 PORT=3000
+USER node
+CMD ["node", "server.mjs"]
+```
+
+Faça o build no mesmo sistema do contêiner quando houver pacotes nativos, como `sharp`. O arquivo `.env` não é copiado: configure `TESSURIX_ORIGIN` e as demais variáveis no servidor.
+
 ## Vercel
 
 As imagens remotas usam o serviço da plataforma, que tem cobrança própria. `openGraphImage` funciona só em páginas geradas no build, e o empacotamento lista as que ficam sem imagem. O corpo de uma requisição é limitado pela plataforma, independentemente de `maxBytes`.

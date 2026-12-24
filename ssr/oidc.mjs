@@ -1,4 +1,5 @@
 import {absent,missing} from './optional.mjs'
+import {withBase} from './base.mjs'
 const oidc=await import('openid-client').catch(absent)
 
 export function oidcMiddleware({sso,origin,once,establish,users}){
@@ -22,7 +23,7 @@ export function oidcMiddleware({sso,origin,once,establish,users}){
     if(!['/auth/sso','/auth/callback'].includes(path)) return send('text/plain','Página não encontrada',404)
     const base=origin??'http://127.0.0.1:'+req.socket.localPort
     if(req.headers.host!==new URL(base).host) return send('text/plain','Origem inválida',403)
-    const redirect_uri=base+'/auth/callback'
+    const redirect_uri=base+withBase('/auth/callback')
     const cookie=localTest?'tessurixOidc':'__Host-tessurixOidc'
     const flags='; Path=/; HttpOnly; SameSite=Lax'+(localTest?'':'; Secure')
     try{
@@ -41,13 +42,14 @@ export function oidcMiddleware({sso,origin,once,establish,users}){
       const saved=handle && await once.take('sso:'+handle)
       if(!saved) throw Error()
       const {verifier,state,nonce}=JSON.parse(saved)
-      const tokens=await oidc.authorizationCodeGrant(config,new URL(req.url,base),
+      const tokens=await oidc.authorizationCodeGrant(config,new URL(withBase(req.url),base),
         {expectedState:state,expectedNonce:nonce,pkceCodeVerifier:verifier,idTokenExpected:true})
       const claims=tokens.claims()
       if(claims?.iss!==issuer||claims.acr!==acr||!Object.hasOwn(subjects,claims.sub)) throw Error()
       await establish(req,res,subjects[claims.sub])
       res.appendHeader('Set-Cookie',cookie+'='+flags+'; Max-Age=0')
-      return send('text/html','<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/conta"><a href="/conta">Continuar</a>')
+      const next=withBase('/conta')
+      return send('text/html','<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url='+next+'"><a href="'+next+'">Continuar</a>')
     }catch{return send('text/plain','SSO indisponível ou identidade não autorizada',403)}
   }
 }

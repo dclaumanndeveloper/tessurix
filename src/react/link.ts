@@ -1,4 +1,5 @@
 import { createElement, type AnchorHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { withBase } from '../runtime.js'
 
 interface Address {
   pathname?: string
@@ -25,7 +26,7 @@ export function Link({ href, replace, prefetch, ...props }: LinkProps) {
   const mode = prefetch === false ? 'none' : typeof prefetch === 'string' ? prefetch : 'intent'
   return createElement('a', {
     ...props,
-    href: typeof href === 'string' ? href : format(href),
+    href: withBase(typeof href === 'string' ? href : format(href)),
     'data-prefetch': mode,
     'data-replace': replace ? '' : undefined,
   })
