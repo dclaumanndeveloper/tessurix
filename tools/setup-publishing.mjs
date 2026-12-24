@@ -15,8 +15,23 @@ function run(command, args, capture = false) {
 }
 const api = (path, ...args) => JSON.parse(run('gh', ['api', path, ...args], true))
 const npm = (...args) => run('npm', [...args, registry])
+// Node 24 can ship with an npm that predates the trust subcommand.
+function supportsTrust(prefix) {
+  try {
+    return run('npm', [...prefix, 'trust', 'github', '--help'], true).includes('--allow-publish')
+  } catch (error) {
+    if (error.code === 'ENOENT') throw error
+    return false
+  }
+}
+const prefix = []
+if (!supportsTrust(prefix)) {
+  console.log('Usando npm 11.19.1 temporariamente para configurar Trusted Publishing.')
+  prefix.push('exec', '--yes', '--ignore-scripts', registry, '--package=npm@11.19.1', '--', 'npm')
+  if (!supportsTrust(prefix)) throw Error('Não foi possível executar npm trust com npm 11.19.1')
+}
 function configured(name) {
-  const text = run('npm', ['trust', 'list', name, '--json', registry], true)
+  const text = run('npm', [...prefix, 'trust', 'list', name, '--json', registry], true)
   if (!text || text.startsWith('No trust configurations found')) return false
   const configs = [JSON.parse(text)].flat()
   if (!configs.length) return false
@@ -55,5 +70,5 @@ if (process.argv[2] === '--dry-run') {
   console.log('Ambiente npm e seis Trusted Publishers verificados.')
 }
 function trust(name, mode) {
-  npm('trust', 'github', name, '--repo=' + repo, '--file=release.yml', '--env=npm', '--allow-publish', mode)
+  npm(...prefix, 'trust', 'github', name, '--repo=' + repo, '--file=release.yml', '--env=npm', '--allow-publish', mode)
 }

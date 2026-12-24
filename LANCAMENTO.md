@@ -12,7 +12,7 @@ O workflow [release.yml](.github/workflows/release.yml) publica somente quando o
 
 ### Configuração pelo terminal
 
-Com Node 24, npm 11.19.1 ou superior e GitHub CLI autenticado como administrador, execute na raiz do repositório:
+Com Node 24 e GitHub CLI autenticado como administrador, execute os comandos na raiz do repositório. Se o npm instalado não oferecer `npm trust github --allow-publish`, o configurador usa `npm exec` para executar o npm 11.19.1 temporariamente, sem atualizar o npm global.
 
 ```sh
 node tools/setup-publishing.mjs --dry-run
