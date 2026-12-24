@@ -1,7 +1,10 @@
 // Reads a Next.js project: files, imports and where each file runs.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, extname, join, posix, relative, resolve, sep } from 'node:path'
-import ts from 'typescript'
+import { createRequire } from 'node:module'
+
+/** The TypeScript of the project where the command runs, so the CLI installs no package. */
+export const ts = createRequire(join(process.cwd(), 'package.json'))('typescript')
 
 export const slash = (path) => path.split(sep).join('/')
 export const walk = (node, visit) => {

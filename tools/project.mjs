@@ -30,8 +30,12 @@ if (cmd === 'migrate-next') {
       process.exitCode = 1
     }
   }
+} else if (cmd === 'test') {
+  const { runTests } = await import('./test.mjs')
+  loadEnvironment()
+  process.exitCode = await runTests(root, base, process.argv.slice(3))
 } else if (!['dev', 'build', 'start', 'rollback'].includes(cmd)) {
-  console.log('tessurix dev | build | start | rollback | migrate-next [projeto] [--write destino]')
+  console.log('tessurix dev | build | start | test | rollback | migrate-next [projeto] [--write destino]')
   if (cmd && !['help', '--help'].includes(cmd)) process.exitCode = 1
 } else await main()
 async function read() {

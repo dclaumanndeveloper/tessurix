@@ -36,6 +36,7 @@ if (report.at(-1).status === 'passed') {
   for (const browser of ['edge', 'firefox', 'webkit']) node('test-ui.mjs', browser)
   node('test-virtual-reader.mjs')
   node('tools/check-ui-api.mjs')
+  node('tools/docs.mjs')
   node('tools/packages.mjs')
   if (report.at(-1).status === 'passed') {
     node('tools/alpha-check.mjs')
@@ -45,6 +46,7 @@ if (report.at(-1).status === 'passed') {
     node('test-delivery.mjs')
     node('test-react.mjs')
     node('test-migration.mjs')
+    node('test-tooling.mjs')
   }
   test(
     'NVDA',

@@ -6,7 +6,28 @@ Para incidentes de segurança, siga a [política de relato privado](SECURITY.md)
 
 ## Prévia 0.6.0-alpha.5
 
-A distribuição pública está em preparação. Para testar o código-fonte, use Node 24, pnpm 11.3.0 e Rust. Em um checkout limpo execute os comandos abaixo.
+Para criar um projeto, use Node 22.18 ou mais novo, 24 ou 26:
+
+```sh
+pnpm create tessurix@latest meu-app
+cd meu-app
+pnpm install
+pnpm dev
+```
+
+| Guia | Assunto |
+|---|---|
+| [Fundamentos](FUNDAMENTOS.md) | HTML, layouts, listas, erros e origens externas |
+| [Aplicações](APLICACOES.md) | Estado, rotas, formulários, middleware, variáveis e metadados |
+| [Desempenho](DESEMPENHO.md) | Cache, regiões adiadas e compressão |
+| [Ferramentas](FERRAMENTAS.md) | Biome, testes, OpenTelemetry e registro de erros |
+| [React](REACT.md) | Componentes React dentro do Tessurix |
+| [Migração](MIGRACAO.md) | Conversão de um projeto Next.js |
+| [Suporte](SUPORTE.md) | Versões, depreciação e Node |
+
+O Tessurix não é compatível com a API do Next.js. Um projeto Next.js precisa ser convertido.
+
+Para testar o código-fonte, use Node 24, pnpm 11.3.0 e Rust. Em um checkout limpo execute os comandos abaixo.
 
 ```sh
 pnpm install --frozen-lockfile

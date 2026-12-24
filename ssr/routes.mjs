@@ -296,6 +296,10 @@ export function cachedPage(body, created, seconds, produce, now = Date.now, wait
 
 export async function loadRoutes(redis, waitUntil) {
   const manifest = JSON.parse(await readFile('.tessurix/routes.json', 'utf8'))
+  // First, so the libraries it registers are ready before the code of the pages.
+  const early = manifest.find((r) => r.kind === 'instrumentation')
+  const instrumentation = early && (await load(early)).page
+  await instrumentation?.register?.()
   const routes = await Promise.all(manifest.map(load))
   const scripts = new Map([['/_tessurix/navigation.js', await readFile('.tessurix/navigation.js')]])
   for (const [name, body] of Object.entries(JSON.parse(await readFile('.tessurix/chunks.json', 'utf8'))))
@@ -664,6 +668,7 @@ export async function loadRoutes(redis, waitUntil) {
     revalidateTag,
     api,
     middleware,
+    instrumentation,
     drawing,
     image: settings.allow.length ? remoteImages(settings) : undefined,
     /** The page that receives a form, with the action chosen by the form. */

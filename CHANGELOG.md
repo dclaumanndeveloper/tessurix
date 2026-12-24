@@ -22,6 +22,15 @@
 - `Defer` para várias regiões dinâmicas na mesma página, enviadas quando ficam prontas.
 - Compressão opcional com `compress`, e ETag em `/style.css`.
 - `tessurix dev` reaproveita o que não mudou e verifica os tipos em paralelo.
+- `@tessurix/react`, pacote opcional para usar componentes React com HTML do servidor e hidratação. Veja [REACT.md](REACT.md).
+- `tessurix migrate-next <projeto> --write <destino>` converte um projeto Next.js e lista o que falta. Veja [MIGRACAO.md](MIGRACAO.md).
+- Biome como lint e formatador padrão do framework e dos projetos novos, com `pnpm lint` e `pnpm format`.
+- `tessurix test` com `renderToString`, e `_instrumentation.server.ts` com `register`, `tracing` e `onRequestError`. Veja [FERRAMENTAS.md](FERRAMENTAS.md).
+- Suporte a Node 22.18 ou mais novo, 24 e 26. Política de versões em [SUPORTE.md](SUPORTE.md).
+- `tessurix.files` no `package.json` leva pastas de dados para o build.
+- Corrigido: aplicações instaladas rodavam as bibliotecas com `NODE_ENV` de desenvolvimento também em produção.
+- Corrigido: a página de erro do `tessurix dev` podia não recarregar quando a correção ficava pronta muito rápido.
+- Mudança: arquivos `*.test.ts` e `*.test.tsx` em `src/pages` deixam de ser rotas.
 - Mudança: em desenvolvimento, um erro de tipo aparece no navegador mas não impede a edição de ser exibida. O build continua recusando.
 
 ## 0.6.0-alpha.5

@@ -17,6 +17,29 @@ export function operations({ router, store, logger, timeoutMs = 30000, maxActive
     dropped = 0
   const buckets = new Map()
   const release = router?.release ?? 'local'
+  const { onRequestError, tracing } = router?.instrumentation ?? {}
+  if (tracing && typeof tracing.trace?.getTracer !== 'function')
+    throw Error('tracing needs trace, context and propagation of @opentelemetry/api')
+  const spans = new WeakMap()
+  /** Runs the request inside a span that continues the trace of the caller. */
+  function traced(req, res, handle) {
+    if (!tracing || /^\/_tessurix\/(?:live|ready)$/.test(req.url)) return handle(req, res)
+    const { trace, context, propagation } = tracing
+    const parent = propagation?.extract(context.active(), req.headers) ?? context.active()
+    // 1 is SpanKind.SERVER.
+    return trace.getTracer('tessurix', version).startActiveSpan(req.method, { kind: 1 }, parent, (span) => {
+      spans.set(res, span)
+      return handle(req, res)
+    })
+  }
+  function notify(error, request) {
+    if (!onRequestError) return
+    try {
+      Promise.resolve(onRequestError(error, request)).catch(() => dropped++)
+    } catch {
+      dropped++
+    }
+  }
   const ready = () => !draining && (!store || store.status === 'ready')
   const write =
     logger === undefined
@@ -36,9 +59,13 @@ export function operations({ router, store, logger, timeoutMs = 30000, maxActive
     const record = (reason, error) => {
       // After a timeout or a closed connection, late errors only repeat that failure.
       const late = failure === 'timeout' || res.destroyed
-      if (error !== undefined && error !== logged && !late && process.env.TESSURIX_ERRORS !== 'off') {
+      if (error !== undefined && error !== logged && !late) {
         logged = error
-        console.error('[tessurix] ' + id + ' ' + req.method + ' ' + route + '\n' + describe(error))
+        notify(error, { id, method: req.method, route })
+        if (process.env.TESSURIX_ERRORS !== 'off') {
+          spans.get(res)?.recordException(error instanceof Error ? error : String(error))
+          console.error('[tessurix] ' + id + ' ' + req.method + ' ' + route + '\n' + describe(error))
+        }
       }
       failure ??= ['slot', 'stream', 'render', 'timeout', 'server', 'aborted', 'overload'].includes(
         reason,
@@ -87,6 +114,20 @@ export function operations({ router, store, logger, timeoutMs = 30000, maxActive
           status: {},
           cache: {},
         })
+      const span = spans.get(res)
+      if (span) {
+        span.updateName(event.method + ' ' + route)
+        span.setAttributes({
+          'http.request.method': event.method,
+          'http.route': route,
+          'http.response.status_code': status,
+          'tessurix.request_id': id,
+          ...(event.cache && { 'tessurix.cache': event.cache }),
+        })
+        // 2 is SpanStatusCode.ERROR.
+        if (failure) span.setStatus({ code: 2, message: failure })
+        span.end()
+      }
       const b = buckets.get(route)
       b.requests++
       if (failure) b.errors++
@@ -149,5 +190,5 @@ export function operations({ router, store, logger, timeoutMs = 30000, maxActive
       }))
     }
   }
-  return { begin, attach, ready, snapshot }
+  return { begin, traced, attach, ready, snapshot }
 }

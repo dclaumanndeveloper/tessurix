@@ -56,11 +56,16 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
   }
   await copy('LICENSE')
   await copy('NOTICE')
-  await put('README.md','# '+spec.name+'\n\nTessurix '+version+' · prévia pública em preparação. Node 24 e pnpm 11.3.0.\n\nApós a publicação, execute `pnpm create tessurix@alpha meu-app`, entre na pasta e execute `pnpm install` e `pnpm dev`.\n\n[Guia e limitações]('+pkg.homepage+') · Apache-2.0\n')
+  await put('README.md','# '+spec.name+'\n\nTessurix '+version+' · prévia pública em preparação. Node 22.18+, 24 ou 26 e pnpm 11.3.0.\n\nApós a publicação, execute `pnpm create tessurix@alpha meu-app`, entre na pasta e execute `pnpm install` e `pnpm dev`.\n\n[Guia e limitações]('+pkg.homepage+') · Apache-2.0\n')
   if (name === 'runtime') {
     await copy('src/runtime.ts')
     await copy('dist/runtime.js')
-    spec.exports = { '.': { types: './src/runtime.ts', default: './dist/runtime.js' } }
+    await copy('src/testing.ts')
+    await copy('dist/testing.js')
+    spec.exports = {
+      '.': { types: './src/runtime.ts', default: './dist/runtime.js' },
+      './testing': { types: './src/testing.ts', default: './dist/testing.js' },
+    }
   }
   if (name === 'ui') {
     spec.dependencies = ui
@@ -136,8 +141,8 @@ export async function createApplication({origin,waitUntil}={}){
   }
   if (name === 'cli') {
     await copy('tools/project.mjs')
+    await copy('tools/test.mjs')
     for (const file of ['migrate-next', 'migrate-next-write', 'next-source']) await copy('tools/' + file + '.mjs')
-    spec.dependencies = deps('typescript')
     spec.bin = { tessurix: 'tools/project.mjs' }
   }
   if (name === 'create-tessurix') {
@@ -188,6 +193,7 @@ export default function Home() {
           dev: 'tessurix dev',
           start: 'tessurix start',
           rollback: 'tessurix rollback',
+          test: 'tessurix test',
           lint: 'biome lint',
           format: 'biome check --write',
           update: 'pnpm update "@tessurix/*@alpha"',

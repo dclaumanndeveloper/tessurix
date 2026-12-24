@@ -11,7 +11,7 @@ const { app, root, cli, build, serve } = await installedApp('migracao', {
   ...Object.fromEntries(['react', 'react-dom', '@types/react', '@types/react-dom', '@types/node'].map((name) => [name, own[name]])),
 })
 const files = {
-  'package.json': JSON.stringify({ dependencies: { next: 'latest', react: '^19', clsx: '^2.1.1' }, devDependencies: { tailwindcss: '^3.4.0' } }),
+  'package.json': JSON.stringify({ dependencies: { next: 'latest', react: '^19', clsx: '^2.1.1' }, devDependencies: { tailwindcss: '^3.4.0', '@types/node': '^24' } }),
   'tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./*"] } } } // comentário',
   'next.config.ts': 'export default { images: { remotePatterns: [] } }',
   'middleware.ts': 'export function middleware() {}',

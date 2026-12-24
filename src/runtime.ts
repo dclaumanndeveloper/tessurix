@@ -1009,6 +1009,11 @@ export interface PageAction<I = unknown, R = unknown> {
 export function defineAction<I, R>(action: PageAction<I, R>): PageAction<I, R> {
   return action
 }
+/** onRequestError of src/pages/_instrumentation.server.ts. */
+export type RequestErrorHandler = (
+  error: unknown,
+  request: { id: string; method: string; route: string },
+) => void | Promise<void>
 export interface MiddlewareContext {
   path: string
   requestId: string

@@ -1,0 +1,70 @@
+# Migração do Next.js
+
+O Tessurix não implementa a API do Next.js. O comando `migrate-next` converte os padrões mais frequentes do App Router e lista o que precisa de decisão. O projeto original não é alterado.
+
+## Passo a passo
+
+```sh
+pnpm create tessurix@latest novo-app
+cd novo-app
+pnpm install
+pnpm exec tessurix migrate-next ../app-next --write .
+pnpm install
+pnpm exec tessurix build
+```
+
+1. Leia `MIGRACAO-NEXT.md`, criado no destino. Cada item tem arquivo, linha e orientação.
+2. Escreva `authorize` nas rotas de `src/pages/api/actions/`. Até lá todas as ações respondem 403.
+3. Corrija os erros do build. Eles costumam repetir os itens da lista.
+4. Teste cada página no navegador. A conversão não garante o mesmo comportamento.
+
+Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. O comando recusa substituir arquivos de um destino já editado. `--force` libera a substituição.
+
+## O que é convertido
+
+| Next.js | Tessurix |
+|---|---|
+| `app/**/page.tsx`, `layout`, `loading`, `error`, `not-found` | `src/pages/**` com os nomes do Tessurix |
+| `"use client"` | Componente React mantido, com uma ilha em `src/pages/react/` |
+| `"use server"` em um arquivo | Módulo `.server.ts`, rota com `authorize` e chamada para o componente |
+| `metadata`, `generateMetadata`, `generateStaticParams` | Metadados e parâmetros da página |
+| `next/link`, `next/image`, `next/navigation` | `Link`, `Image`, `redirect`, `notFound` |
+| `route.ts` | Handler com `Request` e `Response` |
+| `Suspense` | `Defer` |
+| `className`, `htmlFor`, `style` com objeto | Atributos HTML |
+| Tailwind 3 com `@tailwind` | Tailwind 4 |
+| `NEXT_PUBLIC_` | `PUBLIC_` |
+| Arquivos lidos de `process.cwd()` | `tessurix.files` no `package.json` |
+
+Ficam para você: NextAuth, `middleware.ts` ou `proxy.ts`, `next.config`, fontes do Google, scripts escritos dentro da página, `next/script` com estratégias, internacionalização, ações declaradas dentro de componentes e pacotes que dependem de `next/*`. O Pages Router não é convertido.
+
+## Resultado em dois projetos
+
+Medido com dois exemplos mantidos pela Vercel: `blog-starter`, um site de conteúdo, e o projeto final do curso `next-learn/dashboard`, um painel com login e PostgreSQL. São exemplos públicos de outros autores, não produtos em operação.
+
+| | blog-starter | next-learn/dashboard |
+|---|---|---|
+| Arquivos lidos | 23 | 40 |
+| Convertidos sem pendência | 21 | 35 |
+| Itens no relatório | 8 | 12 |
+| Build logo após a conversão | Passa | Falha no login e na ação do menu, ambos listados |
+
+No blog, foi preciso mover para `public/` o script que escolhe o tema antes da pintura. As fontes e alguns links do `<head>` são opcionais.
+
+No painel, as mudanças manuais foram estas:
+
+- login reescrito com uma tabela de sessões e `bcrypt`, no lugar do NextAuth;
+- `_middleware.server.ts` no lugar de `proxy.ts`;
+- um handler para sair e o formulário correspondente no menu;
+- `authorize` nas ações das faturas;
+- liberação do script de instalação do `bcrypt` no pnpm.
+
+Depois disso o painel passou no navegador por login certo e errado, página protegida, busca, paginação, criação com erro e com sucesso, edição, exclusão, páginas de erro e saída.
+
+`pnpm test:migration` converte um projeto menor, escrito para o teste, e confere o resultado no navegador.
+
+## Limites conhecidos
+
+- Este guia ainda não foi validado por terceiros. Se você migrar um projeto, [abra uma issue](https://github.com/dclaumanndeveloper/tessurix/issues) com o que faltou, sem dados privados.
+- O estado de um componente React se perde ao mudar de página, exceto em layouts mantidos.
+- Classes do Tailwind que mudaram de tamanho entre as versões 3 e 4 precisam de conferência visual.

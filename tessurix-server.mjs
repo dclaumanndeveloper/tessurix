@@ -72,7 +72,8 @@ export function createApp({
   actions = { ...config.actions, ...actions, ...session.actions }
   api = { ...api, '/api/me': (_, ctx) => ({ name: ctx.user }) }
   let builtins
-  const server = createServer(async (req, res) => {
+  const server = createServer((req, res) => ops.traced(req, res, answer))
+  async function answer(req, res) {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     // Pages read it from props.nonce. Without "'nonce'" in the configuration there is none.
     const nonce = policy.nonce ? randomBytes(16).toString('base64') : undefined
@@ -285,7 +286,7 @@ export function createApp({
         return send('text/html', errorPage('Erro ao responder ' + path, describe(error), basename(process.cwd())), 500)
       res.writeHead(500).end()
     }
-  })
+  }
   ops.attach(server)
   server.on('close', () => store?.disconnect())
   return server

@@ -43,7 +43,10 @@ let protectedPaths = []
 const isProtected = (path) =>
   protectedPaths.some((p) => canonicalPath(path) === p || canonicalPath(path).startsWith(p + '/'))
 const closed = Object.assign((path) => isProtected(path) || guarded(path), { protected: isProtected })
-const files = (await readdir('src/pages', { recursive: true })).map((f) => f.split(sep).join('/')).sort()
+const files = (await readdir('src/pages', { recursive: true }))
+  .map((f) => f.split(sep).join('/'))
+  .filter((f) => !/\.test\.tsx?$/.test(f))
+  .sort()
 files.sort((a, b) => Number(b.endsWith('.client.tsx')) - Number(a.endsWith('.client.tsx')))
 // The configuration and the middleware decide how the pages are built.
 const first = ['_middleware.server.ts', '_routes.server.ts']
@@ -259,24 +262,26 @@ for (const path of files) {
   const island = path.endsWith('.client.tsx')
   const config = path === '_routes.server.ts'
   const middleware = path === '_middleware.server.ts'
+  const instrumentation = path === '_instrumentation.server.ts'
   const address = path.split('/').filter((part) => !isGroup(part))
   // Outside api/ only route.server.ts answers requests, so helpers such as db.server.ts stay private.
   const api =
     !config &&
     !middleware &&
+    !instrumentation &&
     path.endsWith('.server.ts') &&
     (address[0] === 'api' || leaf === 'route.server.ts')
   if (
-    !(path.endsWith('.tsx') || config || api || middleware) ||
+    !(path.endsWith('.tsx') || config || api || middleware || instrumentation) ||
     /^_(layout|loading|error|not-found|slot-[\w-]+)\.server\.tsx$/.test(leaf)
   )
     continue
-  const serverOnly = config || api || middleware || path.endsWith('.server.tsx')
+  const serverOnly = config || api || middleware || instrumentation || path.endsWith('.server.tsx')
   const parts = path.replace(/(\.server|\.client)?\.tsx?$/, '').split('/')
   const layouts = [],
     special = {},
     slots = {}
-  for (let i = 0; !api && !island && !config && !middleware && i < parts.length; i++) {
+  for (let i = 0; !api && !island && !config && !middleware && !instrumentation && i < parts.length; i++) {
     const folder = parts.slice(0, i)
     const file = (name) => [...folder, name + '.server.tsx'].join('/')
     if (files.includes(file('_layout'))) layouts.push(file('_layout'))
@@ -287,7 +292,7 @@ for (const path of files) {
       if (key && candidate === file('_slot-' + key)) slots[key] = candidate
     }
   }
-  const kind = island ? 'island' : api ? 'api' : config ? 'config' : middleware ? 'middleware' : 'page'
+  const kind = island ? 'island' : api ? 'api' : config ? 'config' : middleware ? 'middleware' : instrumentation ? 'instrumentation' : 'page'
   if (kind === 'page' && parts.at(-1).includes('.') && !parts.at(-1).startsWith('['))
     throw Error('Invalid route ' + path + '. Use a folder with route.server.ts for names with a dot')
   if (parts.at(-1) === 'index' || (api && parts.at(-1) === 'route')) parts.pop()

@@ -42,6 +42,8 @@
     "test:delivery": "node test-delivery.mjs",
     "test:react": "node test-react.mjs",
     "test:migration": "node test-migration.mjs",
+    "test:tooling": "node test-tooling.mjs",
+    "docs": "node tools/docs.mjs",
     "bench:latency": "pnpm run build && node tools/redis.mjs bench-next/latency.mjs",
     "test:reactivity": "node test-reactivity.mjs",
     "test:all": "node tools/test-all.mjs",

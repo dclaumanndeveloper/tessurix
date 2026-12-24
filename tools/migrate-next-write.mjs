@@ -2,8 +2,7 @@
 // Edits the source text in place, so names, comments and format are kept. What needs a decision goes to a report.
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, posix, relative, resolve } from 'node:path'
-import ts from 'typescript'
-import { placeOf, readProject, slash, walk } from './next-source.mjs'
+import { placeOf, readProject, slash, ts, walk } from './next-source.mjs'
 
 const K = ts.SyntaxKind
 const svgNames = new Set(
@@ -877,7 +876,7 @@ export function writeMigration(root, target, { force = false } = {}) {
   for (const name of ['.env.example', '.env.local.example'])
     if (existsSync(join(result.base, name)) && (force || !existsSync(join(dest, name)))) writeFileSync(place(name), readFileSync(join(result.base, name), 'utf8').replaceAll('NEXT_PUBLIC_', 'PUBLIC_'))
   pkg.dependencies = { ...result.dependencies, ...pkg.dependencies }
-  pkg.devDependencies = { '@types/node': '^24.0.0', ...result.devDependencies, ...pkg.devDependencies }
+  pkg.devDependencies = { ...result.devDependencies, ...pkg.devDependencies }
   if (result.react) {
     Object.assign(pkg.dependencies, { react: '^19.0.0', 'react-dom': '^19.0.0' })
     pkg.dependencies['@tessurix/react'] ??= version
