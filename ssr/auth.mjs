@@ -1,7 +1,7 @@
 import {randomBytes,createHash,timingSafeEqual,scrypt,createCipheriv,createDecipheriv} from 'node:crypto'
 import {promisify} from 'node:util'
 import {readFileSync,readdirSync} from 'node:fs'
-import {TOTP,Secret} from 'otpauth'
+import {newSecret,totp} from './totp.mjs'
 import {oidcMiddleware} from './oidc.mjs'
 import {canonicalPath} from './patterns.mjs'
 
@@ -9,8 +9,8 @@ const derive=promisify(scrypt)
 const options={N:32768,r:8,p:3,maxmem:64*1024*1024}
 const digest=value=>createHash('sha256').update(value).digest('hex')
 const validName=name=>typeof name==='string' && /^[\w.-]{1,64}$/.test(name)
-export const newSecret=()=>new Secret({size:20}).base32
-export const factor=(name,secret)=>new TOTP({issuer:'Tessurix',label:name,secret,period:30,digits:6})
+export {newSecret}
+export const factor=(_name,secret)=>totp(secret)
 export async function accountFor(name,password,secret){
   if(!validName(name)||password.length<14||password.length>256||!secret) throw Error('Invalid account')
   const salt=randomBytes(16).toString('hex')

@@ -23,6 +23,12 @@ async function listen(server){
 }
 const random=()=>randomBytes(24).toString('hex')
 const password=random(),seed=newSecret()
+// Appendix B of RFC 6238, in 6 digits.
+const rfc=factor('rfc','GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ')
+check([[59,'287082'],[1111111109,'081804'],[1111111111,'050471'],[1234567890,'005924'],[2000000000,'279037'],[20000000000,'353130']]
+  .every(([time,code])=>rfc.generate({timestamp:time*1000})===code),'Códigos TOTP da RFC 6238')
+check([-60,-30,0,30,60].map(d=>rfc.validate({token:'050471',timestamp:(1111111111+d)*1000,window:1})).join()===',1,0,-1,' &&
+  ['05047','0504710','abcdef',''].every(token=>rfc.validate({token,timestamp:1111111111000})===null),'Janela e formato do código TOTP')
 const alice=await accountFor('alice',password,seed)
 const bob=await accountFor('bob',random(),newSecret())
 const accounts=[alice,bob]

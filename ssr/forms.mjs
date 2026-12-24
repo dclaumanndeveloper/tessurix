@@ -81,7 +81,7 @@ export async function submit(ctx, form, { origin, router, context, query, ssoEna
     return await page(200)
   } catch (error) {
     if (error?.txRedirect) return go(destination(error.txRedirect, router.origins))
-    if (error?.txNotFound) return fail(404)
+    if (error?.txNotFound || error?.txDenied) return fail(error.txDenied ?? 404)
     const errors = fieldErrors(error)
     if (!errors || state.ok) throw error
     state.errors = errors

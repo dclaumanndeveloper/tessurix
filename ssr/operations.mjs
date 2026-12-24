@@ -143,7 +143,13 @@ export function operations({ router, store, logger, timeoutMs = 30000, maxActive
     }
     res.once('finish', finish)
     res.once('close', finish)
-    return { record, reject: draining || active > maxActive }
+    /** A task of after() failed. The visitor already has the answer. */
+    const background = (error) => {
+      notify(error, { id, method: req.method, route })
+      if (process.env.TESSURIX_ERRORS !== 'off')
+        console.error('[tessurix] ' + id + ' after() ' + route + '\n' + describe(error))
+    }
+    return { record, background, reject: draining || active > maxActive }
   }
   function snapshot() {
     const routes = Object.fromEntries(buckets)
@@ -174,7 +180,7 @@ export function operations({ router, store, logger, timeoutMs = 30000, maxActive
       routes,
     }
   }
-  function attach(server) {
+  function attach(server, later) {
     server.metrics = snapshot
     let closing
     server.drain = (ms = 15000) => {
@@ -185,7 +191,7 @@ export function operations({ router, store, logger, timeoutMs = 30000, maxActive
         server.close((err) => {
           clearTimeout(timer)
           if (err) reject(err)
-          else resolve()
+          else resolve(later?.idle(ms))
         })
       }))
     }

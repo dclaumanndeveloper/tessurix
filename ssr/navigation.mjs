@@ -1,6 +1,9 @@
+import * as hooks from 'tessurix:instrumentation'
 import './theme.mjs'
+import { vitals } from './vitals.mjs'
 import { snapshot, mountDev } from './hot.mjs'
 import { match } from './patterns.mjs'
+if (hooks.reportWebVitals) vitals(hooks.reportWebVitals)
 // A page with deferred regions starts while the document is still arriving.
 const arriving = !!document.querySelector('script[data-tx-stream]')
 /** Calls check now and after each change of the document, until it returns true or the document ends. */
@@ -20,6 +23,35 @@ function whileParsing(check) {
 }
 if (arriving) await whileParsing(() => !!document.querySelector('template[data-tx-shell]'))
 const container = document.getElementById('tessurix')
+/** The small copy behind an image leaves when the image arrives, so transparent parts stay clear. */
+function reveal(image) {
+  if (!image.matches?.('img[data-blur]')) return
+  image.removeAttribute('data-blur')
+  image.style.removeProperty('background')
+}
+document.addEventListener('load', ({ target }) => reveal(target), true)
+const loaded = () => container.querySelectorAll('img[data-blur]').forEach((image) => image.complete && reveal(image))
+loaded()
+/** <Script strategy="lazyOnload">: after the page and its images, when the browser is free. */
+function lazyScripts() {
+  for (const mark of document.querySelectorAll('script[type="tessurix/lazy"]')) {
+    const script = document.createElement('script')
+    for (const { name, value } of mark.attributes) if (name !== 'type' && name !== 'data-src') script.setAttribute(name, value)
+    if (mark.nonce) script.nonce = mark.nonce
+    const { src } = mark.dataset
+    mark.remove()
+    if ([...document.scripts].some((el) => el.getAttribute('src') === src)) continue
+    script.src = src
+    document.head.append(script)
+  }
+}
+const whenFree = () => (window.requestIdleCallback ? requestIdleCallback(lazyScripts, { timeout: 5000 }) : setTimeout(lazyScripts, 200))
+if (document.readyState === 'complete') whenFree()
+else addEventListener('load', whenFree, { once: true })
+document.addEventListener('tessurix:navigated', () => {
+  loaded()
+  whenFree()
+})
 /** Puts a region in the place of its fallback. */
 function place(fill, root = document) {
   const target = root.querySelector('[data-tx-defer="' + fill.dataset.txFill + '"]')
@@ -128,6 +160,24 @@ function keepIslands(next) {
   }
 }
 const hydrateIslands = (root, saved) => hydrateAll(root.querySelectorAll('[data-island]'), saved)
+/** Keeps a click that arrives before the code of a region, and repeats it when the code runs or fails. */
+function holdClicks(el, wake, links) {
+  let settled = false
+  const click = async (event) => {
+    // A link works without the code. It only waits when the region loads on demand.
+    if (settled || (!links && event.target.closest('a[href]'))) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    await wake()
+    settled = true
+    if (event.target.isConnected) event.target.dispatchEvent(new MouseEvent('click', event))
+  }
+  el.addEventListener('click', click, true)
+  return () => {
+    settled = true
+    el.removeEventListener('click', click, true)
+  }
+}
 async function hydrateAll(islands, saved) {
   let active = true
   const stops = [
@@ -144,38 +194,32 @@ async function hydrateAll(islands, saved) {
     })
   }
   try {
+    const parts = []
     for (const el of islands) {
       if (moving.has(el)) continue
       const id = el.dataset.island
       if (!/^[a-f0-9]{24}$/.test(id)) throw Error('Invalid client boundary')
-      let task,
-        ready = false
+      const mode = el.dataset.hydrate
+      const lazy = ['visible', 'idle', 'interaction'].includes(mode)
+      const load = () => import('/_tessurix/' + id + '.js')
+      let task
       const start = () =>
-        (task ??= import('/_tessurix/' + id + '.js').then((mod) => {
-          if (active) {
-            hold(el, __TX_DEV__ ? mountDev(mod, el, undefined, saved) : mod.start(el))
-            ready = true
-          }
+        (task ??= load().then((mod) => {
+          if (active) hold(el, __TX_DEV__ ? mountDev(mod, el, undefined, saved) : mod.start(el))
         }))
       const wake = () => start().catch((err) => console.error('Hydration failed', err))
-      const click = async (event) => {
-        if (ready) return
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        await wake()
-        if (active && ready && event.target.isConnected) event.target.click?.()
-      }
-      const mode = el.dataset.hydrate
-      if (!['visible', 'idle', 'interaction'].includes(mode)) {
+      stops.push(holdClicks(el, wake, lazy))
+      // The files arrive together. The loop below still starts each island after the one around it.
+      if (!lazy) load().catch(() => {})
+      parts.push({ el, mode, lazy, start, wake })
+    }
+    for (const { el, mode, lazy, start, wake } of parts) {
+      if (!lazy) {
         await start()
         continue
       }
-      el.addEventListener('click', click, true)
       el.addEventListener('focusin', wake)
-      stops.push(() => {
-        el.removeEventListener('click', click, true)
-        el.removeEventListener('focusin', wake)
-      })
+      stops.push(() => el.removeEventListener('focusin', wake))
       if (mode === 'visible' && typeof IntersectionObserver === 'function') {
         const io = new IntersectionObserver((entries) => {
           if (entries.some((e) => e.isIntersecting)) {
@@ -279,8 +323,13 @@ async function activate(root, url, saved) {
   page.querySelector('[data-tx-loading]')?.remove()
   if (!src) return hydrateIslands(page, saved)
   if (!/^\/_tessurix\/[a-f0-9]{24}\.js$/.test(src)) throw Error('Invalid page bundle')
-  const mod = await import(src)
-  return __TX_DEV__ ? mountDev(mod, page, url, saved) : mod.start(page, url)
+  const started = import(src).then((mod) => (__TX_DEV__ ? mountDev(mod, page, url, saved) : mod.start(page, url)))
+  const release = holdClicks(page, () => started.catch(() => {}))
+  try {
+    return await started
+  } finally {
+    release()
+  }
 }
 /** The innermost outlet whose surrounding layouts did not change. */
 function outlets(next) {
@@ -362,6 +411,14 @@ function keepField() {
 /** pop: the address is already in the history. 'replace' puts it in place of the current one.
  * submitted: the page is the answer to a form. It replaces the current one and keeps the scroll. */
 async function navigate(url, pop = false, provided, refresh = false, submitted = false) {
+  if (!refresh) {
+    const type = submitted ? 'submit' : pop === true ? 'traverse' : pop === 'replace' ? 'replace' : 'push'
+    try {
+      hooks.onNavigationStart?.(url.href, type)
+    } catch (error) {
+      console.error('onNavigationStart failed', error)
+    }
+  }
   const top = scrollY
   pending?.abort()
   pending = new AbortController()
@@ -442,7 +499,13 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       })
     }
     moving.clear()
-    swap(next)
+    if (__TX_TRANSITIONS__ && !refresh && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const transition = document.startViewTransition(() => swap(next))
+      // Another navigation or a hidden tab skips the animation, never the change.
+      transition.ready.catch(() => {})
+      transition.finished.catch(() => {})
+      await transition.updateCallbackDone
+    } else swap(next)
     sweep()
     layouts.forEach(([layout, release]) => own(layout, release))
     visibleLinks()
@@ -552,7 +615,13 @@ document.addEventListener('click', (event) => {
   )
     return
   event.preventDefault()
-  navigate(url, link.hasAttribute('data-replace') && 'replace')
+  // For the style of the link that was followed: a[data-pending].
+  document.querySelectorAll('a[data-pending]').forEach((el) => el.removeAttribute('data-pending'))
+  link.setAttribute('data-pending', '')
+  const start = version
+  navigate(url, link.hasAttribute('data-replace') && 'replace').finally(() => {
+    if (version <= start + 1) link.removeAttribute('data-pending')
+  })
 })
 document.addEventListener('tessurix:navigate', (event) => {
   const { url, replace } = event.detail

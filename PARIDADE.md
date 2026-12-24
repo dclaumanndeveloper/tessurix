@@ -1,0 +1,122 @@
+# Paridade com o Next.js
+
+O objetivo do Tessurix é substituir o Next.js com todas as suas funções e desempenho melhor. Esta página mostra o que já existe e o que falta, com base na documentação do Next.js 16.5.3 (App Router).
+
+- **Pronto:** existe um equivalente, coberto por testes do projeto.
+- **Parcial:** o caso comum funciona e a diferença está descrita.
+- **Falta:** ainda não existe.
+- **Não se aplica:** a função serve a uma parte interna do Next.js, do React ou do Turbopack.
+
+A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](MIGRACAO.md) descreve o conversor.
+
+## Arquivos e rotas
+
+| Next.js | Tessurix | Situação |
+| --- | --- | --- |
+| `page`, `layout`, `loading`, `error`, `not-found` | `index` e demais páginas, `_layout`, `_loading`, `_error`, `_not-found` | Pronto |
+| `forbidden`, `unauthorized` | `_forbidden`, `_unauthorized` | Pronto |
+| `route` | `route.server.ts` ou `api/*.server.ts` | Pronto |
+| `middleware`, `proxy` | `_middleware.server.ts` | Pronto |
+| Rotas dinâmicas, opcionais e grupos | `[id]`, `[...resto]`, `[[...resto]]`, `(grupo)` | Pronto |
+| Rotas paralelas | `_slot-nome.server.tsx` | Parcial: um arquivo por região, sem navegação própria |
+| `default` | | Falta |
+| Rotas interceptadas | `interceptFrom` | Parcial: um diálogo por vez |
+| `template` | `_template` | Pronto |
+| `global-error` | `_error` na raiz, mostrado sem o layout que falhou | Pronto |
+| `instrumentation` | `_instrumentation.server.ts` | Pronto |
+| `instrumentation-client` | `_instrumentation.client.ts` | Pronto |
+| `mdx-components` e MDX | | Falta |
+| `public` | `public` | Pronto |
+| `src` | `src` | Pronto |
+
+## Metadados
+
+| Next.js | Tessurix | Situação |
+| --- | --- | --- |
+| `metadata`, `generateMetadata` | O mesmo nome | Parcial: as chaves estão em [APLICACOES.md](APLICACOES.md) |
+| `generateViewport` | `themeColor` em `metadata` | Parcial: a largura da tela é fixa |
+| `manifest` | `site.manifest` | Pronto |
+| `robots`, `sitemap` | Gerados, com `site.disallow` e `sitemap()`, inclusive imagens e idiomas | Pronto |
+| `generateSitemaps` | Divisão automática acima de 50 mil endereços | Pronto |
+| `opengraph-image`, `ImageResponse` | `openGraphImage` com SVG | Parcial: recebe SVG, sem layout com CSS |
+| `generateImageMetadata` | | Falta |
+| `icon`, `apple-icon` | `icons` em `metadata` | Parcial: sem ícone gerado por código |
+
+## Funções do servidor
+
+| Next.js | Tessurix | Situação |
+| --- | --- | --- |
+| `after` | `after` | Pronto |
+| `cookies`, `headers` | `cookies`, `headers` | Pronto |
+| `draftMode` | `draftMode` | Pronto |
+| `notFound`, `redirect`, `forbidden`, `unauthorized` | Os mesmos nomes | Pronto |
+| `permanentRedirect` | `permanentRedirect` | Pronto |
+| `generateStaticParams` | `generateStaticParams` | Pronto |
+| `use cache`, `unstable_cache` | `cache()` | Pronto |
+| `cacheTag`, `revalidatePath`, `updateTag` | `tags`, `revalidatePath`, `revalidateTag` | Pronto |
+| `revalidateTag` com perfil | `revalidateTag` | Parcial: o próximo visitante sempre espera o dado novo |
+| `cacheLife` | `life`, ou `revalidate` e `stale` em segundos | Parcial: sem perfis próprios na configuração |
+| `refresh` | Uma ação sem resultado traz a página de novo | Pronto |
+| `connection`, `unstable_noStore` | Páginas são dinâmicas por padrão | Não se aplica |
+| `userAgent` | `userAgent` | Pronto |
+| `fetch` com opções de cache | `cache()` em volta do `fetch` | Parcial |
+| `NextRequest`, `NextResponse` | `Request` e `Response` da Web | Pronto |
+| Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
+
+## Componentes e navegação
+
+| Next.js | Tessurix | Situação |
+| --- | --- | --- |
+| `Link` | `Link` | Pronto |
+| `Image` | `Image` | Parcial: sem `loader` próprio, e `quality` só em imagens remotas |
+| `Form` | `Form` | Parcial: envia ações, sem navegação de busca no cliente |
+| `Script` | `Script`, e `loadScript()` no lugar de `onLoad` | Pronto |
+| `next/font/local` | `localFont` | Parcial: sem ajuste automático da fonte reserva |
+| `next/font/google` | | Falta |
+| `usePathname`, `useSearchParams`, `useParams`, `useRouter` | `@tessurix/react/navigation` | Parcial: só em componentes React |
+| `useLinkStatus` | Atributo `data-pending` no link | Pronto |
+| `useSelectedLayoutSegment` | | Falta |
+| `useReportWebVitals` | `reportWebVitals` em `_instrumentation.client.ts` | Pronto |
+| `next/dynamic` | O código já é dividido por página | Parcial: sem carregamento sob demanda dentro da página |
+| `Suspense` com streaming | `Defer` | Pronto |
+| Transições de página | `viewTransitions` | Pronto |
+
+## Configuração
+
+| Next.js | Tessurix | Situação |
+| --- | --- | --- |
+| `redirects`, `rewrites`, `headers` | Os mesmos nomes em `_routes.server.ts` | Pronto |
+| `output: 'export'` | `tessurix build --export` | Pronto |
+| `output: 'standalone'` | | Falta: a produção usa o projeto com `node_modules` |
+| `trailingSlash` | `/pagina/` leva a `/pagina` | Parcial: sem a opção de manter a barra |
+| `basePath`, `assetPrefix` | | Falta |
+| `images` | `remote`, `maxBytes`, `maxAge`, `qualities`, `formats` | Parcial: larguras fixas |
+| `compress` | `compress` | Pronto |
+| `env`, `NEXT_PUBLIC_` | `PUBLIC_` | Pronto |
+| `typedRoutes` | | Falta |
+| `sassOptions` | | Falta |
+| Tailwind e CSS Modules | Tailwind 4 e CSS Modules | Pronto |
+| `cacheHandlers` | Memória ou Redis | Parcial: sem adaptador próprio |
+| `adapterPath` | Node e Vercel | Parcial |
+| `webpack`, `turbopack*`, `reactCompiler` | | Não se aplica |
+
+## Desempenho das funções desta etapa
+
+`pnpm bench:parity` cria o mesmo aplicativo nos dois frameworks, com 51 redirecionamentos, 2 reescritas e 1 regra de cabeçalho, e alterna os servidores na mesma máquina. Tempos em ms.
+
+Node 24.24.0, Intel(R) Xeon(R) Processor @ 2.30GHz com 4 núcleos, Next.js 16.5.3, 10 rodadas.
+
+| Caso | Paralelas | Tessurix p50 | Next.js p50 | Tessurix p95 | Next.js p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| página dinâmica | 1 | 0,28 | 2,06 | 0,57 | 2,63 |
+| página dinâmica | 16 | 2,70 | 27,66 | 4,11 | 43,71 |
+| redirecionamento, 51 regras | 1 | 0,11 | 0,19 | 0,18 | 0,40 |
+| redirecionamento, 51 regras | 16 | 0,65 | 1,68 | 1,61 | 3,81 |
+| reescrita interna | 1 | 0,31 | 2,06 | 0,59 | 2,76 |
+| reescrita interna | 16 | 3,00 | 30,39 | 4,49 | 41,36 |
+| reescrita para outro servidor | 1 | 0,36 | 0,54 | 0,61 | 0,80 |
+| reescrita para outro servidor | 16 | 3,31 | 4,18 | 5,83 | 7,22 |
+| handler com `after()` | 1 | 0,24 | 0,85 | 0,47 | 1,09 |
+| handler com `after()` | 16 | 2,12 | 10,95 | 4,20 | 19,24 |
+
+As duas aplicações são mínimas e rodam em loopback. A menor vantagem é na reescrita para outro servidor, em que os dois esperam a mesma resposta, e ela pode mudar em outra máquina. As demais medições estão em [DESEMPENHO.md](DESEMPENHO.md).

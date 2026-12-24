@@ -6,7 +6,7 @@ export const widths = [320, 640, 960, 1280, 1920]
 const formats = new Set(['png', 'jpeg', 'webp', 'heif', 'gif'])
 
 /** Validated `images` of _routes.server.ts. Each entry is an origin, with an optional path prefix. */
-export function imageSettings({ remote = [], maxBytes = 10 * 1024 * 1024, maxAge = 86400, ...rest } = {}) {
+export function imageSettings({ remote = [], maxBytes = 10 * 1024 * 1024, maxAge = 86400, qualities = [75], formats = ['image/webp'], ...rest } = {}) {
   if (Object.keys(rest).length) throw Error('Unknown images option: ' + Object.keys(rest)[0])
   for (const [name, value] of Object.entries({ maxBytes, maxAge }))
     if (!Number.isSafeInteger(value) || value < 1) throw Error('Invalid images.' + name)
@@ -26,7 +26,11 @@ export function imageSettings({ remote = [], maxBytes = 10 * 1024 * 1024, maxAge
     // The final slash keeps https://cdn.example from matching https://cdn.example.evil.
     return url.href.endsWith('/') ? url.href : url.href + '/'
   })
-  return { allow, maxBytes, maxAge }
+  if (!Array.isArray(qualities) || !qualities.length || qualities.some((q) => !Number.isSafeInteger(q) || q < 1 || q > 100))
+    throw Error('Invalid images.qualities')
+  if (!Array.isArray(formats) || !formats.length || formats.some((f) => !['image/avif', 'image/webp'].includes(f)))
+    throw Error('images.formats accepts image/avif and image/webp')
+  return { allow, maxBytes, maxAge, qualities, formats }
 }
 
 let library
@@ -155,9 +159,11 @@ export function remoteImages(settings) {
   const cache = imageCache()
   const { maxAge } = settings
   return Object.assign(image, { maxAge })
-  async function image(query) {
+  async function image(query, accept = '') {
     const params = new URLSearchParams(query)
     const width = Number(params.get('w'))
+    const quality = Number(params.get('q') ?? settings.qualities[0])
+    const avif = settings.formats.includes('image/avif') && accept.includes('image/avif')
     const source = params.get('url') ?? ''
     const url = URL.canParse(source) ? new URL(source) : null
     if (
@@ -165,12 +171,13 @@ export function remoteImages(settings) {
       url.username ||
       url.password ||
       !widths.includes(width) ||
+      !settings.qualities.includes(quality) ||
       /(%2f|%5c)\.\.|\.\.(%2f|%5c)/i.test(url.pathname) ||
       !settings.allow.some((prefix) => url.href.startsWith(prefix))
     )
       throw refuse(400, 'Image is not allowed')
     url.hash = ''
-    return cache(width + ' ' + url.href, settings.maxAge, async () => {
+    return cache([width, quality, avif, url.href].join(' '), settings.maxAge, async () => {
       const { type, data } = await download(url, settings.maxBytes)
       let image, info
       try {
@@ -183,12 +190,10 @@ export function remoteImages(settings) {
       if (!formats.has(info.format)) throw refuse(415, 'Unsupported remote image type: ' + info.format)
       // Resizing would drop the animation.
       if (info.pages > 1 && info.format !== 'heif') return { type, body: data }
-      const body = await image
-        .rotate()
-        .resize({ width, withoutEnlargement: true })
-        .webp({ quality: 75 })
-        .toBuffer()
-      return { type: 'image/webp', body }
+      const sized = image.rotate().resize({ width, withoutEnlargement: true })
+      // AVIF looks the same with a lower number.
+      const body = await (avif ? sized.avif({ quality: Math.max(1, quality - 20), effort: 3 }) : sized.webp({ quality })).toBuffer()
+      return { type: avif ? 'image/avif' : 'image/webp', body }
     })
   }
 }

@@ -21,6 +21,7 @@ const files = [
     }),
   ),
   '.tessurix/chunks.json',
+  '.tessurix/draft',
   ...JSON.parse(await readFile('.tessurix/shared.json', 'utf8')).map((name) => {
     if (!/^shared-[a-f0-9]{24}\.mjs$/.test(name)) throw Error('Invalid shared module')
     return '.tessurix/' + name
@@ -115,13 +116,13 @@ for (const entry of await readdir(staticDir, { withFileTypes: true })) {
   }
 }
 for (const [name, bytes] of outputs) await writeFile(staticDir + '/' + name, bytes)
-const { allow, widths, maxAge } = JSON.parse(await readFile('.tessurix/images.json', 'utf8'))
+const { allow, widths, maxAge, qualities, formats } = JSON.parse(await readFile('.tessurix/images.json', 'utf8'))
 const exact = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const images = {
   sizes: widths,
   domains: [],
-  qualities: [75],
-  formats: ['image/webp'],
+  qualities,
+  formats,
   minimumCacheTTL: maxAge,
   remotePatterns: allow.map((prefix) => {
     const url = new URL(prefix)

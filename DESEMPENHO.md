@@ -23,6 +23,8 @@ export const produtos = cache(async (categoria: string) => banco.produtos(catego
 - Se uma função em cache lê outra, as tags da interna também atualizam a externa.
 - Duas funções diferentes não podem usar a mesma `key`.
 
+`life` escolhe um par pronto de `revalidate` e `stale`: `seconds`, `minutes`, `hours`, `days`, `weeks` ou `max`. Por exemplo, `cache(ler, { key: 'lista', life: 'hours' })` renova após 1 hora e ainda usa o valor antigo por até 1 dia enquanto busca o novo.
+
 ### Páginas estáticas e ISR
 
 Uma página guardada herda as tags dos dados que leu: `revalidateTag('produtos')` atualiza os dados e as páginas que os usam, sem repetir as tags em `tags`. O prazo da página continua sendo o dela. Valem as tags encontradas no build e em cada nova geração.
@@ -54,7 +56,7 @@ Sem Redis, cada processo tem o seu cache, com limite de 64 MiB. Com `TESSURIX_RE
 A página e os layouts são enviados primeiro. Cada região entra no lugar dela quando fica pronta, em qualquer ordem, e pode conter outras. A página já responde a cliques antes da última região. Combine com `cache()` para ter várias partes estáticas e dinâmicas na mesma página.
 
 - O conteúdo é uma função. Vale em `.server.tsx`, inclusive na navegação sem recarregar.
-- Status, metadados, cookies e redirecionamentos são decididos antes da primeira região. Dentro dela, `redirect` e `notFound` contam como falha.
+- Status, metadados, cookies e redirecionamentos são decididos antes da primeira região. Dentro dela, `redirect` conta como falha, e `notFound`, `forbidden` e `unauthorized` mostram a tela correspondente.
 - Uma falha mostra `_error.server.tsx` só naquela região.
 - Em páginas estáticas, ISR, componentes em cache e layouts, a região faz parte do HTML e a página espera por ela.
 - Sem JavaScript, o texto alternativo permanece e as regiões aparecem no fim da página.

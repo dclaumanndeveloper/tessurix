@@ -67,6 +67,51 @@ export default async function middleware(request: Request, ctx: MiddlewareContex
 - `locals` chega a páginas, layouts, handlers e ações. Declare os campos com `declare module '@tessurix/runtime' { interface Locals { conta?: string } }`.
 - Páginas desses caminhos não são guardadas pela CDN.
 
+### Requisição em qualquer função
+
+`headers()` e `cookies()` leem a requisição atual em qualquer função do servidor, sem passar propriedades. `userAgent()` informa navegador, sistema, tipo de aparelho e se é um robô:
+
+```ts
+import { headers, userAgent } from '@tessurix/runtime'
+
+export const idioma = () => headers().get('accept-language')
+export const noCelular = () => userAgent().device.type === 'mobile'
+```
+
+Páginas estáticas, páginas com `revalidate` e funções em `cache()` são iguais para todos os visitantes. Nelas, as três causam um erro em vez de guardar os dados de uma pessoa para as outras. O visitante pode alterar o `User-Agent`: não o use para segurança.
+
+`permanentRedirect()` responde com 308. `redirect()` continua temporário.
+
+### Acesso negado
+
+`unauthorized()` responde com status 401 e a tela `_unauthorized.server.tsx` mais próxima. `forbidden()` responde com 403 e `_forbidden.server.tsx`. As duas funcionam em páginas, componentes, handlers, ações e no middleware. Dentro de `Defer` a tela aparece no lugar da região, mas o status já foi enviado.
+
+### Depois da resposta
+
+```ts
+import { after } from '@tessurix/runtime'
+
+after(() => registrarVisita(id))
+```
+
+A tarefa começa quando a resposta termina, mesmo com erro ou redirecionamento, e o visitante não espera. Uma falha vai para o log e para `onRequestError`, sem nova tentativa. Ao encerrar, o servidor espera pelas tarefas até o limite de encerramento. Na Vercel é usado `waitUntil`. Em páginas geradas no build, a tarefa roda no build e a cada regeneração.
+
+### Rascunhos
+
+```ts
+// src/pages/api/rascunho.server.ts
+import { draftMode, forbidden, redirect } from '@tessurix/runtime'
+
+export function GET(request: Request) {
+  const { searchParams } = new URL(request.url)
+  if (searchParams.get('segredo') !== process.env.SEGREDO_CMS) forbidden()
+  draftMode().enable()
+  redirect('/noticias')
+}
+```
+
+`enable()` envia um cookie que ninguém consegue criar sem a chave do build. Com ele, páginas estáticas e `cache()` são lidos de novo a cada visita, sem alterar o que os outros visitantes recebem. Leia `draftMode().isEnabled` para escolher o conteúdo. `disable()` apaga o cookie, e um novo build encerra todos os rascunhos. Proteja o endereço, como no exemplo.
+
 ## Formulários e ações
 
 ```tsx
@@ -128,7 +173,26 @@ export const csp = { 'script-src': ["'nonce'", 'https://metricas.exemplo.com'] }
 O tipo `Metadata` cobre `title`, `description`, `keywords`, `canonical`, `robots`, `dir`, `themeColor`, `openGraph`, `twitter`, `icons`, `jsonLd` e `other`. Uma chave desconhecida em `metadata` interrompe o build. Em `generateMetadata` ela gera um aviso.
 
 - `export function openGraphImage(props)` devolve um `<svg>` com largura e altura. Em páginas estáticas o PNG sai no build, nas demais sob demanda. As fontes de `public/fonts` são usadas em Linux e macOS. Páginas protegidas não têm imagem.
-- `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`.
+- `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`. Cada item aceita `images` e `alternates` por idioma. Acima de 50 mil endereços, `/sitemap.xml` vira um índice de `/sitemap/1.xml` e seguintes.
+- `site.manifest` em `_routes.server.ts` cria `/manifest.webmanifest` e o endereço dele em todas as páginas.
+
+## Imagens
+
+- `fill` ocupa o elemento pai, que precisa de uma posição, como `relative`, e dispensa `width` e `height`. `fit="contain"` mostra a imagem inteira.
+- `placeholder="blur"` mostra uma cópia pequena das imagens de `public/` até a original chegar.
+- `images.formats: ['image/avif', 'image/webp']` em `_routes.server.ts` acrescenta AVIF, enviado só a quem aceita. O build fica mais lento, e por isso o padrão é WebP.
+- `quality` vale para imagens remotas e aceita os valores de `images.qualities`. O padrão é `[75]`.
+
+## Scripts por etapa
+
+`<Script src="…" strategy="lazyOnload" />` carrega depois da página e das imagens, inclusive em navegações, sem recarregar o documento. `afterInteractive` não bloqueia a página, e `beforeInteractive` fica onde foi escrito. Em componentes do navegador, `await loadScript('https://…')` carrega o arquivo uma única vez e espera ele rodar. As origens precisam estar em `csp['script-src']`.
+
+## Navegação
+
+- `_template.server.tsx` funciona como um layout, mas começa de novo a cada endereço.
+- O link que está sendo aberto recebe `data-pending`. Use `a[data-pending]` no CSS para mostrar o andamento.
+- `export const viewTransitions = true` em `_routes.server.ts` anima a troca de página nos navegadores compatíveis. Personalize com `::view-transition-old` e `::view-transition-new`. Quem prefere menos movimento não vê a animação.
+- `/pagina/` redireciona com 308 para `/pagina`.
 
 ## CSS Modules
 

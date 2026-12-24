@@ -2,10 +2,20 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomUUID } from 'node:crypto'
 import { deserialize, serialize } from 'node:v8'
+import { requests, withoutVisitor } from './request.mjs'
 
 const digest = (text) => createHash('sha256').update(text).digest('hex')
 const slot = Symbol.for('tessurix.cache')
 const month = 86400 * 30
+/** Seconds until the refresh, and seconds in which the old result is still sent. */
+const lives = {
+  seconds: [1, 60],
+  minutes: [60, 3600],
+  hours: [3600, 86400],
+  days: [86400, 86400 * 7],
+  weeks: [86400 * 7, month],
+  max: [month, month],
+}
 const local = 1000
 // The page or cached function that is reading, so it is refreshed together with what it read.
 const reader = new AsyncLocalStorage()
@@ -129,7 +139,7 @@ export function dataCache({
         if (entry) inner.push(entry)
       },
     }
-    const payload = serialize(await reader.run(parent, run))
+    const payload = serialize(await withoutVisitor('cache', () => reader.run(parent, run)))
     for (const entry of inner)
       entry.tags.forEach((tag, i) => known.has(tag) || known.set(tag, entry.tokens?.[i] ?? null))
     const list = [...found]
@@ -178,16 +188,24 @@ export function dataCache({
     await share(id, options, run)
     if (redis) await redis.del('tessurix:data:' + id + ':lock')
   }
+  const lifetime = (options) => {
+    if (options.life === undefined) return options
+    if (!Object.hasOwn(lives, options.life)) throw Error('Invalid life in cache(): ' + options.life)
+    const [revalidate, stale] = lives[options.life]
+    return { revalidate, stale, ...options }
+  }
   const cache = {
     async read(options, args, run) {
-      const { key, revalidate } = options
+      // A draft is read again on each request and never reaches the other visitors.
+      if (requests.get()?.draft.isEnabled) return deserialize(serialize(await run()))
+      const { key, revalidate, stale } = lifetime(options)
       if (typeof key !== 'string' || !key || key.length > 256) throw Error('cache() needs a key')
       const tags = typeof options.tags === 'function' ? options.tags(...args) : (options.tags ?? [])
       if (!Array.isArray(tags) || tags.some((tag) => typeof tag !== 'string' || !tag || tag.length > 256))
         throw Error('Invalid tags in cache()')
       const settings = {
         revalidate: seconds(revalidate, 'revalidate'),
-        stale: options.stale === undefined ? seconds(revalidate, 'revalidate') : seconds(options.stale, 'stale'),
+        stale: stale === undefined ? seconds(revalidate, 'revalidate') : seconds(stale, 'stale'),
         tags: [...new Set(tags)],
       }
       const id = digest(JSON.stringify([namespace, release(), process.versions.v8, key, stable(args)]))

@@ -1,3 +1,4 @@
+import { parseAgent } from './agent.mjs'
 import { makeImage, makeLink, makeForm } from '../dist/runtime.js'
 export const Form = /* @__PURE__ */ makeForm(h)
 export const Image = /* @__PURE__ */ makeImage(h)
@@ -7,7 +8,7 @@ import { eachAttribute, activateAttributes, svgTags } from '../dist/runtime.js'
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
 import { effect as domEffect, superviseView, keepContext, read } from '../dist/runtime.js'
 import { signal as createSignal } from '../dist/runtime.js'
-export { createTranslator, localFont, visibleRange, focusSnapshot, imageSet, remoteSet } from '../dist/runtime.js'
+export { createTranslator, localFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, loadScript, remoteSet } from '../dist/runtime.js'
 export { computed, batch, untrack, createContext, defineAction, navigate, isBinding, read } from '../dist/runtime.js'
 
 let collecting
@@ -311,7 +312,7 @@ export function controlled(state, view) {
   return root
 }
 /** A redirect or notFound() is an answer, not a failure. */
-const control = (error) => error?.txRedirect || error?.txNotFound
+const control = (error) => error?.txRedirect || error?.txNotFound || error?.txDenied
 export function errorBoundary(view, fallback) {
   const build = keepContext(view)
   const recover = keepContext(fallback)
@@ -429,7 +430,7 @@ export function List({ each, by, as = 'ul', children, ...attrs }) {
 }
 
 /** Third-party or inline script. Runs on full page loads; the navigation reloads when it is needed. */
-export function Script({ src, children, ...attrs }) {
+export function Script({ src, children, strategy, ...attrs }) {
   if (inline || typeof document !== 'undefined')
     throw Error('Script only works in .server.tsx pages and layouts')
   const code = [children ?? ''].flat().join('')
@@ -439,8 +440,15 @@ export function Script({ src, children, ...attrs }) {
   if (!src && !data && !attrs.nonce)
     throw Error("Inline scripts need nonce={nonce} and \"'nonce'\" in csp['script-src']")
   if (/<\/script|<!--/i.test(code)) throw Error('Inline script cannot contain </script or <!--')
-  let html = '<script' + (data ? '' : ' data-tx-script')
-  for (const [name, value] of Object.entries({ src, ...attrs })) {
+  if (strategy !== undefined && !['beforeInteractive', 'afterInteractive', 'lazyOnload'].includes(strategy))
+    throw Error('Invalid script strategy: ' + strategy)
+  if (strategy && !src) throw Error('strategy needs src')
+  // The navigation creates this script later. It never needs a full load.
+  const lazy = strategy === 'lazyOnload'
+  if (lazy && attrs.type && attrs.type !== 'module') throw Error('Unsupported type with lazyOnload')
+  if (strategy === 'afterInteractive') attrs.async ??= true
+  let html = lazy ? '<script type="tessurix/lazy" data-src="' + escape(src) + '"' : '<script' + (data ? '' : ' data-tx-script')
+  for (const [name, value] of Object.entries({ src: lazy ? undefined : src, ...attrs, type: lazy ? undefined : attrs.type })) {
     if (value == null || value === false) continue
     if (!/^(src|type|nonce|async|defer|id|crossorigin|integrity|data-[a-z0-9-]+)$/.test(name))
       throw Error('Unsupported script attribute: ' + name)
@@ -456,6 +464,65 @@ export function notFound() {
 /** Local path, or an absolute URL whose origin is in redirectOrigins. */
 export function redirect(path) {
   throw Object.assign(Error('redirect'), { txRedirect: String(path) })
+}
+/** 308, which browsers and search engines remember. */
+export function permanentRedirect(path) {
+  throw Object.assign(Error('redirect'), { txRedirect: String(path), txPermanent: true })
+}
+
+/** 403 with the closest _forbidden: the visitor is known, but may not see this page. */
+export function forbidden() {
+  throw Object.assign(Error('forbidden'), { txDenied: 403 })
+}
+/** 401 with the closest _unauthorized: the visitor has to sign in. */
+export function unauthorized() {
+  throw Object.assign(Error('unauthorized'), { txDenied: 401 })
+}
+const current = () => globalThis[Symbol.for('tessurix.request')]?.get()
+function visitor(name) {
+  serverOnly(name)
+  const request = current()
+  if (request?.req) return request
+  throw Error(
+    name +
+      (request?.place === 'cache'
+        ? ' does not work inside cache(). Read it outside and pass the value as an argument.'
+        : ' needs a request. A stored page is the same for everyone: remove prerender and revalidate, or move this part.'),
+  )
+}
+/** Headers of the request being answered. They cannot be changed. */
+export function headers() {
+  const request = visitor('headers()')
+  return (request.headers ??= new Headers(
+    Object.entries(request.req.headers).flatMap(([key, value]) =>
+      key.startsWith(':') ? [] : [[key, Array.isArray(value) ? value.join(', ') : value]],
+    ),
+  ))
+}
+/** The same cookies that pages receive in their props, for any function of the server. */
+export const cookies = () => visitor('cookies()').cookies()
+export const userAgent = (source = headers()) => parseAgent((source.headers ?? source).get('user-agent'))
+/** Runs a task when the answer ends. In the build, it runs right after the page. */
+export function after(task) {
+  serverOnly('after()')
+  const request = current()
+  if (request) return request.after(task)
+  if (typeof task !== 'function') throw Error('after() needs a function')
+  setImmediate(async () => {
+    try {
+      await task()
+    } catch (error) {
+      console.error('after() failed', error)
+    }
+  })
+}
+/** Shows unpublished content to who has the cookie that enable() sends. */
+export function draftMode() {
+  serverOnly('draftMode()')
+  const refuse = () => {
+    throw Error('draftMode() can only change while a request is answered')
+  }
+  return current()?.draft ?? { isEnabled: false, enable: refuse, disable: refuse }
 }
 
 const serverOnly = (name) => {

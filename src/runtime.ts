@@ -611,7 +611,7 @@ export function eachAttribute(
     if (attrs.alt == null) emit('alt', '', 'text')
     const set = attrs.responsiveSet
     const candidate =
-      /^\/_(tessurix\/img\/[\w./ -]+|(tessurix|vercel)\/image\?url=[\w.%!~*'()-]+&w=\d+&q=75) \d+w$/
+      /^\/_(tessurix\/img\/[\w./ -]+|(tessurix|vercel)\/image\?url=[\w.%!~*'()-]+&w=\d+&q=\d+) \d+w$/
     if (typeof set === 'string' && set.split(', ').every((item) => candidate.test(item)))
       emit('srcset', set, 'text')
   }
@@ -1060,8 +1060,14 @@ export interface SitemapEntry {
   lastModified?: string | Date
   changeFrequency?: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never'
   priority?: number
+  /** Images of the page, in public/. */
+  images?: readonly string[]
+  /** The same page in other languages: { 'pt-BR': '/pt-BR/sobre' }. */
+  alternates?: Record<string, string>
 }
 export interface ServerProps<P = RouteParams> {
+  /** The visitor is in draft mode. */
+  draft?: boolean
   /** Present while the page answers a form. */
   action?: ActionState
   /** Address of the page, without the query. */
@@ -1108,19 +1114,45 @@ export function imageSet(src: string) {
   return widths[src]?.map((w) => '/_tessurix/img/' + w + src + '.webp ' + w + 'w').join(', ') ?? ''
 }
 /** Resized versions of an image whose origin is listed in images.remote (_routes.server.ts). */
-export function remoteSet(src: string, width: number) {
+export function remoteSet(src: string, width: number, quality?: number) {
   if (typeof __TX_REMOTE__ === 'undefined' || !/^https?:/i.test(src) || !URL.canParse(src)) return
-  const { allow, widths, path } = JSON.parse(__TX_REMOTE__) as {
+  const { allow, widths, path, qualities } = JSON.parse(__TX_REMOTE__) as {
     allow: string[]
+    qualities: number[]
     widths: number[]
     path: string
   }
   const url = new URL(src).href
   if (!allow.some((prefix) => url.startsWith(prefix))) return
-  const enough = widths.findIndex((w) => w >= width * 2)
+  const q = quality ?? qualities[0]
+  if (!qualities.includes(q!)) throw Error('Add ' + q + ' to images.qualities (_routes.server.ts)')
+  const enough = width ? widths.findIndex((w) => w >= width * 2) : -1
   const list = enough < 0 ? widths : widths.slice(0, enough + 1)
-  const at = (w: number) => path + '?url=' + encodeURIComponent(url) + '&w=' + w + '&q=75'
+  const at = (w: number) => path + '?url=' + encodeURIComponent(url) + '&w=' + w + '&q=' + q
   return { src: at(list.at(-1)!), set: list.map((w) => at(w) + ' ' + w + 'w').join(', ') }
+}
+export interface ImageLook {
+  /** Fills the parent, which needs a position, such as relative. Use it instead of width and height. */
+  fill?: boolean | undefined
+  /** With fill or an image cut by its box. Default: cover. */
+  fit?: 'cover' | 'contain' | undefined
+  /** blur shows a small copy of an image of public/ while the image arrives. */
+  placeholder?: 'blur' | undefined
+}
+/** Style shared by the images of Tessurix and React. */
+export function imageLook(src: string, { fill, fit, placeholder }: ImageLook): [string, string][] {
+  const style: [string, string][] = fill
+    ? [['position', 'absolute'], ['inset', '0'], ['width', '100%'], ['height', '100%'], ['object-fit', fit ?? 'cover']]
+    : fit
+      ? [['object-fit', fit]]
+      : []
+  if (placeholder && imageSet(src))
+    style.push(['background', 'url("/_tessurix/img/blur' + src + '.webp") center/' + (fit === 'contain' ? 'contain' : 'cover') + ' no-repeat'])
+  return style
+}
+export function checkImage(alt: unknown, fill: boolean | undefined, sizes: (number | undefined)[]) {
+  if (typeof alt !== 'string' || (fill ? sizes.some((n) => n !== undefined) : !sizes.every((n) => Number.isSafeInteger(n) && n! > 0)))
+    throw Error(fill ? 'Image with fill requires alt, without width and height' : 'Image requires alt and dimensions')
 }
 export function makeImage(create: typeof h) {
   return function Image({
@@ -1131,18 +1163,22 @@ export function makeImage(create: typeof h) {
     priority = false,
     sizes = '100vw',
     class: cls,
-  }: {
+    quality,
+    ...look
+  }: ImageLook & {
     src: string
     alt: string
-    width: number
-    height: number
+    width?: number
+    height?: number
+    /** For remote images. One of images.qualities. */
+    quality?: number
     priority?: boolean
     sizes?: string
     class?: string
   }) {
-    if (typeof alt !== 'string' || ![width, height].every((n) => Number.isSafeInteger(n) && n > 0))
-      throw Error('Image requires alt and dimensions')
-    const remote = remoteSet(src, width)
+    checkImage(alt, look.fill, [width, height])
+    const remote = remoteSet(src, width ?? 0, quality)
+    const style = imageLook(src, look)
     return create('img', {
       src: remote?.src ?? src,
       alt,
@@ -1150,6 +1186,8 @@ export function makeImage(create: typeof h) {
       height,
       sizes,
       class: cls,
+      style: style.map((pair) => pair.join(':')).join(';') || undefined,
+      'data-blur': look.placeholder && imageSet(src) ? '' : undefined,
       responsiveSet: remote?.set ?? imageSet(src),
       loading: priority ? 'eager' : 'lazy',
       decoding: 'async',
@@ -1197,6 +1235,11 @@ export function makeForm(create: typeof h) {
 }
 export interface ScriptProps {
   src?: string
+  /**
+   * beforeInteractive: in the place where it is written. afterInteractive: without blocking the page.
+   * lazyOnload: after the page and its images. Default: exactly the attributes that you write.
+   */
+  strategy?: 'beforeInteractive' | 'afterInteractive' | 'lazyOnload'
   /** Inline code. Requires the nonce of the page props. */
   children?: string
   nonce?: string | undefined
@@ -1208,6 +1251,41 @@ export interface ScriptProps {
   integrity?: string
   [key: `data-${string}`]: string
 }
+const scripts = /* @__PURE__ */ new Map<string, Promise<void>>()
+/** Loads a script in the browser once, however many components ask for it, and waits until it runs. */
+export function loadScript(src: string, attributes: Record<string, string> = {}): Promise<void> {
+  if (!/^(https:\/\/|\/(?!\/))/.test(src)) throw Error('loadScript needs https or a local path')
+  let job = scripts.get(src)
+  if (!job) {
+    job = new Promise((resolve, reject) => {
+      const script = document.createElement('script')
+      for (const [name, value] of Object.entries(attributes)) script.setAttribute(name, value)
+      script.src = src
+      script.async = true
+      script.onload = () => resolve()
+      script.onerror = () => {
+        // The next call tries again.
+        scripts.delete(src)
+        script.remove()
+        reject(Error('Script did not load: ' + src))
+      }
+      document.head.append(script)
+    })
+    scripts.set(src, job)
+  }
+  return job
+}
+/** reportWebVitals of src/pages/_instrumentation.client.ts receives one of these for each value. */
+export interface WebVital {
+  name: 'TTFB' | 'FCP' | 'LCP' | 'CLS' | 'INP'
+  /** Milliseconds, except in CLS. */
+  value: number
+  rating: 'good' | 'needs-improvement' | 'poor'
+  id: string
+  navigationType: string
+}
+/** onNavigationStart of src/pages/_instrumentation.client.ts. */
+export type NavigationStart = (url: string, type: 'push' | 'replace' | 'traverse' | 'submit') => void
 /** External or inline script, only in .server.tsx pages and layouts. */
 export function Script(_: ScriptProps): HTMLElement {
   throw Error('Script only works in .server.tsx pages and layouts')
@@ -1227,6 +1305,8 @@ export interface CacheOptions<A extends unknown[]> {
   key: string
   /** Seconds until the result is refreshed. Without it, only the tags refresh it. */
   revalidate?: number
+  /** Ready pair of revalidate and stale, from 1 second to 30 days. The other options replace its values. */
+  life?: 'seconds' | 'minutes' | 'hours' | 'days' | 'weeks' | 'max'
   /** Seconds in which an old result is still sent while a new one is produced. Default: the same as revalidate. */
   stale?: number
   /** Refreshed by revalidateTag(). */
@@ -1245,6 +1325,73 @@ export function cache<A extends unknown[], T>(
 /** Ends the page with the closest _not-found. Works in any component or function of the server. */
 export function notFound(): never {
   throw Error('notFound() only works in .server files')
+}
+/** 403 with the closest _forbidden.server.tsx: the visitor is known, but may not see this page. */
+export function forbidden(): never {
+  throw Error('forbidden() only works in .server files')
+}
+/** 401 with the closest _unauthorized.server.tsx: the visitor has to sign in. */
+export function unauthorized(): never {
+  throw Error('unauthorized() only works in .server files')
+}
+/**
+ * Runs a task when the answer ends, such as a log or a statistic. The visitor does not wait for it.
+ * It is not repeated after a failure. Use a queue for what cannot be lost.
+ */
+export function after(_task: () => unknown): void {
+  throw Error('after() only works in .server files')
+}
+/** Unpublished content for who has the cookie of enable(). Pages and cache() skip what is stored. */
+export function draftMode(): { readonly isEnabled: boolean; enable(): void; disable(): void } {
+  throw Error('draftMode() only works in .server files')
+}
+/** One condition of a rule. Without value, any value matches. A group (?<name>…) becomes :name. */
+export type RuleCondition =
+  | { type: 'header' | 'cookie' | 'query'; key: string; value?: string }
+  | { type: 'host'; value: string }
+interface Rule {
+  /** /blog/:slug, /docs/:path*, /post/:id(\\d+) */
+  source: string
+  has?: readonly RuleCondition[]
+  missing?: readonly RuleCondition[]
+}
+/** export const redirects: Redirect[] in _routes.server.ts. */
+export type Redirect = Rule & { destination: string } & ({ permanent: boolean } | { statusCode: 301 | 302 | 303 | 307 | 308 })
+/** Local path, or an address in a fixed https origin, which answers through this server. */
+export type Rewrite = Rule & { destination: string }
+export type Rewrites =
+  | readonly Rewrite[]
+  | { beforeFiles?: readonly Rewrite[]; afterFiles?: readonly Rewrite[]; fallback?: readonly Rewrite[] }
+export type HeaderRule = Rule & { headers: readonly { key: string; value: string }[] }
+/** 308, which browsers and search engines remember. */
+export function permanentRedirect(_path: string): never {
+  throw Error('permanentRedirect() only works in .server files')
+}
+/** Headers of the request. Stored pages and cache() cannot read them, because their result is shared. */
+export function headers(): Headers {
+  throw Error('headers() only works in .server files')
+}
+/** Cookies of the request. Set them before the answer starts, in a handler, action or page. */
+export function cookies(): ServerCookies {
+  throw Error('cookies() only works in .server files')
+}
+export interface UserAgent {
+  ua: string
+  isBot: boolean
+  browser: { name: string | undefined; version: string | undefined }
+  /** type is undefined in computers. */
+  device: {
+    type: 'mobile' | 'tablet' | 'console' | 'smarttv' | 'wearable' | undefined
+    vendor: string | undefined
+    model: string | undefined
+  }
+  engine: { name: string | undefined; version: string | undefined }
+  os: { name: string | undefined; version: string | undefined }
+  cpu: { architecture: string | undefined }
+}
+/** What the User-Agent header says. The visitor can change it, so never use it for security. */
+export function userAgent(_request?: Request | Headers): UserAgent {
+  throw Error('userAgent() only works in .server files')
 }
 /** Local path, or an absolute URL whose origin is in redirectOrigins (_routes.server.ts). */
 export function redirect(_path: string): never {

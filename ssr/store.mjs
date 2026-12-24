@@ -1,9 +1,11 @@
-import Redis from 'ioredis'
 import { randomUUID, createHash } from 'node:crypto'
+import { absent, missing } from './optional.mjs'
+const redis = await import('ioredis').catch(absent)
 
 export function connectStore(url) {
   if (!url) return
-  const client = new Redis(url, {
+  if (!redis) throw missing('ioredis', 'TESSURIX_REDIS_URL')
+  const client = new redis.default(url, {
     enableOfflineQueue: false,
     maxRetriesPerRequest: 1,
     connectTimeout: 1500,

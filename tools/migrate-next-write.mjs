@@ -207,10 +207,10 @@ export function convertNext(root) {
       }
       if (spec === 'next/navigation') {
         const hooks = values.map(text).filter((name) => /^use(Pathname|SearchParams|Params|Router)\b/.test(name))
-        const flow = values.map(text).filter((name) => /^(notFound|redirect|permanentRedirect)\b/.test(name))
+        const flow = values.map(text).filter((name) => /^(notFound|redirect|permanentRedirect|forbidden|unauthorized)\b/.test(name))
         for (const el of values) if (![...hooks, ...flow].includes(text(el))) report(node, 'navegação', el.name.text + ' não existe no Tessurix.')
         if (hooks.length) lines.push(`import { ${hooks.join(', ')} } from '@tessurix/react/navigation'`)
-        if (flow.length && server) flow.forEach((name) => runtime.add(name.startsWith('permanentRedirect') ? 'redirect as permanentRedirect' : name))
+        if (flow.length && server) flow.forEach((name) => runtime.add(name))
         else if (flow.length) report(node, 'navegação', flow.join(', ') + ' só existe no servidor. No navegador use useRouter().')
         return lines
       }
@@ -225,15 +225,20 @@ export function convertNext(root) {
       }
       if (/^next\/font\//.test(spec)) return []
       if (spec === 'next/server') {
-        const other = named.filter((el) => !['NextRequest', 'NextResponse'].includes(el.name.text))
+        const other = named.filter((el) => !['NextRequest', 'NextResponse', 'after', 'userAgent'].includes(el.name.text))
+        for (const el of values) if (['after', 'userAgent'].includes(el.name.text)) runtime.add(text(el))
         if (other.length) report(node, 'servidor', other.map((el) => el.name.text).join(', ') + ' de "next/server" sem equivalente direto.')
+        return []
+      }
+      if (spec === 'next/headers' && server && values.length && values.every((el) => ['draftMode', 'headers', 'cookies'].includes(el.name.text))) {
+        values.forEach((el) => runtime.add(text(el)))
         return []
       }
       if (/^next(\/|-auth)/.test(spec) || spec.startsWith('@auth/')) {
         const why = /auth/.test(spec)
           ? 'next-auth depende do Next.js. Use as sessões, OIDC e TOTP do Tessurix, ou outra biblioteca de sessão.'
           : spec === 'next/headers'
-            ? 'cookies() e headers() não existem. Leia cookies das propriedades da página, do contexto do handler ou de actionContext().'
+            ? 'cookies() e headers() só existem em arquivos .server, em @tessurix/runtime.'
             : spec === 'next/dynamic'
               ? 'Componentes .client.tsx já são carregados por página. Remova dynamic().'
               : '"' + spec + '" não existe no Tessurix.'
@@ -392,8 +397,8 @@ export function convertNext(root) {
           if (name === 'suppressHydrationWarning') { edit.remove(prop); continue }
           if (known) {
             if (name === 'className') edit.replace(prop.name, 'class')
-            if (tag === local.image && !['src', 'alt', 'width', 'height', 'priority', 'sizes', 'className'].includes(name)) {
-              if (name === 'fill') report(prop, 'imagem', 'Image não tem fill. Informe width e height e ajuste o tamanho com classes.')
+            if (tag === local.image && !['src', 'alt', 'width', 'height', 'priority', 'sizes', 'className', 'fill'].includes(name)) {
+              if (name === 'placeholder' && /blur/.test(prop.getText())) continue
               edit.remove(prop)
             }
             if (tag === local.link && name === 'prefetch') edit.replace(prop, /false/.test(prop.getText()) ? 'prefetch="none"' : 'prefetch="visible"')
@@ -675,8 +680,8 @@ export function convertNext(root) {
       note(file, undefined, 'rota', 'Rotas paralelas e interceptadas usam _slot-<nome>.server.tsx e interceptFrom. Converta à mão.')
       continue
     }
-    if (['template', 'default', 'global-error'].includes(kind)) {
-      note(file, undefined, 'rota', kind + ' não tem equivalente. Use _layout ou _error.')
+    if (['default', 'global-error'].includes(kind)) {
+      note(file, undefined, 'rota', kind + ' não é convertido. Use _error na raiz no lugar de global-error.')
       continue
     }
     usedFiles.add(file)
@@ -779,11 +784,12 @@ export const POST = actionHandler(actions, {
   if (site.other) extras.push(`  other: ${JSON.stringify(site.other)},`)
   if (image && !(meta && isProp(meta.object, 'openGraph'))) extras.push(`  openGraph: { image: '/${image.inside}' },`)
   const metaBlock = metaText.slice(0, -1) + extras.map((line) => line + '\n').join('') + '}'
+  const rules = nextRules(base, general)
   output.set(routesFile, `${site.imports.join('\n')}${site.imports.length ? '\n\n' : ''}export const site = {
   ${originText ? `origin: '${originText}',\n  ` : ''}defaultLocale: '${site.lang ?? 'en'}',
   metadata: ${metaBlock.replaceAll('\n', '\n  ')},
 }
-${embedded ? "export const csp = { 'img-src': ['data:'] }\n" : ''}`)
+${embedded ? "export const csp = { 'img-src': ['data:'] }\n" : ''}${rules.text}`)
 
   const { pkg, dependencies: deps } = project
   const old = /^\D*3/.test(deps.tailwindcss ?? '')
@@ -820,7 +826,7 @@ ${embedded ? "export const csp = { 'img-src': ['data:'] }\n" : ''}`)
   const next = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
   if (next) {
     const text = readFileSync(join(base, next), 'utf8')
-    for (const [name, to] of Object.entries({ images: 'images.remote', redirects: 'redirects', rewrites: 'rewrites', headers: 'csp e _middleware.server.ts', i18n: 'site.locales', basePath: 'um proxy' }))
+    for (const [name, to] of Object.entries({ images: 'images.remote', ...(rules.text ? {} : { redirects: 'redirects', rewrites: 'rewrites', headers: 'headers' }), i18n: 'site.locales', basePath: 'um proxy' }))
       if (new RegExp('\\b' + name + '\\b').test(text)) general(next, 'configuração', name + ': use ' + to + ' em _routes.server.ts.')
   }
   const dropped = /^(next|next-auth|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@auth\/.*)$/
@@ -838,6 +844,44 @@ ${embedded ? "export const csp = { 'img-src': ['data:'] }\n" : ''}`)
     counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
     base, app,
   }
+}
+
+/** The rules have the same syntax, so their code is copied when it only needs itself. */
+function nextRules(base, general) {
+  const file = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
+  if (!file) return { text: '' }
+  const source = ts.createSourceFile(file, readFileSync(join(base, file), 'utf8'), ts.ScriptTarget.Latest, true)
+  const outside = new Set()
+  const visit = (node, run) => {
+    run(node)
+    ts.forEachChild(node, (child) => visit(child, run))
+  }
+  for (const statement of source.statements)
+    visit(statement, (node) => {
+      if ((ts.isVariableDeclaration(node) || ts.isFunctionDeclaration(node) || ts.isImportClause(node) || ts.isImportSpecifier(node) || ts.isNamespaceImport(node)) && node.name && ts.isIdentifier(node.name) && node.parent.parent?.parent !== undefined)
+        outside.add(node.name.text)
+    })
+  let text = ''
+  visit(source, (node) => {
+    if (!(ts.isMethodDeclaration(node) || ts.isPropertyAssignment(node)) || !ts.isIdentifier(node.name)) return
+    const name = node.name.text
+    if (!['redirects', 'rewrites', 'headers'].includes(name)) return
+    const run = ts.isMethodDeclaration(node) ? node : node.initializer
+    if (!ts.isMethodDeclaration(node) && !ts.isArrowFunction(run) && !ts.isFunctionExpression(run)) return
+    const own = new Set()
+    visit(run.body, (inner) => {
+      if (ts.isVariableDeclaration(inner) && ts.isIdentifier(inner.name)) own.add(inner.name.text)
+    })
+    let missing = false
+    visit(run.body, (inner) => {
+      if (ts.isIdentifier(inner) && outside.has(inner.text) && !own.has(inner.text) && !((ts.isPropertyAssignment(inner.parent) || ts.isPropertyAccessExpression(inner.parent)) && inner.parent.name === inner)) missing = true
+    })
+    if (missing) return void general(file, 'configuração', name + ' usa outros valores do arquivo. Copie a função para _routes.server.ts: a sintaxe é a mesma.')
+    const body = run.body.getText()
+    text += 'export const ' + name + ' = async () => ' + body + '\n'
+    general(file, 'conferir', name + ' foi copiado para _routes.server.ts. basePath, locale e destinos com partes variáveis no domínio não são aceitos.')
+  })
+  return { text }
 }
 
 export function reportText({ review, counts }) {

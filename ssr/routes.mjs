@@ -1,4 +1,4 @@
-import { metadata, resources, language, unknownMetadata, sitemapXml } from './seo.mjs'
+import { metadata, resources, language, unknownMetadata, sitemapFiles } from './seo.mjs'
 import {
   match,
   pathname,
@@ -15,6 +15,8 @@ import { renderScheduler } from './scheduler.mjs'
 import { sharedPage } from './store.mjs'
 import { dataCache, installCache, recordTags, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
+import { compileRules } from './rules.mjs'
+import { withoutVisitor } from './request.mjs'
 import { escape } from './renderer.mjs'
 
 // Used by the build. loadRoutes() installs the store of the server.
@@ -69,6 +71,8 @@ async function documentParts(route, props, meta = {}) {
       .update(stable(before))
       .update('\0')
       .update(stable(after))
+      // A template starts again on each address.
+      .update(/(^|\/)_template\./.test(layouts[i]) ? '\0' + props.path : '')
       .digest('base64url')
     head += `<div data-layout="${escape(layouts[i])}" data-key="${key.slice(0, 16)}">` + before + '<div data-outlet>'
     tail = '</div>' + after + '</div>' + tail
@@ -126,11 +130,14 @@ async function output(route, props, regions) {
 const boot = '<script type="module" src="/_tessurix/navigation.js">'
 const streamed = (head) => head.replace(boot, boot.replace(' src', ' async data-tx-stream src'))
 async function fallbackView(route, props, error) {
+  const answer = route.boundaries[denied[error?.txDenied] ?? (error?.txNotFound ? 'not-found' : '')]
+  if (answer) return route.render(await route.settle(await answer(props)), at(props, 'e'))
   props.reportFailure?.('slot', error)
   return route.boundaries.error
     ? route.render(await route.settle(await route.boundaries.error(props)), at(props, 'e'))
     : '<p role="alert">Falha ao carregar conteúdo.</p>'
 }
+const denied = { 401: 'unauthorized', 403: 'forbidden' }
 /** Yields each part as soon as it is ready, with the regions that the parts declare. */
 async function* arrivals(route, props, jobs, regions) {
   let next = 0
@@ -178,6 +185,7 @@ function deferred(route, props, [head, body, tail], regions) {
   }
 }
 const publicProps = (params = {}, path = '/') => ({ params, path, query: new URLSearchParams(), locals: {} })
+const shared = (route, params, path) => withoutVisitor('page', () => output(route, publicProps(params, path)))
 const covers = (paths = [], path) => paths.some((p) => path === p || path.startsWith(p + '/'))
 /** Paths that go through _middleware.server.ts. Without a matcher, every page and handler does. */
 export function pathMatcher(matcher) {
@@ -294,6 +302,7 @@ export function cachedPage(body, created, seconds, produce, now = Date.now, wait
   return get
 }
 
+const plainText = { 404: 'Página não encontrada', 401: 'Login necessário', 403: 'Acesso negado' }
 export async function loadRoutes(redis, waitUntil) {
   const manifest = JSON.parse(await readFile('.tessurix/routes.json', 'utf8'))
   // First, so the libraries it registers are ready before the code of the pages.
@@ -340,6 +349,8 @@ export async function loadRoutes(redis, waitUntil) {
         scripts.set('/_tessurix/' + name, Buffer.from(body))
   }
   const config = routes.find((r) => r.kind === 'config')?.page ?? {}
+  const rules = await compileRules(config)
+  const draftSecret = await readFile('.tessurix/draft', 'utf8').catch(() => undefined)
   const origins = redirectOrigins(config.redirectOrigins)
   const pages = routes.filter((r) => r.kind === 'page')
   const cdn = new Map()
@@ -469,23 +480,29 @@ export async function loadRoutes(redis, waitUntil) {
     if (typeof config.sitemap !== 'function') throw Error('sitemap must be a function')
     const target = '/sitemap.xml'
     const { paths } = assets
-    assets.set(target, {
-      type: 'application/xml',
-      async body() {
+    async function files() {
         const token = redis?.status === 'ready' ? await redis.get(key('path', target)).catch(() => null) : null
         if (!sitemap || sitemap.token !== token || sitemap.until < Date.now()) {
           const next = { token, until: Date.now() + 3600000 }
           next.xml = Promise.resolve()
             .then(() => config.sitemap())
-            .then((entries) => sitemapXml(config.site, paths, entries))
+            .then((entries) => sitemapFiles(config.site, paths, entries))
           sitemap = next
           next.xml.catch(() => {
             if (sitemap === next) sitemap = undefined
           })
         }
         return sitemap.xml
-      },
-    })
+    }
+    assets.set(target, { type: 'application/xml', body: async () => (await files()).xml })
+    // The number of files is only known after reading the data.
+    const part = (path) => /^\/sitemap\/([1-9]\d{0,4})\.xml$/.exec(path)?.[1]
+    const get = assets.get.bind(assets)
+    const has = assets.has.bind(assets)
+    assets.has = (path) => has(path) || !!part(path)
+    assets.get = (path) =>
+      get(path) ??
+      (part(path) ? { type: 'application/xml', body: async () => (await files()).parts[part(path) - 1] } : undefined)
   }
   const revalidatePath = (path) => invalidate('path', path)
   const revalidateTag = (tag) => invalidate('tag', tag)
@@ -494,7 +511,7 @@ export async function loadRoutes(redis, waitUntil) {
     const seen = used(route, path)
     const produce = async () => {
       const found = new Set()
-      const html = await recordTags(found, () => output(route, publicProps(params, path)))
+      const html = await recordTags(found, () => shared(route, params, path))
       const extra = [...found].filter((tag) => !seen.has(tag))
       extra.forEach((tag) => seen.add(tag))
       if (extra.length && redis?.status === 'ready')
@@ -563,9 +580,9 @@ export async function loadRoutes(redis, waitUntil) {
             .sort(([a], [b]) => (a < b ? -1 : 1))
           if (marks.length) epoch = JSON.stringify(marks)
         } catch {
-          return { body: await output(route, publicProps(params, path)), cache: 'BYPASS' }
+          return { body: await shared(route, params, path), cache: 'BYPASS' }
         }
-      } else return { body: await output(route, publicProps(params, path)), cache: 'BYPASS' }
+      } else return { body: await shared(route, params, path), cache: 'BYPASS' }
     }
     if (!entry || entry.epoch !== epoch) {
       const id = path + '|' + epoch
@@ -580,12 +597,12 @@ export async function loadRoutes(redis, waitUntil) {
   }
   async function boundary(route, props, name, status) {
     const view = route.boundaries[name]
-    if (!view) return { status, body: status === 404 ? 'Página não encontrada' : 'Erro interno' }
+    if (!view) return { status, body: plainText[status] ?? 'Erro interno' }
     const plain = { ...route, serverOnly: true }
     const [head, tail] = await documentParts(plain, props).catch((error) => {
       if (error?.txRedirect) throw error
       // The layout itself may be what failed or called notFound().
-      if (!error?.txNotFound) props.reportFailure?.('render', error)
+      if (!error?.txNotFound && !error?.txDenied) props.reportFailure?.('render', error)
       return documentParts({ ...plain, wrappers: [], layouts: [] }, props)
     })
     return { status, body: head + route.render(await route.settle(await view(props)), at(props, 'b')) + tail }
@@ -651,6 +668,15 @@ export async function loadRoutes(redis, waitUntil) {
   id = release.digest('hex').slice(0, 16)
   return {
     release: id,
+    rules,
+    draftSecret,
+    waitUntil,
+    /** How an address is answered, to choose between the application and a rewrite. */
+    known(path) {
+      if (assets.has(path) || scripts.has(path) || path === '/style.css') return 'fixed'
+      for (const r of answers)
+        if (match(r.segments, path)) return r.segments.some((part) => part.startsWith(':')) ? 'dynamic' : 'fixed'
+    },
     label(path) {
       if (path.startsWith('/_actions/')) return 'action'
       if (assets.has(path) || scripts.has(path) || path === '/style.css') return 'asset'
@@ -687,14 +713,14 @@ export async function loadRoutes(redis, waitUntil) {
       try {
         return await resolvePage(...args)
       } catch (error) {
-        if (error?.txRedirect) return { redirect: destination(error.txRedirect, origins) }
+        if (error?.txRedirect) return { redirect: destination(error.txRedirect, origins), permanent: error.txPermanent }
         throw error
       }
     },
   }
   async function resolvePage(path, query, user, ssoEnabled, response, context = {}, status = 200) {
     // A page that answers a form shows its result, so it never comes from the cache.
-    const live = !!context.action
+    const live = !!context.action || !!context.draft
     const fixed = live ? undefined : cache.get(path)
     if (fixed?.route.static && !fixed.indirect) return { status: 200, ...(await fixed.get()) }
     for (const route of pages) {
@@ -727,6 +753,7 @@ export async function loadRoutes(redis, waitUntil) {
       } catch (error) {
         if (error?.txRedirect) throw error
         if (error?.txNotFound) return boundary(route, props, 'not-found', 404)
+        if (error?.txDenied) return boundary(route, props, denied[error.txDenied], error.txDenied)
         context.reportFailure?.('render', error)
         if (!route.boundaries.error) throw error
         return boundary(route, props, 'error', 500)

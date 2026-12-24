@@ -11,6 +11,8 @@ import { pipeline, fileMiddleware } from './ssr/middleware.mjs'
 import { dispatch } from './ssr/actions.mjs'
 import { submit } from './ssr/forms.mjs'
 import { compression } from './ssr/compress.mjs'
+import { background, draft, requests } from './ssr/request.mjs'
+import { forward } from './ssr/proxy.mjs'
 import { once } from 'node:events'
 import { pipeline as pipe } from 'node:stream/promises'
 import { createServer } from 'node:http'
@@ -49,11 +51,15 @@ export function createApp({
 } = {}) {
   const store = redis ?? connectStore(process.env.TESSURIX_REDIS_URL)
   const config = router?.config ?? {}
-  const rewrites = new Map(
-    Object.entries(config.rewrites ?? {}).map(([a, b]) => [localPath(a), localPath(b)]),
-  )
+  const rules = router?.rules
+  // {'/old': '/new'}. Lists and functions are patterns, in ssr/rules.mjs.
+  const fixed = (value) =>
+    typeof value === 'object' && !Object.values(value ?? {}).some((item) => typeof item === 'object')
+      ? Object.entries(value ?? {})
+      : []
+  const rewrites = new Map(fixed(config.rewrites).map(([a, b]) => [localPath(a), localPath(b)]))
   const redirects = new Map(
-    Object.entries(config.redirects ?? {}).map(([a, b]) => [localPath(a), destination(b, router?.origins)]),
+    fixed(config.redirects).map(([a, b]) => [localPath(a), destination(b, router?.origins)]),
   )
   const zip = compression(compress)
   const policy = contentSecurityPolicy(config.csp, router?.origins)
@@ -72,6 +78,7 @@ export function createApp({
   actions = { ...config.actions, ...actions, ...session.actions }
   api = { ...api, '/api/me': (_, ctx) => ({ name: ctx.user }) }
   let builtins
+  const later = background(router?.waitUntil)
   const server = createServer((req, res) => ops.traced(req, res, answer))
   async function answer(req, res) {
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -81,11 +88,34 @@ export function createApp({
     res.setHeader('Referrer-Policy', 'same-origin')
     res.setHeader('Cache-Control', 'no-store')
 
-    const [original, query] = req.url.split(/\?(.*)/s)
+    let [original, query] = req.url.split(/\?(.*)/s)
     // The social image of a page passes the same checks as the page.
     const target =
       original === '/_tessurix/og.png' && router ? (new URLSearchParams(query).get('path') ?? '') : undefined
-    const path = target ?? rewrites.get(original) ?? original
+    let path = target ?? rewrites.get(original) ?? original
+    let moved, external
+    const extra = new Set()
+    if (rules && target === undefined) {
+      const search = new URLSearchParams(query)
+      for (const [key, value] of rules.headers(original, req, search)) {
+        res.setHeader(key, value)
+        extra.add(key)
+      }
+      if (rules.redirects) moved = rules.redirect(original, req, search)
+      if (!moved && rules.rewrites) {
+        const next = rules.rewrite(path, req, search, router.known)
+        external = next?.external
+        if (next?.query !== undefined) {
+          path = next.path
+          query = next.query
+        }
+      }
+    }
+    // One address per page. No route ends with a slash, so this never hides one.
+    if (!moved && !external && router && target === undefined && ['GET', 'HEAD'].includes(req.method) && /^\/(?![/\\]).*[^/]\/$/.test(original)) {
+      const location = original.slice(0, -1) + (query ? '?' + query : '')
+      if (URL.canParse(location, 'http://local') && router.known(original.slice(0, -1))) moved = { status: 308, location }
+    }
     const finish = async (type, body, status, key) => {
       const data = await zip.body(req, res, type, body, key)
       // The time limit may have answered during the compression.
@@ -101,6 +131,9 @@ export function createApp({
     const ctx = {
       path,
       original: target ?? original,
+      get query() {
+        return query
+      },
       req,
       res,
       send,
@@ -112,6 +145,19 @@ export function createApp({
         return (jar ??= cookies(req, res, origin?.startsWith('https:')))
       },
     }
+    const request = {
+      req,
+      cookies: () => ctx.cookies,
+      after: later.collector(res, trace.background),
+      draft: draft(router?.draftSecret, {
+        req,
+        res,
+        cookies: () => ctx.cookies,
+        secure: origin?.startsWith('https:'),
+      }),
+    }
+    return requests.run(request, () => reply())
+    async function reply() {
     try {
       if (['GET', 'HEAD'].includes(req.method) && original === '/_tessurix/live')
         return send('text/plain', 'ok')
@@ -122,6 +168,7 @@ export function createApp({
         res.setHeader('Retry-After', '1')
         return res.writeHead(503).end()
       }
+      if (moved) return res.writeHead(moved.status, { Location: moved.location }).end()
       if (target !== undefined) {
         try {
           localPath(target)
@@ -141,6 +188,7 @@ export function createApp({
           !query &&
           path === original &&
           !middleware.length &&
+          !rules?.varies(original) &&
           !Object.hasOwn(api, path) &&
           !router?.api?.(path) &&
           !router?.middleware?.matches(path)
@@ -152,7 +200,7 @@ export function createApp({
           const tag = '"' + (hash ?? createHash('sha256').update(body).digest('hex')) + '"'
           // The compressed and the original bytes share a weak validator.
           res.setHeader('ETag', (zip.enabled(type) ? 'W/' : '') + tag)
-          res.setHeader('Cache-Control',
+          if (!extra.has('cache-control')) res.setHeader('Cache-Control',
             'public, max-age=' + browser + (browser ? '' : ', must-revalidate') + ', s-maxage=' + seconds,
           )
           if (
@@ -169,9 +217,11 @@ export function createApp({
         }
         // Vercel answers /_vercel/image itself. Here it keeps the same build working outside Vercel.
         if (router?.image && ['/_tessurix/image', '/_vercel/image'].includes(path)) {
-          const { type, body } = await router.image(query)
+          const { type, body } = await router.image(query, req.headers.accept)
+          res.appendHeader('Vary', 'Accept')
           return cached(type, body, router.image.maxAge, undefined, router.image.maxAge)
         }
+        if (external) return forward(external, req, res)
         if (redirects.has(original))
           return res.writeHead(307, { Location: redirects.get(original) }).end()
         if (path.startsWith('/_actions/'))
@@ -183,6 +233,7 @@ export function createApp({
           cookies: ctx.cookies,
           locals: ctx.locals,
           nonce,
+          draft: request.draft.isEnabled,
           redirect(target) {
             throw Object.assign(Error('redirect'), { txRedirect: target })
           },
@@ -204,19 +255,32 @@ export function createApp({
         }
         const builtin = path === '/login' || path === '/conta' || path.startsWith('/_tessurix/')
         const routes = router ?? (builtin ? await (builtins ??= loadRoutes(store)) : null)
-        const asset = routes?.assets?.get(path)
+        let asset = routes?.assets?.get(path)
+        const avif = asset?.type === 'image/webp' && path.startsWith('/_tessurix/img/') && routes.assets.get(path.slice(0, -4) + 'avif')
+        if (avif) {
+          res.appendHeader('Vary', 'Accept')
+          if (req.headers.accept?.includes('image/avif')) asset = avif
+        }
         const body =
           asset && (typeof asset.body === 'function' ? await asset.body() : (asset.body ?? (await readFile(asset.file))))
-        if (asset) return cached(asset.type, body, 0, asset.hash)
+        if (asset && body !== undefined) return cached(asset.type, body, 0, asset.hash)
         if (routes?.scripts.has(path)) {
           if (/^\/_tessurix\/(?:[a-f0-9]{24}|chunk-[A-Z0-9]+)\.js$/.test(path))
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
           return send(types['.js'], routes.scripts.get(path), 200, routes.scripts.get(path))
         }
+        // Before the pages: a catch-all route or a _not-found in the root also matches this address.
+        const style =
+          path === '/style.css' &&
+          (await readFile('dist/style.css').catch((error) => {
+            if (error.code !== 'ENOENT') throw error
+          }))
+        // The browser keeps the style sheet and only asks whether it changed.
+        if (style) return cached('text/css; charset=utf-8', style, 0)
         const route =
           posted ?? (await routes?.resolve(path, query, ctx.user, session.ssoEnabled, res, context))
         if (res.destroyed) return
-        if (route?.redirect) return res.writeHead(303, { Location: route.redirect }).end()
+        if (route?.redirect) return res.writeHead(route.permanent ? 308 : 303, { Location: route.redirect }).end()
         if (route?.cache) res.setHeader('X-Tessurix-Cache', route.cache)
         if (route?.chunks) {
           const progressive = route.progressive && req.headers.accept === 'application/x-tessurix-stream'
@@ -254,7 +318,7 @@ export function createApp({
               '</body></html>',
           )
         }
-        if (!demoAssets && path !== '/style.css') return res.writeHead(404).end()
+        if (!demoAssets) return res.writeHead(404).end()
         const file = path === '/' ? '/index.html' : path
         if (
           ![
@@ -272,11 +336,16 @@ export function createApp({
           if (error.code !== 'ENOENT') throw error
         })
         if (!content) return res.writeHead(404).end()
-        // The browser keeps the style sheet and only asks whether it changed.
-        if (file === '/style.css') return cached('text/css; charset=utf-8', content, 0)
         return send(types[extname(file)], content)
       })
     } catch (error) {
+      // notFound(), redirect(), forbidden() and unauthorized() in a handler or in the middleware.
+      if (!res.headersSent && !res.destroyed) {
+        if (error?.txRedirect)
+          return res.writeHead(error.txPermanent ? 308 : req.method === 'GET' ? 307 : 303, { Location: destination(error.txRedirect, router?.origins) }).end()
+        if (error?.txNotFound || error?.txDenied) return res.writeHead(error.txDenied ?? 404).end()
+      }
+      if (error?.txReport) trace.record('server', error)
       // Expected refusals, such as an image outside the allowed origins.
       if (error?.txStatus && !res.headersSent)
         return res.writeHead(error.txStatus, { 'Cache-Control': 'no-store' }).end()
@@ -286,8 +355,11 @@ export function createApp({
         return send('text/html', errorPage('Erro ao responder ' + path, describe(error), basename(process.cwd())), 500)
       res.writeHead(500).end()
     }
+    }
   }
-  ops.attach(server)
-  server.on('close', () => store?.disconnect())
+  ops.attach(server, later)
+  // Read by --export.
+  server.publicFiles = () => [...(router?.assets?.keys() ?? []), ...(router?.scripts.keys() ?? [])]
+  server.on('close', () => later.idle(15000).then(() => store?.disconnect()))
   return server
 }

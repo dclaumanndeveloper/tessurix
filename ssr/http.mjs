@@ -75,7 +75,7 @@ export async function endpoint(ctx, entry, origin, router) {
   }
   const url = new URL(expected)
   url.pathname = ctx.path
-  url.search = req.url.split('?').slice(1).join('?')
+  url.search = ctx.query ?? ''
   const request = new Request(url, init)
   const response = await handler(request, {
     requestId: ctx.requestId,

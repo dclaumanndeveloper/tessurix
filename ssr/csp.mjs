@@ -8,6 +8,7 @@ const base = {
   'img-src': ["'self'"],
   'media-src': ["'self'"],
   'font-src': ["'self'"],
+  'manifest-src': ["'self'"],
   'frame-src': [],
   'base-uri': ["'none'"],
   'frame-ancestors': ["'none'"],

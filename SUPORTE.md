@@ -53,7 +53,7 @@ Na triagem, registre responsável, componentes afetados, versões e mitigação.
 
 ## Atualização para 0.6.0-alpha.2
 
-Os seis pacotes passam a declarar a licença Apache-2.0. O projeto de exemplo mantém o gerenciador pnpm. O comando build:vercel gera .vercel/output a partir do projeto instalado. Projetos mais antigos podem comparar package.json, vercel.json e .gitignore com o modelo recém-gerado. O adaptador requer @vercel/functions no projeto. Use um domínio de teste, dados sintéticos e segredos separados para homologação.
+Os seis pacotes passam a declarar a licença Apache-2.0. O projeto de exemplo mantém o gerenciador pnpm. O comando build:vercel gera .vercel/output a partir do projeto instalado. Projetos mais antigos podem comparar package.json, vercel.json e .gitignore com o modelo recém-gerado. O adaptador requer @vercel/functions no projeto até a 0.6.0-alpha.5. Use um domínio de teste, dados sintéticos e segredos separados para homologação.
 
 ## Atualização 0.4 para 0.5
 

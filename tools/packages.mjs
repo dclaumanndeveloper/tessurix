@@ -12,7 +12,9 @@ const deps = (...names) => Object.fromEntries(names.map((k) => [k, all[k]]))
 const tools = deps('typescript', 'esbuild', '@tailwindcss/cli', 'tailwindcss')
 const esbuild = JSON.parse(await readFile('node_modules/esbuild/package.json', 'utf8'))
 tools.esbuild = esbuild.version
-const server = deps('sharp','@vercel/functions','ioredis', 'otpauth', 'openid-client')
+const server = deps('sharp')
+// Installed only by the projects that use Redis or an OpenID Connect provider.
+const extras = deps('ioredis', 'openid-client')
 const ui = deps('chart.js', '@tanstack/table-core')
 // Lint and format of the projects. JSX uses h, so an import of h counts as used.
 const biome = {
@@ -117,6 +119,8 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
   }
   if (name === 'server') {
     spec.dependencies = server
+    spec.peerDependencies = extras
+    spec.peerDependenciesMeta = Object.fromEntries(Object.keys(extras).map((name) => [name, { optional: true }]))
     await copy('dist/runtime.js')
     spec.exports = {
       '.': './tessurix-server.mjs',

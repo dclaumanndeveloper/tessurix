@@ -1,7 +1,9 @@
-import * as oidc from 'openid-client'
+import {absent,missing} from './optional.mjs'
+const oidc=await import('openid-client').catch(absent)
 
 export function oidcMiddleware({sso,origin,once,establish,users}){
   if(!sso) return ({send})=>send('text/plain','SSO não configurado',404)
+  if(!oidc) throw missing('openid-client','TESSURIX_SSO')
   const {issuer,clientId,clientSecret,acr,subjects}=sso
   const localTest=process.env.NODE_ENV==='test' && /^http:\/\/127\.0\.0\.1:\d+$/.test(issuer)
   if(!localTest && (!issuer?.startsWith('https://')||!origin?.startsWith('https://'))) throw Error('SSO requires HTTPS')
