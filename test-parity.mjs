@@ -6,6 +6,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
+import sharp from 'sharp'
 import { compileRules } from './ssr/rules.mjs'
 import { parseAgent } from './ssr/agent.mjs'
 
@@ -321,5 +322,94 @@ try {
   await browser.close()
   host.close()
 }
+
+// What runs in the browser: hooks, templates, scripts, images and transitions.
+await rm(join(app, 'src/pages'), { recursive: true })
+const noise = Buffer.from(Array.from({ length: 800 * 400 * 3 }, (_, i) => (i * 7919) % 97 + (i % 2400) / 16))
+await writeFile(join(app, 'public/foto.jpg'), await sharp(noise, { raw: { width: 800, height: 400, channels: 3 } }).jpeg().toBuffer())
+for (const [path, text] of Object.entries({
+  '_routes.server.ts': `export const viewTransitions=true\nexport const images={remote:['http://127.0.0.1:9/f/'],qualities:[75,40],formats:['image/avif','image/webp']}\n`,
+  '_instrumentation.client.ts': `import type {NavigationStart,WebVital} from '@tessurix/runtime'
+    const eventos:unknown[]=[];Object.assign(globalThis,{eventos,antes:!document.querySelector('[data-pronto]')})
+    export const reportWebVitals=(v:WebVital)=>{eventos.push(v)}
+    export const onNavigationStart:NavigationStart=(url,type)=>{eventos.push(type+' '+new URL(url).pathname);throw Error('do projeto')}\n`,
+  '_layout.server.tsx': rt('h,Link,type LayoutProps') + `export default function L({children}:LayoutProps){return <div><nav><Link href="/">Início</Link> <Link href="/lista/a">A</Link> <Link href="/lista/b">B</Link></nav>{children}</div>}\n`,
+  'lista/_template.server.tsx': rt('h,type LayoutProps') + `import Campo from '../campo.client.js'\nexport default function T({children}:LayoutProps){return <section><Campo/>{children}</section>}\n`,
+  'lista/[id].server.tsx': rt('h,Script,type ServerProps') + `export default function I({params}:ServerProps<{id:string}>){return <main><h1>Item {params.id}</h1><Script src="/preguicoso.js" strategy="lazyOnload" id="p"/></main>}\n`,
+  'campo.client.tsx': rt('h,loadScript') + `export default function Campo(){return <p><input aria-label="Campo"/><button onClick={async()=>{await Promise.all([loadScript('/sob.js'),loadScript('/sob.js')]);document.title='sob '+Reflect.get(globalThis,'sob')}}>Carregar</button></p>}\n`,
+  'index.server.tsx': rt('h,Image,Script') + `export default function I(){return <main><h1>Início</h1><Script src="/cedo.js" strategy="afterInteractive"/>
+    <div style="position:relative;width:200px;height:100px"><Image fill src="/foto.jpg" alt="Foto" placeholder="blur" priority/></div>
+    <Image src="http://127.0.0.1:9/f/a.jpg" alt="" width={10} height={10} quality={40}/></main>}\n`,
+}))
+  await put('src/pages/' + path, text)
+for (const name of ['cedo', 'preguicoso', 'sob']) await put('public/' + name + '.js', `globalThis.${name}=(globalThis.${name}??0)+1\n`)
+result = build()
+assert.equal(result.status, 0, result.stdout + result.stderr)
+await serve('start', async (base) => {
+  const get = (path, headers = {}) => fetch(base + path, { redirect: 'manual', headers })
+  let res = await get('/lista/a/?x=1')
+  assert.deepEqual([res.status, res.headers.get('location')], [308, '/lista/a?x=1'])
+  assert.equal((await get('/nada/')).status, 404)
+  assert.notEqual((await get('//evil.example/')).status, 308)
+  const html = await (await get('/')).text()
+  assert.match(html, /<script data-tx-script src="\/cedo\.js" async>/)
+  assert.match(html, /image\?url=[^"]*&amp;q=40/)
+  const picture = '/_tessurix/img/640/foto.jpg.webp'
+  res = await get(picture)
+  assert.deepEqual([res.headers.get('content-type'), res.headers.get('vary')], ['image/webp', 'Accept'])
+  const webp = (await res.arrayBuffer()).byteLength
+  res = await get(picture, { accept: 'image/avif,image/webp' })
+  assert.equal(res.headers.get('content-type'), 'image/avif')
+  assert((await res.arrayBuffer()).byteLength < webp)
+  const browser = await launchBrowser()
+  try {
+    const page = await browser.newPage()
+    const errors = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    page.on('console', (message) => /Content Security|Refused/.test(message.text()) && errors.push(message.text()))
+    await page.goto(base + '/')
+    const photo = page.locator('img[alt=Foto]')
+    await page.waitForFunction(() => document.querySelector('img[alt=Foto]').complete && !document.querySelector('img[data-blur]'))
+    assert.deepEqual(
+      await photo.evaluate((el) => [el.offsetWidth, el.offsetHeight, el.style.background, getComputedStyle(el).objectFit]),
+      [200, 100, '', 'cover'],
+    )
+    await page.evaluate(() => (globalThis.mesma = true))
+    await page.click('text=A')
+    await page.waitForSelector('text=Item a')
+    await page.waitForFunction(() => globalThis.preguicoso === 1)
+    await page.fill('input', 'texto')
+    await page.click('text=Carregar')
+    await page.waitForFunction(() => document.title === 'sob 1')
+    let hold
+    const held = new Promise((done) => (hold = done))
+    await page.route('**/lista/b', async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.click('nav >> text=B')
+    assert.equal(await page.locator('a[data-pending]').textContent(), 'B')
+    hold()
+    await page.waitForSelector('text=Item b')
+    await page.waitForFunction(() => !document.querySelector('a[data-pending]'))
+    assert.equal(await page.inputValue('input'), '', 'a template starts again')
+    await page.goBack()
+    await page.waitForSelector('text=Item a')
+    assert(await page.evaluate(() => globalThis.mesma && globalThis.preguicoso === 1), 'one document, one copy of the script')
+    // The page ends when the tab is hidden.
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden' })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    const events = await page.evaluate(() => globalThis.eventos)
+    assert.deepEqual(events.filter((e) => typeof e === 'string'), ['push /lista/a', 'push /lista/b', 'traverse /lista/a'])
+    const names = events.filter((e) => e.name).map((e) => e.name)
+    for (const name of ['TTFB', 'FCP', 'LCP', 'CLS']) assert.equal(names.filter((n) => n === name).length, 1, name + ' ' + names)
+    assert(events.filter((e) => e.name).every((e) => e.value >= 0 && e.rating))
+    assert.deepEqual(errors, [])
+  } finally {
+    await browser.close()
+  }
+})
 await remove()
 console.log('OK parity: redirects, rewrites, headers, after, drafts, 401 and 403, manifest and static export')

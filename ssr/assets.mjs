@@ -64,6 +64,8 @@ export async function buildAssets() {
             'image/webp',
             await img.clone().resize(w).webp({ quality: 80 }).toBuffer(),
           )
+        // Shown behind the image while it arrives.
+        await put('/_tessurix/img/blur' + path + '.webp', 'image/webp', await img.clone().resize(16).webp({ quality: 40 }).toBuffer())
         files[path].widths = widths
       }
     }
@@ -80,4 +82,24 @@ export async function buildAssets() {
       .filter(([, f]) => f.widths)
       .map(([path, f]) => [path, f.widths]),
   )
+}
+/** The same sizes in AVIF. The address does not change: the server chooses by what the browser accepts. */
+export async function buildAvif() {
+  const files = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
+  const { default: sharp } = await import('sharp')
+  for (const [path, { hash, widths }] of Object.entries(files)) {
+    if (!widths) continue
+    const image = sharp(await readFile('.tessurix/' + hash + '.asset'), { limitInputPixels: 40000000 }).rotate()
+    for (const w of widths) {
+      const data = await image.clone().resize(w).avif({ quality: 60, effort: 3 }).toBuffer()
+      const own = createHash('sha256').update(data).digest('hex')
+      const name = '/_tessurix/img/' + w + path
+      // Some small images are smaller in WebP.
+      const webp = await readFile('.tessurix/' + files[name + '.webp'].hash + '.asset')
+      if (data.length >= webp.length) continue
+      files[name + '.avif'] = { type: 'image/avif', hash: own }
+      await writeFile('.tessurix/' + own + '.asset', data)
+    }
+  }
+  await writeFile('.tessurix/assets.json', JSON.stringify(files))
 }

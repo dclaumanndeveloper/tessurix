@@ -1,6 +1,9 @@
+import * as hooks from 'tessurix:instrumentation'
 import './theme.mjs'
+import { vitals } from './vitals.mjs'
 import { snapshot, mountDev } from './hot.mjs'
 import { match } from './patterns.mjs'
+if (hooks.reportWebVitals) vitals(hooks.reportWebVitals)
 // A page with deferred regions starts while the document is still arriving.
 const arriving = !!document.querySelector('script[data-tx-stream]')
 /** Calls check now and after each change of the document, until it returns true or the document ends. */
@@ -20,6 +23,35 @@ function whileParsing(check) {
 }
 if (arriving) await whileParsing(() => !!document.querySelector('template[data-tx-shell]'))
 const container = document.getElementById('tessurix')
+/** The small copy behind an image leaves when the image arrives, so transparent parts stay clear. */
+function reveal(image) {
+  if (!image.matches?.('img[data-blur]')) return
+  image.removeAttribute('data-blur')
+  image.style.removeProperty('background')
+}
+document.addEventListener('load', ({ target }) => reveal(target), true)
+const loaded = () => container.querySelectorAll('img[data-blur]').forEach((image) => image.complete && reveal(image))
+loaded()
+/** <Script strategy="lazyOnload">: after the page and its images, when the browser is free. */
+function lazyScripts() {
+  for (const mark of document.querySelectorAll('script[type="tessurix/lazy"]')) {
+    const script = document.createElement('script')
+    for (const { name, value } of mark.attributes) if (name !== 'type' && name !== 'data-src') script.setAttribute(name, value)
+    if (mark.nonce) script.nonce = mark.nonce
+    const { src } = mark.dataset
+    mark.remove()
+    if ([...document.scripts].some((el) => el.getAttribute('src') === src)) continue
+    script.src = src
+    document.head.append(script)
+  }
+}
+const whenFree = () => (window.requestIdleCallback ? requestIdleCallback(lazyScripts, { timeout: 5000 }) : setTimeout(lazyScripts, 200))
+if (document.readyState === 'complete') whenFree()
+else addEventListener('load', whenFree, { once: true })
+document.addEventListener('tessurix:navigated', () => {
+  loaded()
+  whenFree()
+})
 /** Puts a region in the place of its fallback. */
 function place(fill, root = document) {
   const target = root.querySelector('[data-tx-defer="' + fill.dataset.txFill + '"]')
@@ -362,6 +394,14 @@ function keepField() {
 /** pop: the address is already in the history. 'replace' puts it in place of the current one.
  * submitted: the page is the answer to a form. It replaces the current one and keeps the scroll. */
 async function navigate(url, pop = false, provided, refresh = false, submitted = false) {
+  if (!refresh) {
+    const type = submitted ? 'submit' : pop === true ? 'traverse' : pop === 'replace' ? 'replace' : 'push'
+    try {
+      hooks.onNavigationStart?.(url.href, type)
+    } catch (error) {
+      console.error('onNavigationStart failed', error)
+    }
+  }
   const top = scrollY
   pending?.abort()
   pending = new AbortController()
@@ -442,7 +482,13 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       })
     }
     moving.clear()
-    swap(next)
+    if (__TX_TRANSITIONS__ && !refresh && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const transition = document.startViewTransition(() => swap(next))
+      // Another navigation or a hidden tab skips the animation, never the change.
+      transition.ready.catch(() => {})
+      transition.finished.catch(() => {})
+      await transition.updateCallbackDone
+    } else swap(next)
     sweep()
     layouts.forEach(([layout, release]) => own(layout, release))
     visibleLinks()
@@ -552,7 +598,13 @@ document.addEventListener('click', (event) => {
   )
     return
   event.preventDefault()
-  navigate(url, link.hasAttribute('data-replace') && 'replace')
+  // For the style of the link that was followed: a[data-pending].
+  document.querySelectorAll('a[data-pending]').forEach((el) => el.removeAttribute('data-pending'))
+  link.setAttribute('data-pending', '')
+  const start = version
+  navigate(url, link.hasAttribute('data-replace') && 'replace').finally(() => {
+    if (version <= start + 1) link.removeAttribute('data-pending')
+  })
 })
 document.addEventListener('tessurix:navigate', (event) => {
   const { url, replace } = event.detail

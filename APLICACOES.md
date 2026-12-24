@@ -176,6 +176,24 @@ O tipo `Metadata` cobre `title`, `description`, `keywords`, `canonical`, `robots
 - `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`. Cada item aceita `images` e `alternates` por idioma. Acima de 50 mil endereços, `/sitemap.xml` vira um índice de `/sitemap/1.xml` e seguintes.
 - `site.manifest` em `_routes.server.ts` cria `/manifest.webmanifest` e o endereço dele em todas as páginas.
 
+## Imagens
+
+- `fill` ocupa o elemento pai, que precisa de uma posição, como `relative`, e dispensa `width` e `height`. `fit="contain"` mostra a imagem inteira.
+- `placeholder="blur"` mostra uma cópia pequena das imagens de `public/` até a original chegar.
+- `images.formats: ['image/avif', 'image/webp']` em `_routes.server.ts` acrescenta AVIF, enviado só a quem aceita. O build fica mais lento, e por isso o padrão é WebP.
+- `quality` vale para imagens remotas e aceita os valores de `images.qualities`. O padrão é `[75]`.
+
+## Scripts por etapa
+
+`<Script src="…" strategy="lazyOnload" />` carrega depois da página e das imagens, inclusive em navegações, sem recarregar o documento. `afterInteractive` não bloqueia a página, e `beforeInteractive` fica onde foi escrito. Em componentes do navegador, `await loadScript('https://…')` carrega o arquivo uma única vez e espera ele rodar. As origens precisam estar em `csp['script-src']`.
+
+## Navegação
+
+- `_template.server.tsx` funciona como um layout, mas começa de novo a cada endereço.
+- O link que está sendo aberto recebe `data-pending`. Use `a[data-pending]` no CSS para mostrar o andamento.
+- `export const viewTransitions = true` em `_routes.server.ts` anima a troca de página nos navegadores compatíveis. Personalize com `::view-transition-old` e `::view-transition-new`. Quem prefere menos movimento não vê a animação.
+- `/pagina/` redireciona com 308 para `/pagina`.
+
 ## CSS Modules
 
 `import estilos from './cartao.module.css'` devolve os nomes das classes. Endereços em `url()` devem começar com `/` e apontar para `public/`. Todos os módulos entram em `/style.css`. `@apply` do Tailwind não funciona neles.

@@ -21,10 +21,10 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Rotas paralelas | `_slot-nome.server.tsx` | Parcial: um arquivo por região, sem navegação própria |
 | `default` | | Falta |
 | Rotas interceptadas | `interceptFrom` | Parcial: um diálogo por vez |
-| `template` | | Falta |
+| `template` | `_template` | Pronto |
 | `global-error` | `_error` na raiz, mostrado sem o layout que falhou | Pronto |
 | `instrumentation` | `_instrumentation.server.ts` | Pronto |
-| `instrumentation-client` | | Falta |
+| `instrumentation-client` | `_instrumentation.client.ts` | Pronto |
 | `mdx-components` e MDX | | Falta |
 | `public` | `public` | Pronto |
 | `src` | `src` | Pronto |
@@ -68,17 +68,18 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Next.js | Tessurix | Situação |
 | --- | --- | --- |
 | `Link` | `Link` | Pronto |
-| `Image` | `Image` | Parcial: WebP com qualidade 75, sem AVIF, `placeholder` ou `fill` |
+| `Image` | `Image` | Parcial: sem `loader` próprio, e `quality` só em imagens remotas |
 | `Form` | `Form` | Parcial: envia ações, sem navegação de busca no cliente |
-| `Script` | `Script` | Parcial: sem `strategy` e `onLoad` |
+| `Script` | `Script`, e `loadScript()` no lugar de `onLoad` | Pronto |
 | `next/font/local` | `localFont` | Parcial: sem ajuste automático da fonte reserva |
 | `next/font/google` | | Falta |
 | `usePathname`, `useSearchParams`, `useParams`, `useRouter` | `@tessurix/react/navigation` | Parcial: só em componentes React |
-| `useLinkStatus`, `useSelectedLayoutSegment` | | Falta |
-| `useReportWebVitals` | | Falta |
+| `useLinkStatus` | Atributo `data-pending` no link | Pronto |
+| `useSelectedLayoutSegment` | | Falta |
+| `useReportWebVitals` | `reportWebVitals` em `_instrumentation.client.ts` | Pronto |
 | `next/dynamic` | O código já é dividido por página | Parcial: sem carregamento sob demanda dentro da página |
 | `Suspense` com streaming | `Defer` | Pronto |
-| Transições de página | | Falta |
+| Transições de página | `viewTransitions` | Pronto |
 
 ## Configuração
 
@@ -87,8 +88,9 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `redirects`, `rewrites`, `headers` | Os mesmos nomes em `_routes.server.ts` | Pronto |
 | `output: 'export'` | `tessurix build --export` | Pronto |
 | `output: 'standalone'` | | Falta: a produção usa o projeto com `node_modules` |
-| `basePath`, `assetPrefix`, `trailingSlash` | | Falta |
-| `images` | `images.remote`, `maxBytes`, `maxAge` | Parcial |
+| `trailingSlash` | `/pagina/` leva a `/pagina` | Parcial: sem a opção de manter a barra |
+| `basePath`, `assetPrefix` | | Falta |
+| `images` | `remote`, `maxBytes`, `maxAge`, `qualities`, `formats` | Parcial: larguras fixas |
 | `compress` | `compress` | Pronto |
 | `env`, `NEXT_PUBLIC_` | `PUBLIC_` | Pronto |
 | `typedRoutes` | | Falta |

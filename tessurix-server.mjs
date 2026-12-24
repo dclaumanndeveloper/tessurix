@@ -111,6 +111,11 @@ export function createApp({
         }
       }
     }
+    // One address per page. No route ends with a slash, so this never hides one.
+    if (!moved && !external && router && target === undefined && ['GET', 'HEAD'].includes(req.method) && /^\/(?![/\\]).*[^/]\/$/.test(original)) {
+      const location = original.slice(0, -1) + (query ? '?' + query : '')
+      if (URL.canParse(location, 'http://local') && router.known(original.slice(0, -1))) moved = { status: 308, location }
+    }
     const finish = async (type, body, status, key) => {
       const data = await zip.body(req, res, type, body, key)
       // The time limit may have answered during the compression.
@@ -212,7 +217,8 @@ export function createApp({
         }
         // Vercel answers /_vercel/image itself. Here it keeps the same build working outside Vercel.
         if (router?.image && ['/_tessurix/image', '/_vercel/image'].includes(path)) {
-          const { type, body } = await router.image(query)
+          const { type, body } = await router.image(query, req.headers.accept)
+          res.appendHeader('Vary', 'Accept')
           return cached(type, body, router.image.maxAge, undefined, router.image.maxAge)
         }
         if (external) return forward(external, req, res)
@@ -249,7 +255,12 @@ export function createApp({
         }
         const builtin = path === '/login' || path === '/conta' || path.startsWith('/_tessurix/')
         const routes = router ?? (builtin ? await (builtins ??= loadRoutes(store)) : null)
-        const asset = routes?.assets?.get(path)
+        let asset = routes?.assets?.get(path)
+        const avif = asset?.type === 'image/webp' && path.startsWith('/_tessurix/img/') && routes.assets.get(path.slice(0, -4) + 'avif')
+        if (avif) {
+          res.appendHeader('Vary', 'Accept')
+          if (req.headers.accept?.includes('image/avif')) asset = avif
+        }
         const body =
           asset && (typeof asset.body === 'function' ? await asset.body() : (asset.body ?? (await readFile(asset.file))))
         if (asset && body !== undefined) return cached(asset.type, body, 0, asset.hash)

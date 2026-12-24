@@ -56,6 +56,19 @@ export const onRequestError: RequestErrorHandler = async (error, { id, method, r
 
 `route` é o padrão, como `/pedidos/:id`, sem os valores. O erro pode conter dados da aplicação: remova o que for privado antes de enviar. Uma falha nessa função não altera a resposta. `id` é o mesmo do cabeçalho `X-Request-Id`.
 
+### Navegador
+
+`src/pages/_instrumentation.client.ts` roda antes de a página ficar interativa:
+
+```ts
+import type { NavigationStart, WebVital } from '@tessurix/runtime'
+
+export const reportWebVitals = (valor: WebVital) => navigator.sendBeacon('/api/medidas', JSON.stringify(valor))
+export const onNavigationStart: NavigationStart = (url, tipo) => console.log(tipo, url)
+```
+
+As duas funções são opcionais. `reportWebVitals` recebe TTFB, FCP, LCP, CLS e INP uma vez por documento, com `rating`. LCP, CLS e INP chegam quando o visitante interage ou esconde a página. O código de medição só entra no pacote do navegador quando a função existe.
+
 ### OpenTelemetry
 
 Instale o SDK de sua escolha e entregue a API ao Tessurix:

@@ -397,8 +397,8 @@ export function convertNext(root) {
           if (name === 'suppressHydrationWarning') { edit.remove(prop); continue }
           if (known) {
             if (name === 'className') edit.replace(prop.name, 'class')
-            if (tag === local.image && !['src', 'alt', 'width', 'height', 'priority', 'sizes', 'className'].includes(name)) {
-              if (name === 'fill') report(prop, 'imagem', 'Image não tem fill. Informe width e height e ajuste o tamanho com classes.')
+            if (tag === local.image && !['src', 'alt', 'width', 'height', 'priority', 'sizes', 'className', 'fill'].includes(name)) {
+              if (name === 'placeholder' && /blur/.test(prop.getText())) continue
               edit.remove(prop)
             }
             if (tag === local.link && name === 'prefetch') edit.replace(prop, /false/.test(prop.getText()) ? 'prefetch="none"' : 'prefetch="visible"')
@@ -680,8 +680,8 @@ export function convertNext(root) {
       note(file, undefined, 'rota', 'Rotas paralelas e interceptadas usam _slot-<nome>.server.tsx e interceptFrom. Converta à mão.')
       continue
     }
-    if (['template', 'default', 'global-error'].includes(kind)) {
-      note(file, undefined, 'rota', kind + ' não tem equivalente. Use _layout ou _error.')
+    if (['default', 'global-error'].includes(kind)) {
+      note(file, undefined, 'rota', kind + ' não é convertido. Use _error na raiz no lugar de global-error.')
       continue
     }
     usedFiles.add(file)

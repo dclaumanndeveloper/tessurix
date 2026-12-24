@@ -80,6 +80,7 @@ export default async function Page({ params, searchParams }: Props) {
   if (id === '9') throw Error('segredo do banco')
   return <p id="produto">{id} {cor}</p>
 }`,
+  'app/produtos/template.tsx': `export default function Template({ children }: { children: React.ReactNode }) { return <section className="modelo">{children}</section> }`,
   'app/produtos/not-found.tsx': `export default function NotFound() { return <p>Produto não encontrado</p> }`,
   'app/produtos/error.tsx': `'use client'
 export default function Erro({ error, reset }: { error: Error; reset: () => void }) {
@@ -181,6 +182,7 @@ await serve('start', async (base) => {
   const moved = await fetch(base + '/antigo/7', { redirect: 'manual' })
   assert.deepEqual([moved.status, moved.headers.get('location')], [308, '/produtos/7'], 'rules of next.config')
   assert.equal((await fetch(base + '/')).headers.get('x-loja'), 'sim')
+  assert.match(await (await fetch(base + '/produtos/7')).text(), /<section class="modelo">[\s\S]*id="produto"/)
 })
 const route = 'src/pages/api/actions/lib-acoes.server.ts'
 await writeFile(join(app, route), (await read(route)).replace('() => false', "(name) => name === 'enviar'"))

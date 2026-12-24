@@ -611,7 +611,7 @@ export function eachAttribute(
     if (attrs.alt == null) emit('alt', '', 'text')
     const set = attrs.responsiveSet
     const candidate =
-      /^\/_(tessurix\/img\/[\w./ -]+|(tessurix|vercel)\/image\?url=[\w.%!~*'()-]+&w=\d+&q=75) \d+w$/
+      /^\/_(tessurix\/img\/[\w./ -]+|(tessurix|vercel)\/image\?url=[\w.%!~*'()-]+&w=\d+&q=\d+) \d+w$/
     if (typeof set === 'string' && set.split(', ').every((item) => candidate.test(item)))
       emit('srcset', set, 'text')
   }
@@ -1114,19 +1114,45 @@ export function imageSet(src: string) {
   return widths[src]?.map((w) => '/_tessurix/img/' + w + src + '.webp ' + w + 'w').join(', ') ?? ''
 }
 /** Resized versions of an image whose origin is listed in images.remote (_routes.server.ts). */
-export function remoteSet(src: string, width: number) {
+export function remoteSet(src: string, width: number, quality?: number) {
   if (typeof __TX_REMOTE__ === 'undefined' || !/^https?:/i.test(src) || !URL.canParse(src)) return
-  const { allow, widths, path } = JSON.parse(__TX_REMOTE__) as {
+  const { allow, widths, path, qualities } = JSON.parse(__TX_REMOTE__) as {
     allow: string[]
+    qualities: number[]
     widths: number[]
     path: string
   }
   const url = new URL(src).href
   if (!allow.some((prefix) => url.startsWith(prefix))) return
-  const enough = widths.findIndex((w) => w >= width * 2)
+  const q = quality ?? qualities[0]
+  if (!qualities.includes(q!)) throw Error('Add ' + q + ' to images.qualities (_routes.server.ts)')
+  const enough = width ? widths.findIndex((w) => w >= width * 2) : -1
   const list = enough < 0 ? widths : widths.slice(0, enough + 1)
-  const at = (w: number) => path + '?url=' + encodeURIComponent(url) + '&w=' + w + '&q=75'
+  const at = (w: number) => path + '?url=' + encodeURIComponent(url) + '&w=' + w + '&q=' + q
   return { src: at(list.at(-1)!), set: list.map((w) => at(w) + ' ' + w + 'w').join(', ') }
+}
+export interface ImageLook {
+  /** Fills the parent, which needs a position, such as relative. Use it instead of width and height. */
+  fill?: boolean | undefined
+  /** With fill or an image cut by its box. Default: cover. */
+  fit?: 'cover' | 'contain' | undefined
+  /** blur shows a small copy of an image of public/ while the image arrives. */
+  placeholder?: 'blur' | undefined
+}
+/** Style shared by the images of Tessurix and React. */
+export function imageLook(src: string, { fill, fit, placeholder }: ImageLook): [string, string][] {
+  const style: [string, string][] = fill
+    ? [['position', 'absolute'], ['inset', '0'], ['width', '100%'], ['height', '100%'], ['object-fit', fit ?? 'cover']]
+    : fit
+      ? [['object-fit', fit]]
+      : []
+  if (placeholder && imageSet(src))
+    style.push(['background', 'url("/_tessurix/img/blur' + src + '.webp") center/' + (fit === 'contain' ? 'contain' : 'cover') + ' no-repeat'])
+  return style
+}
+export function checkImage(alt: unknown, fill: boolean | undefined, sizes: (number | undefined)[]) {
+  if (typeof alt !== 'string' || (fill ? sizes.some((n) => n !== undefined) : !sizes.every((n) => Number.isSafeInteger(n) && n! > 0)))
+    throw Error(fill ? 'Image with fill requires alt, without width and height' : 'Image requires alt and dimensions')
 }
 export function makeImage(create: typeof h) {
   return function Image({
@@ -1137,18 +1163,22 @@ export function makeImage(create: typeof h) {
     priority = false,
     sizes = '100vw',
     class: cls,
-  }: {
+    quality,
+    ...look
+  }: ImageLook & {
     src: string
     alt: string
-    width: number
-    height: number
+    width?: number
+    height?: number
+    /** For remote images. One of images.qualities. */
+    quality?: number
     priority?: boolean
     sizes?: string
     class?: string
   }) {
-    if (typeof alt !== 'string' || ![width, height].every((n) => Number.isSafeInteger(n) && n > 0))
-      throw Error('Image requires alt and dimensions')
-    const remote = remoteSet(src, width)
+    checkImage(alt, look.fill, [width, height])
+    const remote = remoteSet(src, width ?? 0, quality)
+    const style = imageLook(src, look)
     return create('img', {
       src: remote?.src ?? src,
       alt,
@@ -1156,6 +1186,8 @@ export function makeImage(create: typeof h) {
       height,
       sizes,
       class: cls,
+      style: style.map((pair) => pair.join(':')).join(';') || undefined,
+      'data-blur': look.placeholder && imageSet(src) ? '' : undefined,
       responsiveSet: remote?.set ?? imageSet(src),
       loading: priority ? 'eager' : 'lazy',
       decoding: 'async',
@@ -1203,6 +1235,11 @@ export function makeForm(create: typeof h) {
 }
 export interface ScriptProps {
   src?: string
+  /**
+   * beforeInteractive: in the place where it is written. afterInteractive: without blocking the page.
+   * lazyOnload: after the page and its images. Default: exactly the attributes that you write.
+   */
+  strategy?: 'beforeInteractive' | 'afterInteractive' | 'lazyOnload'
   /** Inline code. Requires the nonce of the page props. */
   children?: string
   nonce?: string | undefined
@@ -1214,6 +1251,41 @@ export interface ScriptProps {
   integrity?: string
   [key: `data-${string}`]: string
 }
+const scripts = /* @__PURE__ */ new Map<string, Promise<void>>()
+/** Loads a script in the browser once, however many components ask for it, and waits until it runs. */
+export function loadScript(src: string, attributes: Record<string, string> = {}): Promise<void> {
+  if (!/^(https:\/\/|\/(?!\/))/.test(src)) throw Error('loadScript needs https or a local path')
+  let job = scripts.get(src)
+  if (!job) {
+    job = new Promise((resolve, reject) => {
+      const script = document.createElement('script')
+      for (const [name, value] of Object.entries(attributes)) script.setAttribute(name, value)
+      script.src = src
+      script.async = true
+      script.onload = () => resolve()
+      script.onerror = () => {
+        // The next call tries again.
+        scripts.delete(src)
+        script.remove()
+        reject(Error('Script did not load: ' + src))
+      }
+      document.head.append(script)
+    })
+    scripts.set(src, job)
+  }
+  return job
+}
+/** reportWebVitals of src/pages/_instrumentation.client.ts receives one of these for each value. */
+export interface WebVital {
+  name: 'TTFB' | 'FCP' | 'LCP' | 'CLS' | 'INP'
+  /** Milliseconds, except in CLS. */
+  value: number
+  rating: 'good' | 'needs-improvement' | 'poor'
+  id: string
+  navigationType: string
+}
+/** onNavigationStart of src/pages/_instrumentation.client.ts. */
+export type NavigationStart = (url: string, type: 'push' | 'replace' | 'traverse' | 'submit') => void
 /** External or inline script, only in .server.tsx pages and layouts. */
 export function Script(_: ScriptProps): HTMLElement {
   throw Error('Script only works in .server.tsx pages and layouts')

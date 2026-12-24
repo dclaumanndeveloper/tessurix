@@ -1,4 +1,4 @@
-import { buildAssets } from './assets.mjs'
+import { buildAssets, buildAvif } from './assets.mjs'
 import { bundler } from './build-cache.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -36,6 +36,7 @@ const bundle = await bundler(process.env.TESSURIX_BUILD_CACHE)
 const images = await buildAssets()
 let site = {}
 let remote = 'undefined'
+let transitions = false
 const environment = await publicVariables()
 const modules = await cssModules()
 const drawings = {}
@@ -274,7 +275,7 @@ for (const path of files) {
     (address[0] === 'api' || leaf === 'route.server.ts')
   if (
     !(path.endsWith('.tsx') || config || api || middleware || instrumentation) ||
-    /^_(layout|loading|error|not-found|forbidden|unauthorized|slot-[\w-]+)\.server\.tsx$/.test(leaf)
+    /^_(layout|loading|error|not-found|forbidden|unauthorized|template|slot-[\w-]+)\.server\.tsx$/.test(leaf)
   )
     continue
   const serverOnly = config || api || middleware || instrumentation || path.endsWith('.server.tsx')
@@ -285,7 +286,7 @@ for (const path of files) {
   for (let i = 0; !api && !island && !config && !middleware && !instrumentation && i < parts.length; i++) {
     const folder = parts.slice(0, i)
     const file = (name) => [...folder, name + '.server.tsx'].join('/')
-    if (files.includes(file('_layout'))) layouts.push(file('_layout'))
+    for (const name of ['_layout', '_template']) if (files.includes(file(name))) layouts.push(file(name))
     for (const name of ['loading', 'error', 'not-found', 'forbidden', 'unauthorized'])
       if (files.includes(file('_' + name))) special[name] = file('_' + name)
     for (const candidate of files) {
@@ -378,15 +379,17 @@ for (const path of files) {
   if (config) {
     const { page } = await import('../.tessurix/' + route.id + '.mjs')
     site = page.site ?? {}
+    transitions = page.viewTransitions === true
     // Reports a wrong rule here instead of when the server starts.
     await compileRules(page)
     protectedPaths = page.protectedPaths ?? []
     const extra = unknownMetadata(site.metadata)
     if (extra) throw Error('Unknown metadata key: ' + extra)
-    const { allow, maxAge } = imageSettings(page.images)
+    const { allow, maxAge, qualities, formats } = imageSettings(page.images)
     const path = process.env.TESSURIX_TARGET === 'vercel' ? '/_vercel/image' : '/_tessurix/image'
-    if (allow.length) remote = JSON.stringify(JSON.stringify({ allow, widths, path }))
-    await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge }))
+    if (formats.includes('image/avif')) await buildAvif()
+    if (allow.length) remote = JSON.stringify(JSON.stringify({ allow, widths, path, qualities }))
+    await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge, qualities, formats }))
   }
   if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher)
   if (kind === 'page') {
@@ -402,8 +405,26 @@ routes.sort((a, b) => {
   }
   return a.id - b.id
 })
+// Runs in the browser before the page becomes interactive.
+const browserHooks = {
+  name: 'instrumentation',
+  setup(b) {
+    b.onResolve({ filter: /^tessurix:instrumentation$/ }, () =>
+      files.includes('_instrumentation.client.ts')
+        ? { path: resolve('dist/pages/_instrumentation.client.js') }
+        : { path: 'none', namespace: 'tx-none' },
+    )
+    b.onLoad({ filter: /.*/, namespace: 'tx-none' }, () => ({ contents: 'export {}' }))
+  },
+}
 const client = await build({
-  define: { __TX_DEV__: JSON.stringify(process.env.TESSURIX_DEV_ID || '') },
+  define: {
+    ...defines(true, false),
+    __TX_DEV__: JSON.stringify(process.env.TESSURIX_DEV_ID || ''),
+    __TX_TRANSITIONS__: String(transitions),
+  },
+  logOverride: { 'import-is-undefined': 'silent' },
+  plugins: [browserHooks, adapter(true)],
   entryPoints: ['ssr/navigation.mjs'],
   bundle: true,
   format: 'esm',
@@ -413,7 +434,7 @@ const client = await build({
 const assets = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
 await writeFile('.tessurix/assets.json', JSON.stringify({ ...assets, ...drawings }))
 if (!files.includes('_routes.server.ts'))
-  await writeFile('.tessurix/images.json', JSON.stringify({ allow: [], widths }))
+  await writeFile('.tessurix/images.json', JSON.stringify({ allow: [], widths, qualities: [75], formats: ['image/webp'] }))
 await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promise.all(shared.values()))]))
 if (externals.size && process.env.TESSURIX_TARGET === 'vercel')
   throw Error('Pacotes com código nativo não funcionam no build da Vercel: ' + [...externals].join(', '))

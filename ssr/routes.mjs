@@ -71,6 +71,8 @@ async function documentParts(route, props, meta = {}) {
       .update(stable(before))
       .update('\0')
       .update(stable(after))
+      // A template starts again on each address.
+      .update(/(^|\/)_template\./.test(layouts[i]) ? '\0' + props.path : '')
       .digest('base64url')
     head += `<div data-layout="${escape(layouts[i])}" data-key="${key.slice(0, 16)}">` + before + '<div data-outlet>'
     tail = '</div>' + after + '</div>' + tail
