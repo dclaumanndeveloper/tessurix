@@ -334,6 +334,9 @@ for (const [path, text] of Object.entries({
     export const reportWebVitals=(v:WebVital)=>{eventos.push(v)}
     export const onNavigationStart:NavigationStart=(url,type)=>{eventos.push(type+' '+new URL(url).pathname);throw Error('do projeto')}\n`,
   '_layout.server.tsx': rt('h,Link,type LayoutProps') + `export default function L({children}:LayoutProps){return <div><nav><Link href="/">Início</Link> <Link href="/lista/a">A</Link> <Link href="/lista/b">B</Link></nav>{children}</div>}\n`,
+  'direto.client.tsx': rt('h,signal') + `export default function D({nome}:{nome:string}){const n=signal(0);return <button onClick={()=>n.set(n.get()+1)}><svg width={20} height={20}><path d="M0 0h20v20z"/></svg>{nome} {n.bind(String)}</button>}\n`,
+  'cedo/index.server.tsx': rt('h') + `import Direto from '../direto.client.js'\nexport default function C(){return <main><h1>Cedo</h1><Direto nome="um"/><Direto nome="dois"/></main>}\n`,
+  'cliente.tsx': rt('h,signal') + `export default function P(){const n=signal(0);return <main><button onClick={()=>n.set(n.get()+1)}>página {n.bind(String)}</button></main>}\n`,
   'lista/_template.server.tsx': rt('h,type LayoutProps') + `import Campo from '../campo.client.js'\nexport default function T({children}:LayoutProps){return <section><Campo/>{children}</section>}\n`,
   'lista/[id].server.tsx': rt('h,Script,type ServerProps') + `export default function I({params}:ServerProps<{id:string}>){return <main><h1>Item {params.id}</h1><Script src="/preguicoso.js" strategy="lazyOnload" id="p"/></main>}\n`,
   'campo.client.tsx': rt('h,loadScript') + `export default function Campo(){return <p><input aria-label="Campo"/><button onClick={async()=>{await Promise.all([loadScript('/sob.js'),loadScript('/sob.js')]);document.title='sob '+Reflect.get(globalThis,'sob')}}>Carregar</button></p>}\n`,
@@ -406,6 +409,26 @@ await serve('start', async (base) => {
     const names = events.filter((e) => e.name).map((e) => e.name)
     for (const name of ['TTFB', 'FCP', 'LCP', 'CLS']) assert.equal(names.filter((n) => n === name).length, 1, name + ' ' + names)
     assert(events.filter((e) => e.name).every((e) => e.value >= 0 && e.rating))
+    // A click made before the code arrives counts once, also on an icon.
+    const early = await browser.newPage()
+    await early.route(/_tessurix\/[a-f0-9]{24}\.js/, async (route) => {
+      await new Promise((done) => setTimeout(done, 400))
+      await route.continue()
+    })
+    await early.goto(base + '/cedo')
+    await early.locator('svg').first().click()
+    await early.click('button >> nth=1')
+    await early.click('button >> nth=1')
+    await early.waitForFunction(() => [...document.querySelectorAll('button')].map((b) => b.textContent.trim()).join() === 'um 1,dois 2')
+    await early.goto(base + '/cliente')
+    await early.click('button')
+    await early.waitForSelector('text=página 1')
+    // Without the code, a click does not get stuck.
+    await early.route(/_tessurix\/[a-f0-9]{24}\.js/, (route) => route.abort())
+    await early.goto(base + '/cedo')
+    await early.evaluate(() => document.addEventListener('click', () => (globalThis.passou = true)))
+    await early.click('button >> nth=0')
+    await early.waitForFunction(() => globalThis.passou)
     assert.deepEqual(errors, [])
   } finally {
     await browser.close()

@@ -160,6 +160,24 @@ function keepIslands(next) {
   }
 }
 const hydrateIslands = (root, saved) => hydrateAll(root.querySelectorAll('[data-island]'), saved)
+/** Keeps a click that arrives before the code of a region, and repeats it when the code runs or fails. */
+function holdClicks(el, wake, links) {
+  let settled = false
+  const click = async (event) => {
+    // A link works without the code. It only waits when the region loads on demand.
+    if (settled || (!links && event.target.closest('a[href]'))) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    await wake()
+    settled = true
+    if (event.target.isConnected) event.target.dispatchEvent(new MouseEvent('click', event))
+  }
+  el.addEventListener('click', click, true)
+  return () => {
+    settled = true
+    el.removeEventListener('click', click, true)
+  }
+}
 async function hydrateAll(islands, saved) {
   let active = true
   const stops = [
@@ -176,38 +194,32 @@ async function hydrateAll(islands, saved) {
     })
   }
   try {
+    const parts = []
     for (const el of islands) {
       if (moving.has(el)) continue
       const id = el.dataset.island
       if (!/^[a-f0-9]{24}$/.test(id)) throw Error('Invalid client boundary')
-      let task,
-        ready = false
+      const mode = el.dataset.hydrate
+      const lazy = ['visible', 'idle', 'interaction'].includes(mode)
+      const load = () => import('/_tessurix/' + id + '.js')
+      let task
       const start = () =>
-        (task ??= import('/_tessurix/' + id + '.js').then((mod) => {
-          if (active) {
-            hold(el, __TX_DEV__ ? mountDev(mod, el, undefined, saved) : mod.start(el))
-            ready = true
-          }
+        (task ??= load().then((mod) => {
+          if (active) hold(el, __TX_DEV__ ? mountDev(mod, el, undefined, saved) : mod.start(el))
         }))
       const wake = () => start().catch((err) => console.error('Hydration failed', err))
-      const click = async (event) => {
-        if (ready) return
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        await wake()
-        if (active && ready && event.target.isConnected) event.target.click?.()
-      }
-      const mode = el.dataset.hydrate
-      if (!['visible', 'idle', 'interaction'].includes(mode)) {
+      stops.push(holdClicks(el, wake, lazy))
+      // The files arrive together. The loop below still starts each island after the one around it.
+      if (!lazy) load().catch(() => {})
+      parts.push({ el, mode, lazy, start, wake })
+    }
+    for (const { el, mode, lazy, start, wake } of parts) {
+      if (!lazy) {
         await start()
         continue
       }
-      el.addEventListener('click', click, true)
       el.addEventListener('focusin', wake)
-      stops.push(() => {
-        el.removeEventListener('click', click, true)
-        el.removeEventListener('focusin', wake)
-      })
+      stops.push(() => el.removeEventListener('focusin', wake))
       if (mode === 'visible' && typeof IntersectionObserver === 'function') {
         const io = new IntersectionObserver((entries) => {
           if (entries.some((e) => e.isIntersecting)) {
@@ -311,8 +323,13 @@ async function activate(root, url, saved) {
   page.querySelector('[data-tx-loading]')?.remove()
   if (!src) return hydrateIslands(page, saved)
   if (!/^\/_tessurix\/[a-f0-9]{24}\.js$/.test(src)) throw Error('Invalid page bundle')
-  const mod = await import(src)
-  return __TX_DEV__ ? mountDev(mod, page, url, saved) : mod.start(page, url)
+  const started = import(src).then((mod) => (__TX_DEV__ ? mountDev(mod, page, url, saved) : mod.start(page, url)))
+  const release = holdClicks(page, () => started.catch(() => {}))
+  try {
+    return await started
+  } finally {
+    release()
+  }
 }
 /** The innermost outlet whose surrounding layouts did not change. */
 function outlets(next) {

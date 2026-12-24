@@ -34,6 +34,7 @@
 - `Image` com `fill`, `placeholder="blur"`, `quality` e AVIF. `Script` com `strategy`, e `loadScript()`.
 - `_template.server.tsx`, `_instrumentation.client.ts` com web vitals, `viewTransitions` e `data-pending` no link em andamento.
 - `/pagina/` redireciona para `/pagina`, em vez de responder 404.
+- Um clique feito antes de o código do componente chegar não se perde mais: ele é repetido quando o componente fica pronto. Os componentes de uma página agora são baixados ao mesmo tempo.
 - `tessurix build --export` grava o site em arquivos.
 - `notFound()` e `redirect()` funcionam em handlers. Dentro de `Defer`, `notFound()` mostra `_not-found` em vez da tela de erro.
 - Corrigido: com um `_not-found` ou uma rota `[...resto]` na raiz, `/style.css` respondia com a página em vez do estilo.
