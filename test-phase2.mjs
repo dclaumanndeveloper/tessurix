@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert'
+import { readFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium, firefox, webkit } from 'playwright'
@@ -16,6 +17,23 @@ assert.throws(() => render(h('form', { method: 'post', action: '//other' })))
 assert.match(render(h('img', { src: '/photo.png', alt: '<foto>' })), /&lt;foto&gt;/)
 const router = await loadRoutes()
 router.config.rewrites['/phase/private'] = '/api/me'
+// Hold the main panel until the browser has interacted with the first slot.
+let gate
+const resolve = router.resolve.bind(router)
+router.resolve = async (...args) => {
+  const result = await resolve(...args)
+  if (!gate || !['/phase/parallel', '/phase/partial/demo'].includes(args[0])) return result
+  const wait = gate.promise
+  return {
+    ...result,
+    async *chunks(progressive) {
+      for await (const block of result.chunks(progressive)) {
+        if (block.includes('data-parallel="main"')) await wait
+        yield block
+      }
+    },
+  }
+}
 const server = createApp({ router })
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
@@ -27,6 +45,22 @@ async function send(path, status = 200, init = {}) {
 }
 const text = async (path, status) => (await send(path, status)).text()
 try {
+  const manifest = JSON.parse(await readFile('.tessurix/routes.json', 'utf8'))
+  const partial = manifest.find((r) => r.segments.join('/') === 'phase/partial/:id')
+  assert.match(partial.shell, /Preferências do painel/)
+  assert.doesNotMatch(partial.shell, /<output>/)
+  const preferences = await Promise.all(['azul', 'verde', null].map(async (color, i) => {
+    const headers = color ? { cookie: 'phaseColor=' + color } : {}
+    const id = i === 2 ? 'outro' : 'demo'
+    const response = await send('/phase/partial/' + id, 200, { headers })
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    const html = await response.text()
+    assert(html.includes(partial.shell))
+    assert(html.replaceAll('<!--sep-->', '').includes('<h2>Painel ' + id + '</h2>'))
+    return html.match(/<output>(.*?)<\/output>/)?.[1]
+  }))
+  assert.deepEqual(preferences, ['azul', 'verde', 'sem preferência'])
+  await send('/phase/partial/demo', 204, { headers: { 'X-Tessurix-Prefetch': '1' } })
   const path = '/api/phase/foo/bar'
   assert.deepEqual(await (await send(path + '?q=test')).json(), {
     parts: ['foo', 'bar'],
@@ -72,8 +106,18 @@ try {
   console.log('OK · HTTP, cookies, origin, endpoints, routes, errors and form contracts')
   const one = '/phase/items/um',
     two = '/phase/items/dois'
-  const a = await text(one),
-    b = await text(two)
+  // An old prerender may legitimately serve STALE once while regenerating.
+  async function fresh(path) {
+    const first = await send(path)
+    if (first.headers.get('x-tessurix-cache') === 'HIT') return first.text()
+    assert.equal(first.headers.get('x-tessurix-cache'), 'STALE')
+    await first.text()
+    const next = await send(path)
+    assert.equal(next.headers.get('x-tessurix-cache'), 'HIT')
+    return next.text()
+  }
+  const a = await fresh(one),
+    b = await fresh(two)
   assert.equal(await text(one + '?private=1'), a)
   const cold = await Promise.all(Array.from({ length: 10 }, () => text('/phase/items/outro')))
   assert.equal(new Set(cold).size, 1)
@@ -121,9 +165,63 @@ try {
       await page.getByText('Salvar cor').click()
       await page.locator('output').filter({ hasText: 'verde' }).waitFor()
       assert.equal(await page.evaluate(() => window.sameDocument), true)
-      await page.getByText('Carregar painéis').click()
+      gate = Promise.withResolvers()
+      try {
+        await page.getByText('Carregar painéis').click()
+        await page.getByRole('button', { name: 'Resumo 0' }).click()
+        await page.getByRole('button', { name: 'Resumo 1' }).waitFor()
+        assert.equal(await page.locator('[data-tx-loading]').count(), 1)
+        assert.equal(await page.locator('[data-parallel="main"]').count(), 0)
+      } finally {
+        gate.resolve()
+        gate = undefined
+      }
       await page.getByRole('button', { name: 'Itens 1' }).click()
       await page.getByRole('button', { name: 'Itens 2' }).waitFor()
+      await page.locator('[data-tx-loading]').waitFor({ state: 'detached' })
+      assert.equal(await page.getByRole('button', { name: 'Resumo 1' }).count(), 1)
+      assert.equal(await page.evaluate(() => window.sameDocument), true)
+      await page.getByText('Detalhes', { exact: true }).click()
+      await page.getByRole('dialog').waitFor()
+      await page.goBack()
+      await page.getByRole('button', { name: 'Itens 2' }).waitFor()
+      await page.goForward()
+      await page.getByRole('dialog').waitFor()
+      await page.keyboard.press('Escape')
+      await page.waitForURL(base + '/phase/parallel')
+      await page.getByRole('button', { name: 'Itens 2' }).waitFor()
+      await page.goBack()
+      await page.waitForURL(base + '/phase')
+      gate = Promise.withResolvers()
+      try {
+        await page.getByText('Carregar painéis').click()
+        await page.getByRole('button', { name: 'Resumo 0' }).waitFor()
+        await page.goBack()
+        await page.getByRole('button', { name: 'Primeiro 2' }).waitFor()
+      } finally {
+        gate.resolve()
+        gate = undefined
+      }
+      assert.equal(await page.locator('[data-parallel]').count(), 0)
+      gate = Promise.withResolvers()
+      try {
+        await page.getByText('Abrir preferências').click()
+        await page.getByRole('button', { name: 'Cliques 0' }).click()
+        await page.getByRole('button', { name: 'Cliques 1' }).waitFor()
+        assert.equal(await page.locator('output').count(), 0)
+      } finally {
+        gate.resolve()
+        gate = undefined
+      }
+      await page.getByRole('heading', { name: 'Painel demo' }).waitFor()
+      assert.equal(await page.locator('output').textContent(), 'verde')
+      assert.equal(await page.getByRole('button', { name: 'Cliques 1' }).count(), 1)
+      await page.goto(base + '/phase/optional/Renata')
+      await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+      await page.getByText('Detalhes', { exact: true }).click()
+      await page.getByRole('dialog').waitFor()
+      await page.keyboard.press('Escape')
+      await page.waitForURL(base + '/phase/optional/Renata')
       await page.goto(base + '/phase/details')
       assert.equal(await page.locator('dialog').count(), 0)
       assert.deepEqual(errors, [])

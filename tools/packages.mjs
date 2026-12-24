@@ -10,6 +10,8 @@ const packs = {}
 const all = { ...pkg.dependencies, ...pkg.devDependencies }
 const deps = (...names) => Object.fromEntries(names.map((k) => [k, all[k]]))
 const tools = deps('sharp', 'typescript', 'esbuild', '@tailwindcss/cli', 'tailwindcss')
+const esbuild = JSON.parse(await readFile('node_modules/esbuild/package.json', 'utf8'))
+tools.esbuild = esbuild.version
 const server = deps('@vercel/functions','ioredis', 'otpauth', 'openid-client')
 const ui = deps('chart.js', '@tanstack/table-core')
 const packages = ['runtime', 'ui', 'compiler', 'server', 'cli']
@@ -105,6 +107,9 @@ export async function createApplication({origin,waitUntil}={}){
     for (const path of ['tsconfig.json', 'src/style.css', 'src/base.css'])
       await copy(path, 'template/' + path)
     await copy('vercel.json','template/vercel.json')
+    await put('template/pnpm-workspace.yaml',
+      `allowBuilds:\n  'esbuild@${tools.esbuild}': true\n  '@parcel/watcher': false\n`)
+
     await put('template/ignore', 'node_modules/\n.vercel/\n.tessurix/\n.tessurix-releases/\n.env*\n')
     await put('template/src/runtime.ts', "export * from '@tessurix/runtime'\n")
     await put(

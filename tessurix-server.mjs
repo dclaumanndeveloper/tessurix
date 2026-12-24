@@ -149,12 +149,17 @@ export function createApp({
         if (route?.redirect) return res.writeHead(303, { Location: route.redirect }).end()
         if (route?.cache) res.setHeader('X-Tessurix-Cache', route.cache)
         if (route?.chunks) {
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+          const progressive = route.progressive && req.headers.accept === 'application/x-tessurix-stream'
+          const type = progressive ? 'application/x-tessurix-stream' : 'text/html'
+          res.appendHeader('Vary', 'Accept')
+          res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' })
           if (req.method === 'GET') {
-            for await (const chunk of route.chunks()) {
+            for await (const chunk of route.chunks(progressive)) {
               if (res.destroyed) return
-              if (!res.write(chunk)) await once(res, 'drain', { signal: AbortSignal.timeout(15000) })
+              const data = progressive ? JSON.stringify(chunk) + '\n' : chunk
+              if (!res.write(data)) await once(res, 'drain', { signal: AbortSignal.timeout(15000) })
             }
+            if (progressive) res.write('null\n')
           }
           return res.end()
         }

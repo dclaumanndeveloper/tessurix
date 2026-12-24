@@ -85,15 +85,19 @@ for (const path of files) {
          .join(',')}}
        export {page,render}
        export const frames=[${layouts.map((_, i) => 'frame(Layout' + i + ')').join(',')}]`
+    const track = client && !!process.env.TESSURIX_DEV_ID
+    const hot = track
+      ? `\nexport {capture} from './ssr/renderer.mjs';export const source=${JSON.stringify(path)}`
+      : ''
     const result = await build({
       ...(client ? { splitting: true, outdir: 'assets', chunkNames: 'chunk-[hash]' } : {}),
       bundle: true,
-      define: { __TX_IMAGES__: JSON.stringify(JSON.stringify(images)) },
+      define: { __TX_IMAGES__: JSON.stringify(JSON.stringify(images)), __TX_CAPTURE__: String(track) },
       format: 'esm',
       minify: true,
       write: false,
       platform: client ? 'browser' : 'node',
-      stdin: { contents, resolveDir: process.cwd() },
+      stdin: { contents: contents + hot, resolveDir: process.cwd() },
       plugins: [
         {
           name: 'tsx-adapter',

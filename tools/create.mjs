@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { resolve, join } from 'node:path'
 const name = process.argv[2]
 if (!name || name === '--help') {
-  console.log('pnpm create tessurix meu-app')
+  console.log('pnpm create tessurix@alpha meu-app')
   process.exit(0)
 }
 if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw Error('Nome de projeto inválido')
@@ -16,6 +16,7 @@ await mkdir(root)
 await mkdir(join(root, 'src/pages'), { recursive: true })
 for (const path of [
   'tsconfig.json',
+  'pnpm-workspace.yaml',
   'vercel.json',
   'src/style.css',
   'src/base.css',

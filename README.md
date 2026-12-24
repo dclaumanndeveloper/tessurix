@@ -4,7 +4,7 @@ Framework TypeScript com TSX, renderização no servidor, módulos ES e atualiza
 
 Para incidentes de segurança, siga a [política de relato privado](SECURITY.md).
 
-## Prévia 0.6.0-alpha.2
+## Prévia 0.6.0-alpha.4
 
 A distribuição pública está em preparação. Para testar o código-fonte, use Node 24, pnpm 11.3.0 e Rust. Em um checkout limpo execute os comandos abaixo.
 
@@ -20,6 +20,8 @@ pnpm dev
 Abra http://127.0.0.1:4173. No aplicativo criado, use `pnpm exec tessurix-ui list` para listar componentes, `pnpm build` e `pnpm start` para servir o build ou `pnpm build:vercel` para gerar a saída da Vercel. Os projetos usam pnpm por padrão.
 
 Esta prévia tem API própria. Componentes React e shadcn/ui podem exigir adaptação. A CLI de migração cria um inventário. Revise as [limitações](SUPORTE.md), a [matriz de componentes](UI-PARIDADE.md) e os [critérios de lançamento](LANCAMENTO.md) antes de avaliar o uso em produção.
+
+A [Fase 6](FASE-6.md) descreve a pré-renderização parcial com `staticShell`, o streaming na navegação interna e os modais com origens dinâmicas.
 
 Veja a [Fase 5](FASE-5.md) para o inventário de migração do Next.js e as aplicações de referência. O [comparativo da UI](UI-PARIDADE.md) mostra diferenças de imports por componente.
 
@@ -38,7 +40,7 @@ pnpm install --frozen-lockfile
 pnpm run dev
 ~~~
 
-Abra http://127.0.0.1:4173. O modo dev acompanha src e troca a página após um build válido. CSS preserva os sinais em memória. Alterações TSX remontam a página. O build do repositório usa Rust e o modo dev usa esbuild. Veja [distribuição e instalação da prévia](FASE-1.md). pnpm test executa testes Rust, valida os tipos, gera dist e usa Playwright com Edge, Firefox e WebKit.
+Abra http://127.0.0.1:4173. O modo dev acompanha src e troca a página após um build válido. CSS preserva os sinais em memória. Alterações TSX remontam a página e restauram [sinais compatíveis](FASE-6.md) em desenvolvimento. O build do repositório usa Rust e o modo dev usa esbuild. Veja [distribuição e instalação da prévia](FASE-1.md). pnpm test executa testes Rust, valida os tipos, gera dist e usa Playwright com Edge, Firefox e WebKit.
 
 ## Primeiro componente
 
