@@ -9,7 +9,8 @@ if(process.env.VERCEL!=='1' && !process.argv.includes('--portable') && spawnSync
 }else{
   const files=(await readdir('src',{recursive:true})).filter(f=>/\.(tsx?|css|html)$/.test(f)&&!f.endsWith('.d.ts'))
   await build({entryPoints:files.map(f=>'src/'+f),outdir:'dist',outbase:'src',
-    loader:{'.html':'copy','.css':'copy'},jsxFactory:'h',format:'esm',target:'es2022'})
+    loader:{'.html':'copy','.css':'copy'},jsxFactory:'h',format:'esm',target:'es2022',
+    ...(process.argv.includes('--project')?{sourcemap:'inline'}:{})})
 }
 await import('../ssr/build.mjs')
 if(!process.argv.includes('--project'))await import('./package-vercel.mjs')

@@ -25,7 +25,7 @@ As rotas literais têm precedência sobre parâmetros. Parâmetros opcionais e s
 
 ## Servidor e cliente
 
-Um módulo .client.tsx exporta uma função padrão. Importe-a em .server.tsx e passe apenas dados que possam ser enviados ao navegador. As propriedades são públicas no HTML. Use strings, números finitos, booleanos, null, listas e objetos JSON. Eventos e sinais devem ser criados pelo próprio componente. O mesmo módulo pode ser usado várias vezes, com estados independentes. Uma fronteira de cliente aninhada na outra não é suportada. Cada componente deve produzir uma raiz HTML.
+Um módulo .client.tsx exporta uma função padrão. Importe-a em .server.tsx e passe apenas dados que possam ser enviados ao navegador. As propriedades são públicas no HTML. Use strings, números finitos, booleanos, null, listas e objetos JSON. Eventos e sinais devem ser criados pelo próprio componente. O mesmo módulo pode ser usado várias vezes, com estados independentes. Componentes de cliente podem ser aninhados e receber elementos do servidor, conforme [FUNDAMENTOS.md](FUNDAMENTOS.md). Cada componente deve produzir uma raiz HTML.
 
 Os arquivos _slot-nome.server.tsx são executados concorrentemente. A resposta inicial contém o estado de carregamento e os blocos chegam por ordem de conclusão. O nome main é reservado para o conteúdo principal. O layout de servidor usa _layout.server.tsx. Em páginas com streaming explícito também é possível usar `export const stream = true` e exportar um gerador assíncrono de blocos TSX. Na navegação SPA, o navegador ativa os componentes de cada bloco assim que ele chega. Consulte a [Fase 6](FASE-6.md) para os casos em que a navegação usa o HTML completo.
 
@@ -44,7 +44,7 @@ export function GET(request: Request, {params, cookies}: RouteContext) {
 }
 ~~~
 
-O contexto oferece cookies.get, cookies.set, cookies.delete e redirect. O cookie padrão usa HttpOnly e SameSite=Lax. A origem HTTPS ativa Secure. Redirecionamentos usam caminhos locais canônicos. Em _routes.server.ts, exporte mapas `redirects` para redirecionamentos 307 e `rewrites` para reescrita interna. A sessão é avaliada no destino reescrito. A configuração de identidade usa `protectedPaths`. Em uma página de servidor dinâmica, ServerProps disponibiliza cookies, redirect e notFound. Faça decisões que alterem o status ou cabeçalhos antes de iniciar um fluxo. Uma falha após o primeiro bloco precisa ser indicada no conteúdo.
+O contexto oferece cookies.get, cookies.set, cookies.delete e redirect. O cookie padrão usa HttpOnly e SameSite=Lax. A origem HTTPS ativa Secure. Redirecionamentos usam caminhos locais canônicos ou origens declaradas em `redirectOrigins`. Em _routes.server.ts, exporte mapas `redirects` para redirecionamentos 307 e `rewrites` para reescrita interna. A sessão é avaliada no destino reescrito. A configuração de identidade usa `protectedPaths`. Em uma página de servidor dinâmica, ServerProps disponibiliza cookies, redirect e notFound. Faça decisões que alterem o status ou cabeçalhos antes de iniciar um fluxo. Uma falha após o primeiro bloco precisa ser indicada no conteúdo.
 
 ## SSG, ISR e invalidação
 

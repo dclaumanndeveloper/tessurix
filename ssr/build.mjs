@@ -63,8 +63,8 @@ for (const path of files) {
   for (const client of island ? [true] : serverOnly ? [false] : [true, false]) {
     const contents = island
       ? `import Component from '${page}'
-       import {hydrate} from './ssr/renderer.mjs'
-       export function start(root){return hydrate(root.firstElementChild,Component(JSON.parse(root.dataset.props)))}`
+       import {hydrateIsland} from './ssr/renderer.mjs'
+       export function start(root){return hydrateIsland(root,Component)}`
       : client
         ? `import Page from '${page}'
        import {hydrate} from './ssr/renderer.mjs'
@@ -75,7 +75,7 @@ for (const path of files) {
          return dispose
        }`
         : `import * as page from '${page}'
-       import {render,frame} from './ssr/renderer.mjs'
+       import {render,frame,hydrated} from './ssr/renderer.mjs'
        ${layouts.map((layout, i) => 'import Layout' + i + " from '" + compiled(layout) + "'").join('\n')}
        ${Object.values(auxiliaries)
          .map((file, i) => 'import Aux' + i + " from '" + compiled(file) + "'")
@@ -83,8 +83,8 @@ for (const path of files) {
        export const boundaries={${Object.keys(auxiliaries)
          .map((name, i) => JSON.stringify(name) + ':Aux' + i)
          .join(',')}}
-       export {page,render}
-       export const frames=[${layouts.map((_, i) => 'frame(Layout' + i + ')').join(',')}]`
+       export {page,render,frame,hydrated}
+       export const wrappers=[${layouts.map((_, i) => 'Layout' + i).join(',')}]`
     const track = client && !!process.env.TESSURIX_DEV_ID
     const hot = track
       ? `\nexport {capture} from './ssr/renderer.mjs';export const source=${JSON.stringify(path)}`
@@ -92,10 +92,14 @@ for (const path of files) {
     const result = await build({
       ...(client ? { splitting: true, outdir: 'assets', chunkNames: 'chunk-[hash]' } : {}),
       bundle: true,
-      define: { __TX_IMAGES__: JSON.stringify(JSON.stringify(images)), __TX_CAPTURE__: String(track) },
+      define: { __TX_IMAGES__: JSON.stringify(JSON.stringify(images)), __TX_CAPTURE__: String(track), __TX_BROWSER__: String(client) },
       format: 'esm',
       minify: true,
       write: false,
+      // Server bundles always map stacks to src/. Browser bundles only in development.
+      ...(client
+        ? { sourcemap: track && 'inline' }
+        : { sourcemap: 'inline', sourcesContent: false, outfile: '.tessurix/' + id + '.mjs' }),
       platform: client ? 'browser' : 'node',
       stdin: { contents: contents + hot, resolveDir: process.cwd() },
       plugins: [
@@ -120,9 +124,9 @@ for (const path of files) {
                 contents:
                   'import View,* as Client from ' +
                   JSON.stringify(args.path) +
-                  ";import {h} from './ssr/renderer.mjs';export default function Island(props){const data=JSON.stringify(props,(_,v)=>{if(typeof v==='function'||typeof v==='symbol')throw Error('Client props must be JSON');return v});return h('div',{'data-island':'" +
+                  ";import {island} from './ssr/renderer.mjs';export default function Island(props){return island(View,'" +
                   islands.get(args.path) +
-                  "','data-hydrate':Reflect.get(Client,'hydrateOn')??'eager','data-props':data},View(JSON.parse(data)))}",
+                  "',Reflect.get(Client,'hydrateOn'),props)}",
               }))
             }
             b.onResolve({ filter: /^@tessurix\/runtime$/ }, () => ({

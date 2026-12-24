@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { localPath } from './patterns.mjs'
+import { destination } from './patterns.mjs'
 const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
 export function cookies(req, res, secure) {
   const values = new Map()
@@ -82,7 +82,7 @@ export async function endpoint(ctx, entry, origin, router) {
     revalidatePath: router.revalidatePath,
     revalidateTag: router.revalidateTag,
     redirect: (path, status = 303) =>
-      new Response(null, { status, headers: { location: localPath(path) } }),
+      new Response(null, { status, headers: { location: destination(path, router.origins) } }),
   })
   if (!(response instanceof Response)) throw Error('Route must return a Response')
   for (const [key, value] of response.headers) {
@@ -98,8 +98,7 @@ export async function endpoint(ctx, entry, origin, router) {
       ].includes(key)
     )
       continue
-    if (key === 'location') localPath(value)
-    res.setHeader(key, value)
+    res.setHeader(key, key === 'location' ? destination(value, router.origins) : value)
   }
   for (const value of response.headers.getSetCookie()) res.appendHeader('Set-Cookie', value)
   res.writeHead(response.status)

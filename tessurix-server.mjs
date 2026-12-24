@@ -1,6 +1,8 @@
 import { operations } from './ssr/operations.mjs'
 import { endpoint, cookies } from './ssr/http.mjs'
-import { localPath } from './ssr/patterns.mjs'
+import { localPath, destination } from './ssr/patterns.mjs'
+import { contentSecurityPolicy } from './ssr/csp.mjs'
+import { describe, errorPage } from './ssr/errors.mjs'
 import { auth } from './ssr/auth.mjs'
 import { connectStore } from './ssr/store.mjs'
 import { createHash } from 'node:crypto'
@@ -47,8 +49,9 @@ export function createApp({
     Object.entries(config.rewrites ?? {}).map(([a, b]) => [localPath(a), localPath(b)]),
   )
   const redirects = new Map(
-    Object.entries(config.redirects ?? {}).map(([a, b]) => [localPath(a), localPath(b)]),
+    Object.entries(config.redirects ?? {}).map(([a, b]) => [localPath(a), destination(b, router?.origins)]),
   )
+  const csp = contentSecurityPolicy(config.csp, router?.origins)
   const session = auth({
     ...identity,
     origin,
@@ -62,10 +65,7 @@ export function createApp({
   let builtins
   const server = createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader(
-      'Content-Security-Policy',
-      "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-    )
+    res.setHeader('Content-Security-Policy', csp)
     res.setHeader('Referrer-Policy', 'same-origin')
     res.setHeader('Cache-Control', 'no-store')
 
@@ -192,11 +192,17 @@ export function createApp({
         )
           return res.writeHead(404).end()
         if (!/^\/[\w-]+(\/[\w-]+)*\.(html|js|css)$/.test(file)) return res.writeHead(404).end()
-        return send(types[extname(file)], await readFile('dist' + file))
+        const body = await readFile('dist' + file).catch((error) => {
+          if (error.code !== 'ENOENT') throw error
+        })
+        return body ? send(types[extname(file)], body) : res.writeHead(404).end()
       })
     } catch (error) {
+      trace.record('server', error)
       if (res.headersSent || res.destroyed) return res.destroy()
-      res.writeHead(error?.code === 'ENOENT' ? 404 : 500).end()
+      if (process.env.TESSURIX_DEV === '1')
+        return send('text/html', errorPage('Erro ao responder ' + path, describe(error)), 500)
+      res.writeHead(500).end()
     }
   })
   ops.attach(server)

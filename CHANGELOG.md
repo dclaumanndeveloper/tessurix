@@ -1,5 +1,15 @@
 # Histórico do Tessurix
 
+## Não publicado
+
+- HTML e SVG comuns, links externos, `mailto:`, âncoras e imagens externas em páginas. Esquemas perigosos são bloqueados.
+- Layouts assíncronos com dados da requisição e componentes interativos, mantidos na navegação.
+- Redirecionamento externo com lista de origens (`redirectOrigins`) e origens adicionais na CSP (`csp`).
+- `List` com renderização no servidor. `keyedList` disponível em páginas e componentes de cliente.
+- Componentes de cliente aninhados e com `children` do servidor.
+- Erros com arquivo e linha no terminal e, em desenvolvimento, no navegador.
+- CSP padrão passa a permitir o atributo `style`. Veja [FUNDAMENTOS.md](FUNDAMENTOS.md) para os contratos e mudanças.
+
 ## 0.6.0-alpha.5
 
 - Publicação dos seis pacotes na mesma versão. A 0.6.0-alpha.4 foi interrompida depois do envio de `@tessurix/runtime`.

@@ -38,8 +38,29 @@ async function publish(id, previous) {
   await rename(file, current)
 }
 async function run(cwd, args, env) {
-  const child = spawn(process.execPath, args, { cwd, env, stdio: 'inherit', windowsHide: true })
-  if ((await once(child, 'exit'))[0] !== 0) throw Error('Falha na compilação')
+  const child = spawn(process.execPath, args, {
+    cwd,
+    env,
+    stdio: ['inherit', 'pipe', 'pipe'],
+    windowsHide: true,
+  })
+  let output = ''
+  for (const name of ['stdout', 'stderr'])
+    child[name].on('data', (data) => {
+      process[name].write(data)
+      output = (output + data).slice(-20000)
+    })
+  if ((await once(child, 'close'))[0] !== 0)
+    throw Object.assign(Error('Falha na compilação'), { output: explain(output, cwd) })
+}
+/** Keep the messages that name a source file. Drop the internals of the build script. */
+function explain(output, cwd) {
+  const slash = (text) => text.replaceAll('\\', '/')
+  const text = slash(output.replace(/\x1b\[[\d;]*m/g, '')).replaceAll(slash(cwd) + '/', '')
+  const lines = text
+    .split('\n')
+    .filter((line) => !/^\s+at (?!.*\bsrc\/)|^Node\.js v|node:internal|^\s*$/.test(line))
+  return lines.join('\n').replaceAll('file:///', '').trim().slice(0, 6000)
 }
 async function compile() {
   const stage = await mkdtemp(join(base, 'release-')),
@@ -82,6 +103,7 @@ async function launch(id, previous) {
       TESSURIX_ORIGIN: process.env.TESSURIX_ORIGIN || 'http://127.0.0.1:' + (process.env.PORT ?? 4173),
       TESSURIX_USERS_DIR: resolve('.tessurix/users'),
       TESSURIX_PREVIOUS: previous ? dir(previous) : '',
+      TESSURIX_DEV: '1',
     },
   })
   const port = await new Promise((ok, fail) => {
@@ -127,16 +149,32 @@ async function main() {
     )
     return
   }
-  let active = await launch(await compile()),
+  let active = null,
+    failure = '',
     cssOnly = null,
     dirty = false,
     busy = false,
     timer,
     css = true
+  const { errorPage } = await import(
+    local ? '../ssr/errors.mjs' : pathToFileURL(join(root, 'node_modules/@tessurix/server/ssr/errors.mjs'))
+  )
+  // Loaded only by the error page. Reload when a new version or a new message is available.
+  const reloader = `const read=async()=>{const r=await fetch('/_tessurix/dev',{cache:'no-store'});return r.text()}
+let first
+setInterval(async()=>{try{const now=await read();first??=now;if(now!==first)location.reload()}catch{}},600)`
   const proxy = createServer((req, res) => {
     if (req.url === '/_tessurix/dev') {
       res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' })
-      return res.end(JSON.stringify({ id: active.id, cssOnly }))
+      return res.end(JSON.stringify({ id: active?.id ?? '', cssOnly, error: failure || undefined }))
+    }
+    if (req.url === '/_tessurix/dev.js') {
+      res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'text/javascript' })
+      return res.end(reloader)
+    }
+    if (!active) {
+      res.writeHead(500, { 'Cache-Control': 'no-store', 'Content-Type': 'text/html; charset=utf-8' })
+      return res.end(errorPage('A compilação falhou', failure))
     }
     const upstream = request(
       { host: '127.0.0.1', port: active.port, path: req.url, headers: req.headers, method: req.method },
@@ -160,11 +198,13 @@ async function main() {
       css = true
       try {
         const old = active
-        active = await launch(await compile(), old.id)
-        cssOnly = only ? old.id : null
-        setTimeout(() => old.child.kill(), 2000).unref()
+        active = await launch(await compile(), old?.id)
+        failure = ''
+        cssOnly = only && old ? old.id : null
+        if (old) setTimeout(() => old.child.kill(), 2000).unref()
         console.log('Atualizado', active.id)
       } catch (e) {
+        failure = e.output || e.message
         console.error(e.message)
       }
     }
@@ -178,7 +218,10 @@ async function main() {
   }
   const watcher = watch(resolve('src'), { recursive: true }, onChange)
   if (existsSync('public')) watch(resolve('public'), { recursive: true }, onChange)
-  process.on('exit', () => active.child.kill())
+  process.on('exit', () => active?.child.kill())
+  dirty = true
+  css = false
+  await refresh()
   for (const sig of ['SIGINT', 'SIGTERM'])
     process.once(sig, () => {
       watcher.close()

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { describe } from './errors.mjs'
 
 export const version = '0.6.0-alpha.5'
 const bounds = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 15000, Infinity]
@@ -29,8 +30,16 @@ export function operations({ router, store, logger, timeoutMs = 30000, maxActive
     res.setHeader('X-Request-Id', id)
     const route = router?.label?.(path) ?? 'other'
     let failure,
+      logged,
       ended = false
-    const record = (reason) => {
+    // The cause goes to stderr only. Events and metrics keep just the category.
+    const record = (reason, error) => {
+      // After a timeout or a closed connection, late errors only repeat that failure.
+      const late = failure === 'timeout' || res.destroyed
+      if (error !== undefined && error !== logged && !late && process.env.TESSURIX_ERRORS !== 'off') {
+        logged = error
+        console.error('[tessurix] ' + id + ' ' + req.method + ' ' + route + '\n' + describe(error))
+      }
       failure ??= ['slot', 'stream', 'render', 'timeout', 'server', 'aborted', 'overload'].includes(
         reason,
       )

@@ -118,7 +118,7 @@ O catálogo segue as categorias do [shadcn/ui](https://ui.shadcn.com/docs/compon
 
 O CLI Rust percorre src, copia HTML e CSS e transforma TS/TSX em módulos JavaScript com chamadas h. Oxc fornece parser, análise semântica, transformação JSX clássica e emissão. tsc 5.9.3 verifica tipos separadamente. O runtime cria elementos reais sem React ou DOM virtual.
 
-O runtime compartilha atributos permitidos, eventos, referências e descarte com o adaptador SSR. As páginas SSR usam um adaptador TSX com esbuild após a compilação do Rust. Ainda não há fragments ou recarga automática. Use nomes de arquivo distintos para evitar colisões de saída entre .ts e .tsx. O build não remove arquivos antigos de dist.
+O runtime compartilha atributos permitidos, eventos, referências e descarte com o adaptador SSR. As páginas SSR usam um adaptador TSX com esbuild após a compilação do Rust. Veja os contratos de HTML, layouts, redirecionamentos, listas, composição e erros em [FUNDAMENTOS.md](FUNDAMENTOS.md). Ainda não há fragments. Use nomes de arquivo distintos para evitar colisões de saída entre .ts e .tsx. O build não remove arquivos antigos de dist.
 
 O tempo exibido pelo CLI inclui leitura, transformação e escrita. Exclui Cargo, inicialização e tsc. Para medir em modo otimizado, rode cargo run --release --manifest-path compiler/Cargo.toml. Compare projetos equivalentes e separe tempo de build do custo de atualização no navegador.
 
@@ -211,7 +211,7 @@ Abra http://127.0.0.1:4173/lab após pnpm dev. Use o endereço 127.0.0.1 para a 
 |---|---|---|
 | index.server.tsx | SSG | prerender=true grava o HTML no build |
 | catalogo/index.server.tsx | ISR | revalidate=60 atualiza a cópia pública em memória após 60 segundos |
-| _layout.server.tsx e catalogo/_layout.server.tsx | Layouts | Cada função síncrona recebe children e deve inseri-lo uma única vez |
+| _layout.server.tsx e catalogo/_layout.server.tsx | Layouts | Cada função recebe children e os dados da requisição, e deve inserir children uma única vez |
 | relatorio.server.tsx | Componente de servidor | Aguarda OrderSummary, que usa node:fs para ler orders.txt |
 | fluxo.server.tsx | Streaming | stream=true e gerador async com yield de blocos TSX completos |
 | acao.tsx | Ação | action('favorite', {id:1}) envia JSON e atualiza o estado da interface |

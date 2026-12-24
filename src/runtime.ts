@@ -25,7 +25,98 @@ export function signal<T>(initial: T) {
 }
 
 export type Child = Node | string | number | Binding | undefined | null | boolean | readonly Child[]
-export type Attrs = {
+type Text = string | number
+type SvgAttribute =
+  | 'viewBox' | 'xmlns' | 'fill' | 'stroke' | 'stroke-width' | 'stroke-linecap' | 'stroke-linejoin'
+  | 'stroke-dasharray' | 'stroke-dashoffset' | 'stroke-miterlimit' | 'stroke-opacity' | 'fill-rule'
+  | 'fill-opacity' | 'clip-rule' | 'clip-path' | 'mask' | 'filter' | 'opacity' | 'd' | 'cx' | 'cy' | 'r'
+  | 'rx' | 'ry' | 'x' | 'y' | 'x1' | 'y1' | 'x2' | 'y2' | 'dx' | 'dy' | 'points' | 'transform' | 'rotate'
+  | 'offset' | 'stop-color' | 'stop-opacity' | 'gradientUnits' | 'gradientTransform' | 'spreadMethod'
+  | 'patternUnits' | 'patternContentUnits' | 'patternTransform' | 'preserveAspectRatio' | 'text-anchor'
+  | 'dominant-baseline' | 'font-size' | 'font-family' | 'font-weight' | 'textLength' | 'startOffset'
+  | 'marker-start' | 'marker-mid' | 'marker-end' | 'markerWidth' | 'markerHeight' | 'markerUnits' | 'refX'
+  | 'refY' | 'orient' | 'pathLength' | 'vector-effect' | 'clipPathUnits' | 'maskUnits' | 'maskContentUnits'
+  | 'filterUnits' | 'in' | 'in2' | 'result' | 'stdDeviation' | 'mode' | 'values' | 'operator'
+  | 'flood-color' | 'flood-opacity'
+type SvgTag =
+  | 'svg' | 'g' | 'path' | 'circle' | 'ellipse' | 'line' | 'polyline' | 'polygon' | 'rect' | 'text'
+  | 'tspan' | 'textPath' | 'defs' | 'symbol' | 'use' | 'marker' | 'mask' | 'pattern' | 'clipPath'
+  | 'linearGradient' | 'radialGradient' | 'stop' | 'filter' | 'feGaussianBlur' | 'feOffset' | 'feBlend'
+  | 'feColorMatrix' | 'feMerge' | 'feMergeNode' | 'feFlood' | 'feComposite' | 'feDropShadow' | 'image'
+  | 'desc' | 'title'
+/** Elements that would bypass the document head, CSP or escaping are rejected by the type checker. */
+type UnsupportedTag =
+  | 'html' | 'head' | 'body' | 'base' | 'link' | 'meta' | 'script' | 'style' | 'noscript' | 'template'
+  | 'slot' | 'object' | 'embed' | 'frame' | 'frameset' | 'param'
+export type Attrs = Partial<Record<SvgAttribute, Text>> & {
+  style?: string
+  lang?: string
+  target?: string
+  rel?: string
+  download?: string
+  hreflang?: string
+  referrerpolicy?: string
+  colspan?: number
+  rowspan?: number
+  span?: number
+  headers?: string
+  abbr?: string
+  datetime?: string
+  cite?: string
+  start?: number
+  reversed?: boolean
+  width?: Text
+  height?: Text
+  sizes?: string
+  srcset?: string
+  media?: string
+  loading?: string
+  decoding?: string
+  fetchpriority?: string
+  poster?: string
+  preload?: string
+  crossorigin?: string
+  loop?: boolean
+  muted?: boolean
+  autoplay?: boolean
+  playsinline?: boolean
+  kind?: string
+  srclang?: string
+  default?: boolean
+  usemap?: string
+  shape?: string
+  coords?: string
+  allow?: string
+  allowfullscreen?: boolean
+  sandbox?: string
+  form?: string
+  formaction?: string
+  formmethod?: string
+  formnovalidate?: boolean
+  novalidate?: boolean
+  enctype?: string
+  list?: string
+  size?: Text
+  cols?: number
+  wrap?: string
+  minlength?: number
+  low?: number
+  high?: number
+  optimum?: number
+  spellcheck?: boolean
+  translate?: 'yes' | 'no'
+  draggable?: boolean
+  contenteditable?: boolean | string
+  autocapitalize?: string
+  enterkeyhint?: string
+  autofocus?: boolean
+  inert?: boolean
+  accesskey?: string
+  popovertargetaction?: string
+  itemprop?: string
+  itemscope?: boolean
+  itemtype?: string
+  itemid?: string
   id?: string
   title?: string
   for?: string
@@ -75,7 +166,7 @@ export type Attrs = {
   role?: string
   type?: string
   name?: string
-  method?: 'post'
+  method?: 'get' | 'post' | 'dialog'
   autocomplete?: string
   onSubmit?: (event: SubmitEvent) => void
   disabled?: Binding | boolean
@@ -88,7 +179,7 @@ declare global {
       children: unknown
     }
     type IntrinsicElements = Record<
-      keyof HTMLElementTagNameMap,
+      Exclude<keyof HTMLElementTagNameMap, UnsupportedTag> | SvgTag,
       { [K in keyof Attrs]: Attrs[K] | undefined }
     >
   }
@@ -144,22 +235,68 @@ function append(parent: HTMLElement, child: Child): void {
   } else for (const item of child) append(parent, item)
 }
 
-const plain = new Set(
-  'width height sizes loading decoding fetchpriority id title label dir for class role type method name autocomplete placeholder tabindex min max step value maxlength accept inputmode pattern rows scope popover popovertarget'.split(
-    ' ',
-  ),
+const words = (text: string) => new Set(text.split(' '))
+const flags = /* @__PURE__ */ words(
+  'controls open hidden selected checked required readonly multiple disabled reversed loop muted autoplay playsinline default allowfullscreen formnovalidate novalidate autofocus inert itemscope',
 )
-const flags = new Set(
-  'controls open hidden selected checked required readonly multiple disabled'.split(' '),
+const urls = /* @__PURE__ */ words('href src poster cite action formaction xlink:href')
+const media = /* @__PURE__ */ words('img image source video audio track')
+// Case matters here: the HTML parser restores the same names inside <svg>.
+export const svgTags = /* @__PURE__ */ words(
+  'svg g path circle ellipse line polyline polygon rect text tspan textPath defs symbol use marker mask pattern clipPath linearGradient radialGradient stop filter feGaussianBlur feOffset feBlend feColorMatrix feMerge feMergeNode feFlood feComposite feDropShadow image desc title',
 )
-const events = new Set(
-  'onPointerDown onClick onSubmit onInput onChange onKeyDown onFocus onBlur onClose onContextMenu onPointerEnter onPointerLeave'.split(
-    ' ',
-  ),
+const events = /* @__PURE__ */ words(
+  'onPointerDown onClick onSubmit onInput onChange onKeyDown onFocus onBlur onClose onContextMenu onPointerEnter onPointerLeave',
 )
+/**
+ * The type checker owns the list of attribute names. At run time only the unsafe ones are refused:
+ * inline handlers and srcdoc, plus the props used by the framework.
+ */
 export function attributeKind(key: string) {
   if (flags.has(key)) return 'flag'
-  if (plain.has(key) || /^(aria|data)-[a-z0-9_-]+$/.test(key)) return 'text'
+  if (urls.has(key)) return 'url'
+  if (/^[a-z][\w:-]*$/i.test(key) && !/^(on.*|srcdoc|children|ref|responsiveSet)$/i.test(key)) return 'text'
+}
+/** Browsers ignore control characters and spaces before a scheme, so the check does too. */
+function safeUrl(tag: string, value: unknown) {
+  const url = String(value)
+  const compact = url.replace(/[\0- ]+/g, '')
+  if (!/^(javascript|vbscript|data):/i.test(compact)) return url
+  if (media.has(tag) && /^data:(image|audio|video)\//i.test(compact)) return url
+  console.warn('Tessurix: endereço bloqueado em <' + tag + '>. Use http, https ou um caminho local.')
+}
+/** One set of rules for HTML and DOM output, so SSR and later client renders agree. */
+export function eachAttribute(
+  tag: string,
+  attrs: Record<string, unknown>,
+  emit: (name: string, value: unknown, kind: 'text' | 'flag') => void,
+) {
+  if (tag === 'form' && attrs.action != null) {
+    const action = String(attrs.action)
+    if (/^([a-z][a-z\d+.-]*:|[\\/]{2})/i.test(action.replace(/[\0- ]+/g, '')))
+      throw Error('Form action must be a local path')
+    if (action.startsWith('/_actions/') && (attrs.method !== 'post' || !/^\/_actions\/[\w-]+$/.test(action)))
+      throw Error('Expected POST action')
+  }
+  if (tag === 'img') {
+    if (attrs.alt == null) emit('alt', '', 'text')
+    const set = attrs.responsiveSet
+    if (
+      typeof set === 'string' &&
+      /^\/_tessurix\/img\/[\w./ -]+(?:, \/_tessurix\/img\/[\w./ -]+)*$/.test(set)
+    )
+      emit('srcset', set, 'text')
+  }
+  for (const name of Object.keys(attrs)) {
+    const value = attrs[name]
+    if (value == null) continue
+    const kind = attributeKind(name)
+    if (kind === 'url') {
+      const url = safeUrl(tag, value)
+      if (url !== undefined) emit(name, url, 'text')
+    } else if (kind === 'flag' || (kind && typeof value !== 'object' && typeof value !== 'function'))
+      emit(name, value, kind)
+  }
 }
 export function activateAttributes(el: HTMLElement, attrs: Attrs, own: (dispose: () => void) => void) {
   for (const [name, value] of Object.entries(attrs)) {
@@ -182,33 +319,15 @@ export function h<P extends object>(
 ): HTMLElement {
   const attrs = Object.assign({}, props, children.length ? { children } : {})
   if (typeof tag === 'function') return tag(attrs)
-  const el = document.createElement(tag)
+  const el = svgTags.has(tag)
+    ? (document.createElementNS('http://www.w3.org/2000/svg', tag) as Element as HTMLElement)
+    : document.createElement(tag)
   const native: Attrs = attrs
-  if (
-    tag === 'form' &&
-    native.method === 'post' &&
-    native.action &&
-    /^\/_actions\/[\w-]+$/.test(native.action)
-  )
-    el.setAttribute('action', native.action)
-  if ((tag === 'img' || tag === 'video') && native.src && /^\/(?!\/)[^\\\s]+$/.test(native.src))
-    el.setAttribute('src', native.src)
-  if (
-    tag === 'img' &&
-    'responsiveSet' in native &&
-    typeof native.responsiveSet === 'string' &&
-    /^\/_tessurix\/img\/[\w./ -]+(?:, \/_tessurix\/img\/[\w./ -]+)*$/.test(native.responsiveSet)
-  )
-    el.setAttribute('srcset', native.responsiveSet)
-  if (tag === 'img' && native.alt != null) el.setAttribute('alt', native.alt)
-  if (tag === 'a' && native.href && /^\/(?!\/)/.test(native.href) && !/[\\\s]/.test(native.href))
-    el.setAttribute('href', native.href)
-  for (const [name, value] of Object.entries(native)) {
-    if (value == null) continue
-    const kind = attributeKind(name)
-    if (kind === 'flag' && typeof value !== 'object') el.toggleAttribute(name, Boolean(value))
+  eachAttribute(tag, attrs as Record<string, unknown>, (name, value, kind) => {
     if (kind === 'text') el.setAttribute(name, String(value))
-  }
+    // Reactive flags are applied by activateAttributes.
+    else if (typeof value !== 'object') el.toggleAttribute(name, Boolean(value))
+  })
   append(el, native.children ?? null)
   activateAttributes(el, native, (dispose) => scope?.add(dispose))
   return el
@@ -245,6 +364,21 @@ export function keyedList<T, K>(
   windowing?: ListWindow,
 ) {
   if (host.childNodes.length) throw new Error('List host must be empty')
+  return keyedRows(host, key, view, windowing)
+}
+export interface ListEntry<T> {
+  node: HTMLElement
+  update: (row: T) => void
+  dispose: () => void
+}
+/** Shared by keyedList and by List, which adopts rows already rendered on the server. */
+export function keyedRows<T, K>(
+  host: HTMLElement,
+  key: (row: T) => K,
+  view: (initial: T, bind: BindRow<T>) => HTMLElement,
+  windowing?: ListWindow,
+  adopted: readonly (readonly [K, ListEntry<T>])[] = [],
+) {
   function create(item: T) {
     const previous = scope
     const cleanups = new Set<() => void>()
@@ -264,8 +398,8 @@ export function keyedList<T, K>(
     }
   }
 
-  type Entry = ReturnType<typeof create>
-  let current = new Map<K, Entry>()
+  type Entry = ListEntry<T>
+  let current = new Map<K, Entry>(adopted)
   let data: readonly T[] = []
   let stopped = false
   let first = -1,
@@ -349,6 +483,36 @@ export function keyedList<T, K>(
   return { set: (rows: readonly T[]) => reconcile(rows), dispose }
 }
 
+export interface ListProps<T, K> extends Omit<Attrs, 'ref' | 'children'> {
+  /** A signal with immutable rows. */
+  each: { get: () => readonly T[]; bind: (f: (rows: readonly T[]) => string) => Binding }
+  /** Stable and unique key. Rows with the same key keep their DOM nodes. */
+  by: (row: T) => K
+  as?: 'ul' | 'ol' | 'div' | 'section' | 'tbody' | 'dl' | 'nav' | 'g'
+  children: (row: T, bind: BindRow<T>) => HTMLElement
+}
+/** Keyed list rendered on the server and updated row by row in the browser. */
+export function List<T, K>({ each, by, as = 'ul', children, ...attrs }: ListProps<T, K>): HTMLElement {
+  const view = listView(children)
+  return h(as, {
+    ...attrs,
+    ref: (el: HTMLElement) => {
+      const list = keyedList(el, by, view)
+      const stop = each.bind(() => '').subscribe(() => list.set(each.get()))
+      return () => {
+        stop()
+        list.dispose()
+      }
+    },
+  })
+}
+/** The classic TSX factory passes children as an array. */
+export function listView<F extends (...args: never[]) => unknown>(children: F | readonly F[]): F {
+  const view = typeof children === 'function' ? children : children[0]
+  if (typeof view !== 'function') throw Error('List expects one function as children')
+  return view
+}
+
 // A consistent root for CSS variants and integration with accessibility tools.
 export function uiComponent<P extends object>(slot: string, render: (props: P) => HTMLElement) {
   return (props: P & { className?: string; rootId?: string }) => {
@@ -422,7 +586,14 @@ export interface ServerProps<P = RouteParams> {
   query: URLSearchParams
   cookies: ServerCookies
   notFound(): never
+  /** Local path, or an absolute URL whose origin is in redirectOrigins (_routes.server.ts). */
   redirect(path: string): never
+}
+/** Props of _layout.server.tsx. Request data is absent when the page is static. */
+export interface LayoutProps<P = RouteParams>
+  extends Pick<ServerProps<P>, 'params' | 'query' | 'locale' | 'user'>,
+    Partial<Pick<ServerProps<P>, 'cookies' | 'notFound' | 'redirect'>> {
+  children: HTMLElement
 }
 
 declare const __TX_IMAGES__: string

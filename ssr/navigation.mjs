@@ -71,7 +71,8 @@ function visibleLinks() {
   for (const link of container.querySelectorAll('a[data-prefetch=visible]')) observer.observe(link)
 }
 visibleLinks()
-async function hydrateIslands(page, saved) {
+const hydrateIslands = (root, saved) => hydrateAll(root.querySelectorAll('[data-island]'), saved)
+async function hydrateAll(islands, saved) {
   let active = true
   const stops = [
     () => {
@@ -79,10 +80,9 @@ async function hydrateIslands(page, saved) {
     },
   ]
   try {
-    for (const el of page.querySelectorAll('[data-island]')) {
+    for (const el of islands) {
       const id = el.dataset.island
-      if (!/^[a-f0-9]{24}$/.test(id) || el.parentElement?.closest('[data-island]'))
-        throw Error('Invalid client boundary')
+      if (!/^[a-f0-9]{24}$/.test(id)) throw Error('Invalid client boundary')
       let task,
         ready = false
       const start = () =>
@@ -133,6 +133,46 @@ async function hydrateIslands(page, saved) {
     throw error
   }
 }
+// Layouts outlive pages. Their islands are released only when the layout leaves the document.
+const owners = new Map()
+const boundary = '[data-layout],[data-page],dialog'
+function own(el, release) {
+  owners.set(el, [...(owners.get(el) ?? []), release])
+}
+function sweep(all = false) {
+  for (const [el, releases] of [...owners])
+    if (all || !el.isConnected) {
+      owners.delete(el)
+      releases.forEach((release) => release())
+    }
+}
+async function hydrateLayouts(root, saved) {
+  const ready = []
+  try {
+    for (const layout of root.querySelectorAll('[data-layout]')) {
+      const islands = [...layout.querySelectorAll('[data-island]')].filter(
+        (el) => el.closest(boundary) === layout,
+      )
+      if (islands.length) ready.push([layout, await hydrateAll(islands, saved)])
+    }
+    return ready
+  } catch (error) {
+    ready.forEach(([, release]) => release())
+    throw error
+  }
+}
+document.addEventListener('tessurix:slot', ({ detail: nodes }) => {
+  const elements = nodes.filter((node) => node.nodeType === 1)
+  const owner = elements[0]?.closest(boundary) ?? document.body
+  const islands = elements.flatMap((el) => [
+    ...(el.matches('[data-island]') ? [el] : []),
+    ...el.querySelectorAll('[data-island]'),
+  ])
+  if (islands.length)
+    hydrateAll(islands)
+      .then((release) => own(owner, release))
+      .catch((error) => console.error('Hydration failed', error))
+})
 function dismiss() {
   if (!overlay) return
   const { dialog, release, trigger } = overlay
@@ -176,16 +216,20 @@ async function activate(root, url, saved) {
   const mod = await import(src)
   return __TX_DEV__ ? mountDev(mod, page, url, saved) : mod.start(page, url)
 }
-function swap(next) {
+/** The innermost outlet whose surrounding layouts did not change. */
+function outlets(next) {
   let old = container
-  while (
-    old.firstElementChild?.dataset.layout &&
-    old.firstElementChild.dataset.layout === next.firstElementChild?.dataset.layout
-  ) {
+  for (;;) {
+    const a = old.firstElementChild?.dataset,
+      b = next.firstElementChild?.dataset
+    if (!a?.layout || a.layout !== b?.layout || a.key !== b.key) return [old, next]
     old = old.querySelector('[data-outlet]')
     next = next.querySelector('[data-outlet]')
   }
-  old.replaceChildren(...next.childNodes)
+}
+function swap(next) {
+  const [old, fresh] = outlets(next)
+  old.replaceChildren(...fresh.childNodes)
 }
 // One JSON string per complete HTML fragment. Network reads may split UTF-8 or join frames.
 const streamType = 'application/x-tessurix-stream'
@@ -254,6 +298,12 @@ async function navigate(url, pop = false, provided, refresh = false) {
       intercept(next, doc, url, cleanup, pop, from)
       return
     }
+    const layouts = await hydrateLayouts(outlets(next)[1], state)
+    if (seq !== version) {
+      cleanup?.()
+      layouts.forEach(([, release]) => release())
+      return
+    }
     if (!pop) {
       history.replaceState({ y: scrollY }, '')
       history.pushState({ y: 0 }, '', url)
@@ -268,6 +318,8 @@ async function navigate(url, pop = false, provided, refresh = false) {
       releases.splice(0).forEach((release) => release?.())
     }
     swap(next)
+    sweep()
+    layouts.forEach(([layout, release]) => own(layout, release))
     visibleLinks()
     document.documentElement.lang = doc.documentElement.lang
     document.documentElement.dir = doc.documentElement.dir
@@ -312,6 +364,7 @@ async function navigate(url, pop = false, provided, refresh = false) {
   }
 }
 dispose = await activate(container, new URL(location.href))
+for (const [layout, release] of await hydrateLayouts(container)) own(layout, release)
 history.scrollRestoration = 'manual'
 document.addEventListener('click', (event) => {
   const link = event.target.closest?.('a[href]')
@@ -381,20 +434,39 @@ window.addEventListener('pagehide', (event) => {
     pending?.abort()
     dismiss()
     dispose?.()
+    sweep(true)
   }
 })
 performance.mark('tessurix:boot')
 
 if (__TX_DEV__) {
   let version = __TX_DEV__,
-    busy = false
+    busy = false,
+    panel
+  const showError = (text) => {
+    if (!text) {
+      panel?.remove()
+      panel = undefined
+      return
+    }
+    if (!panel) {
+      panel = document.createElement('pre')
+      panel.setAttribute('role', 'alert')
+      panel.style.cssText =
+        'position:fixed;inset:auto 0 0 0;z-index:2147483647;margin:0;max-height:60vh;overflow:auto;padding:16px;white-space:pre-wrap;font:14px/1.5 ui-monospace,monospace;background:#1c1917;color:#fecaca;border-top:4px solid #dc2626'
+      document.body.append(panel)
+    }
+    const message = 'A compilação falhou. Esta página ainda mostra a última versão válida.\n\n' + text
+    if (panel.textContent !== message) panel.textContent = message
+  }
   setInterval(async () => {
     if (busy || document.hidden) return
     busy = true
     try {
       const res = await fetch('/_tessurix/dev', { cache: 'no-store' })
       if (!res.ok) return
-      const { id, cssOnly } = await res.json()
+      const { id, cssOnly, error } = await res.json()
+      showError(error)
       if (version === id) return
       const style = document.querySelector('link[rel=stylesheet]')
       if (style) {
