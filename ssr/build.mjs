@@ -1,4 +1,9 @@
 import { buildAssets } from './assets.mjs'
+import { bundler } from './build-cache.mjs'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { createRequire } from 'node:module'
+import { dirname } from 'node:path'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -16,6 +21,17 @@ const islands = new Map()
 const routes = []
 const seen = new Map()
 await mkdir('.tessurix', { recursive: true })
+// Reads only src/, so it runs while the pages are built.
+const require = createRequire(import.meta.url)
+const cli = require.resolve('@tailwindcss/cli/package.json')
+const tailwind = spawn(
+  process.execPath,
+  [resolve(dirname(cli), require(cli).bin.tailwindcss), '-i', 'src/style.css', '-o', 'dist/style.css', '--minify'],
+  { stdio: 'inherit', windowsHide: true },
+)
+const styled = once(tailwind, 'close')
+styled.catch(() => {})
+const bundle = await bundler(process.env.TESSURIX_BUILD_CACHE)
 const images = await buildAssets()
 let site = {}
 let remote = 'undefined'
@@ -32,7 +48,7 @@ files.sort((a, b) => Number(b.endsWith('.client.tsx')) - Number(a.endsWith('.cli
 // The configuration and the middleware decide how the pages are built.
 const first = ['_middleware.server.ts', '_routes.server.ts']
 files.sort((a, b) => first.indexOf(b) - first.indexOf(a))
-const adapter = (client, owner) => ({
+const adapter = (client, owner, notes) => ({
   name: 'tsx-adapter',
   setup(b) {
     b.onLoad({ filter: /\.js$/ }, (args) => {
@@ -52,6 +68,7 @@ const adapter = (client, owner) => ({
         const path = resolve(args.resolveDir, args.path)
         if (!args.importer.startsWith(resolve('dist') + sep) || !path.startsWith(resolve('dist') + sep)) return
         const name = await sharedModule(path, owner)
+        notes?.push([path.slice(process.cwd().length + 1), name ?? null])
         return name && { path: './' + name, external: true }
       })
       b.onResolve({ filter: /\.client\.js$/ }, (args) => {
@@ -112,6 +129,11 @@ const shared = new Map()
 // Which modules each one waits for. A module that waits for itself would never finish.
 const waits = new Map()
 const reaches = (from, to) => from === to || [...(waits.get(from) ?? [])].some((next) => reaches(next, to))
+const unchanged = (owner) => async (notes) => {
+  for (const [path, name] of notes)
+    if (!existsSync(path) || ((await sharedModule(resolve(path), owner)) ?? null) !== name) return false
+  return true
+}
 function sharedModule(path, owner) {
   if (owner) {
     // Modules that import each other stay in the same file.
@@ -122,8 +144,9 @@ function sharedModule(path, owner) {
     shared.set(
       path,
       (async () => {
-        const { outputFiles } = await build({
-          entryPoints: [path],
+        const notes = []
+        const options = {
+          entryPoints: [path.slice(process.cwd().length + 1)],
           bundle: true,
           define: defines(false, false),
           format: 'esm',
@@ -133,8 +156,9 @@ function sharedModule(path, owner) {
           sourcesContent: false,
           outfile: '.tessurix/shared.mjs',
           platform: 'node',
-          plugins: [adapter(false, path)],
-        })
+          plugins: [adapter(false, path, notes)],
+        }
+        const { outputFiles } = await bundle('shared:' + options.entryPoints[0], options, notes, unchanged(path))
         const code = outputFiles[0].contents
         const name = 'shared-' + createHash('sha256').update(code).digest('hex').slice(0, 24) + '.mjs'
         await writeFile('.tessurix/' + name, code)
@@ -230,7 +254,8 @@ for (const path of files) {
     const hot = track
       ? `\nexport {capture} from './ssr/renderer.mjs';export const source=${JSON.stringify(path)}`
       : ''
-    const result = await build({
+    const notes = []
+    const options = {
       ...(client ? { splitting: true, outdir: 'assets', chunkNames: 'chunk-[hash]' } : {}),
       bundle: true,
       define: defines(client, track),
@@ -242,9 +267,10 @@ for (const path of files) {
         ? { sourcemap: track && 'inline' }
         : { sourcemap: 'inline', sourcesContent: false, outfile: '.tessurix/' + id + '.mjs' }),
       platform: client ? 'browser' : 'node',
-      stdin: { contents: contents + hot, resolveDir: process.cwd() },
-      plugins: [adapter(client)],
-    })
+      stdin: { contents: contents + hot, resolveDir: '.' },
+      plugins: [adapter(client, undefined, notes)],
+    }
+    const result = await bundle((client ? 'client:' : 'server:') + path, options, notes, unchanged())
     if (client) {
       route.asset = createHash('sha256')
         .update(result.outputFiles[0].contents)
@@ -297,23 +323,7 @@ await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
 await writeFile('.tessurix/navigation.js', client.outputFiles[0].contents)
 await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
 
-import { execFileSync } from 'node:child_process'
-import { createRequire } from 'node:module'
-import { dirname } from 'node:path'
-const require = createRequire(import.meta.url)
-const cli = require.resolve('@tailwindcss/cli/package.json')
-execFileSync(
-  process.execPath,
-  [
-    resolve(dirname(cli), require(cli).bin.tailwindcss),
-    '-i',
-    'src/style.css',
-    '-o',
-    'dist/style.css',
-    '--minify',
-  ],
-  { stdio: 'inherit' },
-)
+if ((await styled)[0] !== 0) throw Error('Tailwind failed')
 if (modules.css) await appendFile('dist/style.css', '\n' + modules.css)
 // The standalone DOM demo shares one runtime with the bundled component library.
 if ((await readdir('dist')).includes('ui.js'))

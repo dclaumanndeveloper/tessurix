@@ -1,0 +1,111 @@
+# Cache, entrega e desenvolvimento
+
+Cache de dados e de componentes, regiões adiadas, compressão, ciclo de desenvolvimento e comparação com o Next.js. `pnpm test:cache` e `pnpm test:delivery` verificam os contratos desta página, o segundo em um aplicativo instalado a partir dos pacotes gerados.
+
+## Cache de dados
+
+```ts
+// src/lib/produtos.server.ts
+import { cache } from '@tessurix/runtime'
+
+export const produtos = cache(async (categoria: string) => banco.produtos(categoria), {
+  key: 'produtos',
+  revalidate: 60,
+  tags: (categoria) => ['produtos', 'categoria:' + categoria],
+})
+```
+
+- O resultado é guardado por `key` e argumentos. Leituras simultâneas esperam a mesma execução. Erros não são guardados.
+- **O resultado é compartilhado entre todos os visitantes.** Passe como argumento tudo o que o altera, como a conta ou o idioma. Não leia cookies ou sessão dentro da função.
+- Depois de `revalidate` segundos, o valor antigo ainda é enviado por até `stale` segundos (padrão: o mesmo prazo), enquanto um novo é produzido. Passado esse tempo, a leitura espera. Sem `revalidate`, o valor só muda por tag.
+- `revalidateTag('produtos')`, em handlers e ações, descarta o valor. A leitura seguinte já traz o novo.
+- Argumentos aceitam textos, números, booleanos, `null`, datas, listas e objetos simples. O retorno pode conter também `Map`, `Set` e `Date`. Cada leitura recebe uma cópia. Instâncias de classes voltam como objetos simples.
+- Se uma função em cache lê outra, as tags da interna também atualizam a externa.
+- Duas funções diferentes não podem usar a mesma `key`.
+
+### Páginas estáticas e ISR
+
+Uma página guardada herda as tags dos dados que leu: `revalidateTag('produtos')` atualiza os dados e as páginas que os usam, sem repetir as tags em `tags`. O prazo da página continua sendo o dela. Valem as tags encontradas no build e em cada nova geração.
+
+### Componentes
+
+```tsx
+export const Menu = cache(async ({ idioma }: { idioma: string }) => <nav>…</nav>, { key: 'menu', revalidate: 3600 })
+// na página: <Menu idioma="pt" />
+```
+
+O HTML do componente é guardado. Componentes `.client.tsx` funcionam dentro dele. Ele não recebe elementos nem `children`.
+
+### Onde fica
+
+Sem Redis, cada processo tem o seu cache, com limite de 64 MiB. Com `TESSURIX_REDIS_URL`, o cache é compartilhado e uma invalidação feita em outro processo aparece em até um segundo. Se o Redis ficar indisponível, as funções são executadas a cada leitura. Uma nova versão do aplicativo começa com o cache vazio. Um resultado acima de 8 MiB não é guardado.
+
+## Regiões adiadas
+
+```tsx
+<main>
+  <h1>Painel</h1>
+  <Defer fallback={<p>Carregando pedidos</p>}>{() => <Pedidos />}</Defer>
+  <Resumo />
+  <Defer fallback={<p>Carregando vendas</p>}>{() => <Vendas />}</Defer>
+</main>
+```
+
+A página e os layouts são enviados primeiro. Cada região entra no lugar dela quando fica pronta, em qualquer ordem, e pode conter outras. A página já responde a cliques antes da última região. Combine com `cache()` para ter várias partes estáticas e dinâmicas na mesma página.
+
+- O conteúdo é uma função. Vale em `.server.tsx`, inclusive na navegação sem recarregar.
+- Status, metadados, cookies e redirecionamentos são decididos antes da primeira região. Dentro dela, `redirect` e `notFound` contam como falha.
+- Uma falha mostra `_error.server.tsx` só naquela região.
+- Em páginas estáticas, ISR, componentes em cache e layouts, a região faz parte do HTML e a página espera por ela.
+- Sem JavaScript, o texto alternativo permanece e as regiões aparecem no fim da página.
+
+## Compressão
+
+```ts
+// src/pages/_routes.server.ts
+export const compress = true
+```
+
+Páginas, dados, scripts e estilos a partir de 1 KiB saem em Brotli ou gzip, conforme o navegador. `TESSURIX_COMPRESS=1` faz o mesmo sem alterar o projeto. Fica desligada por padrão, porque um proxy ou CDN costuma comprimir. Na Vercel a opção é ignorada. Como em qualquer servidor com compressão, evite repetir na mesma resposta um segredo e um texto enviado pelo visitante. `text/event-stream` e respostas com `no-transform` não são alterados.
+
+`/style.css` passou a ter ETag: o navegador guarda o arquivo e só confirma se mudou.
+
+## Desenvolvimento
+
+`tessurix dev` reaproveita os pacotes cujos arquivos não mudaram e verifica os tipos em outro processo. A página mostra a edição sem esperar por eles. **Um erro de tipo não segura mais a versão anterior:** ele aparece no terminal e em um painel no navegador até ser corrigido. `tessurix build` continua recusando o projeto.
+
+Do salvamento até o servidor responder com a edição, em Linux, na mesma máquina e na mesma sessão. Medianas de 8 edições (antes) e 12 edições (agora):
+
+| Aplicativo | Antes | Agora |
+| --- | ---: | ---: |
+| 1 rota | 1,56 s | 0,45 s |
+| 60 rotas | 2,64 s | 0,93 s |
+
+O navegador consulta o servidor a cada 0,3 s, tempo que não está na tabela. As versões antigas criadas por `dev` são apagadas. O reaproveitamento não é usado em `tessurix build`.
+
+## Comparação com o Next.js
+
+`pnpm bench:latency` compila as duas aplicações de referência (`journal` e `workspace`) e alterna os servidores na mesma máquina, com o mesmo Redis e a mesma sessão. O resultado completo fica em `latency-results.json`.
+
+Node 24.24.0, Intel(R) Xeon(R) Processor @ 2.30GHz com 4 núcleos, Next.js 16.5.3. Tempos em ms, com o corpo inteiro.
+
+| Rota | Codificação | Paralelas | Tessurix p50 | Next.js p50 | Tessurix p95 | Next.js p95 | Tessurix p99 | Next.js p99 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| API privada SaaS | gzip | 1 | 0,36 | 1,07 | 0,53 | 1,39 | 0,81 | 2,44 |
+| API privada SaaS | gzip | 16 | 1,55 | 10,44 | 2,58 | 17,47 | 8,24 | 22,15 |
+| API privada SaaS | nenhuma | 1 | 0,34 | 0,86 | 0,54 | 1,08 | 0,94 | 1,61 |
+| API privada SaaS | nenhuma | 16 | 1,61 | 8,26 | 2,60 | 14,29 | 3,58 | 16,41 |
+| artigo ISR | gzip | 1 | 0,36 | 0,89 | 0,54 | 1,23 | 0,78 | 1,80 |
+| artigo ISR | gzip | 16 | 1,66 | 8,58 | 3,04 | 13,02 | 9,37 | 20,33 |
+| artigo ISR | nenhuma | 1 | 0,30 | 0,62 | 0,46 | 0,83 | 0,74 | 1,28 |
+| artigo ISR | nenhuma | 16 | 1,77 | 7,47 | 3,32 | 14,41 | 8,96 | 17,52 |
+| formulário SaaS | gzip | 1 | 0,47 | 0,81 | 0,65 | 1,08 | 0,88 | 1,59 |
+| formulário SaaS | gzip | 16 | 2,86 | 7,68 | 4,54 | 11,83 | 11,37 | 14,29 |
+| formulário SaaS | nenhuma | 1 | 0,16 | 0,56 | 0,31 | 0,70 | 0,59 | 0,96 |
+| formulário SaaS | nenhuma | 16 | 1,74 | 6,72 | 2,82 | 12,85 | 6,82 | 14,90 |
+
+- Cada linha tem de 1.800 a 4.800 amostras por servidor. Uma execução anterior completa deu p95 menor para o Tessurix nas mesmas 12 linhas.
+- São aplicações pequenas, em loopback, sem TLS, banco ou CDN. O resultado não prevê o comportamento de um produto em produção.
+- As respostas não têm o mesmo tamanho: a página do Next.js inclui os dados do React. O Next.js comprime também respostas pequenas, o Tessurix não.
+- A medição anterior, em `FASE-5.md`, tinha 100 amostras por rota, em Windows, e mostrou p95 pior no Tessurix. Ela não foi repetida naquela máquina.
+- O primeiro acesso `STALE` relatado antes é esperado: um HTML gerado há mais tempo que `revalidate` já nasce vencido e é renovado nessa visita.

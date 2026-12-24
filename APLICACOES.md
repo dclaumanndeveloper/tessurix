@@ -28,7 +28,7 @@ export default function Carrinho() {
 - `effect` não roda no servidor. No navegador ele começa depois que o componente entra na página e termina com ela.
 - `createContext(padrão)` oferece `provide(valor, () => tela)` e `use()`. O TSX avalia os filhos antes do pai, por isso a tela é passada como função. Em um componente assíncrono, chame `use()` antes do primeiro `await`.
 - `errorBoundary(() => tela, (erro, tentar) => alternativa)` cobre a montagem, os sinais e os efeitos da tela, inclusive componentes assíncronos no servidor. Erros em eventos de clique ou digitação não passam por ele.
-- Em páginas e layouts `.server.tsx`, um componente pode ser assíncrono e usado como `<Pedidos />`. A página espera todos eles. Para enviar partes antes, use `_slot-*`, `_loading` ou `stream`.
+- Em páginas e layouts `.server.tsx`, um componente pode ser assíncrono e usado como `<Pedidos />`. A página espera todos eles. Para enviar partes antes, use `Defer`, descrito em [DESEMPENHO.md](DESEMPENHO.md), `_slot-*`, `_loading` ou `stream`.
 - Não há portais. Para diálogos e menus, use os componentes da biblioteca, que recorrem a `dialog` e `popover` do navegador.
 
 ## Módulos do servidor

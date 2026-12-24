@@ -1205,6 +1205,36 @@ export interface ScriptProps {
 export function Script(_: ScriptProps): HTMLElement {
   throw Error('Script only works in .server.tsx pages and layouts')
 }
+/**
+ * Sends the page first, with the fallback in this place, and this region when it is ready.
+ * Only in .server.tsx. In stored pages, cached components and layouts the region is part of the HTML.
+ */
+export function Defer(_: {
+  fallback?: Child | readonly Child[]
+  children: () => HTMLElement | Promise<HTMLElement>
+}): HTMLElement {
+  throw Error('Defer only works in .server.tsx')
+}
+export interface CacheOptions<A extends unknown[]> {
+  /** Identifies the function. Use another key for another result. */
+  key: string
+  /** Seconds until the result is refreshed. Without it, only the tags refresh it. */
+  revalidate?: number
+  /** Seconds in which an old result is still sent while a new one is produced. Default: the same as revalidate. */
+  stale?: number
+  /** Refreshed by revalidateTag(). */
+  tags?: readonly string[] | ((...args: A) => readonly string[])
+}
+/**
+ * Stores the result of a function, or the HTML of a component, for each group of arguments.
+ * The result is shared by all visitors, so pass everything that changes it as an argument.
+ */
+export function cache<A extends unknown[], T>(
+  _run: (...args: A) => T | Promise<T>,
+  _options: CacheOptions<A>,
+): (...args: A) => Promise<T> {
+  throw Error('cache() only works in .server files')
+}
 export const Form = /* @__PURE__ */ makeForm(h)
 export const Image = /* @__PURE__ */ makeImage(h)
 export const Link = /* @__PURE__ */ makeLink(h)

@@ -70,14 +70,30 @@ function finish(node) {
     node.pending = true
   return node
 }
-/** Await the async components of a tree. */
-export async function settle(value) {
+/** Await the async components of a tree. With regions, each Defer is left for later and added to the list. */
+export async function settle(value, regions) {
   const node = await value
-  if (Array.isArray(node)) return Promise.all(node.map(settle))
+  if (Array.isArray(node)) return Promise.all(node.map((item) => settle(item, regions)))
   if (!node?.pending) return node
+  if (node.defer) {
+    const { view, fallback } = node.defer
+    if (!regions) {
+      node.items = normalize([await settle(view())])
+      node.fragment = true
+    } else {
+      const id = regions.push({ view }) - 1
+      Object.assign(node, { tag: 'div', attrs: { class: 'contents', 'data-tx-defer': id, 'aria-busy': 'true' } })
+      node.items = normalize([await settle(fallback)])
+    }
+    node.pending = false
+    return node
+  }
   const { unused, recover } = node
   try {
-    const [items] = await Promise.all([Promise.all(node.items.map(settle)), ...(unused ?? []).map(settle)])
+    const [items] = await Promise.all([
+      Promise.all(node.items.map((item) => settle(item, regions))),
+      ...(unused ?? []).map((item) => settle(item, regions)),
+    ])
     node.items = normalize(items)
   } catch (error) {
     if (!recover) throw error
@@ -118,7 +134,7 @@ export function render(node) {
   if (thenable(node)) throw Error('Async components only work in .server.tsx pages and layouts')
   if (!node?.[marker]) throw Error('Expected a TSX element')
   if (node.slot) return renderSlot(node)
-  if (node.raw) return node.raw
+  if (node.raw !== undefined) return node.raw
   if (node.fragment) return renderItems(node.items)
   const { tag, attrs, items } = node
   let html = '<' + tag
@@ -364,6 +380,31 @@ export function Script({ src, children, ...attrs }) {
     html += ' ' + name + (value === true ? '' : '="' + escape(value) + '"')
   }
   return { [marker]: true, raw: html + '>' + code + '</script>', items: [] }
+}
+
+const serverOnly = (name) => {
+  if (inline || typeof document !== 'undefined') throw Error(name + ' only works in .server files')
+}
+/** A region sent after the rest of the page. In stored pages and layouts it is part of the HTML. */
+export function Defer({ fallback, children }) {
+  serverOnly('Defer')
+  const view = [children].flat()[0]
+  if (typeof view !== 'function') throw Error('Defer needs a function: <Defer>{() => <View />}</Defer>')
+  return { [marker]: true, pending: true, defer: { view, fallback }, items: [] }
+}
+/** Stores the result of a function, or the HTML of a component, by its arguments. */
+export function cache(run, options) {
+  if (typeof run !== 'function' || !options?.key) throw Error('cache() needs a function and a key')
+  return async (...args) => {
+    serverOnly('cache()')
+    if (args.some((arg) => hasElement(arg) || Object.values(arg ?? {}).some(hasElement)))
+      throw Error('A cached component cannot receive elements: ' + options.key)
+    const { html, value } = await globalThis[Symbol.for('tessurix.cache')].read(options, args, async () => {
+      const value = await run(...args)
+      return hasElement(value) ? { html: render(h(Fragment, null, await settle(value))) } : { value }
+    })
+    return html === undefined ? value : { [marker]: true, raw: html, items: [] }
+  }
 }
 
 // Client boundaries. JSON props travel in an attribute. Elements stay in the HTML as

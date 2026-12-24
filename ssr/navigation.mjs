@@ -1,7 +1,38 @@
 import './theme.mjs'
 import { snapshot, mountDev } from './hot.mjs'
 import { match } from './patterns.mjs'
+// A page with deferred regions starts while the document is still arriving.
+const arriving = !!document.querySelector('script[data-tx-stream]')
+/** Calls check now and after each change of the document, until it returns true or the document ends. */
+function whileParsing(check) {
+  return new Promise((resolve) => {
+    const finish = () => {
+      watcher.disconnect()
+      document.removeEventListener('DOMContentLoaded', finish)
+      check()
+      resolve()
+    }
+    const watcher = new MutationObserver(() => check() && finish())
+    if (document.readyState !== 'loading' || check()) return finish()
+    watcher.observe(document.documentElement, { childList: true, subtree: true })
+    document.addEventListener('DOMContentLoaded', finish)
+  })
+}
+if (arriving) await whileParsing(() => !!document.querySelector('template[data-tx-shell]'))
 const container = document.getElementById('tessurix')
+/** Puts a region in the place of its fallback. */
+function place(fill, root = document) {
+  const target = root.querySelector('[data-tx-defer="' + fill.dataset.txFill + '"]')
+  target?.replaceChildren(...fill.childNodes)
+  target?.removeAttribute('aria-busy')
+  target?.removeAttribute('data-tx-defer')
+  fill.remove()
+}
+/** A complete document has its regions at the end. */
+function placeAll(root) {
+  root.querySelectorAll('[data-tx-fill]').forEach((fill) => place(fill, root))
+  root.querySelectorAll('template[data-tx-done],template[data-tx-shell]').forEach((el) => el.remove())
+}
 let dispose,
   pending,
   version = 0,
@@ -208,6 +239,7 @@ function intercept(next, doc, url, release, pop, from) {
   dialog.showModal()
 }
 async function activate(root, url, saved) {
+  if (!arriving || root !== container) placeAll(root)
   const page = root.querySelector('[data-page]')
   const src = page.dataset.page
   page.querySelector('[data-tx-loading]')?.remove()
@@ -367,7 +399,10 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
             return
           }
           releases.push(release)
-          page.append(template.content)
+          const fills = template.content.querySelectorAll('[data-tx-fill]')
+          // A region may hold the place of another one that comes later.
+          if (fills.length) fills.forEach((fill) => place(fill))
+          else page.append(template.content)
           visibleLinks()
         }
       } finally {
@@ -390,6 +425,32 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
 }
 dispose = await activate(container, new URL(location.href))
 for (const [layout, release] of await hydrateLayouts(container)) own(layout, release)
+if (arriving) {
+  // After a navigation, what still arrives belongs to a page that already left.
+  let live = true
+  const releases = [dispose]
+  dispose = () => {
+    live = false
+    releases.splice(0).forEach((release) => release?.())
+  }
+  whileParsing(() => {
+    for (const done of document.querySelectorAll('template[data-tx-done]')) {
+      const fill = done.previousElementSibling
+      done.remove()
+      if (!fill?.matches('[data-tx-fill]')) continue
+      if (!live) {
+        fill.remove()
+        continue
+      }
+      const target = container.querySelector('[data-tx-defer="' + fill.dataset.txFill + '"]')
+      place(fill)
+      if (target)
+        hydrateIslands(target)
+          .then((release) => (live ? releases.push(release) : release()))
+          .catch((error) => console.error('Hydration failed', error))
+    }
+  }).then(visibleLinks)
+}
 history.scrollRestoration = 'manual'
 document.addEventListener('click', (event) => {
   const link = event.target.closest?.('a[href]')
@@ -501,8 +562,8 @@ if (__TX_DEV__) {
   let version = __TX_DEV__,
     busy = false,
     panel
-  const showError = (text) => {
-    if (!text) {
+  const showError = (failure, types) => {
+    if (!failure && !types) {
       panel?.remove()
       panel = undefined
       return
@@ -514,7 +575,9 @@ if (__TX_DEV__) {
         'position:fixed;inset:auto 0 0 0;z-index:2147483647;margin:0;max-height:60vh;overflow:auto;padding:16px;white-space:pre-wrap;font:14px/1.5 ui-monospace,monospace;background:#1c1917;color:#fecaca;border-top:4px solid #dc2626'
       document.body.append(panel)
     }
-    const message = 'A compilação falhou. Esta página ainda mostra a última versão válida.\n\n' + text
+    const message = failure
+      ? 'A compilação falhou. Esta página ainda mostra a última versão válida.\n\n' + failure
+      : 'Erro de tipos. A página já mostra a edição, mas o build será recusado.\n\n' + types
     if (panel.textContent !== message) panel.textContent = message
   }
   setInterval(async () => {
@@ -523,8 +586,8 @@ if (__TX_DEV__) {
     try {
       const res = await fetch('/_tessurix/dev', { cache: 'no-store' })
       if (!res.ok) return
-      const { id, cssOnly, error } = await res.json()
-      showError(error)
+      const { id, cssOnly, error, types } = await res.json()
+      showError(error, types)
       if (version === id) return
       const style = document.querySelector('link[rel=stylesheet]')
       if (style) {
@@ -545,5 +608,5 @@ if (__TX_DEV__) {
     } finally {
       busy = false
     }
-  }, 600)
+  }, 300)
 }

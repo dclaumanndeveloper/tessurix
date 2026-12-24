@@ -25,10 +25,12 @@ if (report.at(-1).status === 'passed') {
     'test-security.mjs',
     'test-isr.mjs',
     'test-reactivity.mjs',
+    'test-cache.mjs',
     'test-ui-cli.mjs',
   ])
     node(file)
   node('tools/redis.mjs', 'test-infra.mjs')
+  node('tools/redis.mjs', 'test-cache.mjs')
   node('tools/redis.mjs', 'test-phase5.mjs')
   for (const browser of ['edge', 'firefox', 'webkit']) node('test-ui.mjs', browser)
   node('test-virtual-reader.mjs')
@@ -39,6 +41,7 @@ if (report.at(-1).status === 'passed') {
     node('test-release.mjs')
     node('test-foundations.mjs')
     node('test-applications.mjs')
+    node('test-delivery.mjs')
   }
   test(
     'NVDA',

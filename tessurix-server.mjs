@@ -10,7 +10,9 @@ import { loadRoutes } from './ssr/routes.mjs'
 import { pipeline, fileMiddleware } from './ssr/middleware.mjs'
 import { dispatch } from './ssr/actions.mjs'
 import { submit } from './ssr/forms.mjs'
+import { compression } from './ssr/compress.mjs'
 import { once } from 'node:events'
+import { pipeline as pipe } from 'node:stream/promises'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
@@ -43,6 +45,7 @@ export function createApp({
   demoAssets = false,
   protectedPaths = [],
   monitoring = {},
+  compress = router?.config?.compress ?? process.env.TESSURIX_COMPRESS === '1',
 } = {}) {
   const store = redis ?? connectStore(process.env.TESSURIX_REDIS_URL)
   const config = router?.config ?? {}
@@ -52,6 +55,7 @@ export function createApp({
   const redirects = new Map(
     Object.entries(config.redirects ?? {}).map(([a, b]) => [localPath(a), destination(b, router?.origins)]),
   )
+  const zip = compression(compress)
   const policy = contentSecurityPolicy(config.csp, router?.origins)
   const session = auth({
     ...identity,
@@ -81,8 +85,16 @@ export function createApp({
     const target =
       original === '/_tessurix/og.png' && router ? (new URLSearchParams(query).get('path') ?? '') : undefined
     const path = target ?? rewrites.get(original) ?? original
-    const send = (type, body, status = 200) =>
-      res.writeHead(status, { 'Content-Type': type + '; charset=utf-8' }).end(body)
+    const finish = async (type, body, status, key) => {
+      const data = await zip.body(req, res, type, body, key)
+      // The time limit may have answered during the compression.
+      if (!res.headersSent && !res.destroyed) res.writeHead(status, { 'Content-Type': type }).end(data)
+    }
+    const send = (type, body, status = 200, key) => {
+      type += '; charset=utf-8'
+      if (zip.enabled(type)) return finish(type, body, status, key)
+      res.writeHead(status, { 'Content-Type': type }).end(body)
+    }
     const trace = ops.begin(req, res, target === undefined ? path : original)
     let jar
     const ctx = {
@@ -91,6 +103,7 @@ export function createApp({
       req,
       res,
       send,
+      zip,
       user: null,
       locals: {},
       requestId: res.getHeader('X-Request-Id'),
@@ -134,9 +147,10 @@ export function createApp({
         if (req.headers['x-tessurix-prefetch'] && (!share || req.method !== 'GET'))
           return res.writeHead(204).end()
         function cached(type, body, seconds, hash, browser = 0) {
-          if (res.hasHeader('Set-Cookie')) return res.writeHead(200, { 'Content-Type': type }).end(body)
+          if (res.hasHeader('Set-Cookie')) return finish(type, body, 200)
           const tag = '"' + (hash ?? createHash('sha256').update(body).digest('hex')) + '"'
-          res.setHeader('ETag', tag)
+          // The compressed and the original bytes share a weak validator.
+          res.setHeader('ETag', (zip.enabled(type) ? 'W/' : '') + tag)
           res.setHeader('Cache-Control',
             'public, max-age=' + browser + (browser ? '' : ', must-revalidate') + ', s-maxage=' + seconds,
           )
@@ -146,7 +160,7 @@ export function createApp({
               .some((v) => v === '*' || v.replace(/^W\//, '') === tag)
           )
             return res.writeHead(304).end()
-          return res.writeHead(200, { 'Content-Type': type }).end(body)
+          return finish(type, body, 200, tag)
         }
         if (target !== undefined) {
           const body = await router.drawing(path)
@@ -195,7 +209,7 @@ export function createApp({
         if (routes?.scripts.has(path)) {
           if (/^\/_tessurix\/(?:[a-f0-9]{24}|chunk-[A-Z0-9]+)\.js$/.test(path))
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
-          return send(types['.js'], routes.scripts.get(path))
+          return send(types['.js'], routes.scripts.get(path), 200, routes.scripts.get(path))
         }
         const route =
           posted ?? (await routes?.resolve(path, query, ctx.user, session.ssoEnabled, res, context))
@@ -206,21 +220,27 @@ export function createApp({
           const progressive = route.progressive && req.headers.accept === 'application/x-tessurix-stream'
           const type = progressive ? 'application/x-tessurix-stream' : 'text/html'
           res.appendHeader('Vary', 'Accept')
+          const coder = zip.stream(req, res, type)
           res.writeHead(route.status, { 'Content-Type': type + '; charset=utf-8' })
+          const out = coder ?? res
+          const sent = coder && pipe(coder, res).catch(() => {})
           if (req.method !== 'HEAD') {
             for await (const chunk of route.chunks(progressive)) {
               if (res.destroyed) return
               const data = progressive ? JSON.stringify(chunk) + '\n' : chunk
-              if (!res.write(data)) await once(res, 'drain', { signal: AbortSignal.timeout(15000) })
+              if (!out.write(data)) await once(out, 'drain', { signal: AbortSignal.timeout(15000) })
             }
-            if (progressive) res.write('null\n')
+            if (progressive) out.write('null\n')
           }
-          return res.end()
+          out.end()
+          return sent
         }
         if (share && route?.status === 200 && ['SSG', 'HIT'].includes(route.cache)) {
           return cached('text/html; charset=utf-8', route.body, age)
         }
-        if (route) return send('text/html', route.body, route.status)
+        // A stored page is the same text until it is refreshed.
+        const key = ['SSG', 'HIT', 'STALE'].includes(route?.cache) ? route.body : undefined
+        if (route) return send('text/html', route.body, route.status, key)
         if (Object.hasOwn(pages, path)) {
           const { title, body } = await pages[path](new URLSearchParams(query))
           return send(
@@ -249,7 +269,10 @@ export function createApp({
         const content = await readFile('dist' + file).catch((error) => {
           if (error.code !== 'ENOENT') throw error
         })
-        return content ? send(types[extname(file)], content) : res.writeHead(404).end()
+        if (!content) return res.writeHead(404).end()
+        // The browser keeps the style sheet and only asks whether it changed.
+        if (file === '/style.css') return cached('text/css; charset=utf-8', content, 0)
+        return send(types[extname(file)], content)
       })
     } catch (error) {
       // Expected refusals, such as an image outside the allowed origins.

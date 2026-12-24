@@ -257,11 +257,11 @@ try {
     await tab.getByRole('alert').waitFor({ state: 'detached' })
   })
   // The first build may fail too. The server stays up and explains why.
-  await put('src/pages/falha.server.tsx', page('<h1>x</h1>', 'const n:string=1\n'))
+  await put('src/pages/falha.server.tsx', page('<h1>x</h1>', 'const n = ;\n'))
   await serve('dev', async (base) => {
     const res = await fetch(base + '/')
     assert.equal(res.status, 500)
-    assert.match(await res.text(), /falha\.server\.tsx\(2,7\)/)
+    assert.match(await res.text(), /falha\.server\.tsx:2:\d+/)
     await put('src/pages/falha.server.tsx', page('<h1>ok</h1>'))
     const tab = await browser.newPage()
     tab.setDefaultTimeout(20000)

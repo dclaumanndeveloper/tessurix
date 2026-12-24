@@ -18,6 +18,12 @@
 - Corrigido: um caminho protegido escrito com `%` podia chegar sem login a uma página com parâmetro de vários segmentos.
 - Mudança: `_middleware.server.ts`, `route.server.ts` fora de `api/` e pastas entre parênteses têm significado próprio. Chaves desconhecidas em `metadata` interrompem o build.
 
+- `cache()` para dados e componentes, com chave, prazo e tags, em memória ou Redis. Páginas guardadas herdam as tags do que leram. Veja [DESEMPENHO.md](DESEMPENHO.md).
+- `Defer` para várias regiões dinâmicas na mesma página, enviadas quando ficam prontas.
+- Compressão opcional com `compress`, e ETag em `/style.css`.
+- `tessurix dev` reaproveita o que não mudou e verifica os tipos em paralelo.
+- Mudança: em desenvolvimento, um erro de tipo aparece no navegador mas não impede a edição de ser exibida. O build continua recusando.
+
 ## 0.6.0-alpha.5
 
 - Publicação dos seis pacotes na mesma versão. A 0.6.0-alpha.4 foi interrompida depois do envio de `@tessurix/runtime`.

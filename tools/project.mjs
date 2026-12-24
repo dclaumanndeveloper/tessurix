@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdir, cp, writeFile, readFile, rename, mkdtemp, lstat, realpath } from 'node:fs/promises'
+import { mkdir, rm, cp, writeFile, readFile, rename, mkdtemp, lstat, realpath } from 'node:fs/promises'
 import { existsSync, watch } from 'node:fs'
 import { resolve, join, basename } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -62,9 +62,19 @@ function explain(output, cwd) {
     .filter((line) => !/^\s+at (?!.*\bsrc\/)|^Node\.js v|node:internal|^\s*$/.test(line))
   return lines.join('\n').replaceAll('file:///', '').trim().slice(0, 6000)
 }
+const moduleTypes =
+  "declare module '*.module.css' {\n  const classes: Readonly<Record<string, string>>\n  export default classes\n}\n"
 async function compile() {
-  const stage = await mkdtemp(join(base, 'release-')),
-    id = basename(stage)
+  const stage = await mkdtemp(join(base, 'release-'))
+  try {
+    return await fill(stage)
+  } catch (error) {
+    if (cmd === 'dev') await rm(stage, { recursive: true, force: true }).catch(() => {})
+    throw error
+  }
+}
+async function fill(stage) {
+  const id = basename(stage)
   const source = (name) => (local ? repo : join(root, 'node_modules/@tessurix', name))
   const copy = (from, file) =>
     cp(join(from, file), join(stage, file), {
@@ -77,7 +87,7 @@ async function compile() {
   if (existsSync('public')) await copy(root, 'public')
   for (const path of ['src', 'package.json', 'tsconfig.json']) await copy(root, path)
   for (const path of ['ssr', 'tessurix-server.mjs']) await copy(source('server'), path)
-  for (const path of ['ssr/build.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
+  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
   if(process.argv.includes('--vercel'))await copy(source('compiler'),'tools/package-vercel.mjs')
   if (local && existsSync('orders.txt')) await copy(root, 'orders.txt')
   if (existsSync('application.mjs')) await copy(root, 'application.mjs')
@@ -86,18 +96,58 @@ async function compile() {
   await copy(source('server'), 'server.mjs')
   // Projects created before CSS Modules do not have the declaration.
   if (!existsSync(join(stage, 'src/tessurix.d.ts')))
-    await writeFile(
-      join(stage, 'src/tessurix.d.ts'),
-      "declare module '*.module.css' {\n  const classes: Readonly<Record<string, string>>\n  export default classes\n}\n",
-    )
-  await run(stage, [resolve('node_modules/typescript/bin/tsc'), '--noEmit', '--jsxFragmentFactory', 'Fragment'], process.env)
+    await writeFile(join(stage, 'src/tessurix.d.ts'), moduleTypes)
+  // In development the types are checked by another process, while the page already shows the edit.
+  if (cmd !== 'dev')
+    await run(stage, [resolve('node_modules/typescript/bin/tsc'), '--noEmit', '--jsxFragmentFactory', 'Fragment'], process.env)
   if (!local) await copy(source('runtime'), 'src/runtime.ts')
   await run(stage, ['tools/build-vercel.mjs', '--portable', '--project'], {
     ...process.env,
     TESSURIX_DEV_ID: cmd === 'dev' ? id : '',
+    TESSURIX_BUILD_CACHE: cmd === 'dev' ? join(base, 'cache') : '',
     TESSURIX_TARGET: process.argv.includes('--vercel') ? 'vercel' : '',
   })
   return id
+}
+/** Checks the types on each change. report() receives the messages, or an empty text. */
+async function checkTypes(report) {
+  const file = join(base, 'tsconfig.json')
+  const include = ['../src']
+  if (!existsSync('src/tessurix.d.ts')) {
+    await writeFile(join(base, 'tessurix.d.ts'), moduleTypes)
+    include.push('./tessurix.d.ts')
+  }
+  await writeFile(
+    file,
+    JSON.stringify({
+      extends: '../tsconfig.json',
+      compilerOptions: { noEmit: true, jsxFragmentFactory: 'Fragment' },
+      include,
+    }),
+  )
+  const child = spawn(
+    process.execPath,
+    [resolve('node_modules/typescript/bin/tsc'), '-p', file, '--watch', '--preserveWatchOutput', '--pretty', 'false'],
+    { cwd: root, stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true },
+  )
+  let output = ''
+  child.stdout.setEncoding('utf8').on('data', (data) => {
+    output += data
+    // TS6194 ends each round: "Found N errors. Watching for file changes."
+    const end = /(?:^|\n)[^\n]*?(\d+)[^\n]*\. Watching for file changes\.\s*$/.exec(output)
+    if (!end) return
+    const text = Number(end[1])
+      ? output
+          .slice(0, end.index)
+          .split('\n')
+          .filter((line) => /error TS\d+|^\s+\S/.test(line) && !/Starting (compilation|incremental)/.test(line))
+          .join('\n')
+          .slice(0, 6000)
+      : ''
+    output = ''
+    report(text)
+  })
+  return child
 }
 async function launch(id, previous) {
   const cwd = dir(id)
@@ -164,6 +214,7 @@ async function main() {
   }
   let active = null,
     failure = '',
+    types = '',
     cssOnly = null,
     dirty = false,
     busy = false,
@@ -179,7 +230,7 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first)loca
   const proxy = createServer((req, res) => {
     if (req.url === '/_tessurix/dev') {
       res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' })
-      return res.end(JSON.stringify({ id: active?.id ?? '', cssOnly, error: failure || undefined }))
+      return res.end(JSON.stringify({ id: active?.id ?? '', cssOnly, error: failure || undefined, types: types || undefined }))
     }
     if (req.url === '/_tessurix/dev.js') {
       res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'text/javascript' })
@@ -214,7 +265,12 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first)loca
         active = await launch(await compile(), old?.id)
         failure = ''
         cssOnly = only && old ? old.id : null
-        if (old) setTimeout(() => old.child.kill(), 2000).unref()
+        // The next version already read the files it reuses from the previous one.
+        if (old)
+          setTimeout(() => {
+            old.child.once('exit', () => rm(dir(old.id), { recursive: true, force: true }).catch(() => {}))
+            old.child.kill()
+          }, 2000).unref()
         console.log('Atualizado', active.id)
       } catch (e) {
         failure = e.output || e.message
@@ -228,11 +284,19 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first)loca
     // CSS Modules change the class names inside the pages.
     css = css && !!name?.endsWith('.css') && !name.endsWith('.module.css')
     clearTimeout(timer)
-    timer = setTimeout(refresh, 150)
+    timer = setTimeout(refresh, 40)
   }
   const watcher = watch(resolve('src'), { recursive: true }, onChange)
   if (existsSync('public')) watch(resolve('public'), { recursive: true }, onChange)
-  process.on('exit', () => active?.child.kill())
+  const checker = await checkTypes((text) => {
+    if (text && text !== types) console.error(text)
+    if (!text && types) console.log('Tipos corrigidos')
+    types = text
+  })
+  process.on('exit', () => {
+    active?.child.kill()
+    checker.kill()
+  })
   dirty = true
   css = false
   await refresh()
