@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 const run=promisify(execFile)
 const json=async path=>JSON.parse(await readFile(path,'utf8'))
 const packs=await json('.tessurix/packs.json')
+const {packageManager}=await json('package.json')
 const root=await mkdtemp(join(tmpdir(),'tessurix-registry-'))
 const name='create-tessurix'
 const file=packs[name]
@@ -42,7 +43,9 @@ try{
  await mkdir(cwd)
  const env={...process.env}
  for(const key of Object.keys(env))if(/^(npm_|pnpm_|node_auth_token|corepack_|tessurix_)/i.test(key))delete env[key]
- Object.assign(env,{npm_config_userconfig:rc,npm_config_registry:registry,npm_config_cache:join(cwd,'cache'),pnpm_config_registry:registry,pnpm_config_cache_dir:join(cwd,'cache'),pnpm_config_store_dir:join(cwd,'store'),npm_config_yes:'true',NO_PROXY:'127.0.0.1',COREPACK_ENABLE_PROJECT_SPEC:'0'})
+ Object.assign(env,{npm_config_userconfig:rc,npm_config_registry:registry,npm_config_cache:join(cwd,'cache'),pnpm_config_registry:registry,pnpm_config_cache_dir:join(cwd,'cache'),pnpm_config_store_dir:join(cwd,'store'),npm_config_yes:'true',NO_PROXY:'127.0.0.1'})
+ // Use the same pnpm already installed by CI, even outside the checkout.
+ if(client==='pnpm')await writeFile(join(cwd,'package.json'),JSON.stringify({private:true,packageManager}))
  await writeFile(join(cwd,'.npmrc'),'registry='+registry+'\n')
  await writeFile(join(cwd,'pnpm-workspace.yaml'),'registry: '+registry+'\n')
  const before=hits
@@ -54,7 +57,7 @@ try{
  }catch(e){console.error(e.stderr?.slice(-500),e.stdout?.slice(-500));throw Error(client+' create failed')}
  assert(hits>before,'Expected local registry download')
  const app=await json(join(cwd,'meu-app/package.json'))
- assert.equal(app.packageManager,'pnpm@11.3.0')
+ assert.equal(app.packageManager,packageManager)
  for(const dependency of Object.keys(packs).filter(n=>n.startsWith('@')))assert.equal(app.dependencies[dependency],pkg.version)
  assert.equal((await json(join(cwd,'meu-app/vercel.json'))).buildCommand,'pnpm run build:vercel')
  console.log('OK',client,'create tessurix@alpha meu-app',pkg.version,'loopback')
