@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict'
-import {readFile,writeFile} from 'node:fs/promises'
+import {mkdir,readFile,writeFile} from 'node:fs/promises'
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {basename} from 'node:path'
+import {names} from './publish-alpha.mjs'
 import {version} from '../ssr/operations.mjs'
 const json=async path=>JSON.parse(await readFile(path,'utf8'))
 const root=await json('package.json')
 const packs=await json('.tessurix/packs.json')
-const names=['@tessurix/runtime','@tessurix/compiler','@tessurix/server','@tessurix/ui','@tessurix/cli','create-tessurix']
 assert(root.private)
 assert.equal(root.version,version)
 assert.match(version,/^\d+\.\d+\.\d+-alpha\.\d+$/)
 assert.deepEqual(new Set(Object.keys(packs)),new Set(names))
+const stage=process.argv.includes('--stage')
+if(stage)await mkdir('.tessurix/npm',{recursive:true})
 const report=[]
 for(const name of names){
  const path=packs[name]
@@ -45,8 +47,11 @@ for(const name of names){
  assert(files.includes('package/template/vercel.json'))
  }
  const bytes=await readFile(path)
+ if(stage)await writeFile('.tessurix/npm/'+basename(path),bytes)
  report.push({name,version,filename:basename(path),files:files.length,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')})
 }
-await writeFile('alpha-packages.json',JSON.stringify({version,at:new Date(),packages:report},null,2)+'\n')
+const manifest=JSON.stringify({version,at:new Date(),packages:report},null,2)+'\n'
+await writeFile('alpha-packages.json',manifest)
+if(stage)await writeFile('.tessurix/npm/alpha-packages.json',manifest)
 console.table(report.map(({name,version,bytes,files})=>({name,version,bytes,files})))
 console.log('OK local package contents · no registry publication')

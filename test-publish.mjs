@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { artifacts, authorize, confirm, plan } from './tools/publish-alpha.mjs'
+
+const version = '0.6.0-alpha.10'
+const env = {
+  GITHUB_REPOSITORY: 'dclaumanndeveloper/tessurix',
+  GITHUB_EVENT_NAME: 'push',
+  GITHUB_REF: 'refs/tags/v' + version,
+  ACTIONS_ID_TOKEN_REQUEST_URL: 'https://example.invalid',
+}
+
+test('only the matching repository, tag, push and OIDC context can publish', () => {
+  authorize(env, version)
+  for (const change of [
+    { GITHUB_REPOSITORY: 'fork/tessurix' },
+    { GITHUB_EVENT_NAME: 'pull_request' },
+    { GITHUB_REF: 'refs/heads/main' },
+    { GITHUB_REF: 'refs/tags/v0.6.0-alpha.9' },
+    { ACTIONS_ID_TOKEN_REQUEST_URL: '' },
+  ]) assert.throws(() => authorize({ ...env, ...change }, version))
+})
+
+test('only the six validated archives are eligible, generator last', async () => {
+  const root = JSON.parse(await readFile('package.json'))
+  const files = await artifacts('.tessurix/npm', root.version)
+  assert.equal(files.length, 6)
+  assert.equal(files.at(-1).name, 'create-tessurix')
+  assert.deepEqual(await plan(files, async () => ({})), files)
+  await assert.rejects(artifacts('.tessurix/npm', '0.6.0'))
+})
+
+test('reject tampering before any upload', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'tx-check-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const report = JSON.parse(await readFile('.tessurix/npm/alpha-packages.json'))
+  await writeFile(join(dir, 'alpha-packages.json'), JSON.stringify(report))
+  for (const p of report.packages) await writeFile(join(dir, p.filename), 'changed')
+  await assert.rejects(artifacts(dir, report.version), /\.tgz/)
+})
+
+test('resume only byte-identical uploads, avoid alpha downgrade and stop on registry failure', async () => {
+  const runtime = { name: '@tessurix/runtime', version, integrity: 'sha512-test' }
+  const cli = { ...runtime, name: '@tessurix/cli' }
+  const published = {
+    'dist-tags': { alpha: version },
+    versions: { [version]: { dist: { integrity: runtime.integrity } } },
+  }
+  const lookup = async name => name === runtime.name
+    ? published
+    : { 'dist-tags': { alpha: '0.6.0-alpha.9' } }
+  assert.deepEqual(await plan([runtime, cli], lookup), [cli])
+  let reads = 0
+  await confirm(runtime, async () => ++reads === 1 ? {} : published, async () => {})
+  assert.equal(reads, 2)
+  await assert.rejects(confirm(cli, lookup, async () => {}), /not confirmed/)
+  await assert.rejects(plan([{ ...runtime, integrity: 'changed' }], lookup), /different archive/)
+  await assert.rejects(plan([cli], async () => ({ 'dist-tags': { alpha: '0.6.0-alpha.11' } })), /downgrade/)
+  await assert.rejects(plan([cli], async () => { throw Error('offline') }), /offline/)
+})
