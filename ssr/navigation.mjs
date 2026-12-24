@@ -299,7 +299,30 @@ function focusInvalid(root) {
   field?.focus()
   return !!field
 }
-/** submitted: the page is the answer to a form. It replaces the current one and keeps the scroll. */
+/** Fields replaced by a new version of the same page keep the focus and what was typed meanwhile. */
+function keepField() {
+  const fields = 'input,textarea,select,button,a[href]'
+  const active = document.activeElement
+  const index = [...container.querySelectorAll(fields)].indexOf(active)
+  if (index < 0) return () => false
+  const { localName, type, name, value, selectionStart, selectionEnd } = active
+  return () => {
+    if (active.isConnected) return true
+    const next = container.querySelectorAll(fields)[index]
+    if (next?.localName !== localName || next.type !== type || next.name !== name) return false
+    if (/^(input|textarea)$/.test(localName) && !/^(checkbox|radio|file|hidden|submit|button)$/.test(type)) {
+      if (next.value !== value) {
+        next.value = value
+        next.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      if (selectionStart != null) next.setSelectionRange(selectionStart, selectionEnd)
+    }
+    next.focus({ preventScroll: true })
+    return true
+  }
+}
+/** pop: the address is already in the history. 'replace' puts it in place of the current one.
+ * submitted: the page is the answer to a form. It replaces the current one and keeps the scroll. */
 async function navigate(url, pop = false, provided, refresh = false, submitted = false) {
   const top = scrollY
   pending?.abort()
@@ -310,7 +333,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     dismiss()
     // The page under the modal is still valid, except after a form changed the data.
     if (restore && !submitted) {
-      if (!pop) history.replaceState({}, '', url)
+      if (!pop || pop === 'replace') history.replaceState({}, '', url)
       return
     }
   }
@@ -343,7 +366,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       return
     }
     const page = next.querySelector('[data-page]')
-    const from = pop ? history.state?.from : location.href
+    const from = pop === 'replace' ? undefined : pop ? history.state?.from : location.href
     if (from && canIntercept(page, new URL(from).pathname)) {
       intercept(next, doc, url, cleanup, pop, from)
       if (submitted) focusInvalid(overlay.dialog)
@@ -358,7 +381,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     if (!pop) {
       history.replaceState({ y: scrollY }, '')
       history.pushState({ y: 0 }, '', url)
-    }
+    } else if (pop === 'replace') history.replaceState({ ...history.state, y: scrollY }, '', url)
+    const refocus = pop === 'replace' ? keepField() : undefined
     dispose?.()
     const releases = [cleanup]
     // Once mounted, the stream belongs to the page. A modal may open above it.
@@ -377,6 +401,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     document.head.querySelectorAll('[data-tx-head]').forEach((el) => el.remove())
     document.head.append(...doc.head.querySelectorAll('[data-tx-head]'))
     document.title = doc.title
+    document.dispatchEvent(new CustomEvent('tessurix:navigated', { detail: { url } }))
+    const kept = refocus?.()
     const link = 'link[rel=stylesheet]:not([data-tx-head])'
     const style = doc.querySelector(link)
     if (style && !document.querySelector(link)) document.head.append(style)
@@ -411,6 +437,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       }
       if (seq !== version) return
     }
+    if (kept) return performance.mark('tessurix:navigation')
     const heading = container.querySelector('h1')
     heading?.setAttribute('tabindex', '-1')
     if (submitted && focusInvalid(container)) return
@@ -475,7 +502,13 @@ document.addEventListener('click', (event) => {
   )
     return
   event.preventDefault()
-  navigate(url)
+  navigate(url, link.hasAttribute('data-replace') && 'replace')
+})
+document.addEventListener('tessurix:navigate', (event) => {
+  const { url, replace } = event.detail
+  if (url.origin !== location.origin || /^\/(api|auth)\//.test(url.pathname)) return
+  event.preventDefault()
+  navigate(url, replace && 'replace')
 })
 document.addEventListener('submit', async (event) => {
   const form = event.target

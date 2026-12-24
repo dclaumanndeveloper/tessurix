@@ -67,7 +67,7 @@ try {
   ]
   const samples = {}
   const encodings = {}
-  async function measure(name, url, label, { path, headers }, encoding, count, parallel) {
+  async function measure(name, url, _label, { path, headers }, encoding, count, parallel) {
     const target = url + path
     const options = { ...headers, 'accept-encoding': encoding }
     const times = []

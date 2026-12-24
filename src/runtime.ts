@@ -466,7 +466,7 @@ declare global {
     /** Async components are awaited on the server, in .server.tsx pages and layouts. */
     type ElementType =
       | keyof IntrinsicElements
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      // biome-ignore lint/suspicious/noExplicitAny: a component accepts any props
       | ((props: any) => HTMLElement | Promise<HTMLElement | null> | null)
     interface ElementChildrenAttribute {
       children: unknown
@@ -1059,6 +1059,8 @@ export interface SitemapEntry {
 export interface ServerProps<P = RouteParams> {
   /** Present while the page answers a form. */
   action?: ActionState
+  /** Address of the page, without the query. */
+  path: string
   locals: Locals
   /** For <Script nonce>. Requires "'nonce'" in csp['script-src']. */
   nonce?: string
@@ -1073,7 +1075,7 @@ export interface ServerProps<P = RouteParams> {
 }
 /** Props of _layout.server.tsx. Request data is absent when the page is static. */
 export interface LayoutProps<P = RouteParams>
-  extends Pick<ServerProps<P>, 'params' | 'query' | 'locale' | 'user'>,
+  extends Pick<ServerProps<P>, 'path' | 'params' | 'query' | 'locale' | 'user'>,
     Partial<Pick<ServerProps<P>, 'cookies' | 'notFound' | 'redirect' | 'locals' | 'nonce'>> {
   children: HTMLElement
 }
@@ -1234,6 +1236,46 @@ export function cache<A extends unknown[], T>(
   _options: CacheOptions<A>,
 ): (...args: A) => Promise<T> {
   throw Error('cache() only works in .server files')
+}
+/** Ends the page with the closest _not-found. Works in any component or function of the server. */
+export function notFound(): never {
+  throw Error('notFound() only works in .server files')
+}
+/** Local path, or an absolute URL whose origin is in redirectOrigins (_routes.server.ts). */
+export function redirect(_path: string): never {
+  throw Error('redirect() only works in .server files. In the browser, use navigate()')
+}
+/** Opens a page from browser code. Without a path, it loads the current page again. */
+export function navigate(path?: string, options: { replace?: boolean } = {}): void {
+  const url = new URL(path ?? location.href, location.href)
+  const detail = { url, replace: options.replace || path === undefined }
+  // Without the navigation script, the browser opens the address.
+  if (!document.dispatchEvent(new CustomEvent('tessurix:navigate', { detail, cancelable: true }))) return
+  if (detail.replace) location.replace(url)
+  else location.assign(url)
+}
+/** Tessurix elements inside a region drawn by another library. */
+export interface Embedded {
+  readonly node: unknown
+  html(): string
+  adopt(el: HTMLElement): void
+  attach(el: HTMLElement): () => void
+  dispose(): void
+}
+export interface ForeignView {
+  /** Without attributes, the region is static and never runs in the browser. */
+  html(attrs?: Record<string, string>): string
+  attach(el: HTMLElement, first: boolean): () => void
+  inner?: Embedded[]
+  /** Lets components of the same library share one tree. */
+  element?: unknown
+}
+/** Base of the integrations with other libraries, such as @tessurix/react. */
+export function foreign(_view: ForeignView): HTMLElement {
+  throw Error('foreign() needs the Tessurix build')
+}
+export function embed(_value: unknown): Embedded {
+  throw Error('embed() needs the Tessurix build')
 }
 export const Form = /* @__PURE__ */ makeForm(h)
 export const Image = /* @__PURE__ */ makeImage(h)

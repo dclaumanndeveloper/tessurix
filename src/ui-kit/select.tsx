@@ -1,4 +1,4 @@
-import { h, type Attrs, type Child } from '../runtime.js'
+import { h, type Attrs } from '../runtime.js'
 import { uiComponent } from '../runtime.js'
 import { Combobox, type ComboboxProps } from './combobox.js'
 function renderSelect({

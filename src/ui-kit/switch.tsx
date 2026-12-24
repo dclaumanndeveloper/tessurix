@@ -1,5 +1,5 @@
 import { uiComponent } from '../runtime.js'
-import { h, type Attrs, type Child } from '../runtime.js'
+import { h, type Attrs } from '../runtime.js'
 
 const renderSwitch = ({ label, ...props }: Attrs & { label: string }): HTMLElement => (
   <label class="tx-row">

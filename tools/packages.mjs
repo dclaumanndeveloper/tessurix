@@ -14,8 +14,28 @@ const esbuild = JSON.parse(await readFile('node_modules/esbuild/package.json', '
 tools.esbuild = esbuild.version
 const server = deps('sharp','@vercel/functions','ioredis', 'otpauth', 'openid-client')
 const ui = deps('chart.js', '@tanstack/table-core')
+// Lint and format of the projects. JSX uses h, so an import of h counts as used.
+const biome = {
+  $schema: './node_modules/@biomejs/biome/configuration_schema.json',
+  files: { includes: ['src/**', '*.json', '*.mjs'] },
+  formatter: { indentStyle: 'space', lineWidth: 100 },
+  javascript: { jsxRuntime: 'reactClassic', formatter: { quoteStyle: 'single', semicolons: 'asNeeded' } },
+  css: { parser: { tailwindDirectives: true, cssModules: true } },
+  linter: { rules: { complexity: { noImportantStyles: 'off' }, style: { useTemplate: 'off' } } },
+  overrides: [
+    {
+      // Copies of the UI kit, tested as a whole by the project that maintains them.
+      includes: ['src/components/ui/**'],
+      linter: { enabled: false },
+      formatter: { enabled: false },
+      assist: { enabled: false },
+    },
+  ],
+}
 const packages = ['runtime', 'ui', 'compiler', 'server', 'cli']
-for (const name of [...packages, 'create-tessurix']) {
+// Installed only by the projects that use it, so the generator does not include it.
+const optional = ['react']
+for (const name of [...packages, ...optional, 'create-tessurix']) {
   const folder = join(base, name)
   const spec = {
     name: name === 'create-tessurix' ? name : '@tessurix/' + name,
@@ -63,6 +83,23 @@ for (const name of [...packages, 'create-tessurix']) {
     }
     await copy('tools/tessurix.mjs')
     spec.bin = { 'tessurix-ui': 'tools/tessurix.mjs' }
+  }
+  if (name === 'react') {
+    spec.peerDependencies = { '@tessurix/runtime': version, react: '^19.0.0', 'react-dom': '^19.0.0' }
+    spec.sideEffects = false
+    for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'image'])
+      for (const path of ['src/react/' + slug + '.ts', 'dist/react/' + slug + '.js'])
+        await put(path, (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime'))
+    const types = './src/react/browser.ts'
+    spec.exports = {
+      '.': { types, browser: './dist/react/browser.js', default: './dist/react/server.js' },
+      ...Object.fromEntries(
+        ['navigation', 'link', 'image'].map((slug) => [
+          './' + slug,
+          { types: './src/react/' + slug + '.ts', default: './dist/react/' + slug + '.js' },
+        ]),
+      ),
+    }
   }
   if (name === 'compiler') {
     spec.dependencies = { ...tools, ...deps('sharp') }
@@ -115,14 +152,27 @@ export async function createApplication({origin,waitUntil}={}){
     await put('template/src/runtime.ts', "export * from '@tessurix/runtime'\n")
     await put(
       'template/src/pages/index.tsx',
-      `import {h,signal} from '@tessurix/runtime'
-import {Button} from '@tessurix/ui/button'
-export const title='Tessurix'
-export default function Home(){
- const count=signal(0)
- return <main><h1>Meu projeto</h1><Button onClick={()=>count.set(count.get()+1)}>Contador {count.bind(String)}</Button></main>
-}`,
+      `import { h, signal } from '@tessurix/runtime'
+import { Button } from '@tessurix/ui/button'
+
+export const title = 'Tessurix'
+export default function Home() {
+  const count = signal(0)
+  return (
+    <main>
+      <h1>Meu projeto</h1>
+      <Button onClick={() => count.set(count.get() + 1)}>Contador {count.bind(String)}</Button>
+    </main>
+  )
+}
+`,
     )
+    await put('template/biome.json', JSON.stringify(biome, null, 2) + '\n')
+    // A new project already follows its own format.
+    execFileSync(process.execPath, [resolve('node_modules/@biomejs/biome/bin/biome'), 'format', '--write', 'src', 'tsconfig.json', 'biome.json'], {
+      cwd: join(folder, 'template'),
+      stdio: 'pipe',
+    })
     await put(
       'template/app.json',
       JSON.stringify({
@@ -137,6 +187,8 @@ export default function Home(){
           dev: 'tessurix dev',
           start: 'tessurix start',
           rollback: 'tessurix rollback',
+          lint: 'biome lint',
+          format: 'biome check --write',
           update: 'pnpm update "@tessurix/*@alpha"',
         },
         dependencies: {
@@ -144,7 +196,7 @@ export default function Home(){
           ...server,
           ...ui,
         },
-        devDependencies: tools,
+        devDependencies: { ...tools, ...deps('@biomejs/biome') },
       }),
     )
   }

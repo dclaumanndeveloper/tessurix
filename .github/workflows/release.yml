@@ -50,6 +50,8 @@ jobs:
         run: pnpm test:applications
       - if: runner.os == 'Windows'
         run: pnpm test:delivery
+      - if: runner.os == 'Windows'
+        run: pnpm test:react
       - run: node tools/alpha-check.mjs --stage
       - run: node --test test-publish.mjs
       - if: runner.os == 'Linux'

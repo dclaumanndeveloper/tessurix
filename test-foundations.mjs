@@ -232,7 +232,7 @@ try {
     await tab.waitForFunction(() => {
       const el = document.querySelector('.inner')
       el.click()
-      return el.innerText !== '0'
+      return el.textContent !== '0'
     })
     assert.deepEqual(errors, [])
     await tab.close()

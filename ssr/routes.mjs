@@ -40,19 +40,31 @@ function interception(source) {
   return ' data-intercept-patterns="' + escape(JSON.stringify(patterns)) + '"'
 }
 
+/** Address and scope of a tree. Libraries such as React use the scope in their identifiers. */
+function at({ path = '/', query, params }, scope) {
+  const search = String(query ?? '')
+  // A modal may open above another page, so the identifiers of a page depend on its address.
+  if (!scope.startsWith('l'))
+    scope += createHash('sha256').update(path).digest('hex').slice(0, 6)
+  return { scope, text: JSON.stringify([path, search, params ?? {}]) }
+}
 async function documentParts(route, props, meta = {}) {
   const { page, wrappers, layouts, serverOnly } = route
-  const frames = await Promise.all(wrappers.map((Layout) => route.frame(Layout, props)))
+  const frames = await Promise.all(wrappers.map((Layout, i) => route.frame(Layout, props, at(props, 'l' + i))))
   const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="/style.css">'
   const script = serverOnly ? '' : '/_tessurix/' + route.asset + '.js'
   const preload = script ? '<link rel="modulepreload" href="' + script + '">' : ''
   let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(meta.title ?? page.title ?? 'Tessurix')}</title>${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${preload}<script type="module" src="/_tessurix/navigation.js"></script></head><body><div id="tessurix">`
   let tail = '</div></body></html>'
-  frames.forEach(([before, after], i) => {
+  frames.forEach(([before, after, changes], i) => {
     // The browser keeps a layout, and the state inside it, while its HTML is the same.
     // The nonce changes on each response, so it is not part of the key.
-    const stable = (html) =>
-      props.nonce ? html.replaceAll(' nonce="' + escape(props.nonce) + '"', '') : html
+    // A part that follows the address, such as the current link of a menu, updates itself.
+    const stable = (html) => {
+      for (const [part, fixed] of changes) html = html.replace(part, () => fixed)
+      if (changes.length) html = html.replaceAll(/ data-at="[^"]*"/g, '')
+      return props.nonce ? html.replaceAll(' nonce="' + escape(props.nonce) + '"', '') : html
+    }
     const key = createHash('sha256')
       .update(stable(before))
       .update('\0')
@@ -104,9 +116,9 @@ async function output(route, props, regions) {
   if (failed) throw failed.reason
   const [[head, tail], tree, ...views] = jobs.map((job) => job.value)
   const body =
-    route.render(tree) +
+    route.render(tree, at(props, 'p')) +
     views
-      .map((view, i) => '<div data-parallel="' + slots[i][0] + '">' + route.render(view) + '</div>')
+      .map((view, i) => '<div data-parallel="' + slots[i][0] + '">' + route.render(view, at(props, 's' + i)) + '</div>')
       .join('')
   return regions?.length ? [streamed(head), body, tail] : head + body + tail
 }
@@ -116,7 +128,7 @@ const streamed = (head) => head.replace(boot, boot.replace(' src', ' async data-
 async function fallbackView(route, props, error) {
   props.reportFailure?.('slot', error)
   return route.boundaries.error
-    ? route.render(await route.settle(await route.boundaries.error(props)))
+    ? route.render(await route.settle(await route.boundaries.error(props)), at(props, 'e'))
     : '<p role="alert">Falha ao carregar conteúdo.</p>'
 }
 /** Yields each part as soon as it is ready, with the regions that the parts declare. */
@@ -129,7 +141,7 @@ async function* arrivals(route, props, jobs, regions) {
       const job = Promise.resolve()
         .then(view)
         .then((tree) => route.settle(tree, regions))
-        .then(route.render)
+        .then((tree) => route.render(tree, at(props, 'r' + id)))
         .catch((error) => fallbackView(route, props, error))
       jobs.set(
         'region ' + id,
@@ -165,7 +177,7 @@ function deferred(route, props, [head, body, tail], regions) {
     },
   }
 }
-const publicProps = (params = {}) => ({ params, query: new URLSearchParams(), locals: {} })
+const publicProps = (params = {}, path = '/') => ({ params, path, query: new URLSearchParams(), locals: {} })
 const covers = (paths = [], path) => paths.some((p) => path === p || path.startsWith(p + '/'))
 /** Paths that go through _middleware.server.ts. Without a matcher, every page and handler does. */
 export function pathMatcher(matcher) {
@@ -198,7 +210,7 @@ export async function generateStatic(route, site, closed = () => false) {
     route.drawsLater = true
   async function drawn(path, params) {
     if (!page.openGraphImage || !fixed || page.identity || closed(path)) return
-    const png = await draw(mod, publicProps(params))
+    const png = await draw(mod, publicProps(params, path))
     const hash = createHash('sha256').update(png).digest('hex')
     await writeFile('.tessurix/' + hash + '.asset', png)
     mod.og = route.og = { ...route.og, [path]: hash }
@@ -237,7 +249,7 @@ export async function generateStatic(route, site, closed = () => false) {
     for (const { path, file } of route.entries) {
       await drawn(path, match(route.segments, path))
       const tags = new Set()
-      const html = await recordTags(tags, () => output(mod, publicProps(match(route.segments, path))))
+      const html = await recordTags(tags, () => output(mod, publicProps(match(route.segments, path), path)))
       await writeFile('.tessurix/' + file, html)
       if (tags.size) route.entries.find((entry) => entry.path === path).tags = [...tags]
     }
@@ -246,7 +258,7 @@ export async function generateStatic(route, site, closed = () => false) {
     route.static = true
     await drawn(pathname(route.segments, {}), {})
     const tags = new Set()
-    await writeFile('.tessurix/' + route.id + '.html', await recordTags(tags, () => output(mod, publicProps())))
+    await writeFile('.tessurix/' + route.id + '.html', await recordTags(tags, () => output(mod, publicProps({}, pathname(route.segments, {})))))
     if (tags.size) route.tags = [...tags]
   }
 }
@@ -384,7 +396,7 @@ export async function loadRoutes(redis, waitUntil) {
         return
       if (closed(address)) return
       const props = {
-        ...publicProps(params),
+        ...publicProps(params, address),
         redirect() {
           throw Object.assign(Error('not found'), { txNotFound: true })
         },
@@ -478,7 +490,7 @@ export async function loadRoutes(redis, waitUntil) {
     const seen = used(route, path)
     const produce = async () => {
       const found = new Set()
-      const html = await recordTags(found, () => output(route, publicProps(params)))
+      const html = await recordTags(found, () => output(route, publicProps(params, path)))
       const extra = [...found].filter((tag) => !seen.has(tag))
       extra.forEach((tag) => seen.add(tag))
       if (extra.length && redis?.status === 'ready')
@@ -547,9 +559,9 @@ export async function loadRoutes(redis, waitUntil) {
             .sort(([a], [b]) => (a < b ? -1 : 1))
           if (marks.length) epoch = JSON.stringify(marks)
         } catch {
-          return { body: await output(route, publicProps(params)), cache: 'BYPASS' }
+          return { body: await output(route, publicProps(params, path)), cache: 'BYPASS' }
         }
-      } else return { body: await output(route, publicProps(params)), cache: 'BYPASS' }
+      } else return { body: await output(route, publicProps(params, path)), cache: 'BYPASS' }
     }
     if (!entry || entry.epoch !== epoch) {
       const id = path + '|' + epoch
@@ -572,7 +584,7 @@ export async function loadRoutes(redis, waitUntil) {
       if (!error?.txNotFound) props.reportFailure?.('render', error)
       return documentParts({ ...plain, wrappers: [], layouts: [] }, props)
     })
-    return { status, body: head + route.render(await route.settle(await view(props))) + tail }
+    return { status, body: head + route.render(await route.settle(await view(props)), at(props, 'b')) + tail }
   }
   async function streaming(route, props) {
     const [head, tail] = await documentParts(route, props, await metadata(route, props))
@@ -583,7 +595,8 @@ export async function loadRoutes(redis, waitUntil) {
         yield progressive ? prefix + tail : prefix
         try {
           if (route.page.stream) {
-            for await (const block of route.page.default(props)) yield route.render(await route.settle(block))
+            let parts = 0
+            for await (const block of route.page.default(props)) yield route.render(await route.settle(block), at(props, 'c' + parts++))
           } else {
             const jobs = new Map()
             const regions = []
@@ -600,14 +613,14 @@ export async function loadRoutes(redis, waitUntil) {
               jobs.set(
                 name,
                 task
-                  .then(route.render)
+                  .then((tree) => route.render(tree, at(props, name === 'main' ? 'p' : 's-' + name)))
                   .catch((error) => fallbackView(route, props, error))
                   .then((html) => ({ name, html: '<div data-parallel="' + name + '">' + html + '</div>' })),
               )
             }
             const loading = route.boundaries.loading
             if (loading)
-              yield '<div data-tx-loading role="status">' + route.render(await route.settle(await loading(props))) + '</div>'
+              yield '<div data-tx-loading role="status">' + route.render(await route.settle(await loading(props)), at(props, 'w')) + '</div>'
             yield* arrivals(route, props, jobs, regions)
           }
         } catch (error) {
@@ -684,7 +697,7 @@ export async function loadRoutes(redis, waitUntil) {
       if (!params) continue
       const locale = language(route.site, params)
       if (!locale) return { status: 404, body: 'Locale unavailable' }
-      const props = { locale, params, query: new URLSearchParams(query), user, ssoEnabled, ...context }
+      const props = { locale, params, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
       try {
         if (route.files && !live) {
           const result = await serveStatic(route, params)
@@ -726,7 +739,7 @@ export async function loadRoutes(redis, waitUntil) {
         if (params)
           return boundary(
             route,
-            { params, query: new URLSearchParams(query), user, ssoEnabled, ...context },
+            { params, path, query: new URLSearchParams(query), user, ssoEnabled, ...context },
             'not-found',
             404,
           )

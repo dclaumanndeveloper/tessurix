@@ -7,8 +7,8 @@ import { eachAttribute, activateAttributes, svgTags } from '../dist/runtime.js'
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
 import { effect as domEffect, superviseView, keepContext, read } from '../dist/runtime.js'
 import { signal as createSignal } from '../dist/runtime.js'
-export { createTranslator, localFont, visibleRange, focusSnapshot, imageSet } from '../dist/runtime.js'
-export { computed, batch, untrack, createContext, defineAction } from '../dist/runtime.js'
+export { createTranslator, localFont, visibleRange, focusSnapshot, imageSet, remoteSet } from '../dist/runtime.js'
+export { computed, batch, untrack, createContext, defineAction, navigate, isBinding, read } from '../dist/runtime.js'
 
 let collecting
 export function capture(signals, mount) {
@@ -75,6 +75,10 @@ export async function settle(value, regions) {
   const node = await value
   if (Array.isArray(node)) return Promise.all(node.map((item) => settle(item, regions)))
   if (!node?.pending) return node
+  // Children of a client component are reached by two paths. Both wait for the same work.
+  return (node.settling ??= arrive(node, regions))
+}
+async function arrive(node, regions) {
   if (node.defer) {
     const { view, fallback } = node.defer
     if (!regions) {
@@ -88,11 +92,11 @@ export async function settle(value, regions) {
     node.pending = false
     return node
   }
-  const { unused, recover } = node
+  const { unused = [], inner = [], recover } = node
   try {
     const [items] = await Promise.all([
       Promise.all(node.items.map((item) => settle(item, regions))),
-      ...(unused ?? []).map((item) => settle(item, regions)),
+      ...[...unused, ...inner].map((item) => settle(item, regions)),
     ])
     node.items = normalize(items)
   } catch (error) {
@@ -123,13 +127,28 @@ export function h(tag, props, ...children) {
   const items = normalize(children.length || attrs.children === undefined ? children : [attrs.children])
   return finish({ [marker]: true, tag, attrs, items })
 }
-export async function frame(Layout, props) {
-  const pair = render(await settle(Layout({ ...props, children: outlet }))).split('<!--outlet-->')
+/** changes: parts that follow the address by themselves, so they do not identify the layout. */
+export async function frame(Layout, props, at) {
+  const changes = []
+  const tree = await settle(Layout({ ...props, children: outlet }))
+  const pair = render(tree, at && { ...at, changes }).split('<!--outlet-->')
   if (pair.length !== 2) throw Error('Layout must render children exactly once')
-  return pair
+  return [...pair, changes]
 }
 
-export function render(node) {
+// The address being rendered. Rendering is synchronous, so one value for the process is enough.
+const place = Symbol.for('tessurix.location')
+/** at: address and scope of the tree, for the libraries that draw their own part. */
+export function render(node, at) {
+  if (at) {
+    const previous = globalThis[place]
+    globalThis[place] = { count: 0, ...at }
+    try {
+      return render(node)
+    } finally {
+      globalThis[place] = previous
+    }
+  }
   if (node === outlet) return '<!--outlet-->'
   if (thenable(node)) throw Error('Async components only work in .server.tsx pages and layouts')
   if (!node?.[marker]) throw Error('Expected a TSX element')
@@ -137,6 +156,9 @@ export function render(node) {
   if (node.raw !== undefined) return node.raw
   if (node.fragment) return renderItems(node.items)
   const { tag, attrs, items } = node
+  // It may add attributes, so it runs before them.
+  const inside = node.html?.()
+  if (!tag) return inside
   let html = '<' + tag
   if (attrs !== empty || tag === 'img')
     eachAttribute(tag, attrs, (name, value, kind) => {
@@ -145,7 +167,7 @@ export function render(node) {
     })
   html += '>'
   if (voids.has(tag)) return html
-  html += renderItems(items)
+  html += inside ?? renderItems(items)
   if (node.unused) html += renderUnused(node.unused)
   return html + '</' + tag + '>'
 }
@@ -322,6 +344,51 @@ export function errorBoundary(view, fallback) {
   return root
 }
 
+/**
+ * A region drawn by another library, such as React.
+ * html(attrs) returns the HTML of the server. Without attrs, the region never runs in the browser.
+ * attach(el, first) takes the element over, and returns how to release it.
+ */
+export function foreign({ html, attach, inner = [], element }) {
+  const live = inline || typeof document !== 'undefined'
+  const root = live
+    ? h('div', { class: 'contents', 'data-foreign': '' })
+    : { [marker]: true, items: [] }
+  Object.assign(root, { inner: inner.map((part) => part.node), element })
+  root.html = () => html(live ? root.attrs : undefined)
+  if (root.inner.some(waiting)) root.pending = true
+  if (live) root.dynamic = (el, first = true) => attach(el, first)
+  return root
+}
+/** Elements of Tessurix inside a foreign region. The same nodes follow the region when it changes. */
+export function embed(value) {
+  const node = finish({ [marker]: true, fragment: true, items: normalize([value]) })
+  let holder, owner, html
+  let release = () => {}
+  return {
+    node,
+    html: () => (html ??= '<span class="contents">' + renderItems(node.items) + '</span>'),
+    adopt(el) {
+      holder = el.firstElementChild
+      release = hydrateItems(holder, { tree: node, effects: [] })
+    },
+    attach(el) {
+      if (owner && owner !== el) throw Error('Render the same Tessurix children only once')
+      owner = el
+      if (!holder) {
+        holder = document.createElement('span')
+        holder.className = 'contents'
+        release = mount(holder, () => node)
+      }
+      if (holder.parentNode !== el) el.replaceChildren(holder)
+      return () => {
+        owner = undefined
+      }
+    },
+    dispose: () => release(),
+  }
+}
+
 function rowView(view) {
   return (row, bind) => {
     const node = materialize(view(row, bind))
@@ -380,6 +447,15 @@ export function Script({ src, children, ...attrs }) {
     html += ' ' + name + (value === true ? '' : '="' + escape(value) + '"')
   }
   return { [marker]: true, raw: html + '>' + code + '</script>', items: [] }
+}
+
+/** Ends the page with the closest _not-found. Works in any component or function of the server. */
+export function notFound() {
+  throw Object.assign(Error('not found'), { txNotFound: true })
+}
+/** Local path, or an absolute URL whose origin is in redirectOrigins. */
+export function redirect(path) {
+  throw Object.assign(Error('redirect'), { txRedirect: String(path) })
 }
 
 const serverOnly = (name) => {

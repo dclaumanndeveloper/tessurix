@@ -1,5 +1,5 @@
 import { uiComponent } from '../runtime.js'
-import { h, type Attrs, type Child } from '../runtime.js'
+import { h } from '../runtime.js'
 const renderSeparator = ({
   orientation = 'horizontal',
   decorative = true,

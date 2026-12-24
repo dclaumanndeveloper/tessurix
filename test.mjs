@@ -45,7 +45,7 @@ try {
     document.body.append(viewport)
     const check=(ok,label)=>{if(!ok) throw Error(label)}
     const external=signal('!')
-    const list=keyedList(host,r=>r.id,(row,bind)=>h('div',null,bind(r=>r.text),external.bind(String)))
+    const list=keyedList(host,r=>r.id,(_row,bind)=>h('div',null,bind(r=>r.text),external.bind(String)))
     const a={id:1,text:'A'}, b={id:2,text:'B'}
     list.set([a,b])
     const [one,two]=host.children

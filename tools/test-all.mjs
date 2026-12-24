@@ -14,6 +14,7 @@ function node(file, ...args) {
   test([file, ...args].join(' '), process.execPath, [file, ...args])
 }
 test('rust', 'cargo', ['test', '--locked', '--manifest-path', 'compiler/Cargo.toml'])
+test('lint', process.execPath, [pnpm, 'run', 'lint'])
 test('build', process.execPath, [pnpm, 'run', 'build'])
 if (report.at(-1).status === 'passed') {
   for (const file of [
@@ -42,6 +43,7 @@ if (report.at(-1).status === 'passed') {
     node('test-foundations.mjs')
     node('test-applications.mjs')
     node('test-delivery.mjs')
+    node('test-react.mjs')
   }
   test(
     'NVDA',

@@ -185,6 +185,7 @@ export function createApp({
           redirect(target) {
             throw Object.assign(Error('redirect'), { txRedirect: target })
           },
+          path: ctx.original,
           notFound() {
             throw Object.assign(Error('not found'), { txNotFound: true })
           },

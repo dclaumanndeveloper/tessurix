@@ -1,0 +1,272 @@
+// The optional React package in an independent app: HTML of the server, hydration, children and navigation.
+import assert from 'node:assert/strict'
+import { readdir, readFile, rm, writeFile, mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { installedApp, launchBrowser } from './tools/installed-app.mjs'
+
+const root = JSON.parse(await readFile('package.json', 'utf8')).devDependencies
+const { app, put, build, serve, remove } = await installedApp('react', {
+  '@tessurix/react': '',
+  react: root.react,
+  'react-dom': root['react-dom'],
+  '@types/react': root['@types/react'],
+  '@types/react-dom': root['@types/react-dom'],
+  '@types/node': root['@types/node'],
+})
+// Biome comes ready in each new project, and the project already follows it.
+const biome = (...args) =>
+  spawnSync(process.execPath, [join(app, 'node_modules/@biomejs/biome/bin/biome'), ...args], { cwd: app, encoding: 'utf8' })
+const clean = biome('check', '--error-on-warnings', 'src', 'biome.json', 'tsconfig.json', 'vercel.json')
+assert.equal(clean.status, 0, clean.stdout + clean.stderr)
+await put('src/erro.tsx', `import { h, signal } from '@tessurix/runtime'\nexport const Erro = () => <button>Sem tipo</button>\n`)
+const wrong = biome('lint', 'src')
+assert.equal(wrong.status, 1)
+assert.match(wrong.stderr, /noUnusedImports/)
+assert.match(wrong.stderr, /useButtonType/)
+await rm(join(app, 'src/erro.tsx'))
+await rm(join(app, 'src/pages/index.tsx'))
+// The pragmas of a file written for React.
+const react = '/** @jsxRuntime automatic */\n/** @jsxImportSource react */\n'
+await put('src/pages/_layout.server.tsx', `import { h, Link, type LayoutProps } from '@tessurix/runtime'
+import Menu from './menu.client.js'
+export default function Layout({ children }: LayoutProps) {
+  return <div><header><Menu titulo="Menu" /><Link href="/sobre">Sobre</Link></header>{children}</div>
+}`)
+await put('src/components/menu.tsx', react + `import { useState } from 'react'
+import { Link } from '@tessurix/react/link'
+import { usePathname } from '@tessurix/react/navigation'
+export function Menu({ titulo }: { titulo: string }) {
+  const path = usePathname()
+  const [aberto, abrir] = useState(false)
+  return <nav aria-label={titulo}>
+    <button onClick={() => abrir(!aberto)} aria-expanded={aberto}>Abrir</button>
+    {['/', '/busca'].map((href) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}>{href}</Link>)}
+  </nav>
+}`)
+await put('src/pages/menu.client.tsx', `import { reactComponent } from '@tessurix/react'
+import { Menu } from '../components/menu.js'
+export default reactComponent(Menu)`)
+await put('src/components/painel.tsx', react + `import { createContext, useContext, useId, useState, type ReactNode } from 'react'
+const Tema = createContext('sem tema')
+export function Painel({ nome, inicial, rodape, children }: { nome: string; inicial: number; rodape?: ReactNode; children?: ReactNode }) {
+  const [n, mudar] = useState(inicial)
+  const id = useId()
+  return <section aria-labelledby={id}>
+    <h2 id={id}>{nome}</h2>
+    <button onClick={() => mudar(n + 1)}>{nome} {n}</button>
+    {n % 2 ? null : <div className="corpo">{children}</div>}
+    <footer>{rodape}</footer>
+  </section>
+}
+export function Provedor({ tema, children }: { tema: string; children?: ReactNode }) {
+  return <Tema.Provider value={tema}>{children}</Tema.Provider>
+}
+export function Leitor() { return <em>{useContext(Tema)}</em> }
+export function Valor({ valor }: { valor: number }) { return <output>{valor * 2}</output> }
+export function Icone({ className }: { className?: string }) { return <svg className={className} viewBox="0 0 1 1"><path strokeWidth={2} d="M0 0" /></svg> }`)
+await put('src/pages/painel.client.tsx', `import { reactComponent } from '@tessurix/react'
+import { Painel } from '../components/painel.js'
+export default reactComponent(Painel)`)
+await put('src/pages/toque.client.tsx', `import { h, signal } from '@tessurix/runtime'
+export default function Toque({ nome }: { nome: string }) {
+  const n = signal(0)
+  return <button onClick={() => n.set(n.get() + 1)}>{nome} {n.bind(String)}</button>
+}`)
+// A component of Tessurix that uses React inside, with a signal as a prop and children with events.
+await put('src/pages/misto.client.tsx', `import { h, signal } from '@tessurix/runtime'
+import { reactComponent } from '@tessurix/react'
+import { Leitor as LeitorReact, Painel, Provedor, Valor } from '../components/painel.js'
+const Leitor = reactComponent(Leitor_())
+const Quadro = reactComponent(Painel)
+const Tema = reactComponent(Provedor)
+const Dobro = reactComponent(Valor)
+function Leitor_() { return LeitorReact }
+export default function Misto() {
+  const n = signal(3)
+  return <div>
+    <Dobro valor={n.bind(Number)} />
+    <Tema tema="escuro"><Leitor /><b>texto</b></Tema>
+    <Quadro nome="Interno" inicial={0}><button onClick={() => n.set(n.get() + 1)}>Somar {n.bind(String)}</button></Quadro>
+  </div>
+}`)
+await put('src/pages/index.server.tsx', `import { h } from '@tessurix/runtime'
+import { reactComponent } from '@tessurix/react'
+import { Icone as IconeReact } from '../components/painel.js'
+import Painel from './painel.client.js'
+import Toque from './toque.client.js'
+import Misto from './misto.client.js'
+const Icone = reactComponent(IconeReact)
+async function Lento() { await new Promise((ok) => setTimeout(ok, 5)); return <i>assíncrono</i> }
+export const title = 'Início'
+export default function Page() {
+  return <main><h1>Início</h1><p><Icone className="w-6" /></p>
+    <Painel nome="A" inicial={0} rodape={<small>pé <Lento /></small>}><Toque nome="dentro" /></Painel>
+    <Painel nome="B" inicial={1}><Toque nome="oculto" /></Painel>
+    <Misto />
+  </main>
+}`)
+await put('src/pages/estatica.server.tsx', `import { h } from '@tessurix/runtime'
+import { reactComponent } from '@tessurix/react'
+import { Icone as IconeReact } from '../components/painel.js'
+const Icone = reactComponent(IconeReact)
+export const prerender = true
+export default function Page() { return <main><h1>Estática</h1><Icone className="grande" /></main> }`)
+await put('src/components/busca.tsx', react + `import { usePathname, useRouter, useSearchParams, useParams } from '@tessurix/react/navigation'
+export function Busca() {
+  const { replace, push } = useRouter()
+  const path = usePathname()
+  const query = useSearchParams()
+  return <p><input placeholder="Buscar" defaultValue={query.get('q') ?? ''} onChange={(e) => replace(path + '?q=' + e.target.value)} />
+    <button onClick={() => push('/item/42?aba=notas')}>Ir</button>
+    <span data-lido>{JSON.stringify(useParams())}</span></p>
+}`)
+await put('src/pages/busca.client.tsx', `import { reactComponent } from '@tessurix/react'
+import { Busca } from '../components/busca.js'
+export default reactComponent(Busca)`)
+const page = (extra = '') => `import { h, notFound, redirect, type ServerProps } from '@tessurix/runtime'
+import Busca from '${extra}busca.client.js'
+async function Dados({ q }: { q: string | null }) { if (q === 'nada') notFound(); if (q === 'sair') redirect('/sobre'); return <output>{q ?? 'vazio'}</output> }
+export default function Page({ query, params, path }: ServerProps) { return <main data-path={path}><h1>Busca</h1><Busca /><Dados q={query.get('q')} /><b>{JSON.stringify(params)}</b></main> }`
+await put('src/pages/busca/index.server.tsx', page('../'))
+await put('src/pages/item/[id].server.tsx', page('../'))
+await put('src/pages/sobre.server.tsx', `import { h } from '@tessurix/runtime'
+export default function Page() { return <main><h1>Sobre</h1></main> }`)
+// Packages in CommonJS that load modules of Node, and packages with compiled code.
+await put('src/pages/api/pacotes.server.ts', `import comum from 'pacote-comum'
+import nativo from 'pacote-nativo'
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
+export const GET = () => Response.json({ comum: comum('x'), nativo: nativo.local, proprio: typeof require, modo: process.env.NODE_ENV })`)
+await put('src/pacotes.d.ts', `declare module 'pacote-comum' { export default function (x: string): string }
+declare module 'pacote-nativo' { const x: { local: boolean }; export default x }`)
+for (const [name, code, extra] of [
+  ['pacote-comum', "const { createHash } = require('crypto'); module.exports = (x) => createHash('sha256').update(x).digest('hex').slice(0, 6)", {}],
+  ['pacote-nativo', "module.exports = { local: __filename.includes('node_modules') }", { gypfile: true }],
+]) {
+  const folder = join(app, 'node_modules', name)
+  await mkdir(folder, { recursive: true })
+  await writeFile(join(folder, 'package.json'), JSON.stringify({ name, version: '1.0.0', main: 'index.js', ...extra }))
+  await writeFile(join(folder, 'index.js'), code)
+}
+
+const built = build()
+assert.equal(built.status, 0, built.stdout + built.stderr)
+const [release] = (await readdir(join(app, '.tessurix-releases'))).filter((name) => name.startsWith('release-'))
+const files = join(app, '.tessurix-releases', release, '.tessurix')
+const chunks = JSON.parse(await readFile(join(files, 'chunks.json'), 'utf8'))
+const vendor = Object.values(chunks).filter((code) => code.includes('react.transitional.element'))
+assert.equal(vendor.length, 1, 'every island shares one copy of React')
+for (const { id, kind } of JSON.parse(await readFile(join(files, 'routes.json'), 'utf8')))
+  if (kind === 'island') {
+    const { length } = await readFile(join(files, id + '.js'))
+    assert(length < 40_000, 'island without its own copy of React: ' + length)
+  }
+
+const browser = await launchBrowser()
+try {
+  await serve('start', async (url) => {
+    const get = async (path) => (await fetch(url + path)).text()
+    const html = await get('/')
+    assert.match(html, /<p><svg class="w-6" viewBox="0 0 1 1"><path stroke-width="2" d="M0 0"><\/path><\/svg><\/p>/)
+    assert.match(html, /<button>A<!-- --> <!-- -->0<\/button>/)
+    assert.match(html, /<small>pé <i>assíncrono<\/i><\/small>/)
+    assert.match(html, /<template data-slot="children">/, 'hidden children still reach the browser')
+    assert.match(html, /<output>6<\/output>/)
+    assert.match(html, /<em>escuro<\/em>/, 'the context crosses components written in Tessurix')
+    assert.equal(html, await get('/'), 'the identifiers of React are stable')
+    const ids = [...html.matchAll(/<h2 id="([^"]+)"/g)].map(([, id]) => id)
+    assert.equal(new Set(ids).size, 3)
+    const fixed = await get('/estatica')
+    assert.match(fixed, /<svg class="grande"/)
+    assert.deepEqual(await (await fetch(url + '/api/pacotes')).json(), {
+      comum: '2d7116', nativo: true, proprio: 'function', modo: 'production',
+    })
+    assert.equal((await fetch(url + '/busca?q=nada')).status, 404)
+    assert.match(await get('/busca?q=x'), /<main data-path="\/busca">/)
+    assert.match(await get('/busca?q=nada'), /Página não encontrada|not found/i)
+    const away = await fetch(url + '/busca?q=sair', { redirect: 'manual' })
+    assert.equal(away.headers.get('location'), '/sobre')
+
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    const problems = []
+    page.on('pageerror', (error) => problems.push(error.message))
+    page.on('console', (message) => message.type() === 'error' && !message.location().url.endsWith('/favicon.ico') && problems.push(message.text()))
+    const vendors = []
+    page.on('request', (request) => /chunk-/.test(request.url()) && vendors.push(request.url()))
+    await page.goto(url + '/')
+    const press = (name) => page.getByRole('button', { name, exact: true }).click()
+    // Children keep their state while React hides and shows them.
+    await press('dentro 0')
+    await press('dentro 1')
+    await press('A 0')
+    assert.equal(await page.getByRole('button', { name: 'dentro 2' }).count(), 0)
+    await press('A 1')
+    await press('dentro 2')
+    await page.getByRole('button', { name: 'dentro 3' }).waitFor()
+    // Children that were not in the first HTML.
+    await press('B 1')
+    await press('oculto 0')
+    await page.getByRole('button', { name: 'oculto 1' }).waitFor()
+    // A signal given to React, changed by a Tessurix button inside React.
+    await press('Somar 3')
+    await page.getByRole('button', { name: 'Somar 4' }).waitFor()
+    assert.equal(await page.locator('output').textContent(), '8')
+    await press('Interno 0')
+    await press('Interno 1')
+    await press('Somar 4')
+    assert.equal(await page.locator('output').textContent(), '10')
+
+    // The menu of the layout keeps its state and follows the address.
+    await press('Abrir')
+    await page.getByRole('link', { name: '/busca' }).click()
+    await page.getByRole('heading', { name: 'Busca' }).waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Abrir' }).getAttribute('aria-expanded'), 'true')
+    assert.equal(await page.locator('nav [aria-current]').textContent(), '/busca')
+    assert.equal(await page.evaluate(() => performance.getEntriesByType('navigation').length), 1)
+    // Search while typing: the address changes in place, and the field keeps the focus and the text.
+    const field = page.getByPlaceholder('Buscar')
+    const before = await page.evaluate(() => history.length)
+    await field.pressSequentially('café', { delay: 120 })
+    await page.locator('output', { hasText: 'café' }).waitFor()
+    assert.equal(await field.inputValue(), 'café')
+    assert(await field.evaluate((el) => el === document.activeElement))
+    assert.equal(await page.evaluate(() => history.length), before)
+    assert.equal(await page.evaluate(() => new URLSearchParams(location.search).get('q')), 'café')
+    await press('Ir')
+    await page.locator('b', { hasText: '"id":"42"' }).waitFor()
+    await page.locator('[data-lido]', { hasText: '{"id":"42"}' }).waitFor()
+    assert.equal(await page.locator('nav [aria-current]').count(), 0)
+    await page.goBack()
+    await page.locator('output', { hasText: 'café' }).waitFor()
+    // A full load of an address with a query gives the same HTML to React.
+    await page.reload()
+    assert.equal(await field.inputValue(), 'café')
+    await press('Abrir')
+    await page.locator('nav button[aria-expanded=true]').waitFor()
+    assert.deepEqual(problems, [])
+    assert.equal(new Set(vendors).size, 1)
+    await context.close()
+    const plain = await (await browser.newContext({ javaScriptEnabled: false })).newPage()
+    await plain.goto(url + '/busca?q=sem-js')
+    assert.equal(await plain.getByPlaceholder('Buscar').inputValue(), 'sem-js')
+    assert.equal(await plain.locator('nav [aria-current]').textContent(), '/busca')
+  })
+  await serve('dev', async (url) => {
+    const page = await browser.newPage()
+    const problems = []
+    page.on('pageerror', (error) => problems.push(error.message))
+    page.on('console', (message) => ['error', 'warning'].includes(message.type()) && !message.location().url.endsWith('/favicon.ico') && problems.push(message.text()))
+    await page.goto(url + '/')
+    await page.getByRole('button', { name: 'A 0' }).click()
+    await page.getByRole('button', { name: 'A 1' }).waitFor()
+    // React in development reports any difference between the server and the browser.
+    assert.deepEqual(problems, [])
+    assert.equal((await (await fetch(url + '/api/pacotes')).json()).modo, 'development')
+  })
+} finally {
+  await browser.close()
+  await remove()
+}
+console.log('OK React in an installed app: server HTML, hydration, children, signals, navigation and packages')

@@ -9,6 +9,7 @@ assert.deepEqual(Object.keys(imports).sort(),[...components].sort())
 const rows=[]
 for(const slug of components){
  const mod=await import('../dist/ui-kit/'+slug+'.js')
+ // biome-ignore lint/performance/noDynamicNamespaceImportAccess: compares every export
  const exposed=Object.keys(mod).filter(k=>typeof mod[k]==='function'&&typeof ui[k]==='function')
  assert(exposed.length&&cli.includes(slug),slug)
  const missing=imports[slug].filter(name=>!exposed.includes(name))

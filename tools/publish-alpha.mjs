@@ -7,8 +7,10 @@ import { join } from 'node:path'
 
 export const names = [
   '@tessurix/runtime', '@tessurix/compiler', '@tessurix/server',
-  '@tessurix/ui', '@tessurix/cli', 'create-tessurix',
+  '@tessurix/ui', '@tessurix/cli', '@tessurix/react', 'create-tessurix',
 ]
+// Not part of a new project. Each project adds it when needed.
+export const optional = ['@tessurix/react']
 const registry = 'https://registry.npmjs.org/'
 const alpha = /^(\d+)\.(\d+)\.(\d+)-alpha\.(\d+)$/
 

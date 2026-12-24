@@ -7,7 +7,8 @@ import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
 
-export async function installedApp(name) {
+/** extra: optional packages of Tessurix, and packages of npm with their versions. */
+export async function installedApp(name, extra = {}) {
   const pnpm = process.env.npm_execpath
   const packs = JSON.parse(await readFile('.tessurix/packs.json', 'utf8'))
   const root = await mkdtemp(join(tmpdir(), 'tessurix-' + name + '-'))
@@ -30,6 +31,7 @@ export async function installedApp(name) {
   install(root)
   execFileSync(process.execPath, ['node_modules/create-tessurix/create.mjs', 'app'], { cwd: root })
   const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'))
+  Object.assign(pkg.dependencies, extra)
   for (const name of Object.keys(pkg.dependencies)) if (packs[name]) pkg.dependencies[name] = file(name)
   await put('package.json', JSON.stringify(pkg))
   install(app)

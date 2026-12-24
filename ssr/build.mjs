@@ -48,6 +48,70 @@ files.sort((a, b) => Number(b.endsWith('.client.tsx')) - Number(a.endsWith('.cli
 // The configuration and the middleware decide how the pages are built.
 const first = ['_middleware.server.ts', '_routes.server.ts']
 files.sort((a, b) => first.indexOf(b) - first.indexOf(a))
+/**
+ * React comes from one file, loaded once and shared by every island.
+ * Each island imports only the names it uses.
+ */
+const vendor = await reactVendor()
+async function reactVendor() {
+  const modules = ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime']
+  const local = createRequire(resolve('package.json'))
+  let names
+  try {
+    names = modules.map((path) => Object.keys(local(path)))
+  } catch (error) {
+    if (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') return
+    throw error
+  }
+  const lines = modules.flatMap((path, i) => [
+    'import m' + i + ' from ' + JSON.stringify(path),
+    'export {m' + i + '}',
+    ...names[i].map((name) => 'export const m' + i + '_' + name + '=m' + i + '.' + name),
+  ])
+  const dev = !!process.env.TESSURIX_DEV_ID
+  const { outputFiles } = await bundle('vendor', {
+    stdin: { contents: lines.join('\n'), resolveDir: '.' },
+    bundle: true,
+    format: 'esm',
+    minify: true,
+    write: false,
+    outfile: '.tessurix/vendor.js',
+    platform: 'browser',
+    define: { 'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production') },
+  })
+  const text = outputFiles[0].text
+  const name = 'chunk-' + createHash('sha256').update(text).digest('hex').slice(0, 24).toUpperCase() + '.js'
+  const from = " from './" + name + "'"
+  const shims = Object.fromEntries(
+    modules.map((path, i) => [
+      path,
+      'export {m' + i + ' as default' + names[i].map((key) => ',m' + i + '_' + key + ' as ' + key).join('') + '}' + from,
+    ]),
+  )
+  return { name, text, shims }
+}
+/** Packages with compiled code cannot be bundled. The server loads them from node_modules. */
+const externals = new Set()
+const natives = new Map()
+function native(path) {
+  const name = path.split('/').slice(0, path[0] === '@' ? 2 : 1).join('/')
+  if (!natives.has(name)) natives.set(name, inspect(name))
+  return natives.get(name)
+}
+async function inspect(name) {
+  const own = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.external ?? []
+  if (own.includes(name)) return true
+  const folder = createRequire(resolve('package.json')).resolve.paths(name)
+    ?.map((base) => resolve(base, name))
+    .find((path) => existsSync(resolve(path, 'package.json')))
+  if (!folder) return false
+  const spec = JSON.parse(await readFile(resolve(folder, 'package.json'), 'utf8'))
+  return !!(spec.gypfile || spec.binary || spec.napi || existsSync(resolve(folder, 'binding.gyp')))
+}
+// Packages in CommonJS still load the modules of Node.
+const banner = {
+  js: "import{createRequire as __txRequire}from'node:module';const require=__txRequire(import.meta.url);",
+}
 const adapter = (client, owner, notes) => ({
   name: 'tsx-adapter',
   setup(b) {
@@ -87,6 +151,27 @@ const adapter = (client, owner, notes) => ({
           "',Reflect.get(Client,'hydrateOn'),props)}",
       }))
     }
+    if (client && vendor)
+      b.onResolve({ filter: /^react(-dom)?(\/(client|jsx-runtime))?$/ }, ({ path }) =>
+        vendor.shims[path] === undefined ? undefined : { path, namespace: 'tx-vendor' },
+      )
+    b.onLoad({ filter: /.*/, namespace: 'tx-vendor' }, ({ path }) => ({ contents: vendor.shims[path] }))
+    b.onResolve({ filter: /^\.\/chunk-[A-Z0-9]+\.js$/, namespace: 'tx-vendor' }, ({ path }) => ({
+      path,
+      external: true,
+    }))
+    // The local copy of the React package. Installed projects use the package itself.
+    b.onResolve({ filter: /^@tessurix\/react(\/[\w-]+)?$/ }, ({ path }) => {
+      const name = path.split('/')[2] ?? (client ? 'browser' : 'server')
+      const file = resolve('dist/react', name + '.js')
+      return existsSync(file) ? { path: file } : undefined
+    })
+    if (!client)
+      b.onResolve({ filter: /^(@[\w.-]+\/)?[\w.-]+(\/.*)?$/ }, async (args) => {
+        if (!args.importer.startsWith(resolve('dist') + sep) || !(await native(args.path))) return
+        externals.add(args.path)
+        return { path: args.path, external: true }
+      })
     b.onResolve({ filter: /^@tessurix\/runtime$/ }, () => ({
       path: resolve('ssr/renderer.mjs'),
     }))
@@ -114,11 +199,12 @@ const defines = (client, track) => ({
   __TX_CAPTURE__: String(track),
   __TX_BROWSER__: String(client),
   __TX_REMOTE__: remote,
+  'process.env.NODE_ENV': JSON.stringify(track || process.env.TESSURIX_DEV_ID ? 'development' : 'production'),
   ...environment,
   ...(client && {
     // Packages may read process.env. In the browser it only has NODE_ENV.
     'process.env': '{}',
-    'process.env.NODE_ENV': JSON.stringify(track ? 'development' : 'production'),
+    __TX_VENDOR__: JSON.stringify(vendor?.name ?? ''),
   }),
 })
 /**
@@ -155,6 +241,7 @@ function sharedModule(path, owner) {
           sourcemap: 'inline',
           sourcesContent: false,
           outfile: '.tessurix/shared.mjs',
+          banner,
           platform: 'node',
           plugins: [adapter(false, path, notes)],
         }
@@ -235,7 +322,7 @@ for (const path of files) {
        import {hydratePage} from './ssr/renderer.mjs'
        export function start(root,url){
          const params=JSON.parse(root.dataset.params)
-         const dispose=hydratePage(root,()=>Page({locale:root.dataset.locale,params,query:url.searchParams,...JSON.parse(root.dataset.identity??"{}")}))
+         const dispose=hydratePage(root,()=>Page({locale:root.dataset.locale,path:url.pathname,params,query:url.searchParams,...JSON.parse(root.dataset.identity??"{}")}))
          performance.mark('ready')
          return dispose
        }`
@@ -265,7 +352,7 @@ for (const path of files) {
       // Server bundles always map stacks to src/. Browser bundles only in development.
       ...(client
         ? { sourcemap: track && 'inline' }
-        : { sourcemap: 'inline', sourcesContent: false, outfile: '.tessurix/' + id + '.mjs' }),
+        : { sourcemap: 'inline', sourcesContent: false, banner, outfile: '.tessurix/' + id + '.mjs' }),
       platform: client ? 'browser' : 'node',
       stdin: { contents: contents + hot, resolveDir: '.' },
       plugins: [adapter(client, undefined, notes)],
@@ -277,6 +364,7 @@ for (const path of files) {
         .digest('hex')
         .slice(0, 24)
       if (island) islands.set(resolve(page), route.asset)
+      if (vendor && result.outputFiles.some((file) => file.text.includes(vendor.name))) chunks[vendor.name] = vendor.text
       for (const file of result.outputFiles.slice(1)) chunks[file.path.split(sep).at(-1)] = file.text
     }
     await writeFile('.tessurix/' + id + (client ? '.js' : '.mjs'), result.outputFiles[0].contents)
@@ -319,6 +407,8 @@ await writeFile('.tessurix/assets.json', JSON.stringify({ ...assets, ...drawings
 if (!files.includes('_routes.server.ts'))
   await writeFile('.tessurix/images.json', JSON.stringify({ allow: [], widths }))
 await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promise.all(shared.values()))]))
+if (externals.size && process.env.TESSURIX_TARGET === 'vercel')
+  throw Error('Pacotes com código nativo não funcionam no build da Vercel: ' + [...externals].join(', '))
 await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
 await writeFile('.tessurix/navigation.js', client.outputFiles[0].contents)
 await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))

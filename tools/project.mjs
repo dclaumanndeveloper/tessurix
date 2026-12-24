@@ -56,6 +56,7 @@ async function run(cwd, args, env) {
 /** Keep the messages that name a source file. Drop the internals of the build script. */
 function explain(output, cwd) {
   const slash = (text) => text.replaceAll('\\', '/')
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: removes the colors of the terminal
   const text = slash(output.replace(/\x1b\[[\d;]*m/g, '')).replaceAll(slash(cwd) + '/', '')
   const lines = text
     .split('\n')
