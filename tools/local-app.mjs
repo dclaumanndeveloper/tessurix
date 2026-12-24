@@ -25,6 +25,8 @@ await mkdir(folder, { recursive: true })
 if ((await lstat(folder)).isSymbolicLink()) throw Error('Diretório inválido')
 for (const [key, path] of Object.entries(paths)) {
   if (key === 'create-tessurix') continue
+  // Optional: only the projects that already use React receive it.
+  if (key === '@tessurix/react' && !Object.hasOwn(app.dependencies, key)) continue
   if (!key.startsWith('@tessurix/') || !Object.hasOwn(app.dependencies, key))
     throw Error('Dependência incompatível ' + key)
   const id = createHash('sha256')

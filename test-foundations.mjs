@@ -1,6 +1,7 @@
 // Everyday HTML, layouts, redirects, lists, composition and error messages,
 // checked in an independent app that installs the generated packages.
 import assert from 'node:assert/strict'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 
 const { put, build, serve, remove } = await installedApp('foundations')
@@ -245,8 +246,17 @@ try {
     assert.match(await res.text(), /banco indisponível[\s\S]*src\/pages\/falha\.server\.tsx:2:/)
     const tab = await browser.newPage()
     tab.setDefaultTimeout(20000)
-    await tab.goto(base + '/falha')
+    // The page reloads even when the fixed version is ready before its script.
+    let ready
+    const fixed = new Promise((resolve) => (ready = resolve))
+    await tab.route('**/_tessurix/dev.js*', async (route) => {
+      await fixed
+      await route.continue()
+    })
+    await tab.goto(base + '/falha', { waitUntil: 'commit' })
     await put('src/pages/falha.server.tsx', page('<h1>corrigida</h1>'))
+    while (!(await (await fetch(base + '/falha')).text()).includes('corrigida')) await sleep(100)
+    ready()
     await tab.getByRole('heading', { name: 'corrigida' }).waitFor()
     await tab.goto(base + '/lista')
     await tab.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)

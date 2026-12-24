@@ -15,7 +15,7 @@ import { once } from 'node:events'
 import { pipeline as pipe } from 'node:stream/promises'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
-import { extname } from 'node:path'
+import { basename, extname } from 'node:path'
 
 const types = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css' }
 const tags = new Set(['main', 'section', 'h1', 'h2', 'p', 'ul', 'li', 'span', 'strong', 'b'])
@@ -282,7 +282,7 @@ export function createApp({
       trace.record('server', error)
       if (res.headersSent || res.destroyed) return res.destroy()
       if (process.env.TESSURIX_DEV === '1')
-        return send('text/html', errorPage('Erro ao responder ' + path, describe(error)), 500)
+        return send('text/html', errorPage('Erro ao responder ' + path, describe(error), basename(process.cwd())), 500)
       res.writeHead(500).end()
     }
   })

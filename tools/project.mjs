@@ -249,14 +249,15 @@ async function main() {
   )
   // Loaded only by the error page. Reload when a new version or a new message is available.
   const reloader = `const read=async()=>{const r=await fetch('/_tessurix/dev',{cache:'no-store'});return r.text()}
+const version=new URL(import.meta.url).searchParams.get('v')
 let first
-setInterval(async()=>{try{const now=await read();first??=now;if(now!==first)location.reload()}catch{}},600)`
+setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSON.parse(now).id!==version)location.reload()}catch{}},600)`
   const proxy = createServer((req, res) => {
     if (req.url === '/_tessurix/dev') {
       res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' })
       return res.end(JSON.stringify({ id: active?.id ?? '', cssOnly, error: failure || undefined, types: types || undefined }))
     }
-    if (req.url === '/_tessurix/dev.js') {
+    if (req.url.startsWith('/_tessurix/dev.js')) {
       res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'text/javascript' })
       return res.end(reloader)
     }
