@@ -87,9 +87,10 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | --- | --- | --- |
 | `redirects`, `rewrites`, `headers` | Os mesmos nomes em `_routes.server.ts` | Pronto |
 | `output: 'export'` | `tessurix build --export` | Pronto |
-| `output: 'standalone'` | | Falta: a produção usa o projeto com `node_modules` |
+| `output: 'standalone'` | `tessurix build --standalone` | Pronto |
 | `trailingSlash` | `/pagina/` leva a `/pagina` | Parcial: sem a opção de manter a barra |
-| `basePath`, `assetPrefix` | | Falta |
+| `basePath` | `basePath` | Parcial: regras não aceitam `basePath: false` |
+| `assetPrefix` | | Falta |
 | `images` | `remote`, `maxBytes`, `maxAge`, `qualities`, `formats` | Parcial: larguras fixas |
 | `compress` | `compress` | Pronto |
 | `env`, `NEXT_PUBLIC_` | `PUBLIC_` | Pronto |

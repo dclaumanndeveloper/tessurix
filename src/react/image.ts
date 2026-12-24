@@ -1,5 +1,5 @@
 import { createElement, type ImgHTMLAttributes } from 'react'
-import { checkImage, type ImageLook, imageLook, imageSet, remoteSet } from '../runtime.js'
+import { checkImage, type ImageLook, imageLook, imageSet, remoteSet, withBase } from '../runtime.js'
 
 export interface ImageProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' | 'width' | 'height' | 'placeholder'>, ImageLook {
   src: string
@@ -30,8 +30,8 @@ export function Image({ src, alt, width, height, priority, sizes = '100vw', qual
     width,
     height,
     sizes,
-    srcSet: remote?.set ?? (imageSet(src) || undefined),
-    src: remote?.src ?? src,
+    srcSet: (remote?.set ?? imageSet(src)).split(', ').map(withBase).join(', ') || undefined,
+    src: withBase(remote?.src ?? src),
   })
 }
 export default Image

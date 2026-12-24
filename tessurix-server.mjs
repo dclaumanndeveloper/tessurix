@@ -13,6 +13,7 @@ import { submit } from './ssr/forms.mjs'
 import { compression } from './ssr/compress.mjs'
 import { background, draft, requests } from './ssr/request.mjs'
 import { forward } from './ssr/proxy.mjs'
+import { basePath, insideBase, prefixLocations } from './ssr/base.mjs'
 import { once } from 'node:events'
 import { pipeline as pipe } from 'node:stream/promises'
 import { createServer } from 'node:http'
@@ -79,7 +80,16 @@ export function createApp({
   api = { ...api, '/api/me': (_, ctx) => ({ name: ctx.user }) }
   let builtins
   const later = background(router?.waitUntil)
-  const server = createServer((req, res) => ops.traced(req, res, answer))
+  const server = createServer((req, res) => {
+    // The probes of the machine and the image service of Vercel do not know the base.
+    if (basePath() && !/^\/(_tessurix\/(live|ready)|_vercel\/image)(\?|$)/.test(req.url)) {
+      const url = insideBase(req.url)
+      if (url === undefined) return res.writeHead(404, { 'X-Content-Type-Options': 'nosniff' }).end()
+      req.url = url
+      prefixLocations(res)
+    }
+    return ops.traced(req, res, answer)
+  })
   async function answer(req, res) {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     // Pages read it from props.nonce. Without "'nonce'" in the configuration there is none.

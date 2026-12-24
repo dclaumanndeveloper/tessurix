@@ -1,4 +1,4 @@
-import { navigate } from '../runtime.js'
+import { navigate, withBase } from '../runtime.js'
 
 // biome-ignore lint/suspicious/noExplicitAny: accepts any function of the server
 type Run = (...args: any[]) => unknown
@@ -17,7 +17,7 @@ export function serverAction<F extends Run>(url: string, name: string): RemoteAc
       return { form: true }
     })
     body.append('call', JSON.stringify({ name, args: plain }))
-    const response = await fetch(url, { method: 'POST', body, headers: { 'X-Tessurix-Action': '1' }, redirect: 'error' })
+    const response = await fetch(withBase(url), { method: 'POST', body, headers: { 'X-Tessurix-Action': '1' }, redirect: 'error' })
     if (!response.ok) throw Error('A ação ' + name + ' falhou: ' + response.status)
     const result = (await response.json()) as { redirect?: string; refresh?: boolean; value?: Awaited<ReturnType<F>> }
     if (result.redirect !== undefined || result.refresh) {

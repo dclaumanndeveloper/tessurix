@@ -35,7 +35,7 @@ if (cmd === 'migrate-next') {
   loadEnvironment()
   process.exitCode = await runTests(root, base, process.argv.slice(3))
 } else if (!['dev', 'build', 'start', 'rollback'].includes(cmd)) {
-  console.log('tessurix dev | build [--export pasta] | start | test | rollback | migrate-next [projeto] [--write destino]')
+  console.log('tessurix dev | build [--export pasta] [--standalone pasta] | start | test | rollback | migrate-next [projeto] [--write destino]')
   if (cmd && !['help', '--help'].includes(cmd)) process.exitCode = 1
 } else await main()
 async function read() {
@@ -231,6 +231,13 @@ async function main() {
       if (!target.startsWith(root + sep)) throw Error('Exporte para uma pasta dentro do projeto')
       await run(dir(id), ['ssr/export.mjs', target], { ...process.env, TESSURIX_REDIS_URL: '', TESSURIX_COMPRESS: '' })
     }
+    const alone = process.argv.indexOf('--standalone')
+    if (alone > 0) {
+      const name = process.argv[alone + 1]
+      const target = resolve(name && !name.startsWith('--') ? name : 'standalone')
+      if (!target.startsWith(root + sep)) throw Error('Escolha uma pasta dentro do projeto')
+      await run(dir(id), ['ssr/standalone.mjs', target, root], process.env)
+    }
     await publish(id, old.id)
     console.log('Build', id)
     return
@@ -258,12 +265,13 @@ async function main() {
     local ? '../ssr/errors.mjs' : pathToFileURL(join(root, 'node_modules/@tessurix/server/ssr/errors.mjs'))
   )
   // Loaded only by the error page. Reload when a new version or a new message is available.
-  const reloader = `const read=async()=>{const r=await fetch('/_tessurix/dev',{cache:'no-store'});return r.text()}
+  const reloader = `const read=async()=>{const r=await fetch(new URL('dev',import.meta.url),{cache:'no-store'});return r.text()}
 const version=new URL(import.meta.url).searchParams.get('v')
 let first
 setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSON.parse(now).id!==version)location.reload()}catch{}},600)`
   const proxy = createServer((req, res) => {
-    if (req.url === '/_tessurix/dev') {
+    // With basePath, the pages ask for it inside the base.
+    if (req.url.endsWith('/_tessurix/dev')) {
       res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' })
       return res.end(JSON.stringify({ id: active?.id ?? '', cssOnly, error: failure || undefined, types: types || undefined }))
     }

@@ -1,7 +1,8 @@
 import { pathname, localPath } from './patterns.mjs'
 import { escape as e } from './renderer.mjs'
+import { withBase } from './base.mjs'
 function absolute(site, path) {
-  const local = localPath(path)
+  const local = withBase(localPath(path))
   if (!site.origin) return local
   const url = new URL(site.origin)
   if (!['https:', 'http:'].includes(url.protocol) || url.origin !== site.origin)
@@ -26,7 +27,7 @@ export function unknownMetadata(meta = {}) {
 const warned = new Set()
 /** Local path, or an https URL such as an image in a CDN. */
 const address = (site, value) =>
-  /^https:\/\//.test(value) ? new URL(value).href : site ? absolute(site, value) : localPath(value)
+  /^https:\/\//.test(value) ? new URL(value).href : site ? absolute(site, value) : withBase(localPath(value))
 export function language(site = {}, params = {}) {
   const locale = (site.locales ? params.locale : undefined) ?? site.defaultLocale ?? 'pt-BR'
   if (params.locale && site.locales && !site.locales.includes(locale)) return
@@ -99,7 +100,7 @@ export async function metadata(route, props) {
         JSON.stringify(data).replaceAll('<', '\\u003c') +
         '</script>',
     )
-  if (site.manifest) tags.push('<link data-tx-head rel="manifest" href="/manifest.webmanifest">')
+  if (site.manifest) tags.push('<link data-tx-head rel="manifest" href="' + withBase('/manifest.webmanifest') + '">')
   tags.push('<link data-tx-head rel="canonical" href="' + e(canonical) + '">')
   if (segments.includes(':locale'))
     for (const lang of site.locales ?? []) {
@@ -116,15 +117,23 @@ export async function metadata(route, props) {
   for (const font of site.fonts ?? [])
     if (font.preload !== false)
       tags.push(
-        '<link data-tx-head rel="preload" as="font" crossorigin href="' + e(localPath(font.src)) + '">',
+        '<link data-tx-head rel="preload" as="font" crossorigin href="' + e(withBase(localPath(font.src))) + '">',
       )
-  if (site.fonts?.length) tags.push('<link data-tx-head rel="stylesheet" href="/_tessurix/fonts.css">')
+  if (site.fonts?.length) tags.push('<link data-tx-head rel="stylesheet" href="' + withBase('/_tessurix/fonts.css') + '">')
   return {
     title,
     locale,
     dir: m.dir ?? (/^(ar|he|fa|ur)(-|$)/.test(locale) ? 'rtl' : 'ltr'),
     html: tags.join(''),
   }
+}
+function based(manifest) {
+  const local = (item, names) =>
+    Object.fromEntries(Object.entries(item).map(([key, value]) => [key, names.includes(key) && typeof value === 'string' ? withBase(value) : value]))
+  const out = local(manifest, ['start_url', 'scope', 'id'])
+  for (const list of ['icons', 'screenshots', 'shortcuts'])
+    if (Array.isArray(out[list])) out[list] = out[list].map((item) => ({ ...local(item, ['src', 'url']), ...(item.icons ? { icons: item.icons.map((icon) => local(icon, ['src'])) } : {}) }))
+  return out
 }
 export function resources(config, pages, files) {
   const site = config.site ?? {}
@@ -147,7 +156,7 @@ export function resources(config, pages, files) {
         '@font-face{font-family:"' +
         family +
         '";src:url("' +
-        src +
+        withBase(src) +
         '");font-weight:' +
         weight +
         ';font-style:' +
@@ -162,7 +171,7 @@ export function resources(config, pages, files) {
       throw Error('site.manifest needs name or short_name')
     for (const { src } of site.manifest.icons ?? [])
       if (typeof src === 'string' && src.startsWith('/') && !map.has(src)) throw Error('Missing icon in public: ' + src)
-    map.set('/manifest.webmanifest', { type: 'application/manifest+json', body: JSON.stringify(site.manifest) })
+    map.set('/manifest.webmanifest', { type: 'application/manifest+json', body: JSON.stringify(based(site.manifest)) })
   }
   const denied = [
     ...new Set(
@@ -200,7 +209,7 @@ export function resources(config, pages, files) {
     type: 'text/plain',
     body:
       'User-agent: *\n' +
-      denied.map((p) => 'Disallow: ' + p + '\n').join('') +
+      denied.map((p) => 'Disallow: ' + withBase(p) + '\n').join('') +
       (site.origin ? 'Sitemap: ' + absolute(site, '/sitemap.xml') + '\n' : ''),
   })
   return map

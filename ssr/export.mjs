@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { dirname, join, resolve, sep } from 'node:path'
 import { createApplication } from '../application.mjs'
 import { pathname } from './patterns.mjs'
+import { basePath } from './base.mjs'
 
 const target = resolve(process.argv[2])
 const mark = join(target, '.tessurix-export')
@@ -42,7 +43,7 @@ if (problems.length) throw Error('Não é possível exportar:\n- ' + [...new Set
 const server = await createApplication()
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
-const base = 'http://127.0.0.1:' + server.address().port
+const base = 'http://127.0.0.1:' + server.address().port + basePath()
 const read = async (path, expected = 200) => {
   const answer = await fetch(base + path, { redirect: 'manual' })
   if (answer.status !== expected) throw Error(path + ' respondeu ' + answer.status)

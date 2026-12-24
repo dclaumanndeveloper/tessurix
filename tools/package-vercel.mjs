@@ -2,47 +2,18 @@ import { build } from 'esbuild'
 import { mkdir, copyFile, writeFile, readFile, readdir } from 'node:fs/promises'
 import { dirname, resolve, basename } from 'node:path'
 import { mkdtemp, realpath, rename } from 'node:fs/promises'
+import { serverFiles } from '../ssr/files.mjs'
 
 const project=process.argv[2]==='--project'
 const root=project?process.argv[3]:'.vercel/output'
 const fn = root + '/functions/tessurix.func'
-for (const dir of [root,root+'/functions',fn,fn+'/ssr',root+'/static',root+'/static/_tessurix']){
+for (const dir of [root,root+'/functions',fn,fn+'/ssr',root+'/static']){
  await mkdir(dir,{recursive:true})
  if(await realpath(dir)!==resolve(dir))throw Error('Unexpected output directory link')
 }
-const manifest = JSON.parse(await readFile('.tessurix/routes.json', 'utf8'))
-const assets = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
-const files = [
-  '.tessurix/assets.json',
-  ...new Set(
-    Object.values(assets).map(({ hash }) => {
-      if (!/^[a-f0-9]{64}$/.test(hash)) throw Error('Invalid asset')
-      return '.tessurix/' + hash + '.asset'
-    }),
-  ),
-  '.tessurix/chunks.json',
-  '.tessurix/draft',
-  ...JSON.parse(await readFile('.tessurix/shared.json', 'utf8')).map((name) => {
-    if (!/^shared-[a-f0-9]{24}\.mjs$/.test(name)) throw Error('Invalid shared module')
-    return '.tessurix/' + name
-  }),
-  '.tessurix/routes.json',
-  '.tessurix/navigation.js',
-  ...(project?['runtime.js','style.css']:['runtime.js', 'style.css', 'index.html', 'main.js', 'ui.js', 'pages/index.js']).map(
-    (f) => 'dist/' + f,
-  ),
-]
-for (const r of manifest) {
-  if (!Number.isSafeInteger(r.id)) throw Error('Bad route ID')
-  const base = '.tessurix/' + r.id
-  if (r.kind !== 'island') files.push(base + '.mjs')
-  if (!r.serverOnly) files.push(base + '.js')
-  if (r.static) files.push(base + '.html')
-  for (const item of r.entries ?? []) {
-    if (!/^\d+-\d+\.html$/.test(item.file)) throw Error('Invalid static path')
-    files.push('.tessurix/' + item.file)
-  }
-}
+const { manifest, files } = await serverFiles(project)
+// Vercel serves the static files with the whole address.
+const base = JSON.parse(await readFile('.tessurix/base.json', 'utf8'))
 await mkdir(fn + '/ssr', { recursive: true })
 const obsolete = []
 const allowed = new Set([...files, 'ssr/handler.mjs', '.vc-config.json'])
@@ -94,7 +65,7 @@ await json(fn + '/.vc-config.json', {
   shouldAddHelpers: false,
   supportsResponseStreaming: true,
 })
-const staticDir = root + '/static/_tessurix'
+const staticDir = root + '/static' + base + '/_tessurix'
 await mkdir(staticDir, { recursive: true })
 if ((await realpath(staticDir)) !== resolve(staticDir)) throw Error('Unexpected static directory link')
 const outputs = new Map()
@@ -145,7 +116,7 @@ await json(root + '/config.json', {
   ...(allow.length ? { images } : {}),
   routes: [
     {
-      src: '^/_tessurix/([a-f0-9]{24}|chunk-[A-Z0-9]+)\\.js$',
+      src: '^' + base.replaceAll('.', '\\.') + '/_tessurix/([a-f0-9]{24}|chunk-[A-Z0-9]+)\\.js$',
       headers: { 'Cache-Control': 'public, max-age=31536000, immutable' },
       continue: true,
     },
