@@ -23,6 +23,8 @@ export const produtos = cache(async (categoria: string) => banco.produtos(catego
 - Se uma função em cache lê outra, as tags da interna também atualizam a externa.
 - Duas funções diferentes não podem usar a mesma `key`.
 
+`life` escolhe um par pronto de `revalidate` e `stale`: `seconds`, `minutes`, `hours`, `days`, `weeks` ou `max`. Por exemplo, `cache(ler, { key: 'lista', life: 'hours' })` renova após 1 hora e ainda usa o valor antigo por até 1 dia enquanto busca o novo.
+
 ### Páginas estáticas e ISR
 
 Uma página guardada herda as tags dos dados que leu: `revalidateTag('produtos')` atualiza os dados e as páginas que os usam, sem repetir as tags em `tags`. O prazo da página continua sendo o dela. Valem as tags encontradas no build e em cada nova geração.

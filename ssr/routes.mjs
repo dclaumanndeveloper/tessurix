@@ -1,4 +1,4 @@
-import { metadata, resources, language, unknownMetadata, sitemapXml } from './seo.mjs'
+import { metadata, resources, language, unknownMetadata, sitemapFiles } from './seo.mjs'
 import {
   match,
   pathname,
@@ -16,6 +16,7 @@ import { sharedPage } from './store.mjs'
 import { dataCache, installCache, recordTags, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { compileRules } from './rules.mjs'
+import { withoutVisitor } from './request.mjs'
 import { escape } from './renderer.mjs'
 
 // Used by the build. loadRoutes() installs the store of the server.
@@ -182,6 +183,7 @@ function deferred(route, props, [head, body, tail], regions) {
   }
 }
 const publicProps = (params = {}, path = '/') => ({ params, path, query: new URLSearchParams(), locals: {} })
+const shared = (route, params, path) => withoutVisitor('page', () => output(route, publicProps(params, path)))
 const covers = (paths = [], path) => paths.some((p) => path === p || path.startsWith(p + '/'))
 /** Paths that go through _middleware.server.ts. Without a matcher, every page and handler does. */
 export function pathMatcher(matcher) {
@@ -476,23 +478,29 @@ export async function loadRoutes(redis, waitUntil) {
     if (typeof config.sitemap !== 'function') throw Error('sitemap must be a function')
     const target = '/sitemap.xml'
     const { paths } = assets
-    assets.set(target, {
-      type: 'application/xml',
-      async body() {
+    async function files() {
         const token = redis?.status === 'ready' ? await redis.get(key('path', target)).catch(() => null) : null
         if (!sitemap || sitemap.token !== token || sitemap.until < Date.now()) {
           const next = { token, until: Date.now() + 3600000 }
           next.xml = Promise.resolve()
             .then(() => config.sitemap())
-            .then((entries) => sitemapXml(config.site, paths, entries))
+            .then((entries) => sitemapFiles(config.site, paths, entries))
           sitemap = next
           next.xml.catch(() => {
             if (sitemap === next) sitemap = undefined
           })
         }
         return sitemap.xml
-      },
-    })
+    }
+    assets.set(target, { type: 'application/xml', body: async () => (await files()).xml })
+    // The number of files is only known after reading the data.
+    const part = (path) => /^\/sitemap\/([1-9]\d{0,4})\.xml$/.exec(path)?.[1]
+    const get = assets.get.bind(assets)
+    const has = assets.has.bind(assets)
+    assets.has = (path) => has(path) || !!part(path)
+    assets.get = (path) =>
+      get(path) ??
+      (part(path) ? { type: 'application/xml', body: async () => (await files()).parts[part(path) - 1] } : undefined)
   }
   const revalidatePath = (path) => invalidate('path', path)
   const revalidateTag = (tag) => invalidate('tag', tag)
@@ -501,7 +509,7 @@ export async function loadRoutes(redis, waitUntil) {
     const seen = used(route, path)
     const produce = async () => {
       const found = new Set()
-      const html = await recordTags(found, () => output(route, publicProps(params, path)))
+      const html = await recordTags(found, () => shared(route, params, path))
       const extra = [...found].filter((tag) => !seen.has(tag))
       extra.forEach((tag) => seen.add(tag))
       if (extra.length && redis?.status === 'ready')
@@ -570,9 +578,9 @@ export async function loadRoutes(redis, waitUntil) {
             .sort(([a], [b]) => (a < b ? -1 : 1))
           if (marks.length) epoch = JSON.stringify(marks)
         } catch {
-          return { body: await output(route, publicProps(params, path)), cache: 'BYPASS' }
+          return { body: await shared(route, params, path), cache: 'BYPASS' }
         }
-      } else return { body: await output(route, publicProps(params, path)), cache: 'BYPASS' }
+      } else return { body: await shared(route, params, path), cache: 'BYPASS' }
     }
     if (!entry || entry.epoch !== epoch) {
       const id = path + '|' + epoch
@@ -703,7 +711,7 @@ export async function loadRoutes(redis, waitUntil) {
       try {
         return await resolvePage(...args)
       } catch (error) {
-        if (error?.txRedirect) return { redirect: destination(error.txRedirect, origins) }
+        if (error?.txRedirect) return { redirect: destination(error.txRedirect, origins), permanent: error.txPermanent }
         throw error
       }
     },

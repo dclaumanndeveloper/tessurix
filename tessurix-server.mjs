@@ -141,6 +141,8 @@ export function createApp({
       },
     }
     const request = {
+      req,
+      cookies: () => ctx.cookies,
       after: later.collector(res, trace.background),
       draft: draft(router?.draftSecret, {
         req,
@@ -250,7 +252,7 @@ export function createApp({
         const asset = routes?.assets?.get(path)
         const body =
           asset && (typeof asset.body === 'function' ? await asset.body() : (asset.body ?? (await readFile(asset.file))))
-        if (asset) return cached(asset.type, body, 0, asset.hash)
+        if (asset && body !== undefined) return cached(asset.type, body, 0, asset.hash)
         if (routes?.scripts.has(path)) {
           if (/^\/_tessurix\/(?:[a-f0-9]{24}|chunk-[A-Z0-9]+)\.js$/.test(path))
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
@@ -267,7 +269,7 @@ export function createApp({
         const route =
           posted ?? (await routes?.resolve(path, query, ctx.user, session.ssoEnabled, res, context))
         if (res.destroyed) return
-        if (route?.redirect) return res.writeHead(303, { Location: route.redirect }).end()
+        if (route?.redirect) return res.writeHead(route.permanent ? 308 : 303, { Location: route.redirect }).end()
         if (route?.cache) res.setHeader('X-Tessurix-Cache', route.cache)
         if (route?.chunks) {
           const progressive = route.progressive && req.headers.accept === 'application/x-tessurix-stream'
@@ -329,7 +331,7 @@ export function createApp({
       // notFound(), redirect(), forbidden() and unauthorized() in a handler or in the middleware.
       if (!res.headersSent && !res.destroyed) {
         if (error?.txRedirect)
-          return res.writeHead(req.method === 'GET' ? 307 : 303, { Location: destination(error.txRedirect, router?.origins) }).end()
+          return res.writeHead(error.txPermanent ? 308 : req.method === 'GET' ? 307 : 303, { Location: destination(error.txRedirect, router?.origins) }).end()
         if (error?.txNotFound || error?.txDenied) return res.writeHead(error.txDenied ?? 404).end()
       }
       if (error?.txReport) trace.record('server', error)

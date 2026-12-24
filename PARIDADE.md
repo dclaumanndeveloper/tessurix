@@ -20,9 +20,9 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Rotas dinâmicas, opcionais e grupos | `[id]`, `[...resto]`, `[[...resto]]`, `(grupo)` | Pronto |
 | Rotas paralelas | `_slot-nome.server.tsx` | Parcial: um arquivo por região, sem navegação própria |
 | `default` | | Falta |
-| Rotas interceptadas | | Falta |
+| Rotas interceptadas | `interceptFrom` | Parcial: um diálogo por vez |
 | `template` | | Falta |
-| `global-error` | `_error` na raiz | Parcial: um erro no layout da raiz usa a página padrão |
+| `global-error` | `_error` na raiz, mostrado sem o layout que falhou | Pronto |
 | `instrumentation` | `_instrumentation.server.ts` | Pronto |
 | `instrumentation-client` | | Falta |
 | `mdx-components` e MDX | | Falta |
@@ -36,8 +36,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `metadata`, `generateMetadata` | O mesmo nome | Parcial: as chaves estão em [APLICACOES.md](APLICACOES.md) |
 | `generateViewport` | `themeColor` em `metadata` | Parcial: a largura da tela é fixa |
 | `manifest` | `site.manifest` | Pronto |
-| `robots`, `sitemap` | Gerados, com `site.disallow` e `sitemap()` | Pronto |
-| `generateSitemaps` | | Falta |
+| `robots`, `sitemap` | Gerados, com `site.disallow` e `sitemap()`, inclusive imagens e idiomas | Pronto |
+| `generateSitemaps` | Divisão automática acima de 50 mil endereços | Pronto |
 | `opengraph-image`, `ImageResponse` | `openGraphImage` com SVG | Parcial: recebe SVG, sem layout com CSS |
 | `generateImageMetadata` | | Falta |
 | `icon`, `apple-icon` | `icons` em `metadata` | Parcial: sem ícone gerado por código |
@@ -47,17 +47,18 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Next.js | Tessurix | Situação |
 | --- | --- | --- |
 | `after` | `after` | Pronto |
-| `cookies`, `headers` | `cookies` nas propriedades, `Request` em handlers e middleware | Parcial: uma página não lê os cabeçalhos da requisição |
+| `cookies`, `headers` | `cookies`, `headers` | Pronto |
 | `draftMode` | `draftMode` | Pronto |
 | `notFound`, `redirect`, `forbidden`, `unauthorized` | Os mesmos nomes | Pronto |
-| `permanentRedirect` | `redirects` com `permanent` | Parcial: `redirect()` em uma página é temporário |
+| `permanentRedirect` | `permanentRedirect` | Pronto |
 | `generateStaticParams` | `generateStaticParams` | Pronto |
 | `use cache`, `unstable_cache` | `cache()` | Pronto |
-| `cacheTag`, `revalidateTag`, `revalidatePath` | `tags`, `revalidateTag`, `revalidatePath` | Pronto |
-| `cacheLife` | `revalidate` em segundos | Parcial: sem perfis com nome |
-| `updateTag`, `refresh` | | Falta |
+| `cacheTag`, `revalidatePath`, `updateTag` | `tags`, `revalidatePath`, `revalidateTag` | Pronto |
+| `revalidateTag` com perfil | `revalidateTag` | Parcial: o próximo visitante sempre espera o dado novo |
+| `cacheLife` | `life`, ou `revalidate` e `stale` em segundos | Parcial: sem perfis próprios na configuração |
+| `refresh` | Uma ação sem resultado traz a página de novo | Pronto |
 | `connection`, `unstable_noStore` | Páginas são dinâmicas por padrão | Não se aplica |
-| `userAgent` | | Falta |
+| `userAgent` | `userAgent` | Pronto |
 | `fetch` com opções de cache | `cache()` em volta do `fetch` | Parcial |
 | `NextRequest`, `NextResponse` | `Request` e `Response` da Web | Pronto |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
@@ -105,15 +106,15 @@ Node 24.24.0, Intel(R) Xeon(R) Processor @ 2.30GHz com 4 núcleos, Next.js 16.5.
 
 | Caso | Paralelas | Tessurix p50 | Next.js p50 | Tessurix p95 | Next.js p95 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| página dinâmica | 1 | 0,39 | 2,05 | 0,63 | 2,69 |
-| página dinâmica | 16 | 3,74 | 26,75 | 5,18 | 45,70 |
-| redirecionamento, 51 regras | 1 | 0,17 | 0,20 | 0,27 | 0,38 |
-| redirecionamento, 51 regras | 16 | 1,72 | 1,80 | 3,45 | 4,08 |
-| reescrita interna | 1 | 0,38 | 2,03 | 0,62 | 4,16 |
-| reescrita interna | 16 | 4,05 | 28,61 | 6,23 | 41,77 |
-| reescrita para outro servidor | 1 | 0,45 | 0,54 | 0,75 | 0,79 |
-| reescrita para outro servidor | 16 | 4,10 | 4,32 | 6,33 | 7,42 |
-| handler com `after()` | 1 | 0,35 | 0,78 | 0,57 | 1,01 |
-| handler com `after()` | 16 | 3,15 | 10,87 | 6,15 | 19,38 |
+| página dinâmica | 1 | 0,28 | 2,06 | 0,57 | 2,63 |
+| página dinâmica | 16 | 2,70 | 27,66 | 4,11 | 43,71 |
+| redirecionamento, 51 regras | 1 | 0,11 | 0,19 | 0,18 | 0,40 |
+| redirecionamento, 51 regras | 16 | 0,65 | 1,68 | 1,61 | 3,81 |
+| reescrita interna | 1 | 0,31 | 2,06 | 0,59 | 2,76 |
+| reescrita interna | 16 | 3,00 | 30,39 | 4,49 | 41,36 |
+| reescrita para outro servidor | 1 | 0,36 | 0,54 | 0,61 | 0,80 |
+| reescrita para outro servidor | 16 | 3,31 | 4,18 | 5,83 | 7,22 |
+| handler com `after()` | 1 | 0,24 | 0,85 | 0,47 | 1,09 |
+| handler com `after()` | 16 | 2,12 | 10,95 | 4,20 | 19,24 |
 
-As duas aplicações são mínimas e rodam em loopback. Redirecionamentos e reescritas para outro servidor ficaram perto do Next.js, e a diferença pode mudar em outra máquina. As demais medições estão em [DESEMPENHO.md](DESEMPENHO.md).
+As duas aplicações são mínimas e rodam em loopback. A menor vantagem é na reescrita para outro servidor, em que os dois esperam a mesma resposta, e ela pode mudar em outra máquina. As demais medições estão em [DESEMPENHO.md](DESEMPENHO.md).

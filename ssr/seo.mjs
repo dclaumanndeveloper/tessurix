@@ -189,7 +189,11 @@ export function resources(config, pages, files) {
       (r.segments.some((x) => x.startsWith(':')) ? [] : [pathname(r.segments, {})]))
       if (!denied.some((p) => path === p || path.startsWith(p === '/' ? p : p + '/'))) paths.add(path)
   }
-  if (site.origin) map.set('/sitemap.xml', { type: 'application/xml', body: sitemapXml(site, paths) })
+  if (site.origin) {
+    const { xml, parts } = sitemapFiles(site, paths)
+    map.set('/sitemap.xml', { type: 'application/xml', body: xml })
+    parts.forEach((body, i) => map.set('/sitemap/' + (i + 1) + '.xml', { type: 'application/xml', body }))
+  }
   else if (config.sitemap) throw Error('sitemap requires site.origin')
   map.paths = paths
   map.set('/robots.txt', {
@@ -203,12 +207,12 @@ export function resources(config, pages, files) {
 }
 const frequencies = new Set(['always', 'hourly', 'daily', 'weekly', 'monthly', 'yearly', 'never'])
 /** Later entries replace earlier ones, so data can add a date to an automatic path. */
-export function sitemapXml(site, ...lists) {
+function addresses(site, ...lists) {
   const urls = new Map()
   for (const list of lists)
     for (const entry of list) {
       const item = typeof entry === 'string' ? { path: entry } : entry
-      const { path, lastModified, changeFrequency, priority } = item
+      const { path, lastModified, changeFrequency, priority, images, alternates } = item
       let tags = '<loc>' + e(absolute(site, path)) + '</loc>'
       if (lastModified != null) tags += '<lastmod>' + new Date(lastModified).toISOString() + '</lastmod>'
       if (changeFrequency != null) {
@@ -219,12 +223,42 @@ export function sitemapXml(site, ...lists) {
         if (!(priority >= 0 && priority <= 1)) throw Error('Invalid sitemap priority')
         tags += '<priority>' + priority + '</priority>'
       }
+      for (const [language, address] of Object.entries(alternates ?? {}))
+        tags += '<xhtml:link rel="alternate" hreflang="' + e(language) + '" href="' + e(absolute(site, address)) + '"/>'
+      for (const image of images ?? []) tags += '<image:image><image:loc>' + e(absolute(site, image)) + '</image:loc></image:image>'
       urls.set(path, '<url>' + tags + '</url>')
     }
-  if (urls.size > 50000) throw Error('A sitemap file accepts at most 50000 addresses')
-  return (
-    '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
-    [...urls.values()].join('') +
-    '</urlset>'
-  )
+  return [...urls.values()]
+}
+const head = '<?xml version="1.0" encoding="UTF-8"?>'
+const schema = ' xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"'
+/** A file accepts 50000 addresses and 50 MB. Above that, /sitemap.xml lists /sitemap/1.xml and so on. */
+export function sitemapFiles(site, ...lists) {
+  const groups = [[]]
+  let size = 0
+  for (const url of addresses(site, ...lists)) {
+    const bytes = Buffer.byteLength(url)
+    if (groups.at(-1).length === 50000 || size + bytes > 49_000_000) {
+      groups.push([])
+      size = 0
+    }
+    groups.at(-1).push(url)
+    size += bytes
+  }
+  const files = groups.map((urls) => {
+    const body = urls.join('')
+    return (
+      head +
+      '<urlset' +
+      schema +
+      (body.includes('<xhtml:link') ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : '') +
+      (body.includes('<image:image') ? ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"' : '') +
+      '>' +
+      body +
+      '</urlset>'
+    )
+  })
+  if (files.length === 1) return { xml: files[0], parts: [] }
+  const index = files.map((_, i) => '<sitemap><loc>' + e(absolute(site, '/sitemap/' + (i + 1) + '.xml')) + '</loc></sitemap>')
+  return { xml: head + '<sitemapindex' + schema + '>' + index.join('') + '</sitemapindex>', parts: files }
 }

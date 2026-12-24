@@ -210,7 +210,7 @@ export function convertNext(root) {
         const flow = values.map(text).filter((name) => /^(notFound|redirect|permanentRedirect|forbidden|unauthorized)\b/.test(name))
         for (const el of values) if (![...hooks, ...flow].includes(text(el))) report(node, 'navegação', el.name.text + ' não existe no Tessurix.')
         if (hooks.length) lines.push(`import { ${hooks.join(', ')} } from '@tessurix/react/navigation'`)
-        if (flow.length && server) flow.forEach((name) => runtime.add(name.startsWith('permanentRedirect') ? 'redirect as permanentRedirect' : name))
+        if (flow.length && server) flow.forEach((name) => runtime.add(name))
         else if (flow.length) report(node, 'navegação', flow.join(', ') + ' só existe no servidor. No navegador use useRouter().')
         return lines
       }
@@ -225,13 +225,12 @@ export function convertNext(root) {
       }
       if (/^next\/font\//.test(spec)) return []
       if (spec === 'next/server') {
-        const other = named.filter((el) => !['NextRequest', 'NextResponse', 'after'].includes(el.name.text))
-        const after = values.find((el) => el.name.text === 'after')
-        if (after) runtime.add(text(after))
+        const other = named.filter((el) => !['NextRequest', 'NextResponse', 'after', 'userAgent'].includes(el.name.text))
+        for (const el of values) if (['after', 'userAgent'].includes(el.name.text)) runtime.add(text(el))
         if (other.length) report(node, 'servidor', other.map((el) => el.name.text).join(', ') + ' de "next/server" sem equivalente direto.')
         return []
       }
-      if (spec === 'next/headers' && server && values.length && values.every((el) => el.name.text === 'draftMode')) {
+      if (spec === 'next/headers' && server && values.length && values.every((el) => ['draftMode', 'headers', 'cookies'].includes(el.name.text))) {
         values.forEach((el) => runtime.add(text(el)))
         return []
       }
@@ -239,7 +238,7 @@ export function convertNext(root) {
         const why = /auth/.test(spec)
           ? 'next-auth depende do Next.js. Use as sessões, OIDC e TOTP do Tessurix, ou outra biblioteca de sessão.'
           : spec === 'next/headers'
-            ? 'cookies() e headers() não existem. Leia cookies das propriedades da página, do contexto do handler ou de actionContext().'
+            ? 'cookies() e headers() só existem em arquivos .server, em @tessurix/runtime.'
             : spec === 'next/dynamic'
               ? 'Componentes .client.tsx já são carregados por página. Remova dynamic().'
               : '"' + spec + '" não existe no Tessurix.'

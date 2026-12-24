@@ -7,6 +7,12 @@ const storage = new AsyncLocalStorage()
 globalThis[slot] ??= { get: () => storage.getStore(), run: (request, fn) => storage.run(request, fn) }
 export const requests = globalThis[slot]
 
+/** Runs what is stored for every visitor. The headers of whoever started it do not belong there. */
+export function withoutVisitor(place, run) {
+  const { after, draft } = requests.get() ?? {}
+  return after ? requests.run({ after, draft, place }, run) : run()
+}
+
 /** Tasks that run when the answer ends. idle(ms) waits for the ones that already started. */
 export function background(waitUntil) {
   const active = new Set()

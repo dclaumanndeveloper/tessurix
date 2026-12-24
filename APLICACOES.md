@@ -67,6 +67,21 @@ export default async function middleware(request: Request, ctx: MiddlewareContex
 - `locals` chega a páginas, layouts, handlers e ações. Declare os campos com `declare module '@tessurix/runtime' { interface Locals { conta?: string } }`.
 - Páginas desses caminhos não são guardadas pela CDN.
 
+### Requisição em qualquer função
+
+`headers()` e `cookies()` leem a requisição atual em qualquer função do servidor, sem passar propriedades. `userAgent()` informa navegador, sistema, tipo de aparelho e se é um robô:
+
+```ts
+import { headers, userAgent } from '@tessurix/runtime'
+
+export const idioma = () => headers().get('accept-language')
+export const noCelular = () => userAgent().device.type === 'mobile'
+```
+
+Páginas estáticas, páginas com `revalidate` e funções em `cache()` são iguais para todos os visitantes. Nelas, as três causam um erro em vez de guardar os dados de uma pessoa para as outras. O visitante pode alterar o `User-Agent`: não o use para segurança.
+
+`permanentRedirect()` responde com 308. `redirect()` continua temporário.
+
 ### Acesso negado
 
 `unauthorized()` responde com status 401 e a tela `_unauthorized.server.tsx` mais próxima. `forbidden()` responde com 403 e `_forbidden.server.tsx`. As duas funcionam em páginas, componentes, handlers, ações e no middleware. Dentro de `Defer` a tela aparece no lugar da região, mas o status já foi enviado.
@@ -158,7 +173,7 @@ export const csp = { 'script-src': ["'nonce'", 'https://metricas.exemplo.com'] }
 O tipo `Metadata` cobre `title`, `description`, `keywords`, `canonical`, `robots`, `dir`, `themeColor`, `openGraph`, `twitter`, `icons`, `jsonLd` e `other`. Uma chave desconhecida em `metadata` interrompe o build. Em `generateMetadata` ela gera um aviso.
 
 - `export function openGraphImage(props)` devolve um `<svg>` com largura e altura. Em páginas estáticas o PNG sai no build, nas demais sob demanda. As fontes de `public/fonts` são usadas em Linux e macOS. Páginas protegidas não têm imagem.
-- `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`.
+- `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`. Cada item aceita `images` e `alternates` por idioma. Acima de 50 mil endereços, `/sitemap.xml` vira um índice de `/sitemap/1.xml` e seguintes.
 - `site.manifest` em `_routes.server.ts` cria `/manifest.webmanifest` e o endereço dele em todas as páginas.
 
 ## CSS Modules

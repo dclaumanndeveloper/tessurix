@@ -1060,6 +1060,10 @@ export interface SitemapEntry {
   lastModified?: string | Date
   changeFrequency?: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never'
   priority?: number
+  /** Images of the page, in public/. */
+  images?: readonly string[]
+  /** The same page in other languages: { 'pt-BR': '/pt-BR/sobre' }. */
+  alternates?: Record<string, string>
 }
 export interface ServerProps<P = RouteParams> {
   /** The visitor is in draft mode. */
@@ -1229,6 +1233,8 @@ export interface CacheOptions<A extends unknown[]> {
   key: string
   /** Seconds until the result is refreshed. Without it, only the tags refresh it. */
   revalidate?: number
+  /** Ready pair of revalidate and stale, from 1 second to 30 days. The other options replace its values. */
+  life?: 'seconds' | 'minutes' | 'hours' | 'days' | 'weeks' | 'max'
   /** Seconds in which an old result is still sent while a new one is produced. Default: the same as revalidate. */
   stale?: number
   /** Refreshed by revalidateTag(). */
@@ -1285,6 +1291,36 @@ export type Rewrites =
   | readonly Rewrite[]
   | { beforeFiles?: readonly Rewrite[]; afterFiles?: readonly Rewrite[]; fallback?: readonly Rewrite[] }
 export type HeaderRule = Rule & { headers: readonly { key: string; value: string }[] }
+/** 308, which browsers and search engines remember. */
+export function permanentRedirect(_path: string): never {
+  throw Error('permanentRedirect() only works in .server files')
+}
+/** Headers of the request. Stored pages and cache() cannot read them, because their result is shared. */
+export function headers(): Headers {
+  throw Error('headers() only works in .server files')
+}
+/** Cookies of the request. Set them before the answer starts, in a handler, action or page. */
+export function cookies(): ServerCookies {
+  throw Error('cookies() only works in .server files')
+}
+export interface UserAgent {
+  ua: string
+  isBot: boolean
+  browser: { name: string | undefined; version: string | undefined }
+  /** type is undefined in computers. */
+  device: {
+    type: 'mobile' | 'tablet' | 'console' | 'smarttv' | 'wearable' | undefined
+    vendor: string | undefined
+    model: string | undefined
+  }
+  engine: { name: string | undefined; version: string | undefined }
+  os: { name: string | undefined; version: string | undefined }
+  cpu: { architecture: string | undefined }
+}
+/** What the User-Agent header says. The visitor can change it, so never use it for security. */
+export function userAgent(_request?: Request | Headers): UserAgent {
+  throw Error('userAgent() only works in .server files')
+}
 /** Local path, or an absolute URL whose origin is in redirectOrigins (_routes.server.ts). */
 export function redirect(_path: string): never {
   throw Error('redirect() only works in .server files. In the browser, use navigate()')

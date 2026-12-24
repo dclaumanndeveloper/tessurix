@@ -53,7 +53,9 @@ function compileSource(source) {
     pattern += /[*?]/.test(mode) ? '(?:' + group + ')?' : group
     names.push({ name })
   }
-  return { test: new RegExp('^' + pattern + last + '\\/?$', 'i'), names: names.map(({ name }) => name) }
+  // Most rules are refused by their fixed start, without the expression.
+  const start = /^[\w/-]*/.exec(source)[0].replace(/\/?$/, '')
+  return { start: start.toLowerCase(), test: new RegExp('^' + pattern + last + '\\/?$', 'i'), names: names.map(({ name }) => name) }
 }
 const cookieValue = (header = '', key) => {
   for (const part of header.split(';')) {
@@ -85,6 +87,16 @@ function compileCondition({ type, key, value }) {
       return match ? { ...match.groups } : undefined
     },
   }
+}
+// Each request asks many rules about the same address.
+let asked, forms
+function spellings(path) {
+  if (path !== asked) {
+    const canonical = canonicalPath(path)
+    forms = (canonical === path ? [path] : [path, canonical]).map((text) => [text, text.toLowerCase()])
+    asked = path
+  }
+  return forms
 }
 const hidden = /[/\\\p{Cc}]/u
 /** A parameter never adds a parent folder, a slash or a control character to the address. */
@@ -144,15 +156,21 @@ function compileDestination(text, names) {
 function compileRule(rule, keys) {
   const extra = Object.keys(rule).find((key) => !['source', 'has', 'missing', ...keys].includes(key))
   if (extra) throw Error('Unsupported key in a rule: ' + extra)
-  const { test, names } = compileSource(rule.source)
+  const { start, test, names } = compileSource(rule.source)
+  const find = (path) => {
+    for (const [text, lower] of spellings(path)) {
+      const found = lower.startsWith(start) && test.exec(text)
+      if (found) return found
+    }
+  }
   const has = (rule.has ?? []).map(compileCondition)
   const missing = (rule.missing ?? []).map(compileCondition)
   return {
     names: [...names, ...has.flatMap((item) => item.names)],
     conditional: has.length + missing.length > 0,
-    covers: (path) => test.test(path) || test.test(canonicalPath(path)),
+    covers: (path) => !!find(path),
     match(path, req, query) {
-      const found = test.exec(path) ?? test.exec(canonicalPath(path))
+      const found = find(path)
       if (!found) return
       const params = Object.fromEntries(names.map((name, i) => [name, found.groups?.['p' + i]]))
       for (const item of has) {

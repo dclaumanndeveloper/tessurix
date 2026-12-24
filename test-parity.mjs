@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 import { compileRules } from './ssr/rules.mjs'
+import { parseAgent } from './ssr/agent.mjs'
 
 // Patterns, without a server.
 {
@@ -66,6 +67,21 @@ import { compileRules } from './ssr/rules.mjs'
   assert.equal(rules.rewrite(...ask('/_actions/login'), known), undefined)
 }
 
+// What the visitor uses.
+for (const [ua, expected] of [
+  ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1', ['Mobile Safari', '18.1', 'mobile', 'Apple', 'iOS', 'WebKit', false]],
+  ['Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36', ['Chrome', '131.0.0.0', 'mobile', 'Samsung', 'Android', 'Blink', false]],
+  ['Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', ['Chrome', '131.0.0.0', 'tablet', undefined, 'Android', 'Blink', false]],
+  ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.51', ['Edge', '131.0.2903.51', undefined, undefined, 'Windows', 'Blink', false]],
+  ['Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0', ['Firefox', '133.0', undefined, undefined, 'Linux', 'Gecko', false]],
+  ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15', ['Safari', '18.1', undefined, 'Apple', 'macOS', 'WebKit', false]],
+  ['Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', [undefined, undefined, undefined, undefined, undefined, undefined, true]],
+  [undefined, [undefined, undefined, undefined, undefined, undefined, undefined, false]],
+]) {
+  const { browser, device, os, engine, isBot } = parseAgent(ua)
+  assert.deepEqual([browser.name, browser.version, device.type, device.vendor, os.name, engine.name, isBot], expected, ua)
+}
+
 const rt = (names) => `import {${names}} from '@tessurix/runtime'\n`
 const { app, put, build, serve, remove } = await installedApp('paridade')
 const seen = []
@@ -96,7 +112,8 @@ const pages = {
       {source:'/artigo/:slug',headers:[{key:'X-Site',value:'dois'},{key:'X-Slug',value:':slug'}]},
       {source:'/logo.txt',headers:[{key:'Cache-Control',value:'public, max-age=60'}]}]
     export const protectedPaths=['/restrito']
-    export const site={manifest:{name:'Paridade',icons:[{src:'/logo.txt',sizes:'any'}]}}\n`,
+    export const sitemap=()=>[{path:'/artigo/foto',images:['/logo.txt'],alternates:{en:'/artigo/photo'}},...Array.from({length:50001},(_,i)=>({path:'/artigo/'+i}))]
+    export const site={origin:'https://paridade.example',manifest:{name:'Paridade',icons:[{src:'/logo.txt',sizes:'any'}]}}\n`,
   'artigo/[slug].server.tsx':
     rt('h,type ServerProps') +
     `export default function Artigo({params,query}:ServerProps<{slug:string}>){return <main><h1>{params.slug}</h1><p>{query.toString()}</p></main>}\n`,
@@ -110,6 +127,16 @@ const pages = {
     export default function Admin({query}:ServerProps){const quem=query.get('quem')
       return query.has('parte')?<main><h1>Painel</h1><Defer fallback="…">{()=><Sala quem={quem}/>}</Defer></main>:<main><Sala quem={quem}/></main>}\n`,
   'api/admin.server.ts': rt('forbidden,redirect,notFound') + `export function GET(req:Request){const q=new URL(req.url).searchParams;if(q.has('ir'))redirect('/artigo/x');if(q.has('nada'))notFound();forbidden()}\n`,
+  'quem.server.tsx':
+    rt('h,headers,cookies,userAgent') +
+    `import {idioma} from '../lib/visita.server.js'
+    export default function Quem(){return <p>{[idioma(),cookies().get('tema')??'',userAgent().browser.name??'',String(headers()===headers())].join('|')}</p>}\n`,
+  'guardado/[id].server.tsx': rt('h') + `import {idioma} from '../../lib/visita.server.js'\nexport const revalidate=60\nexport default function G(){return <p>{idioma()}</p>}\n`,
+  'api/guardado.server.ts': `import {guardado} from '../../lib/visita.server.js'\nexport const GET=async()=>Response.json(await guardado().catch((e:Error)=>e.message))\n`,
+  'mudou.server.tsx': rt('h,permanentRedirect') + `export default function M(){permanentRedirect('/artigo/novo');return <p/>}\n`,
+  'quebra/_layout.server.tsx': rt('h,type LayoutProps') + `export default function L({children}:LayoutProps){if(children)throw Error('layout quebrado');return <div/>}\n`,
+  'quebra/_error.server.tsx': rt('h') + `export default function E(){return <h1>Erro contido</h1>}\n`,
+  'quebra/index.server.tsx': rt('h') + `export default function I(){return <p>nunca</p>}\n`,
   'noticias.server.tsx':
     rt('h,after,draftMode') +
     `import {estado,lista} from '../lib/estado.server.js'
@@ -124,6 +151,7 @@ const pages = {
 }
 for (const [path, text] of Object.entries(pages)) await put('src/pages/' + path, text)
 await put('src/lib/estado.server.ts', rt('cache') + `export const estado={eventos:[] as string[],leituras:0}\nexport const lista=cache(async()=>'leitura '+ ++estado.leituras,{key:'lista'})\n`)
+await put('src/lib/visita.server.ts', rt('headers,cache') + `export const idioma=()=>headers().get('accept-language')??''\nexport const guardado=cache(async()=>idioma(),{key:'g',life:'hours'})\n`)
 await put('public/logo.txt', 'logo')
 await rm(join(app, 'src/pages/index.tsx'))
 let result = build()
@@ -180,6 +208,25 @@ await serve('start', async (base, log) => {
   res = await get('/api/admin?ir')
   assert.deepEqual([res.status, res.headers.get('location')], [307, '/artigo/x'])
   assert(!log().includes('Error: forbidden'), 'an answer, not a failure')
+  // The request, from any function.
+  const visit = { 'accept-language': 'pt-BR', cookie: 'tema=claro', 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0' }
+  assert.match(await text('/quem', visit), /<p>pt-BR\|claro\|Firefox\|true<\/p>/)
+  assert.match(await text('/quem', { 'accept-language': 'en' }), /<p>en\|\|\|true<\/p>/)
+  assert.equal((await get('/guardado/1', visit)).status, 500, 'a stored page cannot depend on the visitor')
+  assert.match(log(), /headers\(\) needs a request/)
+  assert.match(await text('/api/guardado', visit), /inside cache\(\)/)
+  res = await get('/mudou')
+  assert.deepEqual([res.status, res.headers.get('location')], [308, '/artigo/novo'])
+  res = await get('/quebra')
+  assert.equal(res.status, 500)
+  assert.match(await res.text(), /Erro contido/)
+  // A large sitemap becomes an index.
+  assert.match(await text('/sitemap.xml'), /<sitemapindex[^>]*><sitemap><loc>https:\/\/paridade\.example\/sitemap\/1\.xml/)
+  const part = await text('/sitemap/1.xml')
+  assert.equal(part.match(/<url>/g).length, 50000)
+  assert.match(part, /hreflang="en" href="https:\/\/paridade\.example\/artigo\/photo"\/><image:image><image:loc>https/)
+  assert.match(await text('/sitemap/2.xml'), /<loc>https:\/\/paridade\.example\/artigo\/50000</)
+  assert.equal((await get('/sitemap/3.xml')).status, 404)
   // Drafts.
   const published = await text('/noticias')
   assert.match(published, /Publicado<\/h1><p>leitura 1</)

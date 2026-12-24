@@ -1,3 +1,4 @@
+import { parseAgent } from './agent.mjs'
 import { makeImage, makeLink, makeForm } from '../dist/runtime.js'
 export const Form = /* @__PURE__ */ makeForm(h)
 export const Image = /* @__PURE__ */ makeImage(h)
@@ -457,6 +458,10 @@ export function notFound() {
 export function redirect(path) {
   throw Object.assign(Error('redirect'), { txRedirect: String(path) })
 }
+/** 308, which browsers and search engines remember. */
+export function permanentRedirect(path) {
+  throw Object.assign(Error('redirect'), { txRedirect: String(path), txPermanent: true })
+}
 
 /** 403 with the closest _forbidden: the visitor is known, but may not see this page. */
 export function forbidden() {
@@ -467,6 +472,29 @@ export function unauthorized() {
   throw Object.assign(Error('unauthorized'), { txDenied: 401 })
 }
 const current = () => globalThis[Symbol.for('tessurix.request')]?.get()
+function visitor(name) {
+  serverOnly(name)
+  const request = current()
+  if (request?.req) return request
+  throw Error(
+    name +
+      (request?.place === 'cache'
+        ? ' does not work inside cache(). Read it outside and pass the value as an argument.'
+        : ' needs a request. A stored page is the same for everyone: remove prerender and revalidate, or move this part.'),
+  )
+}
+/** Headers of the request being answered. They cannot be changed. */
+export function headers() {
+  const request = visitor('headers()')
+  return (request.headers ??= new Headers(
+    Object.entries(request.req.headers).flatMap(([key, value]) =>
+      key.startsWith(':') ? [] : [[key, Array.isArray(value) ? value.join(', ') : value]],
+    ),
+  ))
+}
+/** The same cookies that pages receive in their props, for any function of the server. */
+export const cookies = () => visitor('cookies()').cookies()
+export const userAgent = (source = headers()) => parseAgent((source.headers ?? source).get('user-agent'))
 /** Runs a task when the answer ends. In the build, it runs right after the page. */
 export function after(task) {
   serverOnly('after()')

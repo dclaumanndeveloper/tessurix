@@ -30,6 +30,7 @@
 - Menos dependências: projetos novos deixam de instalar `@vercel/functions`, `otpauth`, `ioredis` e `openid-client`. Os dois primeiros saíram do framework.
 - `redirects`, `rewrites` e `headers` com os padrões do Next.js, inclusive reescrita para outro servidor. Veja [FUNDAMENTOS.md](FUNDAMENTOS.md).
 - `after()`, `draftMode()`, `forbidden()`, `unauthorized()` e `site.manifest`. Veja [APLICACOES.md](APLICACOES.md).
+- `headers()`, `cookies()`, `userAgent()` e `permanentRedirect()` em qualquer função do servidor. `life` em `cache()`. Sitemap dividido, com imagens e idiomas.
 - `tessurix build --export` grava o site em arquivos.
 - `notFound()` e `redirect()` funcionam em handlers. Dentro de `Defer`, `notFound()` mostra `_not-found` em vez da tela de erro.
 - Corrigido: com um `_not-found` ou uma rota `[...resto]` na raiz, `/style.css` respondia com a página em vez do estilo.
