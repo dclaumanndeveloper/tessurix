@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { readFile, writeFile } from 'node:fs/promises'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createApp } from './tessurix-server.mjs'
 import { loadRoutes } from './ssr/routes.mjs'
 import { version } from './ssr/operations.mjs'
@@ -9,6 +9,25 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 const json = async (path) => JSON.parse(await readFile(path, 'utf8'))
 assert.equal(version, (await json('package.json')).version)
+// On Windows child.kill() terminates directly. Emit the signal inside the
+// child to exercise the same graceful shutdown path on both CI platforms.
+const child = spawn(process.execPath, ['--input-type=module', '-e', `
+  import {server, bindShutdown} from './server.mjs'
+  bindShutdown()
+  server.once('close', () => process.send('drained'))
+  server.listen(0, '127.0.0.1', () => process.emit('SIGTERM'))
+`], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], windowsHide: true })
+try {
+  const signal = AbortSignal.timeout(15000)
+  const [[message], [code]] = await Promise.all([
+    once(child, 'message', { signal }),
+    once(child, 'exit', { signal }),
+  ])
+  assert.equal(message, 'drained')
+  assert.equal(code, 0)
+} finally {
+  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+}
 const catalog = await json('tools/shadcn-catalog.json')
 const cli = JSON.parse(
   execFileSync(process.execPath, ['tools/tessurix.mjs', 'list', '--json'], { encoding: 'utf8' }),

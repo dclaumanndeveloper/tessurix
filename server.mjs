@@ -16,4 +16,11 @@ if (import.meta.main)
     process.send?.({ port })
   })
 
-if (process.send) process.on('disconnect', () => process.exit(0))
+if (process.channel) {
+  process.once('disconnect', () => {
+    if (server.listening) server.drain().catch(() => { process.exitCode = 1 })
+  })
+  // The parent can still notify us while listening, but IPC must not keep
+  // a drained server alive after SIGTERM on POSIX.
+  process.channel.unref()
+}
