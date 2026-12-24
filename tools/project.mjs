@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdir, cp, writeFile, readFile, rename, mkdtemp, lstat } from 'node:fs/promises'
+import { mkdir, cp, writeFile, readFile, rename, mkdtemp, lstat, realpath } from 'node:fs/promises'
 import { existsSync, watch } from 'node:fs'
 import { resolve, join, basename } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -101,12 +101,16 @@ async function main() {
   }
   if (cmd === 'build') {
     const id = await compile()
-    if(process.argv.includes('--vercel')){
-      const output=resolve('.vercel/output')
-      await mkdir(output,{recursive:true})
-      const {realpath}=await import('node:fs/promises')
-      if(await realpath(output)!==output)throw Error('Invalid Vercel output path')
-      await run(dir(id),['tools/package-vercel.mjs','--project',output],process.env)
+    if (process.argv.includes('--vercel')) {
+      // Windows runners can expose the project through an 8.3 alias in TEMP.
+      // Canonicalize only the root, then check each output directory before descending.
+      const vercel = join(await realpath(root), '.vercel')
+      const output = join(vercel, 'output')
+      for (const path of [vercel, output]) {
+        await mkdir(path, { recursive: true })
+        if ((await realpath(path)) !== path) throw Error('Invalid Vercel output path')
+      }
+      await run(dir(id), ['tools/package-vercel.mjs', '--project', output], process.env)
     }
     await publish(id, old.id)
     console.log('Build', id)
