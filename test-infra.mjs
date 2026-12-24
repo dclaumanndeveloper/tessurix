@@ -66,6 +66,16 @@ try{
   const newer=await item(a)
   assert.notEqual(newer,changed)
   assert.equal(await item(b),newer)
+  // Nobody declared the tag in the page: the process that rendered it tells the others.
+  const stock=async(host,loja)=>(await fetch(host+'/phase/estoque/'+loja)).text()
+  const [centro,norte]=[await stock(a,'centro'),await stock(a,'norte')]
+  assert.equal(await stock(b,'centro'),centro)
+  await router.revalidateTag('estoque:centro')
+  const fresh=await stock(b,'centro')
+  assert.notEqual(fresh,centro)
+  assert.equal(await stock(a,'centro'),fresh)
+  assert.equal(await stock(b,'centro'),fresh)
+  assert.equal(await stock(b,'norte'),norte)
   console.log('OK · invalidação distribuída por caminho e tag')
   const post=(base,action,input,cookie='')=>fetch(base+'/_actions/'+action,{method:'POST',
     headers:{origin:base,'x-tessurix-action':'1','content-type':'application/json',cookie},body:JSON.stringify(input)})

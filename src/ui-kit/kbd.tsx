@@ -1,4 +1,4 @@
-import { h, type Attrs, type Child } from '../runtime.js'
+import { h, type Child } from '../runtime.js'
 import { uiComponent } from '../runtime.js'
 function renderKbd({ children, keys }: { children?: Child; keys?: string[] }) {
   return keys ? (

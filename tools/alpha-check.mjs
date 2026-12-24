@@ -3,7 +3,7 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises'
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {basename} from 'node:path'
-import {names} from './publish-alpha.mjs'
+import {names,optional} from './publish-alpha.mjs'
 import {version} from '../ssr/operations.mjs'
 const json=async path=>JSON.parse(await readFile(path,'utf8'))
 const root=await json('package.json')
@@ -42,7 +42,7 @@ for(const name of names){
  if(name==='create-tessurix'){
  const template=JSON.parse(get('template/app.json'))
  assert(template.private)
- for(const dep of names.slice(0,-1))assert.equal(template.dependencies[dep],version)
+ for(const dep of names.slice(0,-1).filter(n=>!optional.includes(n)))assert.equal(template.dependencies[dep],version)
  assert.equal(template.scripts['build:vercel'],'tessurix build --vercel')
  assert(files.includes('package/template/vercel.json'))
  }

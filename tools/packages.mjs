@@ -14,8 +14,28 @@ const esbuild = JSON.parse(await readFile('node_modules/esbuild/package.json', '
 tools.esbuild = esbuild.version
 const server = deps('sharp','@vercel/functions','ioredis', 'otpauth', 'openid-client')
 const ui = deps('chart.js', '@tanstack/table-core')
+// Lint and format of the projects. JSX uses h, so an import of h counts as used.
+const biome = {
+  $schema: './node_modules/@biomejs/biome/configuration_schema.json',
+  files: { includes: ['src/**', '*.json', '*.mjs'] },
+  formatter: { indentStyle: 'space', lineWidth: 100 },
+  javascript: { jsxRuntime: 'reactClassic', formatter: { quoteStyle: 'single', semicolons: 'asNeeded' } },
+  css: { parser: { tailwindDirectives: true, cssModules: true } },
+  linter: { rules: { complexity: { noImportantStyles: 'off' }, style: { useTemplate: 'off' } } },
+  overrides: [
+    {
+      // Copies of the UI kit, tested as a whole by the project that maintains them.
+      includes: ['src/components/ui/**'],
+      linter: { enabled: false },
+      formatter: { enabled: false },
+      assist: { enabled: false },
+    },
+  ],
+}
 const packages = ['runtime', 'ui', 'compiler', 'server', 'cli']
-for (const name of [...packages, 'create-tessurix']) {
+// Installed only by the projects that use it, so the generator does not include it.
+const optional = ['react']
+for (const name of [...packages, ...optional, 'create-tessurix']) {
   const folder = join(base, name)
   const spec = {
     name: name === 'create-tessurix' ? name : '@tessurix/' + name,
@@ -36,11 +56,16 @@ for (const name of [...packages, 'create-tessurix']) {
   }
   await copy('LICENSE')
   await copy('NOTICE')
-  await put('README.md','# '+spec.name+'\n\nTessurix '+version+' · prévia pública em preparação. Node 24 e pnpm 11.3.0.\n\nApós a publicação, execute `pnpm create tessurix@alpha meu-app`, entre na pasta e execute `pnpm install` e `pnpm dev`.\n\n[Guia e limitações]('+pkg.homepage+') · Apache-2.0\n')
+  await put('README.md','# '+spec.name+'\n\nTessurix '+version+' · prévia pública em preparação. Node 22.18+, 24 ou 26 e pnpm 11.3.0.\n\nApós a publicação, execute `pnpm create tessurix@alpha meu-app`, entre na pasta e execute `pnpm install` e `pnpm dev`.\n\n[Guia e limitações]('+pkg.homepage+') · Apache-2.0\n')
   if (name === 'runtime') {
     await copy('src/runtime.ts')
     await copy('dist/runtime.js')
-    spec.exports = { '.': { types: './src/runtime.ts', default: './dist/runtime.js' } }
+    await copy('src/testing.ts')
+    await copy('dist/testing.js')
+    spec.exports = {
+      '.': { types: './src/runtime.ts', default: './dist/runtime.js' },
+      './testing': { types: './src/testing.ts', default: './dist/testing.js' },
+    }
   }
   if (name === 'ui') {
     spec.dependencies = ui
@@ -64,10 +89,28 @@ for (const name of [...packages, 'create-tessurix']) {
     await copy('tools/tessurix.mjs')
     spec.bin = { 'tessurix-ui': 'tools/tessurix.mjs' }
   }
+  if (name === 'react') {
+    spec.peerDependencies = { '@tessurix/runtime': version, react: '^19.0.0', 'react-dom': '^19.0.0' }
+    spec.sideEffects = false
+    for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'image', 'actions', 'actions-server'])
+      for (const path of ['src/react/' + slug + '.ts', 'dist/react/' + slug + '.js'])
+        await put(path, (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime'))
+    const types = './src/react/browser.ts'
+    spec.exports = {
+      '.': { types, browser: './dist/react/browser.js', default: './dist/react/server.js' },
+      ...Object.fromEntries(
+        ['navigation', 'link', 'image', 'actions', 'actions-server'].map((slug) => [
+          './' + slug,
+          { types: './src/react/' + slug + '.ts', default: './dist/react/' + slug + '.js' },
+        ]),
+      ),
+    }
+  }
   if (name === 'compiler') {
     spec.dependencies = { ...tools, ...deps('sharp') }
     spec.exports = { './manifest': './compiler/Cargo.toml', './package.json': './package.json' }
     await copy('ssr/build.mjs')
+    await copy('ssr/build-cache.mjs')
     await copy('tools/build-vercel.mjs')
     await copy('tools/package-vercel.mjs')
     for (const path of ['Cargo.toml', 'Cargo.lock', 'src/main.rs']) await copy('compiler/' + path)
@@ -82,7 +125,7 @@ for (const name of [...packages, 'create-tessurix']) {
       './auth': './ssr/auth.mjs',
     }
     for (const f of await readdir('ssr'))
-      if (f.endsWith('.mjs') && f!=='build.mjs') await copy('ssr/' + f)
+      if (f.endsWith('.mjs') && !f.startsWith('build')) await copy('ssr/' + f)
     await copy('server.mjs')
     await copy('tessurix-server.mjs')
     await put(
@@ -98,7 +141,8 @@ export async function createApplication({origin,waitUntil}={}){
   }
   if (name === 'cli') {
     await copy('tools/project.mjs')
-    await copy('tools/migrate-next.mjs')
+    await copy('tools/test.mjs')
+    for (const file of ['migrate-next', 'migrate-next-write', 'next-source']) await copy('tools/' + file + '.mjs')
     spec.bin = { tessurix: 'tools/project.mjs' }
   }
   if (name === 'create-tessurix') {
@@ -114,14 +158,27 @@ export async function createApplication({origin,waitUntil}={}){
     await put('template/src/runtime.ts', "export * from '@tessurix/runtime'\n")
     await put(
       'template/src/pages/index.tsx',
-      `import {h,signal} from '@tessurix/runtime'
-import {Button} from '@tessurix/ui/button'
-export const title='Tessurix'
-export default function Home(){
- const count=signal(0)
- return <main><h1>Meu projeto</h1><Button onClick={()=>count.set(count.get()+1)}>Contador {count.bind(String)}</Button></main>
-}`,
+      `import { h, signal } from '@tessurix/runtime'
+import { Button } from '@tessurix/ui/button'
+
+export const title = 'Tessurix'
+export default function Home() {
+  const count = signal(0)
+  return (
+    <main>
+      <h1>Meu projeto</h1>
+      <Button onClick={() => count.set(count.get() + 1)}>Contador {count.bind(String)}</Button>
+    </main>
+  )
+}
+`,
     )
+    await put('template/biome.json', JSON.stringify(biome, null, 2) + '\n')
+    // A new project already follows its own format.
+    execFileSync(process.execPath, [resolve('node_modules/@biomejs/biome/bin/biome'), 'format', '--write', 'src', 'tsconfig.json', 'biome.json'], {
+      cwd: join(folder, 'template'),
+      stdio: 'pipe',
+    })
     await put(
       'template/app.json',
       JSON.stringify({
@@ -136,6 +193,9 @@ export default function Home(){
           dev: 'tessurix dev',
           start: 'tessurix start',
           rollback: 'tessurix rollback',
+          test: 'tessurix test',
+          lint: 'biome lint',
+          format: 'biome check --write',
           update: 'pnpm update "@tessurix/*@alpha"',
         },
         dependencies: {
@@ -143,7 +203,7 @@ export default function Home(){
           ...server,
           ...ui,
         },
-        devDependencies: tools,
+        devDependencies: { ...tools, ...deps('@biomejs/biome') },
       }),
     )
   }

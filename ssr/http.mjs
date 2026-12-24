@@ -88,7 +88,7 @@ export async function endpoint(ctx, entry, origin, router) {
     redirect: (path, status = 303) =>
       new Response(null, { status, headers: { location: destination(path, router.origins) } }),
   })
-  await writeResponse(response, req, res, router)
+  await writeResponse(response, req, res, router, ctx.zip)
 }
 const hopByHop = new Set([
   'x-request-id',
@@ -106,14 +106,38 @@ export function copyHeaders(headers, res, router) {
   }
   for (const value of headers.getSetCookie()) res.appendHeader('Set-Cookie', value)
 }
-export async function writeResponse(response, req, res, router) {
+export async function writeResponse(response, req, res, router, zip) {
   if (!(response instanceof Response)) throw Error('Route must return a Response')
   copyHeaders(response.headers, res, router)
-  res.writeHead(response.status)
   if (req.method === 'HEAD' || !response.body) {
     await response.body?.cancel()
-    res.end()
+    res.writeHead(response.status).end()
     return
   }
-  await pipeline(Readable.fromWeb(response.body), res)
+  const type = response.headers.get('content-type') ?? ''
+  // Most answers have one part that is already complete. They do not need a stream.
+  const reader = response.body.getReader()
+  const tick = () => new Promise((resolve) => setImmediate(resolve))
+  const first = reader.read()
+  first.catch(() => {})
+  const start = await Promise.race([first, tick()])
+  let second = first
+  if (start && !start.done) {
+    second = reader.read()
+    second.catch(() => {})
+  }
+  if (start && (start.done || (await Promise.race([second, tick()]))?.done)) {
+    const data = start.done ? undefined : await (zip?.body(req, res, type, start.value) ?? start.value)
+    if (!res.headersSent && !res.destroyed) res.writeHead(response.status).end(data)
+    return
+  }
+  // A reader that is waiting only stops when the source is cancelled.
+  res.once('close', () => reader.cancel().catch(() => {}))
+  async function* parts() {
+    if (start) yield start.value
+    for (let part = await second; !part.done; part = await reader.read()) yield part.value
+  }
+  const coder = zip?.stream(req, res, type)
+  res.writeHead(response.status).flushHeaders()
+  await pipeline([Readable.from(parts(), { objectMode: false }), ...(coder ? [coder] : []), res])
 }

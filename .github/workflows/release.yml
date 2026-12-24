@@ -48,6 +48,14 @@ jobs:
         run: pnpm test:foundations
       - if: runner.os == 'Windows'
         run: pnpm test:applications
+      - if: runner.os == 'Windows'
+        run: pnpm test:delivery
+      - if: runner.os == 'Windows'
+        run: pnpm test:react
+      - if: runner.os == 'Windows'
+        run: pnpm test:migration
+      - if: runner.os == 'Windows'
+        run: pnpm test:tooling
       - run: node tools/alpha-check.mjs --stage
       - run: node --test test-publish.mjs
       - if: runner.os == 'Linux'
@@ -65,8 +73,36 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # An installed app on the other supported versions of Node, the oldest one included.
+  node:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.18.0', '26']
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BROWSER_CHANNEL: chromium
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ matrix.node }}
+      # Node 26 no longer includes corepack.
+      - run: npm install --global pnpm@11.3.0
+      - run: pnpm install --frozen-lockfile
+      - run: rustup show
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm run build
+      - run: pnpm run pack:artifacts
+      - run: pnpm test:foundations
+      - run: pnpm test:react
+      - run: pnpm test:tooling
+
   publish:
-    needs: verify
+    needs: [verify, node]
     if: >-
       github.repository == 'dclaumanndeveloper/tessurix' &&
       github.event_name == 'push' && github.event.created &&

@@ -18,8 +18,9 @@ export function describe(error) {
       .join('\n') + cause
   )
 }
-/** Development only. Production responses never include the cause. */
-export function errorPage(title, detail) {
+/** Development only. Production responses never include the cause.
+ * version: the build that made this page. A newer one reloads it, even if ready before the script. */
+export function errorPage(title, detail, version = '') {
   return (
     '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
     escape(title) +
@@ -27,6 +28,8 @@ export function errorPage(title, detail) {
     escape(title) +
     '</h1><pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f5f4;padding:1rem;border-radius:6px">' +
     escape(detail) +
-    '</pre><p>Corrija o arquivo e salve. A página recarrega sozinha.</p><script type="module" src="/_tessurix/dev.js"></script></body></html>'
+    '</pre><p>Corrija o arquivo e salve. A página recarrega sozinha.</p><script type="module" src="/_tessurix/dev.js?v=' +
+    encodeURIComponent(version) +
+    '"></script></body></html>'
   )
 }

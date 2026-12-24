@@ -34,7 +34,7 @@ export function fileMiddleware(router, origin, guard) {
       },
     })
     copyHeaders(headers, res, router)
-    if (response !== undefined) return writeResponse(response, req, res, router)
+    if (response !== undefined) return writeResponse(response, req, res, router, ctx.zip)
     if (!target) return next()
     ctx.path = target
     // The new address may be a protected path.

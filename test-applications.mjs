@@ -477,7 +477,7 @@ async function saas(browser) {
     await tab.getByText('a.bin 1000').waitFor()
     assert.equal(await tab.evaluate(() => scrollY), 120)
     await tab.locator('#contar button').click()
-    await tab.waitForFunction(() => document.querySelector('output').innerText === '3')
+    await tab.waitForFunction(() => document.querySelector('output').textContent === '3')
     assert.equal(await text('#contador'), '1')
     assert.equal(await tab.evaluate(() => history.length), length)
 

@@ -38,7 +38,7 @@ function valid(value) {
     value.length <= 512 &&
     value !== '' &&
     // Decoded separators and control characters never reach the application.
-    !/[\/\\\p{Cc}\p{Cs}]/u.test(value) &&
+    !/[/\\\p{Cc}\p{Cs}]/u.test(value) &&
     value !== '.' &&
     value !== '..'
   )

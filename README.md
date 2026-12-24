@@ -6,7 +6,28 @@ Para incidentes de segurança, siga a [política de relato privado](SECURITY.md)
 
 ## Prévia 0.6.0-alpha.5
 
-A distribuição pública está em preparação. Para testar o código-fonte, use Node 24, pnpm 11.3.0 e Rust. Em um checkout limpo execute os comandos abaixo.
+Para criar um projeto, use Node 22.18 ou mais novo, 24 ou 26:
+
+```sh
+pnpm create tessurix@latest meu-app
+cd meu-app
+pnpm install
+pnpm dev
+```
+
+| Guia | Assunto |
+|---|---|
+| [Fundamentos](FUNDAMENTOS.md) | HTML, layouts, listas, erros e origens externas |
+| [Aplicações](APLICACOES.md) | Estado, rotas, formulários, middleware, variáveis e metadados |
+| [Desempenho](DESEMPENHO.md) | Cache, regiões adiadas e compressão |
+| [Ferramentas](FERRAMENTAS.md) | Biome, testes, OpenTelemetry e registro de erros |
+| [React](REACT.md) | Componentes React dentro do Tessurix |
+| [Migração](MIGRACAO.md) | Conversão de um projeto Next.js |
+| [Suporte](SUPORTE.md) | Versões, depreciação e Node |
+
+O Tessurix não é compatível com a API do Next.js. Um projeto Next.js precisa ser convertido.
+
+Para testar o código-fonte, use Node 24, pnpm 11.3.0 e Rust. Em um checkout limpo execute os comandos abaixo.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -118,7 +139,7 @@ O catálogo segue as categorias do [shadcn/ui](https://ui.shadcn.com/docs/compon
 
 O CLI Rust percorre src, copia HTML e CSS e transforma TS/TSX em módulos JavaScript com chamadas h. Oxc fornece parser, análise semântica, transformação JSX clássica e emissão. tsc 5.9.3 verifica tipos separadamente. O runtime cria elementos reais sem React ou DOM virtual.
 
-O runtime compartilha atributos permitidos, eventos, referências e descarte com o adaptador SSR. As páginas SSR usam um adaptador TSX com esbuild após a compilação do Rust. Veja os contratos de HTML, layouts, redirecionamentos, listas, composição e erros em [FUNDAMENTOS.md](FUNDAMENTOS.md). Estado no cliente, rotas, formulários, variáveis, metadados e imagens estão em [APLICACOES.md](APLICACOES.md). Use nomes de arquivo distintos para evitar colisões de saída entre .ts e .tsx. O build não remove arquivos antigos de dist.
+O runtime compartilha atributos permitidos, eventos, referências e descarte com o adaptador SSR. As páginas SSR usam um adaptador TSX com esbuild após a compilação do Rust. Veja os contratos de HTML, layouts, redirecionamentos, listas, composição e erros em [FUNDAMENTOS.md](FUNDAMENTOS.md). Estado no cliente, rotas, formulários, variáveis, metadados e imagens estão em [APLICACOES.md](APLICACOES.md). Cache de dados, regiões adiadas, compressão e a comparação de latência estão em [DESEMPENHO.md](DESEMPENHO.md). Use nomes de arquivo distintos para evitar colisões de saída entre .ts e .tsx. O build não remove arquivos antigos de dist.
 
 O tempo exibido pelo CLI inclui leitura, transformação e escrita. Exclui Cargo, inicialização e tsc. Para medir em modo otimizado, rode cargo run --release --manifest-path compiler/Cargo.toml. Compare projetos equivalentes e separe tempo de build do custo de atualização no navegador.
 

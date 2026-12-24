@@ -86,7 +86,7 @@ async function browserLab(){
       page.on('pageerror',e=>errors.push(e.message))
       page.on('console',m=>{if(m.type()==='error') errors.push(m.text())})
       await page.addInitScript(()=>{
-        new PerformanceObserver((list,observer)=>{
+        new PerformanceObserver((_list,observer)=>{
           if(!performance.getEntriesByName('ready').length || !performance.getEntriesByName('first-contentful-paint').length)return
           observer.disconnect()
           const counter=document.querySelector('b')

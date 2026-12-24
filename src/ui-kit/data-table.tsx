@@ -83,7 +83,7 @@ function renderDataTable({
       asc = true
     let visible: HTMLTableRowElement[] = [...all]
     let remoteRows: (string | number)[][] = rows.map((r) => [...r])
-    let cells:(()=>void)[]=[]
+    const cells:(()=>void)[]=[]
     let displayedPage=0
     function disposeCells(){for(const release of cells.splice(0))release()}
     let remoteTotal = rows.length

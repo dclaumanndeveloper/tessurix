@@ -1,5 +1,6 @@
 {
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@guidepup/virtual-screen-reader": "^0.33.0",
     "@tailwindcss/cli": "^4.3.5",
     "@types/node": "^24.19.5",
@@ -21,6 +22,8 @@
   "version": "0.6.0-alpha.5",
   "scripts": {
     "check": "tsc --noEmit",
+    "lint": "biome lint --error-on-warnings",
+    "lint:fix": "biome lint --write",
     "build": "pnpm run check && cargo run --manifest-path compiler/Cargo.toml && node ssr/build.mjs",
     "dev": "node tools/project.mjs dev",
     "start": "node server.mjs",
@@ -35,9 +38,16 @@
     "test:release": "node test-release.mjs",
     "test:foundations": "node test-foundations.mjs",
     "test:applications": "node test-applications.mjs",
+    "test:cache": "node test-cache.mjs && node tools/redis.mjs test-cache.mjs",
+    "test:delivery": "node test-delivery.mjs",
+    "test:react": "node test-react.mjs",
+    "test:migration": "node test-migration.mjs",
+    "test:tooling": "node test-tooling.mjs",
+    "docs": "node tools/docs.mjs",
+    "bench:latency": "pnpm run build && node tools/redis.mjs bench-next/latency.mjs",
     "test:reactivity": "node test-reactivity.mjs",
     "test:all": "node tools/test-all.mjs",
-    "test": "cargo test --manifest-path compiler/Cargo.toml && pnpm run build && node test.mjs && node test-security.mjs && node test-isr.mjs && node test-reactivity.mjs && node test-ui.mjs && node test-ui-cli.mjs && node test-phase2.mjs && node test-phase3.mjs && node test-phase4.mjs",
+    "test": "cargo test --manifest-path compiler/Cargo.toml && pnpm run build && node test.mjs && node test-security.mjs && node test-isr.mjs && node test-reactivity.mjs && node test-cache.mjs && node test-ui.mjs && node test-ui-cli.mjs && node test-phase2.mjs && node test-phase3.mjs && node test-phase4.mjs",
     "bench": "pnpm run build && node bench.mjs",
     "bench:list": "pnpm run build && node bench-list/run.mjs",
     "bench:virtual": "pnpm run build && node bench-list/run.mjs --virtual",
@@ -80,7 +90,7 @@
   },
   "name": "tessurix",
   "engines": {
-    "node": "24.x"
+    "node": "^22.18.0 || ^24.2.0 || ^26.0.0"
   },
   "bin": {
     "tessurix": "./tools/tessurix.mjs"

@@ -1,7 +1,38 @@
 import './theme.mjs'
 import { snapshot, mountDev } from './hot.mjs'
 import { match } from './patterns.mjs'
+// A page with deferred regions starts while the document is still arriving.
+const arriving = !!document.querySelector('script[data-tx-stream]')
+/** Calls check now and after each change of the document, until it returns true or the document ends. */
+function whileParsing(check) {
+  return new Promise((resolve) => {
+    const finish = () => {
+      watcher.disconnect()
+      document.removeEventListener('DOMContentLoaded', finish)
+      check()
+      resolve()
+    }
+    const watcher = new MutationObserver(() => check() && finish())
+    if (document.readyState !== 'loading' || check()) return finish()
+    watcher.observe(document.documentElement, { childList: true, subtree: true })
+    document.addEventListener('DOMContentLoaded', finish)
+  })
+}
+if (arriving) await whileParsing(() => !!document.querySelector('template[data-tx-shell]'))
 const container = document.getElementById('tessurix')
+/** Puts a region in the place of its fallback. */
+function place(fill, root = document) {
+  const target = root.querySelector('[data-tx-defer="' + fill.dataset.txFill + '"]')
+  target?.replaceChildren(...fill.childNodes)
+  target?.removeAttribute('aria-busy')
+  target?.removeAttribute('data-tx-defer')
+  fill.remove()
+}
+/** A complete document has its regions at the end. */
+function placeAll(root) {
+  root.querySelectorAll('[data-tx-fill]').forEach((fill) => place(fill, root))
+  root.querySelectorAll('template[data-tx-done],template[data-tx-shell]').forEach((el) => el.remove())
+}
 let dispose,
   pending,
   version = 0,
@@ -71,6 +102,31 @@ function visibleLinks() {
   for (const link of container.querySelectorAll('a[data-prefetch=visible]')) observer.observe(link)
 }
 visibleLinks()
+// Islands of React that pass to the next version of the same page, with their state.
+const live = new Map()
+const moving = new Map()
+/** Pairs each new island with the one it repeats: same component, same props and no children. */
+function keepIslands(next) {
+  moving.clear()
+  const islands = (root) =>
+    [...root.querySelectorAll('[data-page] [data-island]')].filter(
+      (el) => el.firstElementChild?.matches('[data-foreign]') && !el.dataset.slots && !el.parentElement.closest('[data-island]'),
+    )
+  const old = islands(container).filter((el) => live.has(el))
+  const fresh = islands(next)
+  for (const el of fresh) {
+    const i = old.findIndex((other) => other.dataset.island === el.dataset.island && other.dataset.props === el.dataset.props)
+    if (i >= 0) moving.set(el, old.splice(i, 1)[0])
+  }
+  // Two regions with the same prefix would repeat the ids of React.
+  const prefix = (el) => el.firstElementChild.dataset.foreign
+  for (let changed = true; changed; ) {
+    changed = false
+    const taken = new Set(fresh.filter((el) => !moving.has(el)).map(prefix))
+    for (const [el, other] of moving)
+      if (taken.has(prefix(other))) changed = moving.delete(el)
+  }
+}
 const hydrateIslands = (root, saved) => hydrateAll(root.querySelectorAll('[data-island]'), saved)
 async function hydrateAll(islands, saved) {
   let active = true
@@ -79,8 +135,17 @@ async function hydrateAll(islands, saved) {
       active = false
     },
   ]
+  const hold = (el, stop) => {
+    live.set(el, stop)
+    stops.push(() => {
+      if ([...moving.values()].includes(el)) return
+      live.delete(el)
+      stop?.()
+    })
+  }
   try {
     for (const el of islands) {
+      if (moving.has(el)) continue
       const id = el.dataset.island
       if (!/^[a-f0-9]{24}$/.test(id)) throw Error('Invalid client boundary')
       let task,
@@ -88,7 +153,7 @@ async function hydrateAll(islands, saved) {
       const start = () =>
         (task ??= import('/_tessurix/' + id + '.js').then((mod) => {
           if (active) {
-            stops.push(__TX_DEV__ ? mountDev(mod, el, undefined, saved) : mod.start(el))
+            hold(el, __TX_DEV__ ? mountDev(mod, el, undefined, saved) : mod.start(el))
             ready = true
           }
         }))
@@ -208,6 +273,7 @@ function intercept(next, doc, url, release, pop, from) {
   dialog.showModal()
 }
 async function activate(root, url, saved) {
+  if (!arriving || root !== container) placeAll(root)
   const page = root.querySelector('[data-page]')
   const src = page.dataset.page
   page.querySelector('[data-tx-loading]')?.remove()
@@ -267,7 +333,34 @@ function focusInvalid(root) {
   field?.focus()
   return !!field
 }
-/** submitted: the page is the answer to a form. It replaces the current one and keeps the scroll. */
+/** Fields replaced by a new version of the same page keep the focus and what was typed meanwhile. */
+function keepField() {
+  const fields = 'input,textarea,select,button,a[href]'
+  const active = document.activeElement
+  const index = [...container.querySelectorAll(fields)].indexOf(active)
+  if (index < 0) return () => false
+  const { localName, type, name, value, selectionStart, selectionEnd } = active
+  return () => {
+    if (active.isConnected) {
+      // An island that moved to the new page keeps its fields, but not the focus.
+      if (document.activeElement !== active) active.focus({ preventScroll: true })
+      return true
+    }
+    const next = container.querySelectorAll(fields)[index]
+    if (next?.localName !== localName || next.type !== type || next.name !== name) return false
+    if (/^(input|textarea)$/.test(localName) && !/^(checkbox|radio|file|hidden|submit|button)$/.test(type)) {
+      if (next.value !== value) {
+        next.value = value
+        next.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      if (selectionStart != null) next.setSelectionRange(selectionStart, selectionEnd)
+    }
+    next.focus({ preventScroll: true })
+    return true
+  }
+}
+/** pop: the address is already in the history. 'replace' puts it in place of the current one.
+ * submitted: the page is the answer to a form. It replaces the current one and keeps the scroll. */
 async function navigate(url, pop = false, provided, refresh = false, submitted = false) {
   const top = scrollY
   pending?.abort()
@@ -278,7 +371,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     dismiss()
     // The page under the modal is still valid, except after a form changed the data.
     if (restore && !submitted) {
-      if (!pop) history.replaceState({}, '', url)
+      if (!pop || pop === 'replace') history.replaceState({}, '', url)
       return
     }
   }
@@ -305,13 +398,15 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     // The scripts of a page that answers its own form already ran.
     if (!(submitted && provided) && needsLoad(outlets(next)[1])) throw Error('Scripts need a full load')
     const state = __TX_DEV__ && refresh ? snapshot(container) : undefined
+    if (pop === 'replace' && !refresh) keepIslands(next)
+    else moving.clear()
     const cleanup = await activate(next, url, state)
     if (seq !== version) {
       cleanup?.()
       return
     }
     const page = next.querySelector('[data-page]')
-    const from = pop ? history.state?.from : location.href
+    const from = pop === 'replace' ? undefined : pop ? history.state?.from : location.href
     if (from && canIntercept(page, new URL(from).pathname)) {
       intercept(next, doc, url, cleanup, pop, from)
       if (submitted) focusInvalid(overlay.dialog)
@@ -326,7 +421,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     if (!pop) {
       history.replaceState({ y: scrollY }, '')
       history.pushState({ y: 0 }, '', url)
-    }
+    } else if (pop === 'replace') history.replaceState({ ...history.state, y: scrollY }, '', url)
+    const refocus = pop === 'replace' ? keepField() : undefined
     dispose?.()
     const releases = [cleanup]
     // Once mounted, the stream belongs to the page. A modal may open above it.
@@ -336,6 +432,16 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       controller.abort()
       releases.splice(0).forEach((release) => release?.())
     }
+    for (const [el, old] of moving) {
+      const stop = live.get(old)
+      el.replaceWith(old)
+      releases.push(() => {
+        if ([...moving.values()].includes(old)) return
+        live.delete(old)
+        stop?.()
+      })
+    }
+    moving.clear()
     swap(next)
     sweep()
     layouts.forEach(([layout, release]) => own(layout, release))
@@ -345,6 +451,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     document.head.querySelectorAll('[data-tx-head]').forEach((el) => el.remove())
     document.head.append(...doc.head.querySelectorAll('[data-tx-head]'))
     document.title = doc.title
+    document.dispatchEvent(new CustomEvent('tessurix:navigated', { detail: { url } }))
+    const kept = refocus?.()
     const link = 'link[rel=stylesheet]:not([data-tx-head])'
     const style = doc.querySelector(link)
     if (style && !document.querySelector(link)) document.head.append(style)
@@ -367,7 +475,10 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
             return
           }
           releases.push(release)
-          page.append(template.content)
+          const fills = template.content.querySelectorAll('[data-tx-fill]')
+          // A region may hold the place of another one that comes later.
+          if (fills.length) fills.forEach((fill) => place(fill))
+          else page.append(template.content)
           visibleLinks()
         }
       } finally {
@@ -376,6 +487,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       }
       if (seq !== version) return
     }
+    if (kept) return performance.mark('tessurix:navigation')
     const heading = container.querySelector('h1')
     heading?.setAttribute('tabindex', '-1')
     if (submitted && focusInvalid(container)) return
@@ -390,6 +502,32 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
 }
 dispose = await activate(container, new URL(location.href))
 for (const [layout, release] of await hydrateLayouts(container)) own(layout, release)
+if (arriving) {
+  // After a navigation, what still arrives belongs to a page that already left.
+  let live = true
+  const releases = [dispose]
+  dispose = () => {
+    live = false
+    releases.splice(0).forEach((release) => release?.())
+  }
+  whileParsing(() => {
+    for (const done of document.querySelectorAll('template[data-tx-done]')) {
+      const fill = done.previousElementSibling
+      done.remove()
+      if (!fill?.matches('[data-tx-fill]')) continue
+      if (!live) {
+        fill.remove()
+        continue
+      }
+      const target = container.querySelector('[data-tx-defer="' + fill.dataset.txFill + '"]')
+      place(fill)
+      if (target)
+        hydrateIslands(target)
+          .then((release) => (live ? releases.push(release) : release()))
+          .catch((error) => console.error('Hydration failed', error))
+    }
+  }).then(visibleLinks)
+}
 history.scrollRestoration = 'manual'
 document.addEventListener('click', (event) => {
   const link = event.target.closest?.('a[href]')
@@ -414,7 +552,13 @@ document.addEventListener('click', (event) => {
   )
     return
   event.preventDefault()
-  navigate(url)
+  navigate(url, link.hasAttribute('data-replace') && 'replace')
+})
+document.addEventListener('tessurix:navigate', (event) => {
+  const { url, replace } = event.detail
+  if (url.origin !== location.origin || /^\/(api|auth)\//.test(url.pathname)) return
+  event.preventDefault()
+  navigate(url, replace && 'replace')
 })
 document.addEventListener('submit', async (event) => {
   const form = event.target
@@ -501,8 +645,8 @@ if (__TX_DEV__) {
   let version = __TX_DEV__,
     busy = false,
     panel
-  const showError = (text) => {
-    if (!text) {
+  const showError = (failure, types) => {
+    if (!failure && !types) {
       panel?.remove()
       panel = undefined
       return
@@ -514,7 +658,9 @@ if (__TX_DEV__) {
         'position:fixed;inset:auto 0 0 0;z-index:2147483647;margin:0;max-height:60vh;overflow:auto;padding:16px;white-space:pre-wrap;font:14px/1.5 ui-monospace,monospace;background:#1c1917;color:#fecaca;border-top:4px solid #dc2626'
       document.body.append(panel)
     }
-    const message = 'A compilação falhou. Esta página ainda mostra a última versão válida.\n\n' + text
+    const message = failure
+      ? 'A compilação falhou. Esta página ainda mostra a última versão válida.\n\n' + failure
+      : 'Erro de tipos. A página já mostra a edição, mas o build será recusado.\n\n' + types
     if (panel.textContent !== message) panel.textContent = message
   }
   setInterval(async () => {
@@ -523,8 +669,8 @@ if (__TX_DEV__) {
     try {
       const res = await fetch('/_tessurix/dev', { cache: 'no-store' })
       if (!res.ok) return
-      const { id, cssOnly, error } = await res.json()
-      showError(error)
+      const { id, cssOnly, error, types } = await res.json()
+      showError(error, types)
       if (version === id) return
       const style = document.querySelector('link[rel=stylesheet]')
       if (style) {
@@ -545,5 +691,5 @@ if (__TX_DEV__) {
     } finally {
       busy = false
     }
-  }, 600)
+  }, 300)
 }

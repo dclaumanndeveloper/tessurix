@@ -1,0 +1,894 @@
+// tessurix migrate-next <next project> --write <tessurix project>
+// Edits the source text in place, so names, comments and format are kept. What needs a decision goes to a report.
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, posix, relative, resolve } from 'node:path'
+import { placeOf, readProject, slash, ts, walk } from './next-source.mjs'
+
+const K = ts.SyntaxKind
+const svgNames = new Set(
+  'viewBox gradientUnits gradientTransform spreadMethod patternUnits patternContentUnits patternTransform preserveAspectRatio textLength startOffset markerWidth markerHeight markerUnits refX refY pathLength clipPathUnits maskUnits maskContentUnits stdDeviation'.split(' '),
+)
+const lower = new Set(
+  'tabIndex readOnly maxLength minLength autoComplete autoFocus colSpan rowSpan dateTime srcSet crossOrigin noValidate encType inputMode spellCheck contentEditable hrefLang referrerPolicy allowFullScreen playsInline autoPlay fetchPriority formAction formMethod formNoValidate popoverTarget popoverTargetAction itemProp itemScope itemType itemID srcLang useMap enterKeyHint autoCapitalize accessKey'.split(' '),
+)
+const renamed = { className: 'class', htmlFor: 'for', defaultValue: 'value', defaultChecked: 'checked' }
+function attribute(name) {
+  if (renamed[name]) return renamed[name]
+  if (lower.has(name)) return name.toLowerCase()
+  if (svgNames.has(name) || !/^[a-z]+[A-Z]/.test(name) || /^on[A-Z]/.test(name)) return name
+  return name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase())
+}
+const unitless = /^(opacity|zIndex|fontWeight|lineHeight|flex|flexGrow|flexShrink|order|zoom|aspectRatio|columnCount|scale|gridRow|gridColumn)$/
+const reactTypes = {
+  ReactNode: 'Child', ReactElement: 'HTMLElement', PropsWithChildren: null, FC: null, FunctionComponent: null,
+}
+const attrTypes = /^(HTMLAttributes|HTMLProps|SVGProps|SVGAttributes|DetailedHTMLProps|ComponentProps|ComponentPropsWithoutRef|\w+HTMLAttributes)$/
+const kebab = (text) => text.replace(/([a-z\d])([A-Z])/g, '$1-$2').replace(/[^A-Za-z\d]+/g, '-').replace(/^-|-$/g, '').toLowerCase()
+const quote = (text) => "'" + text.replaceAll('\\', '\\\\').replaceAll("'", "\\'") + "'"
+const isProp = (object, name) =>
+  object?.properties.find((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && p.name.getText() === name)
+const unwrap = (node) => {
+  while (node && (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node))) node = node.expression
+  return node
+}
+const objectOf = (node) => {
+  const value = unwrap(node)
+  return value && ts.isObjectLiteralExpression(value) ? value : undefined
+}
+
+export function convertNext(root) {
+  const project = readProject(root)
+  const { base, app, files, routes } = project
+  const output = new Map() // path -> text
+  const copies = new Map() // path -> source file
+  const review = []
+  const styles = new Set()
+  const fonts = new Map()
+  const data = new Set()
+  const usedFiles = new Set()
+  const islands = new Map()
+  let usesActions = false
+  const note = (file, node, kind, text) => {
+    const line = node ? file.source.getLineAndCharacterOfPosition(node.getStart(file.source)).line + 1 : 1
+    if (!review.some((r) => r.file === file.name && r.line === line && r.kind === kind)) review.push({ file: file.name, line, kind, text })
+  }
+  const general = (file, kind, text) => review.push({ file, line: 0, kind, text })
+
+  // ---------------------------------------------------------------- places
+  const needsServer = (file) =>
+    !file.tsx && file.server && !file.browser &&
+    file.imports.some((item) => !item.target && !item.node.importClause?.isTypeOnly && !/^next(\/|$)/.test(item.spec))
+  const outOf = (file, where) => {
+    const place = placeOf(file)
+    if (file.actions) return where === 'browser' ? place + '.ts' : place + '.server.ts'
+    if (!file.tsx) return needsServer(file) ? place + '.server.ts' : place + '.ts'
+    if (file.client || !file.server || !file.browser) return place + '.tsx'
+    return where === 'browser' ? place + '.react.tsx' : place + '.tsx'
+  }
+  const link = (from, to) => {
+    const path = posix.relative(posix.dirname(from), to).replace(/\.tsx?$/, '.js')
+    return path.startsWith('.') ? path : './' + path
+  }
+  function island(file, name) {
+    const key = file.path + '#' + name
+    if (!islands.has(key)) {
+      const label = name === 'default' ? kebab(basename(placeOf(file)) === 'page' ? file.name.replace(/\.\w+$/, '') : basename(placeOf(file))) : kebab(name)
+      let path = 'src/pages/react/' + label + '.client.tsx'
+      for (let n = 2; output.has(path); n++) path = 'src/pages/react/' + label + '-' + n + '.client.tsx'
+      islands.set(key, path)
+      const view = link(path, outOf(file, 'browser'))
+      output.set(path, `import { reactComponent } from '@tessurix/react'\nimport ${name === 'default' ? 'View' : `{ ${name} as View }`} from '${view}'\n\nexport default reactComponent(View)\n`)
+    }
+    return islands.get(key)
+  }
+
+  // ---------------------------------------------------------------- one file
+  function editor(file) {
+    const edits = []
+    const add = (start, end, text) => edits.push({ start, end, text })
+    return {
+      add,
+      replace: (node, text) => add(node.getStart(file.source), node.end, text),
+      remove(node) {
+        let end = node.end
+        while (/[ \t;]/.test(file.text[end] ?? '')) end++
+        if (file.text[end] === '\r') end++
+        if (file.text[end] === '\n') end++
+        add(node.getStart(file.source), end, '')
+      },
+      result(from = 0, to = file.text.length) {
+        const list = edits.filter((e) => e.start >= from && e.end <= to).sort((a, b) => a.start - b.start || b.end - a.end)
+        let text = ''
+        let at = from
+        for (const { start, end, text: next } of list) {
+          if (start === end && start < at) text += next
+          if (start < at) continue // inside a part that was replaced
+          text += file.text.slice(at, start) + next
+          at = end
+        }
+        return text + file.text.slice(at, to)
+      },
+    }
+  }
+  const specText = (item, names) => (item === undefined ? '' : item) + (names.length ? (item ? ', ' : '') + '{ ' + names.join(', ') + ' }' : '')
+
+  function transform(file, where, out, title) {
+    const server = where === 'server'
+    const views = server && file.tsx // drawn by Tessurix
+    const edit = editor(file)
+    const runtime = new Set()
+    const extra = [] // lines after the imports
+    const heads = []
+    const wrapped = new Map()
+    const local = { link: undefined, image: undefined, suspense: undefined, fragment: undefined }
+    const packages = new Set() // names of components that came from packages
+    const report = (node, kind, text) => note(file, node, kind, text)
+
+    function importLines(item) {
+      const { node, spec, target, file: other } = item
+      const clause = node.importClause
+      const named = clause?.namedBindings && ts.isNamedImports(clause.namedBindings) ? [...clause.namedBindings.elements] : []
+      const whole = clause?.namedBindings && ts.isNamespaceImport(clause.namedBindings) ? clause.namedBindings.name.text : undefined
+      const text = (el) => (el.propertyName ? el.propertyName.text + ' as ' : '') + el.name.text
+      const kind = (el) => {
+        const name = (el.propertyName ?? el.name).text
+        return clause.isTypeOnly || el.isTypeOnly || other?.exports.get(name) === 'type' ? 'type' : 'value'
+      }
+      const types = named.filter((el) => kind(el) === 'type').map(text)
+      const values = named.filter((el) => kind(el) === 'value')
+      const lines = []
+      const both = (path, first = clause?.name?.text) => {
+        if (clause?.isTypeOnly) return lines.push(`import type ${specText(first, named.map(text))} from '${path}'`)
+        if (whole) return lines.push(`import ${first ? first + ', ' : ''}* as ${whole} from '${path}'`)
+        if (first || values.length) lines.push(`import ${specText(first, values.map(text))} from '${path}'`)
+        if (types.length) lines.push(`import type { ${types.join(', ')} } from '${path}'`)
+      }
+      if (!clause) {
+        if (target && /\.(css|scss|sass)$/.test(target)) {
+          if (target.endsWith('.css')) styles.add(target)
+          else report(node, 'estilo', 'Sass não é compilado pelo Tessurix. Gere o CSS antes ou converta o arquivo.')
+          return []
+        }
+        if (/\.css$/.test(spec)) {
+          report(node, 'estilo', 'Importe ' + spec + ' em src/style.css com @import.')
+          return []
+        }
+        return [`import '${other ? link(out, outOf(other, where)) : spec}'`]
+      }
+      if (other) {
+        if (other.actions && !server) usesActions = true
+        if (server && other.client) {
+          const missing = named.filter((el) => kind(el) === 'value' && !/^[A-Z]/.test(el.name.text))
+          if (missing.length || whole) report(node, 'componente', 'Uma página do servidor usa um valor de um arquivo "use client". Mova o valor para um módulo comum.')
+          if (clause.name) lines.push(`import ${clause.name.text} from '${link(out, island(other, 'default'))}'`)
+          for (const el of values.filter((el) => !missing.includes(el)))
+            lines.push(`import ${el.name.text} from '${link(out, island(other, (el.propertyName ?? el.name).text))}'`)
+          const from = link(out, outOf(other, 'browser'))
+          if (missing.length) lines.push(`import { ${missing.map(text).join(', ')} } from '${from}'`)
+          if (types.length) lines.push(`import type { ${types.join(', ')} } from '${from}'`)
+          return lines
+        }
+        both(link(out, outOf(other, where)))
+        return lines
+      }
+      if (target) {
+        if (/\.module\.css$/.test(target)) {
+          const path = posix.join('src', slash(relative(base, target)).replace(/^src\//, ''))
+          copies.set(path, target)
+          both(link(out, path))
+          return lines
+        }
+        if (/\.json$/.test(target)) {
+          const path = posix.join('src', slash(relative(base, target)).replace(/^src\//, ''))
+          copies.set(path, target)
+          both(link(out, path))
+          return [lines[0] + " with { type: 'json' }"]
+        }
+        const path = 'public/' + basename(target)
+        copies.set(path, target)
+        report(node, 'imagem', 'Imagem importada. O arquivo foi copiado para ' + path + '. Informe width e height no lugar do objeto importado.')
+        return [`const ${clause.name?.text ?? 'imagem'} = '/${basename(target)}'`]
+      }
+      // Packages
+      if (spec === 'next') {
+        const keep = named.map((el) => el.name.text).filter((name) => name === 'Metadata')
+        if (named.some((el) => el.name.text !== 'Metadata')) report(node, 'tipo', 'Tipos de "next" sem equivalente direto.')
+        if (keep.length) runtime.add('type Metadata')
+        return []
+      }
+      if (spec === 'next/link' || spec === 'next/image') {
+        const name = spec === 'next/link' ? 'Link' : 'Image'
+        const as = clause.name?.text ?? name
+        local[name.toLowerCase()] = as
+        const id = as === name ? name : name + ' as ' + as
+        if (views) runtime.add(id)
+        else lines.push(`import { ${id} } from '@tessurix/react/${name.toLowerCase()}'`)
+        return lines
+      }
+      if (spec === 'next/navigation') {
+        const hooks = values.map(text).filter((name) => /^use(Pathname|SearchParams|Params|Router)\b/.test(name))
+        const flow = values.map(text).filter((name) => /^(notFound|redirect|permanentRedirect)\b/.test(name))
+        for (const el of values) if (![...hooks, ...flow].includes(text(el))) report(node, 'navegação', el.name.text + ' não existe no Tessurix.')
+        if (hooks.length) lines.push(`import { ${hooks.join(', ')} } from '@tessurix/react/navigation'`)
+        if (flow.length && server) flow.forEach((name) => runtime.add(name.startsWith('permanentRedirect') ? 'redirect as permanentRedirect' : name))
+        else if (flow.length) report(node, 'navegação', flow.join(', ') + ' só existe no servidor. No navegador use useRouter().')
+        return lines
+      }
+      if (spec === 'next/cache' && file.actions) {
+        const known = values.filter((el) => ['revalidatePath', 'revalidateTag'].includes(el.name.text))
+        if (known.length < values.length) report(node, 'cache', 'Só revalidatePath e revalidateTag são convertidos. Para guardar dados use cache() de @tessurix/runtime.')
+        return known.length ? [`import { ${known.map(text).join(', ')} } from '@tessurix/react/actions-server'`] : []
+      }
+      if (spec === 'next/cache') {
+        report(node, 'cache', 'Troque unstable_cache por cache() de @tessurix/runtime. Em handlers, revalidatePath e revalidateTag estão no contexto.')
+        return [`import ${node.importClause.getText()} from '${spec}'`]
+      }
+      if (/^next\/font\//.test(spec)) return []
+      if (spec === 'next/server') {
+        const other = named.filter((el) => !['NextRequest', 'NextResponse'].includes(el.name.text))
+        if (other.length) report(node, 'servidor', other.map((el) => el.name.text).join(', ') + ' de "next/server" sem equivalente direto.')
+        return []
+      }
+      if (/^next(\/|-auth)/.test(spec) || spec.startsWith('@auth/')) {
+        const why = /auth/.test(spec)
+          ? 'next-auth depende do Next.js. Use as sessões, OIDC e TOTP do Tessurix, ou outra biblioteca de sessão.'
+          : spec === 'next/headers'
+            ? 'cookies() e headers() não existem. Leia cookies das propriedades da página, do contexto do handler ou de actionContext().'
+            : spec === 'next/dynamic'
+              ? 'Componentes .client.tsx já são carregados por página. Remova dynamic().'
+              : '"' + spec + '" não existe no Tessurix.'
+        report(node, /auth/.test(spec) ? 'autenticação' : 'next', why)
+        return [`import ${node.importClause.getText()} from '${spec}'`]
+      }
+      if (spec === 'react' && views) {
+        for (const el of values) {
+          if (el.name.text === 'Suspense') local.suspense = 'Suspense'
+          else if (el.name.text === 'Fragment') runtime.add('Fragment')
+          else if (!(el.name.text in reactTypes) && !attrTypes.test(el.name.text))
+            report(node, 'react', el.name.text + ' do React em um componente do servidor. Para repetir uma leitura na mesma página use cache() de @tessurix/runtime.')
+        }
+        return []
+      }
+      both(spec)
+      if (views && !clause.isTypeOnly && !spec.startsWith('node:'))
+        for (const name of [clause.name?.text, ...values.map((el) => el.name.text)]) if (name && /^[A-Z]/.test(name)) packages.add(name)
+      return lines
+    }
+
+    const insideDocument = (node) => {
+      for (let n = node; n; n = n.parent) if (ts.isJsxElement(n) && n.openingElement.tagName.getText() === 'html') return true
+      return false
+    }
+
+    const isFont = (node) =>
+      ts.isCallExpression(node) && ts.isIdentifier(node.expression) &&
+      file.imports.some((i) => /^next\/font\//.test(i.spec) && i.node.importClause &&
+        (i.node.importClause.name?.text === node.expression.text ||
+          (i.node.importClause.namedBindings && ts.isNamedImports(i.node.importClause.namedBindings) &&
+            i.node.importClause.namedBindings.elements.some((el) => el.name.text === node.expression.text))))
+
+    // ---- imports and directives
+    for (const s of file.source.statements)
+      if (ts.isExpressionStatement(s) && ts.isStringLiteral(s.expression) && /^use (client|server)$/.test(s.expression.text)) edit.remove(s)
+    const importOf = file.imports.map((item) => {
+      if (ts.isExportDeclaration(item.node)) {
+        if (item.file) edit.replace(item.node.moduleSpecifier, `'${link(out, outOf(item.file, where))}'`)
+        if (server && item.file?.client) report(item.node, 'componente', 'Reexportação de um componente do cliente. Importe-o direto na página.')
+        return undefined
+      }
+      return [item, importLines(item)]
+    }).filter(Boolean)
+
+    // Components of packages are drawn by React on the server, without JavaScript in the browser.
+    if (packages.size) {
+      const used = new Set()
+      walk(file.source, (node) => {
+        if (!ts.isIdentifier(node) || !packages.has(node.text)) return
+        const up = node.parent
+        if (ts.isJsxOpeningElement(up) || ts.isJsxSelfClosingElement(up)) used.add(node.text)
+        else if ((ts.isPropertyAssignment(up) && up.initializer === node) || ts.isArrayLiteralExpression(up) || (ts.isJsxExpression(up) && up.expression === node)) used.add(node.text)
+      })
+      for (const name of used) wrapped.set(name, name + 'View')
+    }
+    for (const [item, lines] of importOf) {
+      let text = lines.join('\n')
+      for (const [name, view] of wrapped)
+        if (!item.file && !item.target)
+          text = text.replace(new RegExp('([{,] ?|^import )' + name + '(?=[ ,])(?! as)', 'm'), (_, before) => before + (before.startsWith('import') ? view : name + ' as ' + view))
+      if (text) edit.replace(item.node, text)
+      else edit.remove(item.node)
+    }
+    for (const [name, view] of wrapped) extra.push(`const ${name} = reactComponent(${view})`)
+    if (wrapped.size) heads.push(`import { reactComponent } from '@tessurix/react'`)
+
+    // ---- values common to both sides
+    walk(file.source, (node) => {
+      if (ts.isPropertyAccessExpression(node) && /^process\.env\.NEXT_PUBLIC_\w+$/.test(node.getText())) edit.replace(node.name, node.name.text.replace('NEXT_', ''))
+      if (ts.isVariableDeclaration(node) && node.initializer && isFont(node.initializer)) font(node)
+      if (ts.isCallExpression(node) && /(^|\.)(join|resolve)$/.test(node.expression.getText()) && node.arguments[0]?.getText() === 'process.cwd()') {
+        const first = node.arguments[1]
+        if (first && ts.isStringLiteral(first)) {
+          const name = first.text.replace(/^\.?\//, '').split('/')[0]
+          if (/^[\w-][\w.-]*$/.test(name) && existsSync(join(base, name)) && !/^(public|src|app|node_modules)$/.test(name)) data.add(name)
+        }
+      }
+      if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'NextResponse')
+        edit.replace(node.expression, 'Response')
+      if (ts.isTypeReferenceNode(node) && node.typeName.getText() === 'NextRequest') edit.replace(node, 'Request')
+      if (ts.isPropertyAccessExpression(node) && node.name.text === 'nextUrl') report(node, 'servidor', 'Troque nextUrl por new URL(request.url).')
+    })
+    function font(node) {
+      const family = node.initializer.expression.getText().replaceAll('_', ' ')
+      const options = objectOf(node.initializer.arguments[0])
+      const variable = isProp(options, 'variable')?.initializer?.getText()
+      const name = 'font-' + kebab(family === 'localFont' ? node.name.getText() : family)
+      const weights = isProp(options, 'weight')?.initializer
+      fonts.set(name, { family: family === 'localFont' ? node.name.getText() : family, variable: variable?.slice(1, -1) })
+      edit.replace(node.initializer, `{ className: '${name}'${variable ? `, variable: '${name}-variable'` : ''}, style: { fontFamily: ${quote(family)} } }`)
+      report(node, 'fonte', `Coloque o arquivo .woff2 de ${family}${weights ? ' (' + weights.getText().replace(/\s+/g, ' ') + ')' : ''} em public/fonts e declare localFont() em site.fonts, no arquivo _routes.server.ts. A classe ${name} já está em src/style.css.`)
+    }
+
+    // ---- React side
+    if (!server) {
+      walk(file.source, (node) => {
+        if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText() === 'script')
+          report(node, 'script', 'Script embutido é bloqueado pela CSP em páginas estáticas. Mova o conteúdo para public/ e use Script com src.')
+      })
+    } else {
+      serverCode()
+    }
+    function serverCode() {
+      let fragment = false
+      walk(file.source, (node) => {
+        if (ts.isExpressionStatement(node) && ts.isStringLiteral(node.expression) && node.expression.text === 'use server' && !ts.isSourceFile(node.parent))
+          report(node, 'ação', 'Ação declarada dentro do componente. Use defineAction e Form na página, ou um handler com um formulário comum.')
+        if (ts.isJsxFragment(node)) fragment = true
+        if (ts.isTypeReferenceNode(node)) typeName(node)
+        if (ts.isJsxElement(node)) element(node, node.openingElement, node)
+        if (ts.isJsxSelfClosingElement(node)) element(node, node)
+      })
+      if (fragment) runtime.add('Fragment')
+      function typeName(node) {
+        if (!views) return
+        const name = node.typeName.getText()
+        const short = name.replace(/^React\./, '')
+        if (name === 'JSX.Element' || name === 'React.JSX.Element') return edit.replace(node, 'HTMLElement')
+        if (reactTypes[short]) {
+          if (reactTypes[short] === 'Child') runtime.add('type Child')
+          return edit.replace(node, reactTypes[short])
+        }
+        if (short === 'PropsWithChildren') {
+          runtime.add('type Child')
+          return edit.replace(node, (node.typeArguments ? edit.result(node.typeArguments[0].getStart(), node.typeArguments[0].end) + ' & ' : '') + '{ children?: Child }')
+        }
+        if (short === 'FC' || short === 'FunctionComponent') return edit.replace(node, `(props: ${node.typeArguments?.[0]?.getText() ?? 'object'}) => HTMLElement`)
+        if (attrTypes.test(short) && (name.startsWith('React.') || file.imports.some((i) => i.spec === 'react'))) {
+          runtime.add('type Attrs')
+          return edit.replace(node, 'Attrs')
+        }
+      }
+      function element(node, opening, whole) {
+        const tag = opening.tagName.getText()
+        if (tag === local.suspense || tag === 'React.Suspense') return suspense(node, opening, whole)
+        const intrinsic = /^[a-z]/.test(tag)
+        const raw = opening.attributes.properties.find((p) => p.name?.getText() === 'dangerouslySetInnerHTML')
+        if (intrinsic && /^(script|style|link|meta|base|object|embed|template|iframe)$/.test(tag) && tag !== 'iframe' && !insideDocument(node))
+          report(node, 'html', `<${tag}> não é aceito no TSX. Scripts usam Script, metadados usam metadata e estilos ficam em src/style.css.`)
+        if (intrinsic && raw) {
+          const name = 'Raw' + tag[0].toUpperCase() + tag.slice(1)
+          if (!extra.some((line) => line.startsWith('const ' + name + ' '))) {
+            extra.push(`/** HTML pronto. Limpe conteúdo de visitantes antes de usar. */\nconst ${name} = reactComponent('${tag}')`)
+            if (!heads.length) heads.push(`import { reactComponent } from '@tessurix/react'`)
+          }
+          edit.replace(opening.tagName, name)
+          if (whole) edit.replace(whole.closingElement.tagName, name)
+          return
+        }
+        const known = tag === local.link || tag === local.image
+        for (const prop of opening.attributes.properties) {
+          if (ts.isJsxSpreadAttribute(prop)) continue
+          const name = prop.name.getText()
+          if (name === 'key') { edit.remove(prop); continue }
+          if (name === 'suppressHydrationWarning') { edit.remove(prop); continue }
+          if (known) {
+            if (name === 'className') edit.replace(prop.name, 'class')
+            if (tag === local.image && !['src', 'alt', 'width', 'height', 'priority', 'sizes', 'className'].includes(name)) {
+              if (name === 'fill') report(prop, 'imagem', 'Image não tem fill. Informe width e height e ajuste o tamanho com classes.')
+              edit.remove(prop)
+            }
+            if (tag === local.link && name === 'prefetch') edit.replace(prop, /false/.test(prop.getText()) ? 'prefetch="none"' : 'prefetch="visible"')
+            if (tag === local.link && name === 'replace') edit.replace(prop, 'data-replace')
+            if (tag === local.link && /^(scroll|passHref|legacyBehavior|as|shallow|onNavigate)$/.test(name)) {
+              if (name === 'scroll') report(prop, 'navegação', 'Link não tem scroll={false}.')
+              edit.remove(prop)
+            }
+            if (tag === local.link && name === 'href' && prop.initializer && ts.isJsxExpression(prop.initializer) && objectOf(prop.initializer.expression))
+              report(prop, 'navegação', 'Escreva href como texto, com a consulta incluída.')
+            continue
+          }
+          if (!intrinsic) continue
+          if (name === 'style') style(prop)
+          else if (tag === 'form' && name === 'action' && prop.initializer && ts.isJsxExpression(prop.initializer) && !ts.isStringLiteralLike(prop.initializer.expression))
+            report(prop, 'ação', 'Formulário do servidor com uma ação. Use defineAction e Form, ou mova o formulário para um arquivo "use client".')
+          else if (/^on[A-Z]/.test(name)) report(prop, 'evento', name + ' em um componente do servidor não funciona. Mova-o para um componente do cliente.')
+          else if (attribute(name) !== name) edit.replace(prop.name, attribute(name))
+        }
+      }
+      function style(prop) {
+        const object = prop.initializer && ts.isJsxExpression(prop.initializer) && objectOf(prop.initializer.expression)
+        if (!object?.properties.every((p) => ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name)))
+          return report(prop, 'estilo', 'style recebe texto, como "width:10px", e não um objeto.')
+        let dynamic = false
+        const parts = object.properties.map((p) => {
+          const name = ts.isStringLiteral(p.name) ? p.name.text : p.name.text
+          const css = name.startsWith('--') ? name : name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())
+          const value = p.initializer
+          if (ts.isStringLiteralLike(value)) return css + ':' + value.text
+          if (ts.isNumericLiteral(value)) return css + ':' + value.text + (value.text === '0' || unitless.test(name) ? '' : 'px')
+          dynamic = true
+          if (ts.isTemplateExpression(value)) return css + ':' + value.getText().slice(1, -1)
+          if (!unitless.test(name)) report(prop, 'estilo', 'Confira se ' + name + ' já inclui a unidade, como px.')
+          return css + ':${' + value.getText() + '}'
+        })
+        edit.replace(prop, dynamic ? 'style={`' + parts.join(';') + '`}' : 'style="' + parts.join(';').replaceAll('"', "'") + '"')
+      }
+      function suspense(node, opening, whole) {
+        if (!whole) return edit.replace(node, 'null')
+        const fallback = opening.attributes.properties.find((p) => p.name?.getText() === 'fallback')
+        const children = whole.children.filter((child) => !(ts.isJsxText(child) && child.containsOnlyTriviaWhiteSpaces))
+        const nested = ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent)
+        if (!fallback) {
+          if (children.length !== 1 || (ts.isJsxExpression(children[0]) && !nested)) {
+            runtime.add('Fragment')
+            edit.replace(opening, '<>')
+            return edit.replace(whole.closingElement, '</>')
+          }
+          edit.add(opening.getStart(), children[0].getStart(), '')
+          return edit.add(children[0].end, whole.end, '')
+        }
+        runtime.add('Defer')
+        let waits = false
+        for (const child of children) walk(child, (n) => { if (ts.isAwaitExpression(n)) waits = true })
+        const single = children.length === 1 && !ts.isJsxExpression(children[0]) && !ts.isJsxText(children[0])
+        if (!single) runtime.add('Fragment')
+        for (const prop of opening.attributes.properties) if (prop.name?.getText() === 'key') edit.remove(prop)
+        edit.replace(opening.tagName, 'Defer')
+        edit.add(opening.end, opening.end, `{${waits ? 'async ' : ''}() => ` + (single ? '(' : '(<>'))
+        edit.add(whole.closingElement.getStart(), whole.closingElement.getStart(), (single ? ')' : '</>)') + '}')
+        edit.replace(whole.closingElement.tagName, 'Defer')
+      }
+    }
+    // ---- pages, layouts and handlers
+    if (title) title({ edit, runtime, heads, extra, report, where })
+    let drawn = false
+    if (views) walk(file.source, (node) => { if (ts.isJsxOpeningLikeElement(node) || ts.isJsxFragment(node)) drawn = true })
+    if (drawn) runtime.add('h')
+    if (runtime.size) {
+      const order = [...runtime].sort((a, b) => Number(a.startsWith('type ')) - Number(b.startsWith('type ')) || (a === 'h' ? -1 : b === 'h' ? 1 : a.localeCompare(b)))
+      heads.unshift(`import { ${order.join(', ')} } from '@tessurix/runtime'`)
+    }
+    const lastImport = file.source.statements.filter(ts.isImportDeclaration).at(-1)
+    if (extra.length) {
+      if (lastImport) {
+        let end = lastImport.end
+        while (/[ \t;]/.test(file.text[end] ?? '')) end++
+        edit.add(end, end, '\n\n' + extra.join('\n'))
+      } else heads.push('', ...extra)
+    }
+    const text = edit.result().replace(/^\s+/, '')
+    const pragmas = !server && file.tsx ? '/** @jsxRuntime automatic */\n/** @jsxImportSource react */\n' : ''
+    return prune(pragmas + heads.map((line) => line + '\n').join('') + text, out).replace(/\n{3,}/g, '\n\n')
+  }
+  /** Some imports lose their use, such as the ones of the metadata of the root layout. */
+  function prune(text, path) {
+    const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+    const used = new Set()
+    walk(source, (node) => {
+      if (!ts.isIdentifier(node) || ts.isImportSpecifier(node.parent) || ts.isImportClause(node.parent) || ts.isNamespaceImport(node.parent)) return
+      used.add(node.text)
+    })
+    if (/<[>A-Za-z]/.test(text)) used.add('h').add('Fragment').add('React')
+    for (const node of source.statements.filter((s) => ts.isImportDeclaration(s) && s.importClause).reverse()) {
+      const { name, namedBindings } = node.importClause
+      const names = namedBindings && ts.isNamedImports(namedBindings) ? namedBindings.elements : []
+      if (namedBindings && ts.isNamespaceImport(namedBindings)) continue
+      const first = name && used.has(name.text) ? name.text : undefined
+      const kept = names.filter((el) => used.has(el.name.text)).map((el) => el.getText())
+      if ((!name || first) && kept.length === names.length) continue
+      const line = first || kept.length ? `import ${node.importClause.isTypeOnly ? 'type ' : ''}${specText(first, kept)} from ${node.moduleSpecifier.getText()}` : ''
+      text = text.slice(0, node.getStart()) + line + text.slice(node.end + (line || text[node.end] !== '\n' ? 0 : 1))
+    }
+    return text
+  }
+
+  // ---------------------------------------------------------------- metadata
+  const keep = 'title description keywords canonical robots dir themeColor openGraph twitter icons jsonLd other'.split(' ')
+  function firstImage(value) {
+    const list = unwrap(value)
+    const first = ts.isArrayLiteralExpression(list) ? unwrap(list.elements[0]) : list
+    const object = first && objectOf(first)
+    return object ? isProp(object, 'url')?.initializer?.getText() : first?.getText()
+  }
+  /** Text of the object with the shape of Tessurix. */
+  function metadata(file, object, template) {
+    const lines = []
+    for (const prop of object.properties) {
+      if (ts.isSpreadAssignment(prop) || !prop.name) { lines.push(prop.getText()); continue }
+      const name = prop.name.getText()
+      const value = ts.isPropertyAssignment(prop) ? prop.initializer : prop.name
+      const inner = objectOf(value)
+      const skip = (text) => note(file, prop, 'metadados', text)
+      if (name === 'title') {
+        let text = value.getText()
+        if (inner) {
+          const absolute = isProp(inner, 'absolute')
+          text = (absolute ?? isProp(inner, 'default'))?.initializer?.getText()
+          if (!text) continue
+        } else if (template) {
+          text = ts.isStringLiteralLike(value) ? quote(template.replace('%s', () => value.text)) : '`' + template.replace('%s', () => '${' + value.getText() + '}') + '`'
+        }
+        lines.push(text === 'title' ? 'title' : 'title: ' + text)
+      } else if (name === 'metadataBase') continue
+      else if (name === 'alternates' && inner) {
+        const canonical = isProp(inner, 'canonical')
+        if (canonical) lines.push('canonical: ' + canonical.initializer.getText())
+        if (inner.properties.length > (canonical ? 1 : 0)) skip('Só alternates.canonical foi convertido. Idiomas vêm de site.locales.')
+      } else if ((name === 'openGraph' || name === 'twitter') && inner) {
+        const allowed = (name === 'openGraph' ? 'title description type siteName image imageAlt' : 'card site creator title description image').split(' ')
+        const parts = []
+        for (const item of inner.properties) {
+          const key = item.name?.getText()
+          if (key === 'images') {
+            const image = firstImage(item.initializer ?? item.name)
+            if (image) parts.push('image: ' + image)
+          } else if (allowed.includes(key)) parts.push(item.getText())
+          else if (key !== 'url' && key !== 'locale') note(file, item, 'metadados', name + '.' + key + ' não existe no Tessurix.')
+        }
+        lines.push(`${name}: { ${parts.join(', ')} }`)
+      } else if (name === 'icons' && inner) {
+        const parts = inner.properties.filter((p) => /^(icon|apple)$/.test(p.name?.getText()) && ts.isStringLiteralLike(p.initializer))
+        if (parts.length < inner.properties.length) skip('icons aceita icon e apple, um endereço cada.')
+        lines.push(`icons: { ${parts.map((p) => p.getText()).join(', ')} }`)
+      } else if (name === 'robots' && inner) {
+        const no = (key) => isProp(inner, key)?.initializer?.kind === K.FalseKeyword
+        lines.push(`robots: '${no('index') ? 'noindex' : 'index'},${no('follow') ? 'nofollow' : 'follow'}'`)
+      } else if (keep.includes(name)) lines.push(prop.getText())
+      else skip(name + ' não existe em metadata. Use other para <meta name>.')
+    }
+    return '{\n' + lines.map((line) => '  ' + line + ',\n').join('') + '}'
+  }
+  const metadataOf = (file) => {
+    for (const s of file.source.statements)
+      if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations) if (d.name.getText() === 'metadata' && objectOf(d.initializer)) return { statement: s, object: objectOf(d.initializer), declaration: d }
+  }
+  const layouts = routes.filter((r) => r.kind === 'layout')
+  /** The template of the closest layout above the folder of the page. */
+  function templateFor(parts) {
+    const above = layouts.filter((l) => l.parts.length < parts.length && l.parts.every((p, i) => p === parts[i])).sort((a, b) => b.parts.length - a.parts.length)
+    for (const layout of above) {
+      const title = isProp(metadataOf(layout.file)?.object, 'title')?.initializer
+      const value = title && objectOf(title) && isProp(objectOf(title), 'template')?.initializer
+      if (value && ts.isStringLiteralLike(value)) return value.text
+    }
+  }
+
+  // ---------------------------------------------------------------- route files
+  const site = { imports: [], meta: undefined, origin: undefined, lang: undefined, icons: {} }
+  const settings = new Set(['runtime', 'dynamic', 'fetchCache', 'preferredRegion', 'maxDuration', 'experimental_ppr', 'unstable_instant', 'prefetch'])
+  function pageRules(route) {
+    const { file, kind, parts } = route
+    return ({ edit, report, runtime }) => {
+      for (const s of file.source.statements) {
+        if (ts.isVariableStatement(s) && s.declarationList.declarations.length === 1) {
+          const [d] = s.declarationList.declarations
+          const name = d.name.getText()
+          const value = d.initializer?.getText()
+          if (settings.has(name)) {
+            edit.remove(s)
+            if (name === 'dynamic' && /force-static|error/.test(value) && kind === 'page') edit.add(s.getStart(), s.getStart(), 'export const prerender = true\n')
+          } else if (name === 'viewport') {
+            edit.remove(s)
+            report(s, 'metadados', 'viewport é fixo. themeColor fica em metadata.')
+          } else if (name === 'revalidate' && !ts.isNumericLiteral(d.initializer)) {
+            edit.remove(s)
+            report(s, 'cache', 'revalidate aceita só um número de segundos.')
+          }
+        }
+        if (ts.isFunctionDeclaration(s) && /^(generateViewport|generateImageMetadata)$/.test(s.name?.text)) report(s, 'metadados', s.name.text + ' não existe no Tessurix.')
+      }
+      const meta = metadataOf(file)
+      if (meta && kind === 'page') edit.replace(meta.object, metadata(file, meta.object, templateFor(parts)))
+      else if (meta && kind === 'layout') {
+        edit.remove(meta.statement)
+        if (parts.length) note(file, meta.statement, 'metadados', 'Layouts não têm metadata. Os modelos de título foram aplicados às páginas. Mova os demais campos.')
+      }
+      walk(file.source, (node) => {
+        if (ts.isFunctionDeclaration(node) && node.name?.text === 'generateMetadata')
+          walk(node.body, (inner) => {
+            if (ts.isReturnStatement(inner) && objectOf(inner.expression)) edit.replace(objectOf(inner.expression), metadata(file, objectOf(inner.expression), templateFor(parts)))
+          })
+        // params and searchParams are values here, not promises.
+        if (ts.isPropertySignature(node) && /^(params|searchParams)$/.test(node.name.getText()) && node.type) {
+          const promise = ts.isTypeReferenceNode(node.type) && node.type.typeName.getText() === 'Promise'
+          if (node.name.getText() === 'searchParams') edit.replace(node, 'query: URLSearchParams')
+          else if (promise) edit.replace(node.type, node.type.typeArguments[0].getText())
+        }
+        if (ts.isPropertyAccessExpression(node) && node.name.text === 'searchParams' && ts.isIdentifier(node.expression)) {
+          const target = ts.isAwaitExpression(node.parent) ? node.parent : node
+          edit.replace(target, `Object.fromEntries(${node.expression.text}.query)`)
+        }
+        if (ts.isBindingElement(node) && node.name.getText() === 'searchParams' && ts.isParameter(node.parent.parent)) {
+          edit.replace(node, 'query')
+          walk(node.parent.parent.parent, (use) => {
+            if (!ts.isIdentifier(use) || use.text !== 'searchParams' || use.parent === node) return
+            if (ts.isVariableDeclaration(use.parent) && use.parent.name === use) return
+            if (ts.isAwaitExpression(use.parent)) edit.replace(use.parent, 'Object.fromEntries(query)')
+          })
+        }
+        if (ts.isTypeReferenceNode(node) && /^(PageProps|LayoutProps)$/.test(node.typeName.getText()) && !file.imports.some((i) => i.node.importClause?.getText().includes(node.typeName.getText()))) {
+          const name = node.typeName.getText() === 'PageProps' ? 'ServerProps' : 'LayoutProps'
+          runtime.add('type ' + name)
+          edit.replace(node, name)
+        }
+        if (kind === 'layout' && !parts.length && ts.isJsxElement(node) && node.openingElement.tagName.getText() === 'html') documentOf(node)
+      })
+      function documentOf(html) {
+        const attr = (el, name) => el.openingElement.attributes.properties.find((p) => p.name?.getText() === name)
+        const lang = attr(html, 'lang')?.initializer
+        if (lang && ts.isStringLiteral(lang)) site.lang = lang.text
+        if (attr(html, 'className')) report(attr(html, 'className'), 'layout', 'Classes de <html> não são aplicadas. Use um seletor em src/style.css.')
+        const child = (name) => html.children.find((c) => ts.isJsxElement(c) && c.openingElement.tagName.getText() === name)
+        const body = child('body')
+        const head = child('head')
+        if (head) headOf(head)
+        if (!body) return report(html, 'layout', 'Layout raiz sem <body>. Converta à mão.')
+        const cls = attr(body, 'className')
+        edit.add(html.getStart(), body.getStart(), '')
+        // The background of <body> covers the whole window, and margins inside it do not leave it.
+        edit.replace(body.openingElement, cls ? `<div class=${cls.initializer.getText()} style="display:flow-root;min-height:100vh">` : '<div>')
+        edit.replace(body.closingElement, '</div>')
+        edit.add(body.end, html.end, '')
+      }
+      function headOf(head) {
+        walk(head, (node) => {
+          if (!ts.isJsxSelfClosingElement(node) && !ts.isJsxElement(node)) return
+          if (node === head) return
+          const opening = ts.isJsxElement(node) ? node.openingElement : node
+          const get = (name) => {
+            const init = opening.attributes.properties.find((p) => p.name?.getText() === name)?.initializer
+            return init && ts.isStringLiteral(init) ? init.text : undefined
+          }
+          const tag = opening.tagName.getText()
+          if (tag === 'link' && get('rel') === 'icon' && get('href')) site.icons.icon ??= get('href')
+          else if (tag === 'link' && get('rel') === 'apple-touch-icon' && get('href')) site.icons.apple ??= get('href')
+          else if (tag === 'meta' && get('name') === 'theme-color') site.themeColor = get('content')
+          else if (tag === 'meta' && get('name') && get('content')) (site.other ??= {})[get('name')] = get('content')
+          else report(node, 'metadados', `<${tag}${get('rel') ? ' rel="' + get('rel') + '"' : ''}> do <head> não tem equivalente em metadata.`)
+        })
+      }
+    }
+  }
+  const folder = (parts) => ['src/pages', ...parts].join('/')
+  for (const route of routes) {
+    const { kind, parts, file } = route
+    if (parts.some((part) => part.startsWith('@')) || parts.some((part) => /^\(\.+\)/.test(part))) {
+      note(file, undefined, 'rota', 'Rotas paralelas e interceptadas usam _slot-<nome>.server.tsx e interceptFrom. Converta à mão.')
+      continue
+    }
+    if (['template', 'default', 'global-error'].includes(kind)) {
+      note(file, undefined, 'rota', kind + ' não tem equivalente. Use _layout ou _error.')
+      continue
+    }
+    usedFiles.add(file)
+    if (kind === 'route') {
+      const out = folder(parts) + '/route.server.ts'
+      output.set(out, transform(file, 'server', out, pageRules(route)))
+      continue
+    }
+    const out = folder(parts) + '/' + (kind === 'page' ? 'index' : '_' + kind) + '.server.tsx'
+    if (!file.client) {
+      output.set(out, transform(file, 'server', out, pageRules(route)))
+      continue
+    }
+    if (kind === 'error') {
+      const view = `src/pages/react/${kebab([...parts, 'error'].join('-'))}.client.tsx`
+      output.set(view, `import { reactComponent } from '@tessurix/react'
+import { createElement } from 'react'
+import View from '${link(view, outOf(file, 'browser'))}'
+
+// A causa fica no registro do servidor e não chega ao navegador.
+export default reactComponent(() =>
+  createElement(View, { error: new Error('Falha ao carregar a página'), reset: () => location.reload() }),
+)
+`)
+      output.set(out, `import { h } from '@tessurix/runtime'\nimport ErrorView from '${link(out, view)}'\n\nexport default function ErrorPage() {\n  return <ErrorView />\n}\n`)
+      continue
+    }
+    const view = link(out, island(file, 'default'))
+    const slot = kind === 'layout'
+    if (slot && !parts.length) note(file, undefined, 'layout', 'Layout raiz marcado com "use client". Separe <html> e <body> em um layout do servidor.')
+    output.set(out, `import { h, type ${slot ? 'LayoutProps' : 'ServerProps'} } from '@tessurix/runtime'\nimport View from '${view}'\n\nexport default function ${slot ? 'Layout({ children }: LayoutProps' : 'Page(_: ServerProps'}) {\n  return ${slot ? '<View>{children}</View>' : '<View />'}\n}\n`)
+    if (kind === 'page' && /\bparams\b|searchParams/.test(file.text)) note(file, undefined, 'rota', 'Página do cliente que lê params ou searchParams das propriedades. Use useParams() e useSearchParams().')
+  }
+
+  // ---------------------------------------------------------------- other files
+  for (const file of files.values()) {
+    if (routes.some((r) => r.file === file) && !file.client) continue
+    usedFiles.add(file)
+    if (file.actions) {
+      const target = outOf(file, 'server')
+      output.set(target, transform(file, 'server', target))
+      const names = [...file.exports].filter(([name, kind]) => kind === 'value' && name !== 'default').map(([name]) => name)
+      const types = [...file.exports].filter(([, kind]) => kind === 'type').map(([name]) => name)
+      const slug = kebab(placeOf(file).replace(/^src\/(app\/)?/, ''))
+      const stub = outOf(file, 'browser')
+      output.set(stub, `import { serverAction } from '@tessurix/react/actions'
+import type * as actions from '${link(stub, target)}'
+
+// O navegador chama src/pages/api/actions/${slug}.server.ts.
+const url = '/api/actions/${slug}'
+${names.map((name) => `export const ${name} = serverAction<typeof actions.${name}>(url, '${name}')\n`).join('')}${types.length ? `export type { ${types.join(', ')} } from '${link(stub, target)}'\n` : ''}`)
+      const route = `src/pages/api/actions/${slug}.server.ts`
+      output.set(route, `import { actionHandler } from '@tessurix/react/actions-server'
+import * as actions from '${link(route, target)}'
+
+export const POST = actionHandler(actions, {
+  // Cada função é um endereço público. Decida quem pode chamar cada uma, pelo nome e pelo contexto.
+  authorize: () => false,
+})
+`)
+      usesActions = true
+      note(file, undefined, 'autorização', `Todas as ações estão bloqueadas até você escrever authorize em ${route}.`)
+      continue
+    }
+    const sides = file.tsx && file.server && file.browser && !file.client ? ['server', 'browser'] : [file.browser || (file.client && !file.server) ? 'browser' : 'server']
+    for (const where of sides) {
+      const out = outOf(file, where)
+      output.set(out, transform(file, where, out))
+    }
+    if (file.promoted) note(file, undefined, 'conferir', 'Convertido em componente do cliente, porque envia uma ação do servidor.')
+  }
+
+  // ---------------------------------------------------------------- project files
+  const rootLayout = layouts.find((l) => !l.parts.length)?.file
+  const meta = rootLayout && metadataOf(rootLayout)
+  const routesFile = 'src/pages/_routes.server.ts'
+  const metaText = meta ? metadata(rootLayout, meta.object) : '{\n}'
+  const originNode = meta && isProp(meta.object, 'metadataBase')?.initializer
+  const originText = originNode && ts.isNewExpression(originNode) && ts.isStringLiteralLike(originNode.arguments?.[0]) ? new URL(originNode.arguments[0].text).origin : undefined
+  if (originNode && !originText) note(rootLayout, originNode, 'metadados', 'Informe a origem do site em site.origin.')
+  const names = new Set()
+  if (meta) walk(meta.object, (node) => { if (ts.isIdentifier(node)) names.add(node.text) })
+  for (const item of rootLayout?.imports ?? []) {
+    const bindings = item.node.importClause?.namedBindings
+    const list = bindings && ts.isNamedImports(bindings) ? bindings.elements.filter((el) => names.has(el.name.text)) : []
+    if (list.length && item.file) site.imports.push(`import { ${list.map((el) => el.getText()).join(', ')} } from '${link(routesFile, outOf(item.file, 'server'))}'`)
+  }
+  // The icons that @tailwindcss/forms draws inside fields are data: images.
+  const embedded = !!(project.dependencies['@tailwindcss/forms'] || [...styles].some((path) => /url\(\s*['"]?data:image/.test(readFileSync(path, 'utf8'))))
+  const icon = project.other.find((o) => /^(favicon\.ico|icon\.\w+)$/.test(o.inside))
+  for (const { path, name, inside } of project.other) {
+    if (/\.(ico|png|jpe?g|svg|webp)$/.test(name) && !inside.includes('/')) copies.set('public/' + basename(path), path)
+    else general(name, 'metadados', /robots|sitemap/.test(name) ? 'robots.txt e sitemap.xml são gerados. Use site.disallow e sitemap() em _routes.server.ts.' : 'Arquivo de metadados sem conversão.')
+  }
+  const image = project.other.find((o) => /^opengraph-image\.(png|jpe?g)$/.test(o.inside))
+  if (icon) site.icons.icon ??= '/' + icon.inside
+  const extras = []
+  if (Object.keys(site.icons).length && !(meta && isProp(meta.object, 'icons'))) extras.push(`  icons: ${JSON.stringify(site.icons)},`)
+  if (site.themeColor) extras.push(`  themeColor: ${quote(site.themeColor)},`)
+  if (site.other) extras.push(`  other: ${JSON.stringify(site.other)},`)
+  if (image && !(meta && isProp(meta.object, 'openGraph'))) extras.push(`  openGraph: { image: '/${image.inside}' },`)
+  const metaBlock = metaText.slice(0, -1) + extras.map((line) => line + '\n').join('') + '}'
+  output.set(routesFile, `${site.imports.join('\n')}${site.imports.length ? '\n\n' : ''}export const site = {
+  ${originText ? `origin: '${originText}',\n  ` : ''}defaultLocale: '${site.lang ?? 'en'}',
+  metadata: ${metaBlock.replaceAll('\n', '\n  ')},
+}
+${embedded ? "export const csp = { 'img-src': ['data:'] }\n" : ''}`)
+
+  const { pkg, dependencies: deps } = project
+  const old = /^\D*3/.test(deps.tailwindcss ?? '')
+  const config = ['ts', 'js', 'mjs', 'cjs'].map((ext) => 'tailwind.config.' + ext).find((name) => existsSync(join(base, name)))
+  let css = ''
+  for (const path of styles) {
+    if (/node_modules/.test(path)) continue
+    css += readFileSync(path, 'utf8').trim() + '\n'
+  }
+  const tailwind = /@tailwind\s|@import\s+['"]tailwindcss/.test(css)
+  if (tailwind) {
+    css = css.replace(/@tailwind\s+\w+;?[ \t]*\n?/g, '').replace(/@import\s+['"]tailwindcss['"][^;]*;\n?/g, '').replace(/@config\s[^;]*;\n?/g, '').replace(/@source\s[^;]*;\n?/g, '').trim()
+    const imports = css.match(/^@import[^;]*;/gm) ?? []
+    css = css.replace(/^@import[^;]*;\n?/gm, '').trim()
+    if (config) data.add(config)
+    css = [
+      "@import 'tailwindcss' source(none);",
+      ...imports,
+      "@source './**/*.{ts,tsx}';",
+      "@source inline('contents');",
+      ...(config ? [`@config '../${config}';`] : []),
+      ...(old ? ['', '/* No Tailwind 3 a borda padrão era cinza. */', '@layer base {', '  *,', '  ::after,', '  ::before {', '    border-color: var(--color-gray-200, currentcolor);', '  }', '}'] : []),
+      '', css, '',
+    ].join('\n')
+    if (old) general('package.json', 'estilo', 'Tailwind 3 passou para 4. Algumas classes mudaram de tamanho, como shadow-sm, rounded e ring. Confira com npx @tailwindcss/upgrade.')
+  } else css += '\n.contents {\n  display: contents;\n}\n'
+  for (const [name, { family, variable }] of fonts)
+    css += `\n.${name} {\n  font-family: '${family}', ui-sans-serif, system-ui, sans-serif;\n}\n` + (variable ? `.${name}-variable {\n  ${variable}: '${family}', ui-sans-serif, system-ui, sans-serif;\n}\n` : '')
+  output.set('src/style.css', css.trim().replace(/\n{3,}/g, '\n\n') + '\n')
+
+  for (const name of ['middleware', 'proxy'])
+    for (const path of [name, 'src/' + name].flatMap((p) => [p + '.ts', p + '.js'])) if (existsSync(join(base, path)))
+      general(path, 'middleware', 'Reescreva em src/pages/_middleware.server.ts. O matcher usa os mesmos padrões das pastas, como /painel/[[...resto]].')
+  const next = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
+  if (next) {
+    const text = readFileSync(join(base, next), 'utf8')
+    for (const [name, to] of Object.entries({ images: 'images.remote', redirects: 'redirects', rewrites: 'rewrites', headers: 'csp e _middleware.server.ts', i18n: 'site.locales', basePath: 'um proxy' }))
+      if (new RegExp('\\b' + name + '\\b').test(text)) general(next, 'configuração', name + ': use ' + to + ' em _routes.server.ts.')
+  }
+  const dropped = /^(next|next-auth|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@auth\/.*)$/
+  const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => !dropped.test(name)))
+  const devDependencies = Object.fromEntries(Object.entries(pkg.devDependencies ?? {}).filter(([name]) => !dropped.test(name)))
+  for (const name of project.unused)
+    if (/^(src\/)?(app|components|lib|pages|hooks|utils)\//.test(name)) general(name, 'não usado', 'Nenhuma rota importa este arquivo. Ele não foi copiado.')
+  if (existsSync(join(base, 'src/pages')) || existsSync(join(base, 'pages'))) general('pages', 'rota', 'Pages Router não é convertido.')
+  const code = [...output].filter(([path]) => !/\.css$/.test(path))
+  const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
+  return {
+    output, copies, data: [...data], dependencies, devDependencies,
+    review: review.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
+    react: usesActions || code.some(([, text]) => text.includes('@tessurix/react')),
+    counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
+    base, app,
+  }
+}
+
+export function reportText({ review, counts }) {
+  const groups = new Map()
+  for (const item of review) groups.set(item.file, [...(groups.get(item.file) ?? []), item])
+  return `# Migração do Next.js
+
+${counts.source} arquivos lidos, ${counts.clean} convertidos sem pendência. ${review.length} itens para conferir.
+
+A conversão não garante o mesmo comportamento. Rode \`tessurix build\` e teste cada página.
+
+${[...groups].map(([file, items]) => `## ${file}\n\n${items.map((i) => `- [ ] ${i.line ? 'linha ' + i.line + ', ' : ''}**${i.kind}**: ${i.text}`).join('\n')}\n`).join('\n')}`
+}
+
+const starter = (path) => existsSync(path) && readFileSync(path, 'utf8').includes('<h1>Meu projeto</h1>')
+export function writeMigration(root, target, { force = false } = {}) {
+  const dest = resolve(target)
+  const file = join(dest, 'package.json')
+  const pkg = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
+  const version = pkg.dependencies?.['@tessurix/runtime']
+  if (!version) throw Error('Crie o destino com create-tessurix antes de migrar: ' + dest)
+  const result = convertNext(root)
+  if (dest === result.base || !relative(result.base, dest).startsWith('..')) throw Error('O destino deve ficar fora do projeto Next.js')
+  const isNew = starter(join(dest, 'src/pages/index.tsx'))
+  const taken = [...result.output.keys(), ...result.copies.keys()].filter((path) => existsSync(join(dest, path)) && !(isNew && path === 'src/style.css'))
+  if (taken.length && !force) throw Error('Estes arquivos já existem no destino. Use --force para substituí-los:\n' + taken.join('\n'))
+  if (isNew) rmSync(join(dest, 'src/pages/index.tsx'))
+  const place = (path) => {
+    mkdirSync(dirname(join(dest, path)), { recursive: true })
+    return join(dest, path)
+  }
+  for (const [path, text] of result.output) writeFileSync(place(path), text)
+  if (existsSync(join(result.base, 'public'))) cpSync(join(result.base, 'public'), join(dest, 'public'), { recursive: true, force })
+  for (const [path, from] of result.copies) copyFileSync(from, place(path))
+  for (const path of result.data) cpSync(join(result.base, path), place(path), { recursive: statSync(join(result.base, path)).isDirectory(), force: true })
+  for (const name of ['.env.example', '.env.local.example'])
+    if (existsSync(join(result.base, name)) && (force || !existsSync(join(dest, name)))) writeFileSync(place(name), readFileSync(join(result.base, name), 'utf8').replaceAll('NEXT_PUBLIC_', 'PUBLIC_'))
+  pkg.dependencies = { ...result.dependencies, ...pkg.dependencies }
+  pkg.devDependencies = { ...result.devDependencies, ...pkg.devDependencies }
+  if (result.react) {
+    Object.assign(pkg.dependencies, { react: '^19.0.0', 'react-dom': '^19.0.0' })
+    pkg.dependencies['@tessurix/react'] ??= version
+    Object.assign(pkg.devDependencies, { '@types/react': '^19.0.0', '@types/react-dom': '^19.0.0' })
+  }
+  if (result.data.length) pkg.tessurix = { ...pkg.tessurix, files: [...new Set([...(pkg.tessurix?.files ?? []), ...result.data])] }
+  writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n')
+  // The options that Next.js projects do not use by default.
+  const types = join(dest, 'tsconfig.json')
+  const options = JSON.parse(readFileSync(types, 'utf8'))
+  Object.assign(options.compilerOptions, { noUncheckedIndexedAccess: false, exactOptionalPropertyTypes: false, esModuleInterop: true, resolveJsonModule: true, skipLibCheck: true })
+  writeFileSync(types, JSON.stringify(options, null, 2) + '\n')
+  writeFileSync(join(dest, 'MIGRACAO-NEXT.md'), reportText(result))
+  return result
+}

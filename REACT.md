@@ -1,0 +1,83 @@
+# React no Tessurix
+
+`@tessurix/react` permite usar componentes e bibliotecas React em um projeto Tessurix. O pacote é opcional: um projeto sem ele não instala nem envia React ao navegador. `pnpm test:react` verifica os contratos desta página em um aplicativo instalado.
+
+```sh
+pnpm add @tessurix/react react react-dom
+pnpm add -D @types/react @types/react-dom
+```
+
+## Um componente interativo
+
+Arquivos escritos para React começam com dois comentários, que dizem ao TypeScript qual JSX usar:
+
+```tsx
+/** @jsxRuntime automatic */
+/** @jsxImportSource react */
+import { useState } from 'react'
+
+export function Contador({ inicio }: { inicio: number }) {
+  const [n, setN] = useState(inicio)
+  return <button type="button" onClick={() => setN(n + 1)}>{n}</button>
+}
+```
+
+A ponte fica em um arquivo `.client.tsx` dentro de `src/pages`:
+
+```tsx
+import { reactComponent } from '@tessurix/react'
+import { Contador } from '../components/contador.js'
+
+export default reactComponent(Contador)
+```
+
+A página usa `<Contador inicio={2} />` como qualquer componente de cliente. O servidor envia o HTML pronto e o navegador hidrata. As propriedades precisam ser JSON ou elementos.
+
+Em uma página `.server.tsx`, `reactComponent` fora de um arquivo `.client.tsx` gera somente HTML, sem JavaScript. Com o nome de uma tag, como `reactComponent('div')`, a página pode usar `dangerouslySetInnerHTML`. O conteúdo não é tratado: use apenas HTML confiável.
+
+## Navegação, links e imagens
+
+| Import | Conteúdo |
+|---|---|
+| `@tessurix/react/navigation` | `useRouter`, `usePathname`, `useSearchParams`, `useParams` |
+| `@tessurix/react/link` | `Link`, com navegação sem recarregar |
+| `@tessurix/react/image` | `Image`, com os tamanhos gerados pelo Tessurix |
+
+Os nomes lembram o Next.js para facilitar a conversão, mas os contratos são os do Tessurix.
+
+## Ações do servidor
+
+```ts
+// src/lib/recados.server.ts
+import { revalidatePath } from '@tessurix/react/actions-server'
+export async function salvar(form: FormData) {
+  await banco.inserir(String(form.get('texto')))
+  revalidatePath('/recados')
+}
+```
+
+```ts
+// src/pages/api/recados.server.ts
+import { actionHandler } from '@tessurix/react/actions-server'
+import * as acoes from '../../lib/recados.server.js'
+export const POST = actionHandler(acoes, { authorize: (nome, contexto) => contexto.user !== null })
+```
+
+```ts
+// src/lib/recados.ts, usado pelo componente
+import { serverAction } from '@tessurix/react/actions'
+import type * as acoes from './recados.server.js'
+export const salvar = serverAction<typeof acoes.salvar>('/api/recados', 'salvar')
+```
+
+Cada função exportada vira um endereço público, por isso `authorize` é obrigatório. Os argumentos chegam do navegador e podem ter sido alterados: valide todos dentro da ação. O limite padrão é de 1 MiB por chamada.
+
+## Limites
+
+- Não há React Server Components nem compatibilidade com pacotes que importam `next/*`.
+- Cada ilha é uma raiz React separada. Um contexto React não passa de uma ilha para outra. Coloque o provedor e quem o usa no mesmo componente.
+- Os filhos recebidos de uma página Tessurix aparecem uma única vez dentro do componente.
+- Formulários com função em `action` precisam de JavaScript. Para funcionar sem ele, use `defineAction` e `Form`.
+- Quando uma ação atualiza a página, as ilhas React com as mesmas propriedades mantêm o estado. Ao navegar para outra página, ilhas dentro de um layout que imprime `path` começam de novo.
+- Páginas guardadas no build são geradas sem os parâmetros da busca. `useSearchParams` recebe o valor depois da hidratação.
+- React e ReactDOM são enviados uma vez e compartilhados pelas ilhas. Só as páginas com ilhas React carregam o arquivo.

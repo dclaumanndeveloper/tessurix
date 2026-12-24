@@ -1,0 +1,231 @@
+// tessurix migrate-next --write: a small Next.js project becomes an app that builds and works.
+import assert from 'node:assert/strict'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { installedApp, launchBrowser } from './tools/installed-app.mjs'
+
+const own = JSON.parse(await readFile('package.json', 'utf8')).devDependencies
+const { app, root, cli, build, serve } = await installedApp('migracao', {
+  '@tessurix/react': '',
+  ...Object.fromEntries(['react', 'react-dom', '@types/react', '@types/react-dom', '@types/node'].map((name) => [name, own[name]])),
+})
+const files = {
+  'package.json': JSON.stringify({ dependencies: { next: 'latest', react: '^19', clsx: '^2.1.1' }, devDependencies: { tailwindcss: '^3.4.0', '@types/node': '^24' } }),
+  'tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./*"] } } } // comentário',
+  'next.config.ts': 'export default { images: { remotePatterns: [] } }',
+  'middleware.ts': 'export function middleware() {}',
+  'textos/sobre.md': 'Texto lido do disco',
+  '.env.example': 'NEXT_PUBLIC_NOME=loja\nSEGREDO=\n',
+  'public/foto.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
+  'tailwind.config.ts': `export default { content: [], theme: { extend: { colors: { marca: '#123456' } } }, plugins: [] }`,
+  'app/globals.css': '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n.titulo { letter-spacing: 1px; }\n',
+  'app/layout.tsx': `import './globals.css'
+import type { Metadata } from 'next'
+import { Inter } from 'next/font/google'
+import { NOME } from '@/lib/nome'
+const inter = Inter({ subsets: ['latin'], variable: '--fonte' })
+export const metadata: Metadata = {
+  title: { template: '%s | Loja', default: NOME },
+  metadataBase: new URL('https://loja.example/x'),
+}
+export default function Root({ children }: { children: React.ReactNode }) {
+  return <html lang="pt-BR"><body className={inter.className}>{children}</body></html>
+}`,
+  'app/page.tsx': `import { Suspense } from 'react'
+import Link from 'next/link'
+import Image from 'next/image'
+import { Cartao } from '@/components/cartao'
+import Contador, { type Passo } from '@/components/contador'
+import estilos from '@/components/cartao.module.css'
+import { ler } from '@/lib/textos'
+const passo: Passo = 2
+async function Lento() {
+  return <p id="lento">{await ler('sobre')}</p>
+}
+export default function Page() {
+  return (
+    <>
+      <h1 className="titulo text-marca" style={{ marginTop: 4, lineHeight: 2 }}>Início</h1>
+      <Link href="/produtos/7?cor=azul" className="link" prefetch={false}>Produto</Link>
+      <Image src="/foto.svg" alt="Foto" width={10} height={10} className="foto" quality={80} />
+      <div id="html" dangerouslySetInnerHTML={{ __html: '<b>pronto</b>' }} />
+      <Cartao titulo="servidor" className={estilos.caixa} />
+      <Contador passo={passo}><em>filho</em></Contador>
+      <Suspense key="x" fallback={<p>Aguarde</p>}><Lento /></Suspense>
+      <Suspense><input tabIndex={3} defaultValue="v" readOnly /></Suspense>
+    </>
+  )
+}`,
+  'app/produtos/[id]/page.tsx': `import { notFound } from 'next/navigation'
+import type { Metadata } from 'next'
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ cor?: string }> }
+export const dynamic = 'force-dynamic'
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { id } = await params
+  return { title: 'Produto ' + id, openGraph: { images: ['/foto.svg'] } }
+}
+export default async function Page({ params, searchParams }: Props) {
+  const { id } = await params
+  const { cor } = await searchParams
+  if (id === '0') notFound()
+  if (id === '9') throw Error('segredo do banco')
+  return <p id="produto">{id} {cor}</p>
+}`,
+  'app/produtos/not-found.tsx': `export default function NotFound() { return <p>Produto não encontrado</p> }`,
+  'app/produtos/error.tsx': `'use client'
+export default function Erro({ error, reset }: { error: Error; reset: () => void }) {
+  return <button type="button" onClick={() => reset()}>Tentar de novo: {error.message}</button>
+}`,
+  'app/recados/page.tsx': `import { Formulario } from '@/components/formulario'
+import { recados } from '@/lib/recados'
+export const metadata = { title: 'Recados' }
+export default function Page() {
+  return <main><ul>{recados.map((r) => <li key={r}>{r}</li>)}</ul><Formulario id="a1" /></main>
+}`,
+  'app/api/hora/route.ts': `import { NextResponse, type NextRequest } from 'next/server'
+export async function GET(request: NextRequest) {
+  return NextResponse.json({ q: new URL(request.url).searchParams.get('q') })
+}`,
+  'app/antigo.ts': 'export const semUso = 1',
+  'components/cartao.tsx': `export function Cartao({ titulo, className }: { titulo: string; className?: string }) {
+  return <section className={className}><label htmlFor="n">{titulo}</label><svg strokeWidth="2" viewBox="0 0 1 1" /></section>
+}`,
+  'components/cartao.module.css': '.caixa { padding: 7px; }',
+  'components/contador.tsx': `"use client"
+import { useState } from 'react'
+import { usePathname } from 'next/navigation'
+import { Cartao } from './cartao'
+export type Passo = number
+export default function Contador({ passo, children }: { passo: Passo; children: React.ReactNode }) {
+  const [n, set] = useState(0)
+  return <div id="contador"><button type="button" onClick={() => set(n + passo)}>soma {n}</button><i>{usePathname()}</i><Cartao titulo="cliente" />{children}</div>
+}`,
+  'components/formulario.tsx': `import { useActionState } from 'react'
+import { enviar, type Estado } from '@/lib/acoes'
+export function Formulario({ id }: { id: string }) {
+  const [estado, acao] = useActionState(enviar.bind(null, id), {} as Estado)
+  return <form action={acao}><input name="texto" aria-label="texto" /><button type="submit">Enviar</button><output>{estado.erro}</output></form>
+}`,
+  'lib/acoes.ts': `'use server'
+import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
+import { recados } from './recados'
+export type Estado = { erro?: string }
+export async function enviar(id: string, _antes: Estado, form: FormData): Promise<Estado> {
+  const texto = String(form.get('texto'))
+  if (!texto) return { erro: 'Escreva algo' }
+  recados.push(id + ':' + texto)
+  revalidatePath('/recados')
+  if (texto === 'ir') redirect('/')
+  return { erro: 'Salvo ' + texto }
+}`,
+  'lib/recados.ts': `import { EventEmitter } from 'node:events'
+export const recados: string[] = ['primeiro']
+export const avisos = new EventEmitter()`,
+  'lib/nome.ts': `export const NOME = 'Loja'`,
+  'lib/textos.ts': `import fs from 'fs'
+import path from 'path'
+export const ler = async (nome: string) => fs.readFileSync(path.join(process.cwd(), 'textos', nome + '.md'), 'utf8')`,
+}
+const next = join(root, 'antigo')
+for (const [path, text] of Object.entries(files)) {
+  await mkdir(dirname(join(next, path)), { recursive: true })
+  await writeFile(join(next, path), text)
+}
+const migrate = (...args) => spawnSync(process.execPath, [cli, 'migrate-next', next, '--write', '.', ...args], { cwd: app, encoding: 'utf8' })
+const read = (path) => readFile(join(app, path), 'utf8')
+
+const first = migrate()
+assert.equal(first.status, 0, first.stderr)
+await assert.rejects(stat(join(app, 'src/pages/index.tsx')), 'the starter page leaves')
+const report = await read('MIGRACAO-NEXT.md')
+for (const expected of ['middleware.ts', 'next.config.ts', 'app/antigo.ts', 'fonte', 'autorização', 'app/layout.tsx']) assert.ok(report.includes(expected), expected)
+const home = await read('src/pages/index.server.tsx')
+assert.match(home, /style="margin-top:4px;line-height:2"/)
+assert.match(home, /prefetch="none"/)
+assert.doesNotMatch(home, /Suspense|quality|className="titulo/)
+assert.match(await read('src/components/cartao.react.tsx'), /className=.*htmlFor/s)
+assert.match(await read('src/components/cartao.tsx'), /class=.* for=.*stroke-width/s)
+assert.match(await read('.env.example'), /^PUBLIC_NOME/m)
+assert.deepEqual(JSON.parse(await read('package.json')).tessurix.files.sort(), ['tailwind.config.ts', 'textos'])
+assert.equal(JSON.parse(await read('package.json')).dependencies.next, undefined)
+// A second run never replaces work already done.
+await writeFile(join(app, 'src/pages/index.server.tsx'), home + '// editado\n')
+const again = migrate()
+assert.equal(again.status, 1)
+assert.match(again.stderr, /--force/)
+assert.match(await read('src/pages/index.server.tsx'), /editado/)
+const inside = spawnSync(process.execPath, [cli, 'migrate-next', app, '--write', '.'], { cwd: app, encoding: 'utf8' })
+assert.equal(inside.status, 1)
+
+let result = build()
+assert.equal(result.status, 0, result.stdout + result.stderr)
+const browser = await launchBrowser()
+const send = (base) => {
+  const body = new FormData()
+  body.append('call', JSON.stringify({ name: 'enviar', args: [{ value: 'x' }, { value: {} }, { form: true }] }))
+  body.append('2.texto', 'direto')
+  return (headers) => fetch(base + '/api/actions/lib-acoes', { method: 'POST', body, headers })
+}
+await serve('start', async (base) => {
+  assert.equal((await send(base)({ 'x-tessurix-action': '1' })).status, 403, 'actions start closed')
+})
+const route = 'src/pages/api/actions/lib-acoes.server.ts'
+await writeFile(join(app, route), (await read(route)).replace('() => false', "(name) => name === 'enviar'"))
+result = build()
+assert.equal(result.status, 0, result.stdout + result.stderr)
+await serve('start', async (base) => {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(10000)
+  const problems = []
+  page.on('pageerror', (error) => problems.push(String(error)))
+  page.on('console', (message) => message.type() === 'error' && !/favicon|status of (404|500)/.test(message.text()) && problems.push(message.text()))
+  await page.goto(base)
+  assert.equal(await page.title(), 'Loja')
+  assert.equal(await page.locator('#lento').innerText(), 'Texto lido do disco')
+  assert.equal(await page.locator('#html b').innerText(), 'pronto')
+  assert.equal(await page.getAttribute('input[readonly]', 'tabindex'), '3')
+  assert.equal(await page.locator('h1').evaluate((el) => getComputedStyle(el).color), 'rgb(18, 52, 86)')
+  assert.equal(await page.locator('h1').evaluate((el) => getComputedStyle(el).marginTop), '4px')
+  assert.equal(await page.locator('section').first().evaluate((el) => getComputedStyle(el).padding), '7px')
+  await page.getByRole('button', { name: 'soma 0' }).click()
+  await page.getByRole('button', { name: 'soma 2' }).waitFor()
+  assert.match(await page.innerText('#contador'), /cliente[\s\S]*filho/)
+  await page.getByRole('link', { name: 'Produto' }).click()
+  await page.waitForURL('**/produtos/7?cor=azul')
+  assert.equal(await page.innerText('#produto'), '7 azul')
+  assert.equal(await page.title(), 'Produto 7 | Loja')
+  const missing = await page.goto(base + '/produtos/0')
+  assert.equal(missing.status(), 404)
+  await page.getByText('Produto não encontrado').waitFor()
+  const failed = await page.goto(base + '/produtos/9')
+  assert.doesNotMatch(await failed.text(), /segredo do banco/)
+  await page.getByRole('button', { name: /Tentar de novo/ }).waitFor()
+  assert.deepEqual(await (await fetch(base + '/api/hora?q=1')).json(), { q: '1' })
+
+  await page.goto(base + '/recados')
+  await page.getByRole('button', { name: 'Enviar' }).click()
+  await page.getByText('Escreva algo').waitFor()
+  await page.fill('[name=texto]', 'novo')
+  await page.getByRole('button', { name: 'Enviar' }).click()
+  await page.getByText('a1:novo').waitFor()
+  await page.getByText('Salvo novo').waitFor()
+  await page.fill('[name=texto]', 'ir')
+  await page.getByRole('button', { name: 'Enviar' }).click()
+  await page.waitForURL(base + '/')
+  // Closed to other sites, unknown names and large bodies.
+  const post = send(base)
+  assert.equal((await post({})).status, 403)
+  const other = new FormData()
+  other.append('call', JSON.stringify({ name: 'constructor', args: [] }))
+  assert.equal((await fetch(base + '/api/actions/lib-acoes', { method: 'POST', body: other, headers: { 'x-tessurix-action': '1' } })).status, 404)
+  const big = new FormData()
+  big.append('call', 'x'.repeat(1100000))
+  assert.equal((await fetch(base + '/api/actions/lib-acoes', { method: 'POST', body: big, headers: { 'x-tessurix-action': '1' } })).status, 413)
+  assert.equal((await fetch(base + '/api/actions/lib-acoes', { method: 'POST', body: 'x', headers: { 'x-tessurix-action': '1' } })).status, 400)
+  assert.deepEqual(problems, [])
+})
+await browser.close()
+await rm(root, { recursive: true, force: true })
+console.log('OK migration: a Next.js project converted, built and used in the browser')

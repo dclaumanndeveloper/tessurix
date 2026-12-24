@@ -1,4 +1,4 @@
-import { h, type Attrs, type Child } from '../runtime.js'
+import { h } from '../runtime.js'
 import { uiComponent } from '../runtime.js'
 function renderSkeleton({
   label = 'Carregando',

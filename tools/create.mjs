@@ -16,6 +16,7 @@ await mkdir(root)
 await mkdir(join(root, 'src/pages'), { recursive: true })
 for (const path of [
   'tsconfig.json',
+  'biome.json',
   'pnpm-workspace.yaml',
   'vercel.json',
   'src/style.css',

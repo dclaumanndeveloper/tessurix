@@ -1,10 +1,49 @@
 # Suporte e compatibilidade do Tessurix
 
-## Prévia 0.5
+## Versões
 
-A linha em validação usa Node.js 24 e pnpm 11.3.0. Durante a prévia, correções são preparadas para a versão alpha mais recente. Não há compromisso de suporte estendido, prazo de atendimento, retrocompatibilidade entre versões menores ou correção retroativa de versões anteriores. Atualize runtime, compilador, CLI, servidor e UI em conjunto.
+O Tessurix segue o versionamento semântico, com regras próprias enquanto estiver antes da 1.0:
 
-As interfaces públicas são os exports dos pacotes, comandos documentados da CLI e convenções dos guias. O formato de .tessurix, manifests internos e protocolo entre versões do cliente e servidor podem mudar. Registre alterações incompatíveis no CHANGELOG, com procedimento de atualização e reversão. Antes de adotar uma versão, reproduza instalação em pasta limpa e valide em homologação com dados sintéticos.
+| Linha | O que pode mudar |
+|---|---|
+| `0.x.0-alpha.N` | Qualquer interface, sempre registrada no [CHANGELOG](CHANGELOG.md) |
+| `0.x.0-beta.N` | Mudança incompatível somente para corrigir um defeito ou uma falha de segurança |
+| `0.x.Y` | Correções. Mudança incompatível só ao trocar o `x` |
+| `1.0.0` em diante | Mudança incompatível só em versão principal |
+
+A linha atual é alpha. Todos os pacotes `@tessurix/*` e o `create-tessurix` saem com o mesmo número e devem ser atualizados juntos.
+
+São públicos os exports dos pacotes, os comandos documentados da CLI e as convenções dos guias. O formato de `.tessurix`, os manifests e o protocolo entre navegador e servidor são internos e podem mudar em qualquer versão.
+
+## Depreciação
+
+A partir da beta, uma interface pública só é removida depois de aparecer como depreciada no CHANGELOG, com a alternativa, em pelo menos uma versão menor anterior. Correções de segurança podem encurtar esse prazo. No alpha, a remoção pode ser direta, com o procedimento de atualização no CHANGELOG.
+
+## Correções
+
+Somente a versão mais recente recebe correções. Não há prazo de atendimento nem suporte estendido.
+
+## Ambientes
+
+| Ambiente | Situação |
+|---|---|
+| Node 24 | Bateria completa em Linux e Windows |
+| Node 22.18 ou mais novo e Node 26 | Aplicativo instalado, em Linux |
+| Node 20, 23 e 25 | Sem suporte |
+| Vercel | Funções em Node 24 |
+| Chromium, Firefox e WebKit | Testes automáticos |
+| Safari e VoiceOver nativos | Sem verificação |
+
+Uma versão do Node deixa de ser aceita na primeira versão menor do Tessurix após o fim do suporte dela. Use pnpm 11.3.0.
+
+## Requisitos para a beta
+
+- guia de migração validado por pessoas de fora do projeto;
+- ao menos um site e um SaaS reais em uso;
+- Safari e VoiceOver verificados;
+- nenhuma falha de segurança conhecida em aberto.
+
+Antes de adotar uma versão, instale em pasta limpa e valide em homologação com dados sintéticos.
 
 ## Incidentes e correções
 

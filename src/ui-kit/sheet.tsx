@@ -1,6 +1,6 @@
 import { bindDialog } from './dialog.js'
 import { uiComponent } from '../runtime.js'
-import { h, type Attrs, type Child } from '../runtime.js'
+import { h, type Child } from '../runtime.js'
 
 const renderSheet = ({
   trigger,

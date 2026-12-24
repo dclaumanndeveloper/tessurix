@@ -1,5 +1,5 @@
 import { uiComponent } from '../runtime.js'
-import { h, type Attrs, type Child } from '../runtime.js'
+import { h, type Attrs } from '../runtime.js'
 import { Calendar, type CalendarProps } from './calendar.js'
 function renderDatePicker({
   label,

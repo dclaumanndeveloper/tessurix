@@ -33,6 +33,7 @@ export default function Workspace() {
         </label>
         <button type="submit">Calcular</button>
       </form>
+      {/* biome-ignore lint/a11y/noRedundantRoles: the navigation finds the message of the form by its role */}
       <output role="status">{label.bind(String)}</output>
     </main>
   )

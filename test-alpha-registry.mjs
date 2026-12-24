@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os'
 import {createHash} from 'node:crypto'
 import {once} from 'node:events'
 import assert from 'node:assert/strict'
+import {optional} from './tools/publish-alpha.mjs'
 const run=promisify(execFile)
 const json=async path=>JSON.parse(await readFile(path,'utf8'))
 const packs=await json('.tessurix/packs.json')
@@ -58,7 +59,7 @@ try{
  assert(hits>before,'Expected local registry download')
  const app=await json(join(cwd,'meu-app/package.json'))
  assert.equal(app.packageManager,packageManager)
- for(const dependency of Object.keys(packs).filter(n=>n.startsWith('@')))assert.equal(app.dependencies[dependency],pkg.version)
+ for(const dependency of Object.keys(packs).filter(n=>n.startsWith('@')&&!optional.includes(n)))assert.equal(app.dependencies[dependency],pkg.version)
  assert.equal((await json(join(cwd,'meu-app/vercel.json'))).buildCommand,'pnpm run build:vercel')
  console.log('OK',client,'create tessurix@alpha meu-app',pkg.version,'loopback')
  }

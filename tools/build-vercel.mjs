@@ -8,7 +8,8 @@ if(process.env.VERCEL!=='1' && !process.argv.includes('--portable') && spawnSync
   if(result.status!==0) throw Error('Rust build failed')
 }else{
   const files=(await readdir('src',{recursive:true})).filter(f=>/\.(tsx?|css|html)$/.test(f)&&!f.endsWith('.d.ts'))
-  await build({entryPoints:files.filter(f=>!f.endsWith('.module.css')).map(f=>'src/'+f),outdir:'dist',outbase:'src',
+  // Neutral: for browsers, esbuild would fix NODE_ENV as development in this step.
+  await build({platform:'neutral',entryPoints:files.filter(f=>!f.endsWith('.module.css')).map(f=>'src/'+f),outdir:'dist',outbase:'src',
     loader:{'.html':'copy','.css':'copy'},jsxFactory:'h',jsxFragment:'Fragment',format:'esm',target:'es2022',
     ...(process.argv.includes('--project')?{sourcemap:'inline'}:{})})
   // esbuild would rename the classes here. ssr/build.mjs does it once for all pages.

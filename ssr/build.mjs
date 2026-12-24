@@ -1,4 +1,9 @@
 import { buildAssets } from './assets.mjs'
+import { bundler } from './build-cache.mjs'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { createRequire } from 'node:module'
+import { dirname } from 'node:path'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -16,6 +21,17 @@ const islands = new Map()
 const routes = []
 const seen = new Map()
 await mkdir('.tessurix', { recursive: true })
+// Reads only src/, so it runs while the pages are built.
+const require = createRequire(import.meta.url)
+const cli = require.resolve('@tailwindcss/cli/package.json')
+const tailwind = spawn(
+  process.execPath,
+  [resolve(dirname(cli), require(cli).bin.tailwindcss), '-i', 'src/style.css', '-o', 'dist/style.css', '--minify'],
+  { stdio: 'inherit', windowsHide: true },
+)
+const styled = once(tailwind, 'close')
+styled.catch(() => {})
+const bundle = await bundler(process.env.TESSURIX_BUILD_CACHE)
 const images = await buildAssets()
 let site = {}
 let remote = 'undefined'
@@ -27,12 +43,79 @@ let protectedPaths = []
 const isProtected = (path) =>
   protectedPaths.some((p) => canonicalPath(path) === p || canonicalPath(path).startsWith(p + '/'))
 const closed = Object.assign((path) => isProtected(path) || guarded(path), { protected: isProtected })
-const files = (await readdir('src/pages', { recursive: true })).map((f) => f.split(sep).join('/')).sort()
+const files = (await readdir('src/pages', { recursive: true }))
+  .map((f) => f.split(sep).join('/'))
+  .filter((f) => !/\.test\.tsx?$/.test(f))
+  .sort()
 files.sort((a, b) => Number(b.endsWith('.client.tsx')) - Number(a.endsWith('.client.tsx')))
 // The configuration and the middleware decide how the pages are built.
 const first = ['_middleware.server.ts', '_routes.server.ts']
 files.sort((a, b) => first.indexOf(b) - first.indexOf(a))
-const adapter = (client, owner) => ({
+/**
+ * React comes from one file, loaded once and shared by every island.
+ * Each island imports only the names it uses.
+ */
+const vendor = await reactVendor()
+async function reactVendor() {
+  const modules = ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime']
+  const local = createRequire(resolve('package.json'))
+  let names
+  try {
+    names = modules.map((path) => Object.keys(local(path)))
+  } catch (error) {
+    if (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') return
+    throw error
+  }
+  const lines = modules.flatMap((path, i) => [
+    'import m' + i + ' from ' + JSON.stringify(path),
+    'export {m' + i + '}',
+    ...names[i].map((name) => 'export const m' + i + '_' + name + '=m' + i + '.' + name),
+  ])
+  const dev = !!process.env.TESSURIX_DEV_ID
+  const { outputFiles } = await bundle('vendor', {
+    stdin: { contents: lines.join('\n'), resolveDir: '.' },
+    bundle: true,
+    format: 'esm',
+    minify: true,
+    write: false,
+    outfile: '.tessurix/vendor.js',
+    platform: 'browser',
+    define: { 'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production') },
+  })
+  const text = outputFiles[0].text
+  const name = 'chunk-' + createHash('sha256').update(text).digest('hex').slice(0, 24).toUpperCase() + '.js'
+  const from = " from './" + name + "'"
+  const shims = Object.fromEntries(
+    modules.map((path, i) => [
+      path,
+      'export {m' + i + ' as default' + names[i].map((key) => ',m' + i + '_' + key + ' as ' + key).join('') + '}' + from,
+    ]),
+  )
+  return { name, text, shims }
+}
+/** Packages with compiled code cannot be bundled. The server loads them from node_modules. */
+const externals = new Set()
+const natives = new Map()
+function native(path) {
+  const name = path.split('/').slice(0, path[0] === '@' ? 2 : 1).join('/')
+  if (!natives.has(name)) natives.set(name, inspect(name))
+  return natives.get(name)
+}
+async function inspect(name) {
+  const own = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.external ?? []
+  if (own.includes(name)) return true
+  const folder = createRequire(resolve('package.json')).resolve.paths(name)
+    ?.map((base) => resolve(base, name))
+    .find((path) => existsSync(resolve(path, 'package.json')))
+  if (!folder) return false
+  const spec = JSON.parse(await readFile(resolve(folder, 'package.json'), 'utf8'))
+  return !!(spec.gypfile || spec.binary || spec.napi || existsSync(resolve(folder, 'binding.gyp')))
+}
+// Packages in CommonJS still load the modules of Node.
+const banner = {
+  js: "import{createRequire as __txRequire}from'node:module';const require=__txRequire(import.meta.url);",
+}
+const adapter = (client, owner, notes) => ({
   name: 'tsx-adapter',
   setup(b) {
     b.onLoad({ filter: /\.js$/ }, (args) => {
@@ -52,6 +135,7 @@ const adapter = (client, owner) => ({
         const path = resolve(args.resolveDir, args.path)
         if (!args.importer.startsWith(resolve('dist') + sep) || !path.startsWith(resolve('dist') + sep)) return
         const name = await sharedModule(path, owner)
+        notes?.push([path.slice(process.cwd().length + 1), name ?? null])
         return name && { path: './' + name, external: true }
       })
       b.onResolve({ filter: /\.client\.js$/ }, (args) => {
@@ -70,6 +154,27 @@ const adapter = (client, owner) => ({
           "',Reflect.get(Client,'hydrateOn'),props)}",
       }))
     }
+    if (client && vendor)
+      b.onResolve({ filter: /^react(-dom)?(\/(client|jsx-runtime))?$/ }, ({ path }) =>
+        vendor.shims[path] === undefined ? undefined : { path, namespace: 'tx-vendor' },
+      )
+    b.onLoad({ filter: /.*/, namespace: 'tx-vendor' }, ({ path }) => ({ contents: vendor.shims[path] }))
+    b.onResolve({ filter: /^\.\/chunk-[A-Z0-9]+\.js$/, namespace: 'tx-vendor' }, ({ path }) => ({
+      path,
+      external: true,
+    }))
+    // The local copy of the React package. Installed projects use the package itself.
+    b.onResolve({ filter: /^@tessurix\/react(\/[\w-]+)?$/ }, ({ path }) => {
+      const name = path.split('/')[2] ?? (client ? 'browser' : 'server')
+      const file = resolve('dist/react', name + '.js')
+      return existsSync(file) ? { path: file } : undefined
+    })
+    if (!client)
+      b.onResolve({ filter: /^(@[\w.-]+\/)?[\w.-]+(\/.*)?$/ }, async (args) => {
+        if (!args.importer.startsWith(resolve('dist') + sep) || !(await native(args.path))) return
+        externals.add(args.path)
+        return { path: args.path, external: true }
+      })
     b.onResolve({ filter: /^@tessurix\/runtime$/ }, () => ({
       path: resolve('ssr/renderer.mjs'),
     }))
@@ -97,11 +202,12 @@ const defines = (client, track) => ({
   __TX_CAPTURE__: String(track),
   __TX_BROWSER__: String(client),
   __TX_REMOTE__: remote,
+  'process.env.NODE_ENV': JSON.stringify(track || process.env.TESSURIX_DEV_ID ? 'development' : 'production'),
   ...environment,
   ...(client && {
     // Packages may read process.env. In the browser it only has NODE_ENV.
     'process.env': '{}',
-    'process.env.NODE_ENV': JSON.stringify(track ? 'development' : 'production'),
+    __TX_VENDOR__: JSON.stringify(vendor?.name ?? ''),
   }),
 })
 /**
@@ -112,6 +218,11 @@ const shared = new Map()
 // Which modules each one waits for. A module that waits for itself would never finish.
 const waits = new Map()
 const reaches = (from, to) => from === to || [...(waits.get(from) ?? [])].some((next) => reaches(next, to))
+const unchanged = (owner) => async (notes) => {
+  for (const [path, name] of notes)
+    if (!existsSync(path) || ((await sharedModule(resolve(path), owner)) ?? null) !== name) return false
+  return true
+}
 function sharedModule(path, owner) {
   if (owner) {
     // Modules that import each other stay in the same file.
@@ -122,8 +233,9 @@ function sharedModule(path, owner) {
     shared.set(
       path,
       (async () => {
-        const { outputFiles } = await build({
-          entryPoints: [path],
+        const notes = []
+        const options = {
+          entryPoints: [path.slice(process.cwd().length + 1)],
           bundle: true,
           define: defines(false, false),
           format: 'esm',
@@ -132,9 +244,11 @@ function sharedModule(path, owner) {
           sourcemap: 'inline',
           sourcesContent: false,
           outfile: '.tessurix/shared.mjs',
+          banner,
           platform: 'node',
-          plugins: [adapter(false, path)],
-        })
+          plugins: [adapter(false, path, notes)],
+        }
+        const { outputFiles } = await bundle('shared:' + options.entryPoints[0], options, notes, unchanged(path))
         const code = outputFiles[0].contents
         const name = 'shared-' + createHash('sha256').update(code).digest('hex').slice(0, 24) + '.mjs'
         await writeFile('.tessurix/' + name, code)
@@ -148,24 +262,26 @@ for (const path of files) {
   const island = path.endsWith('.client.tsx')
   const config = path === '_routes.server.ts'
   const middleware = path === '_middleware.server.ts'
+  const instrumentation = path === '_instrumentation.server.ts'
   const address = path.split('/').filter((part) => !isGroup(part))
   // Outside api/ only route.server.ts answers requests, so helpers such as db.server.ts stay private.
   const api =
     !config &&
     !middleware &&
+    !instrumentation &&
     path.endsWith('.server.ts') &&
     (address[0] === 'api' || leaf === 'route.server.ts')
   if (
-    !(path.endsWith('.tsx') || config || api || middleware) ||
+    !(path.endsWith('.tsx') || config || api || middleware || instrumentation) ||
     /^_(layout|loading|error|not-found|slot-[\w-]+)\.server\.tsx$/.test(leaf)
   )
     continue
-  const serverOnly = config || api || middleware || path.endsWith('.server.tsx')
+  const serverOnly = config || api || middleware || instrumentation || path.endsWith('.server.tsx')
   const parts = path.replace(/(\.server|\.client)?\.tsx?$/, '').split('/')
   const layouts = [],
     special = {},
     slots = {}
-  for (let i = 0; !api && !island && !config && !middleware && i < parts.length; i++) {
+  for (let i = 0; !api && !island && !config && !middleware && !instrumentation && i < parts.length; i++) {
     const folder = parts.slice(0, i)
     const file = (name) => [...folder, name + '.server.tsx'].join('/')
     if (files.includes(file('_layout'))) layouts.push(file('_layout'))
@@ -176,7 +292,7 @@ for (const path of files) {
       if (key && candidate === file('_slot-' + key)) slots[key] = candidate
     }
   }
-  const kind = island ? 'island' : api ? 'api' : config ? 'config' : middleware ? 'middleware' : 'page'
+  const kind = island ? 'island' : api ? 'api' : config ? 'config' : middleware ? 'middleware' : instrumentation ? 'instrumentation' : 'page'
   if (kind === 'page' && parts.at(-1).includes('.') && !parts.at(-1).startsWith('['))
     throw Error('Invalid route ' + path + '. Use a folder with route.server.ts for names with a dot')
   if (parts.at(-1) === 'index' || (api && parts.at(-1) === 'route')) parts.pop()
@@ -211,7 +327,7 @@ for (const path of files) {
        import {hydratePage} from './ssr/renderer.mjs'
        export function start(root,url){
          const params=JSON.parse(root.dataset.params)
-         const dispose=hydratePage(root,()=>Page({locale:root.dataset.locale,params,query:url.searchParams,...JSON.parse(root.dataset.identity??"{}")}))
+         const dispose=hydratePage(root,()=>Page({locale:root.dataset.locale,path:url.pathname,params,query:url.searchParams,...JSON.parse(root.dataset.identity??"{}")}))
          performance.mark('ready')
          return dispose
        }`
@@ -230,7 +346,8 @@ for (const path of files) {
     const hot = track
       ? `\nexport {capture} from './ssr/renderer.mjs';export const source=${JSON.stringify(path)}`
       : ''
-    const result = await build({
+    const notes = []
+    const options = {
       ...(client ? { splitting: true, outdir: 'assets', chunkNames: 'chunk-[hash]' } : {}),
       bundle: true,
       define: defines(client, track),
@@ -240,17 +357,19 @@ for (const path of files) {
       // Server bundles always map stacks to src/. Browser bundles only in development.
       ...(client
         ? { sourcemap: track && 'inline' }
-        : { sourcemap: 'inline', sourcesContent: false, outfile: '.tessurix/' + id + '.mjs' }),
+        : { sourcemap: 'inline', sourcesContent: false, banner, outfile: '.tessurix/' + id + '.mjs' }),
       platform: client ? 'browser' : 'node',
-      stdin: { contents: contents + hot, resolveDir: process.cwd() },
-      plugins: [adapter(client)],
-    })
+      stdin: { contents: contents + hot, resolveDir: '.' },
+      plugins: [adapter(client, undefined, notes)],
+    }
+    const result = await bundle((client ? 'client:' : 'server:') + path, options, notes, unchanged())
     if (client) {
       route.asset = createHash('sha256')
         .update(result.outputFiles[0].contents)
         .digest('hex')
         .slice(0, 24)
       if (island) islands.set(resolve(page), route.asset)
+      if (vendor && result.outputFiles.some((file) => file.text.includes(vendor.name))) chunks[vendor.name] = vendor.text
       for (const file of result.outputFiles.slice(1)) chunks[file.path.split(sep).at(-1)] = file.text
     }
     await writeFile('.tessurix/' + id + (client ? '.js' : '.mjs'), result.outputFiles[0].contents)
@@ -293,27 +412,13 @@ await writeFile('.tessurix/assets.json', JSON.stringify({ ...assets, ...drawings
 if (!files.includes('_routes.server.ts'))
   await writeFile('.tessurix/images.json', JSON.stringify({ allow: [], widths }))
 await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promise.all(shared.values()))]))
+if (externals.size && process.env.TESSURIX_TARGET === 'vercel')
+  throw Error('Pacotes com código nativo não funcionam no build da Vercel: ' + [...externals].join(', '))
 await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
 await writeFile('.tessurix/navigation.js', client.outputFiles[0].contents)
 await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
 
-import { execFileSync } from 'node:child_process'
-import { createRequire } from 'node:module'
-import { dirname } from 'node:path'
-const require = createRequire(import.meta.url)
-const cli = require.resolve('@tailwindcss/cli/package.json')
-execFileSync(
-  process.execPath,
-  [
-    resolve(dirname(cli), require(cli).bin.tailwindcss),
-    '-i',
-    'src/style.css',
-    '-o',
-    'dist/style.css',
-    '--minify',
-  ],
-  { stdio: 'inherit' },
-)
+if ((await styled)[0] !== 0) throw Error('Tailwind failed')
 if (modules.css) await appendFile('dist/style.css', '\n' + modules.css)
 // The standalone DOM demo shares one runtime with the bundled component library.
 if ((await readdir('dist')).includes('ui.js'))
