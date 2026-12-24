@@ -26,18 +26,26 @@ install(root)
 execFileSync(process.execPath, ['node_modules/create-tessurix/create.mjs', 'starter'], { cwd: root })
 const manifest = join(app, 'package.json')
 const pkg = JSON.parse(await readFile(manifest, 'utf8'))
+const workspace = await readFile(join(app, 'pnpm-workspace.yaml'), 'utf8')
+assert.match(pkg.devDependencies.esbuild, /^\d+\.\d+\.\d+$/)
+assert(workspace.includes(`'esbuild@${pkg.devDependencies.esbuild}': true`))
 for (const name of Object.keys(pkg.dependencies)) if (packs[name]) pkg.dependencies[name] = file(name)
 await json(manifest, pkg)
 install(app)
 const cli = join(app, 'node_modules/@tessurix/cli/tools/project.mjs')
 const runApp = (cmd) => execFileSync(process.execPath, [cli, cmd], { cwd: app, stdio: 'inherit' })
+const counter = join(app, 'src/pages/total.client.tsx')
 await writeFile(
-  join(app, 'src/pages/total.client.tsx'),
-  "import {h} from '@tessurix/runtime';export default function Total(){return <strong>42</strong>}",
+  counter,
+  `import {h, signal} from '@tessurix/runtime'
+export default function Total({label}: {label: string}){
+  const count = signal(0)
+  return <button onClick={()=>count.set(count.get()+1)}>{label} total {count.bind(String)}</button>
+}`,
 )
 await writeFile(
   join(app, 'src/pages/resumo.server.tsx'),
-  "import {h} from '@tessurix/runtime';import Total from './total.client.js';export default function Resumo(){return <main><Total/></main>}",
+  "import {h} from '@tessurix/runtime';import Total from './total.client.js';export default function Resumo(){return <main><Total label='A'/><Total label='B'/></main>}",
 )
 const home = join(app, 'src/pages/index.tsx')
 const edit = async (a, b) => writeFile(home, (await readFile(home, 'utf8')).replace(a, b))
@@ -61,7 +69,7 @@ execFileSync(process.execPath,['--input-type=module','-e',`
  assert.equal(res.status,200)
  assert.match(await res.text(),/Meu projeto/)
  assert.equal((await fetch(base+'/style.css')).status,200)
- assert.match(await(await fetch(base+'/resumo')).text(),/42/)
+ assert.match(await(await fetch(base+'/resumo')).text(),/total/)
  }finally{server.closeAllConnections();server.close()}
 `],{cwd:join(output,'functions/tessurix.func'),env:{...process.env,VERCEL_URL:'starter.example',TESSURIX_ORIGIN:'https://starter.example',TESSURIX_ACCOUNT:'',TESSURIX_ACCOUNTS:'',TESSURIX_REDIS_URL:'',TESSURIX_SSO:''},windowsHide:true,stdio:'inherit'})
 console.log('OK generated Vercel application, styles and islands')
@@ -107,6 +115,8 @@ await serve('start', async (base) => {
   assert.match(await (await fetch(base + '/resumo')).text(), /data-island=/)
   const old = await fetch(base + '/_tessurix/' + prev.asset + '.js')
   assert.equal(old.status, 200)
+  assert.doesNotMatch(await old.text(), /__txSignals|\bcapture as capture\b/)
+  assert.doesNotMatch(await (await fetch(base + '/_tessurix/navigation.js')).text(), /__txSignals/)
   assert.match(old.headers.get('cache-control'), /immutable/)
 })
 runApp('rollback')
@@ -134,7 +144,24 @@ await serve('dev', async (base) => {
     await page.getByText('Contador 1').waitFor()
     await edit('Segundo projeto', 'Terceiro projeto')
     await page.getByText('Terceiro projeto').waitFor()
+    assert.equal(await page.getByRole('button').textContent(), 'Contador 1')
+    await page.getByRole('button').click()
+    await page.getByText('Contador 2').waitFor()
+    await edit('signal(0)', 'signal(5)')
+    await page.getByText('Contador 5').waitFor()
     assert(await page.evaluate(() => window.txTest))
+    await page.getByRole('button').click()
+    await page.getByText('Contador 6').waitFor()
+    await page.reload()
+    await page.getByText('Contador 5').waitFor()
+    await page.goto(base + '/resumo')
+    await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+    await page.getByText('A total 0').click()
+    await page.getByText('A total 1').waitFor()
+    await writeFile(counter, (await readFile(counter, 'utf8')).replace(' total ', ' soma '))
+    await page.getByText('A soma 1').waitFor()
+    await page.getByText('B soma 0').click()
+    await page.getByText('B soma 1').waitFor()
   } finally {
     await browser.close()
   }

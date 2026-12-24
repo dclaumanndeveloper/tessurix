@@ -27,9 +27,9 @@ As rotas literais têm precedência sobre parâmetros. Parâmetros opcionais e s
 
 Um módulo .client.tsx exporta uma função padrão. Importe-a em .server.tsx e passe apenas dados que possam ser enviados ao navegador. As propriedades são públicas no HTML. Use strings, números finitos, booleanos, null, listas e objetos JSON. Eventos e sinais devem ser criados pelo próprio componente. O mesmo módulo pode ser usado várias vezes, com estados independentes. Uma fronteira de cliente aninhada na outra não é suportada. Cada componente deve produzir uma raiz HTML.
 
-Os arquivos _slot-nome.server.tsx são executados concorrentemente. A resposta inicial contém o estado de carregamento e os blocos chegam por ordem de conclusão. O nome main é reservado para o conteúdo principal. O layout de servidor usa _layout.server.tsx. Em páginas com streaming explícito também é possível usar `export const stream = true` e exportar um gerador assíncrono de blocos TSX. A navegação SPA atual aguarda o HTML completo antes de trocar a tela. Os componentes interativos são ativados após a leitura do documento.
+Os arquivos _slot-nome.server.tsx são executados concorrentemente. A resposta inicial contém o estado de carregamento e os blocos chegam por ordem de conclusão. O nome main é reservado para o conteúdo principal. O layout de servidor usa _layout.server.tsx. Em páginas com streaming explícito também é possível usar `export const stream = true` e exportar um gerador assíncrono de blocos TSX. Na navegação SPA, o navegador ativa os componentes de cada bloco assim que ele chega. Consulte a [Fase 6](FASE-6.md) para os casos em que a navegação usa o HTML completo.
 
-Em uma rota de destino, `export const interceptFrom = '/phase'` abre o destino em diálogo quando o link é seguido a partir desse caminho exato. Escape ou Voltar restaura o conteúdo anterior e seu estado. Um acesso direto ou recarga mostra a página completa. A interceptação atual cobre um diálogo por vez.
+Em uma rota de destino, `export const interceptFrom = '/phase'` abre o destino em diálogo quando o link é seguido a partir desse caminho exato. Escape ou Voltar restaura o conteúdo anterior e seu estado. Um acesso direto ou recarga mostra a página completa. Também é possível declarar uma lista de origens e parâmetros dinâmicos. A interceptação cobre um diálogo por vez.
 
 ## Handlers HTTP
 

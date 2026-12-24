@@ -1,4 +1,6 @@
 import './theme.mjs'
+import { snapshot, mountDev } from './hot.mjs'
+import { match } from './patterns.mjs'
 const container = document.getElementById('tessurix')
 let dispose,
   pending,
@@ -69,7 +71,7 @@ function visibleLinks() {
   for (const link of container.querySelectorAll('a[data-prefetch=visible]')) observer.observe(link)
 }
 visibleLinks()
-async function hydrateIslands(page) {
+async function hydrateIslands(page, saved) {
   let active = true
   const stops = [
     () => {
@@ -86,7 +88,7 @@ async function hydrateIslands(page) {
       const start = () =>
         (task ??= import('/_tessurix/' + id + '.js').then((mod) => {
           if (active) {
-            stops.push(mod.start(el))
+            stops.push(__TX_DEV__ ? mountDev(mod, el, undefined, saved) : mod.start(el))
             ready = true
           }
         }))
@@ -140,7 +142,14 @@ function dismiss() {
   dialog.remove()
   trigger?.focus()
 }
-function intercept(next, doc, url, release, pop) {
+function canIntercept(page, path) {
+  if (page.dataset.intercept === path) return true
+  if (!page.dataset.interceptPatterns) return false
+  return JSON.parse(page.dataset.interceptPatterns).some((pattern) =>
+    typeof pattern === 'string' ? pattern === path : match(pattern, path),
+  )
+}
+function intercept(next, doc, url, release, pop, from) {
   const dialog = document.createElement('dialog')
   dialog.className = 'tx-dialog'
   dialog.setAttribute('aria-label', doc.title)
@@ -153,19 +162,19 @@ function intercept(next, doc, url, release, pop) {
     history.back()
   })
   dialog.append(close, ...next.childNodes)
-  const from = location.href
   overlay = { dialog, from, release, trigger: document.activeElement }
   if (!pop) history.pushState({ from }, '', url)
   document.body.append(dialog)
   dialog.showModal()
 }
-async function activate(root, url) {
+async function activate(root, url, saved) {
   const page = root.querySelector('[data-page]')
   const src = page.dataset.page
   page.querySelector('[data-tx-loading]')?.remove()
-  if (!src) return hydrateIslands(page)
+  if (!src) return hydrateIslands(page, saved)
   if (!/^\/_tessurix\/[a-f0-9]{24}\.js$/.test(src)) throw Error('Invalid page bundle')
-  return (await import(src)).start(page, url)
+  const mod = await import(src)
+  return __TX_DEV__ ? mountDev(mod, page, url, saved) : mod.start(page, url)
 }
 function swap(next) {
   let old = container
@@ -178,7 +187,30 @@ function swap(next) {
   }
   old.replaceChildren(...next.childNodes)
 }
-async function navigate(url, pop = false, provided) {
+// One JSON string per complete HTML fragment. Network reads may split UTF-8 or join frames.
+const streamType = 'application/x-tessurix-stream'
+async function* fragments(body) {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) throw Error('Incomplete navigation')
+      buffer += value
+      let end
+      while ((end = buffer.indexOf('\n')) >= 0) {
+        const frame = JSON.parse(buffer.slice(0, end))
+        buffer = buffer.slice(end + 1)
+        if (frame === null) return
+        if (typeof frame !== 'string') throw Error('Invalid navigation')
+        yield frame
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+}
+async function navigate(url, pop = false, provided, refresh = false) {
   pending?.abort()
   pending = new AbortController()
   const seq = ++version
@@ -198,18 +230,28 @@ async function navigate(url, pop = false, provided) {
     const response =
       provided ??
       (saved?.expires > performance.now() ? saved.response : undefined) ??
-      (await fetch(url, { signal: pending.signal, redirect: 'error' }))
-    if (!response.ok || !response.headers.get('content-type')?.startsWith('text/html')) throw Error()
-    const doc = new DOMParser().parseFromString(await response.text(), 'text/html')
+      (await fetch(url, {
+        signal: pending.signal,
+        redirect: 'error',
+        headers: { Accept: window.TextDecoderStream ? streamType : 'text/html' },
+      }))
+    const type = response.headers.get('content-type')?.split(';')[0]
+    if (!response.ok || (type !== 'text/html' && type !== streamType)) throw Error()
+    const blocks = type === streamType ? fragments(response.body) : null
+    const html = blocks ? (await blocks.next()).value : await response.text()
+    const doc = new DOMParser().parseFromString(html, 'text/html')
     const next = doc.getElementById('tessurix')
     if (!next || seq !== version) throw Error()
-    const cleanup = await activate(next, url)
+    const state = __TX_DEV__ && refresh ? snapshot(container) : undefined
+    const cleanup = await activate(next, url, state)
     if (seq !== version) {
       cleanup?.()
       return
     }
-    if (next.querySelector('[data-page]')?.dataset.intercept === location.pathname) {
-      intercept(next, doc, url, cleanup, pop)
+    const page = next.querySelector('[data-page]')
+    const from = pop ? history.state?.from : location.href
+    if (from && canIntercept(page, new URL(from).pathname)) {
+      intercept(next, doc, url, cleanup, pop, from)
       return
     }
     if (!pop) {
@@ -217,7 +259,14 @@ async function navigate(url, pop = false, provided) {
       history.pushState({ y: 0 }, '', url)
     }
     dispose?.()
-    dispose = cleanup
+    const releases = [cleanup]
+    // Once mounted, the stream belongs to the page. A modal may open above it.
+    const controller = pending
+    pending = undefined
+    dispose = () => {
+      controller.abort()
+      releases.splice(0).forEach((release) => release?.())
+    }
     swap(next)
     visibleLinks()
     document.documentElement.lang = doc.documentElement.lang
@@ -229,10 +278,33 @@ async function navigate(url, pop = false, provided) {
     const style = doc.querySelector(link)
     if (style && !document.querySelector(link)) document.head.append(style)
     if (!style) document.querySelector(link)?.remove()
+    if (blocks) {
+      page.setAttribute('aria-busy', 'true')
+      scrollTo(0, 0)
+      try {
+        for await (const html of blocks) {
+          if (controller.signal.aborted) return
+          const template = document.createElement('template')
+          template.innerHTML = html
+          const release = await hydrateIslands(template.content, state)
+          if (controller.signal.aborted) {
+            release()
+            return
+          }
+          releases.push(release)
+          page.append(template.content)
+          visibleLinks()
+        }
+      } finally {
+        page.querySelector('[data-tx-loading]')?.remove()
+        page.removeAttribute('aria-busy')
+      }
+      if (seq !== version) return
+    }
     const heading = container.querySelector('h1')
     heading?.setAttribute('tabindex', '-1')
-    heading?.focus({ preventScroll: true })
-    scrollTo(0, pop ? (history.state?.y ?? 0) : 0)
+    if (!blocks || !page.contains(document.activeElement)) heading?.focus({ preventScroll: true })
+    if (!blocks || pop) scrollTo(0, pop ? (history.state?.y ?? 0) : 0)
     if (url.hash) document.getElementById(decodeURIComponent(url.hash.slice(1)))?.scrollIntoView()
     performance.mark('tessurix:navigation')
   } catch {
@@ -334,7 +406,7 @@ if (__TX_DEV__) {
       }
       if (cssOnly !== version) {
         const y = scrollY
-        await navigate(new URL(location.href), true)
+        await navigate(new URL(location.href), true, undefined, true)
         scrollTo(0, y)
       }
       version = id

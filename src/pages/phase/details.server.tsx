@@ -1,5 +1,5 @@
 import { h } from '../../runtime.js'
-export const interceptFrom = '/phase'
+export const interceptFrom = ['/phase', '/phase/parallel', '/phase/optional/[[name]]']
 export const title = 'Detalhes do projeto'
 export default function Details() {
   return (

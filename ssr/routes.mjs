@@ -1,5 +1,5 @@
 import { metadata, resources, language } from './seo.mjs'
-import { match, pathname, localPath } from './patterns.mjs'
+import { match, pathname, localPath, parseSegments } from './patterns.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { renderScheduler } from './scheduler.mjs'
 import { sharedPage } from './store.mjs'
@@ -10,6 +10,19 @@ async function load(route) {
   if (route.kind === 'island') return route
   const mod = await import(new URL('../.tessurix/' + route.id + '.mjs', import.meta.url).href)
   return { ...route, ...mod }
+}
+
+function interception(source) {
+  if (!source) return ''
+  // Preserve the original exact-path convention for single literal origins.
+  if (typeof source === 'string' && !source.includes('['))
+    return ' data-intercept="' + escape(localPath(source)) + '"'
+  const paths = Array.isArray(source) ? source : [source]
+  const patterns = paths.map((path) => {
+    localPath(path)
+    return path.includes('[') ? parseSegments(path.slice(1).split('/')) : path
+  })
+  return ' data-intercept-patterns="' + escape(JSON.stringify(patterns)) + '"'
 }
 
 function documentParts(route, props, meta = {}) {
@@ -28,13 +41,10 @@ function documentParts(route, props, meta = {}) {
       escape(JSON.stringify({ user: props.user, ssoEnabled: props.ssoEnabled })) +
       '"'
     : ''
-  const intercept = page.interceptFrom
-    ? ' data-intercept="' + escape(localPath(page.interceptFrom)) + '"'
-    : ''
   head +=
     '<div' +
     identity +
-    intercept +
+    interception(page.interceptFrom) +
     ' data-locale="' +
     escape(meta.locale ?? 'pt-BR') +
     '" data-page="' +
@@ -73,6 +83,15 @@ export async function generateStatic(route, site) {
     !route.serverOnly
   )
     throw Error('Streaming and parallel slots require .server.tsx')
+  if (page.staticShell !== undefined) {
+    if (!route.serverOnly || typeof page.staticShell !== 'function')
+      throw Error('staticShell must be a function exported by a .server.tsx page')
+    if (page.prerender || page.generateStaticParams || page.revalidate !== undefined || page.cdn !== undefined)
+      throw Error('staticShell cannot be combined with full-page caching or static generation')
+    // Only this fragment is public. Request data and metadata stay out of the manifest.
+    route.shell = mod.render(await page.staticShell())
+    return
+  }
   if (!page.prerender && page.revalidate === undefined && !page.generateStaticParams) return
   if (!route.serverOnly || page.stream || page.identity || page.exists)
     throw Error('Static pages must be public and server-only')
@@ -291,8 +310,10 @@ export async function loadRoutes(redis, waitUntil) {
   async function streaming(route, props) {
     const [head, tail] = documentParts(route, props, await metadata(route, props))
     return {
-      async *chunks() {
-        yield head
+      progressive: !route.page.interceptFrom,
+      async *chunks(progressive = false) {
+        const prefix = head + (route.shell ?? '')
+        yield progressive ? prefix + tail : prefix
         try {
           if (route.page.stream) {
             for await (const block of route.page.default(props)) yield route.render(block)
@@ -331,7 +352,7 @@ export async function loadRoutes(redis, waitUntil) {
           props.reportFailure?.('stream')
           yield '<p role="alert">Falha ao carregar conteúdo.</p>'
         }
-        yield tail
+        if (!progressive) yield tail
       },
     }
   }
@@ -389,6 +410,7 @@ export async function loadRoutes(redis, waitUntil) {
           if (route.page.exists && !(await route.page.exists(props)))
             return boundary(route, props, 'not-found', 404)
           if (
+            route.shell !== undefined ||
             route.page.stream ||
             (route.serverOnly &&
               (route.boundaries.loading ||

@@ -1,5 +1,17 @@
 # Histórico do Tessurix
 
+## 0.6.0-alpha.4
+
+- Navegação progressiva com hidratação dos painéis durante a resposta e cancelamento ao mudar de página.
+- Pré-renderização parcial de conteúdo público com `staticShell` em páginas de servidor.
+- Modais com múltiplas origens e parâmetros dinâmicos em `interceptFrom`.
+- Restauração de sinais simples compatíveis após edições TSX em desenvolvimento.
+- Publicação da linha alpha pelo GitHub Actions com autenticação OIDC.
+
+## 0.6.0-alpha.3
+
+- Gerador com configuração do pnpm e versão fixa do esbuild.
+
 ## 0.6.0-alpha.2
 
 - Licença Apache-2.0 e identificação do repositório nos seis pacotes.

@@ -5,6 +5,7 @@ export default async function Dashboard() {
   return (
     <main>
       <h1>Visão geral</h1>
+      <a href="/phase/details">Detalhes</a>
       <Counter label="Itens" initial={1} />
     </main>
   )

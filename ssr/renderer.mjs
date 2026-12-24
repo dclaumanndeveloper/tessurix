@@ -3,7 +3,26 @@ export const Image = /* @__PURE__ */ makeImage(h)
 export const Link = /* @__PURE__ */ makeLink(h)
 import { h as dom, mount as domMount, focusSnapshot } from '../dist/runtime.js'
 import { attributeKind, activateAttributes } from '../dist/runtime.js'
-export { signal, createTranslator, localFont } from '../dist/runtime.js'
+import { signal as createSignal } from '../dist/runtime.js'
+export { createTranslator, localFont } from '../dist/runtime.js'
+
+let collecting
+export function capture(signals, mount) {
+  const previous = collecting
+  collecting = signals
+  try {
+    return mount()
+  } finally {
+    collecting = previous
+  }
+}
+function trackedSignal(initial) {
+  const state = createSignal(initial)
+  collecting?.push({ initial, state })
+  return state
+}
+export const signal =
+  typeof __TX_CAPTURE__ !== 'undefined' && __TX_CAPTURE__ ? trackedSignal : createSignal
 
 const tags = new Set(
   'img video main header footer section article div h1 h2 h3 h4 h5 h6 small p span b strong em ul ol li button nav aside label code pre a input form dialog details summary fieldset legend select optgroup option textarea progress table caption thead tbody tr th td kbd hr blockquote figure figcaption time output'.split(

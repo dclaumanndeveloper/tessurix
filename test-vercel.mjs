@@ -64,6 +64,17 @@ try {
   await get('/_tessurix/navigation.js')
   await get(html.match(/href="(\/_tessurix\/[a-f0-9]{24}\.js)"/)[1])
   assert.match(await (await get('/phase/docs/guia/in%C3%ADcio')).text(), /início/)
+  const partial = await get('/phase/partial/demo', 200, {
+    headers: { Accept: 'application/x-tessurix-stream', Cookie: 'phaseColor=verde' },
+  })
+  assert.equal(partial.headers.get('cache-control'), 'no-store')
+  assert.match(partial.headers.get('content-type'), /^application\/x-tessurix-stream;/)
+  const frames = (await partial.text()).trimEnd().split('\n').map((line) => JSON.parse(line))
+  assert.equal(frames.length, 3)
+  assert.match(frames[0], /Preferências do painel/)
+  assert.doesNotMatch(frames[0], /verde/)
+  assert.match(frames[1], /<output>verde<\/output>/)
+  assert.equal(frames[2], null)
   const interactive = await (await get('/phase')).text()
   await get('/_tessurix/' + interactive.match(/data-island="([a-f0-9]{24})"/)[1] + '.js')
   await get('/api/phase/one', 201, { method: 'PUT', body: 'sample' })

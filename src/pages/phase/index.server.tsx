@@ -10,6 +10,7 @@ export default function Phase({ cookies }: ServerProps) {
       <Counter label="Segundo" initial={8} />
       <a href="/phase/details">Detalhes</a>
       <a href="/phase/parallel">Carregar painéis</a>
+      <a href="/phase/partial/demo">Abrir preferências</a>
       <form data-enhance="" method="post" action="/_actions/preference">
         <label>
           Cor
