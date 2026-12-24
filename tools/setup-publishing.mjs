@@ -1,5 +1,6 @@
 // Run interactively on a maintainer's machine. No package upload or Git tag.
 import { execFileSync } from 'node:child_process'
+import { createInterface } from 'node:readline/promises'
 import { names } from './publish-alpha.mjs'
 
 const repo = 'dclaumanndeveloper/tessurix'
@@ -30,8 +31,36 @@ if (!supportsTrust(prefix)) {
   prefix.push('exec', '--yes', '--ignore-scripts', registry, '--package=npm@11.19.1', '--', 'npm')
   if (!supportsTrust(prefix)) throw Error('Não foi possível executar npm trust com npm 11.19.1')
 }
-function configured(name) {
-  const text = run('npm', [...prefix, 'trust', 'list', name, '--json', registry], true)
+let interactive = false
+async function configured(name) {
+  let text
+  if (!interactive) {
+    try {
+      text = run('npm', [...prefix, 'trust', 'list', name, '--json', registry], true)
+    } catch (error) {
+      // npm requires both streams to be TTYs for web OTP. Never echo captured
+      // JSON errors: they can include private authUrl and doneUrl values.
+      const code = /"code"\s*:\s*"(E[A-Z0-9_]+)"/.exec(error.stdout ?? '')?.[1]
+      if (code !== 'EOTP') throw Error('Falha ao consultar ' + name + ': ' + (code ?? 'npm trust list'))
+      interactive = true
+    }
+  }
+  if (interactive) {
+    if (!process.stdin.isTTY || !process.stdout.isTTY)
+      throw Error('O npm exige 2FA. Execute --apply diretamente no terminal, sem redirecionar a saída.')
+    console.log('\nConsulta de ' + name + '. Confirme a autenticação solicitada pelo npm.')
+    npm(...prefix, 'trust', 'list', name)
+    const rl = createInterface({ input: process.stdin, output: process.stdout })
+    try {
+      console.log('Destino: ' + repo + ' / release.yml / ambiente npm / permissão publish')
+      const answer = await rl.question('Digite criar se não houver vínculo, ok se já for o destino acima ou Enter para parar: ')
+      if (answer.trim().toLowerCase() === 'ok') return true
+      if (answer.trim().toLowerCase() === 'criar') return false
+      throw Error('Configuração interrompida para revisar ' + name)
+    } finally {
+      rl.close()
+    }
+  }
   if (!text || text.startsWith('No trust configurations found')) return false
   const configs = [JSON.parse(text)].flat()
   if (!configs.length) return false
@@ -47,7 +76,8 @@ if (process.argv[2] === '--dry-run') {
   run('gh', ['auth', 'status', '--hostname', 'github.com'])
   if (!api('repos/' + repo).permissions.admin) throw Error('Use uma conta administradora do Tessurix')
   try { npm('whoami') } catch { npm('login', '--auth-type=web'); npm('whoami') }
-  const missing = names.filter(name => !configured(name))
+  const missing = []
+  for (const name of names) if (!(await configured(name))) missing.push(name)
   const environments = api(base + '?per_page=100')
   if (environments.total_count > environments.environments.length) throw Error('Revise a paginação dos ambientes')
   if (!environments.environments.some(e => e.name === 'npm')) {
@@ -65,9 +95,10 @@ if (process.argv[2] === '--dry-run') {
     throw Error('Revise as regras de tags existentes no ambiente npm')
   for (const name of missing) {
     trust(name, '--yes')
-    if (!configured(name)) throw Error('Publicador não confirmado para ' + name)
+    // Interactive npm prints the registry's newly created configuration.
+    if (!interactive && !(await configured(name))) throw Error('Publicador não confirmado para ' + name)
   }
-  console.log('Ambiente npm e seis Trusted Publishers verificados.')
+  console.log('Configuração concluída. Confira os vínculos exibidos pelo npm.')
 }
 function trust(name, mode) {
   npm(...prefix, 'trust', 'github', name, '--repo=' + repo, '--file=release.yml', '--env=npm', '--allow-publish', mode)
