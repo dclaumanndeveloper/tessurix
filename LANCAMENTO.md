@@ -19,7 +19,7 @@ node tools/setup-publishing.mjs --dry-run
 node tools/setup-publishing.mjs --apply
 ```
 
-O primeiro comando simula os vínculos no npm. O segundo solicita login no npm quando necessário, cria o ambiente caso esteja ausente, confere a regra de tags e configura os seis pacotes. Execute diretamente no terminal, sem redirecionar a saída. Se o npm pedir autenticação de dois fatores, pressione Enter e confirme no navegador oficial. Para cada consulta interativa, digite `criar` somente se a lista estiver vazia, ou `ok` se o vínculo já corresponder ao destino exibido. Se houver divergência, pressione Enter para interromper. Não compartilhe links de autenticação ou códigos. Se houver uma configuração conflitante, revise-a antes de repetir. Nenhum comando publica pacotes. Restrinja também a criação das tags com um ruleset.
+O primeiro comando simula os vínculos no npm. O segundo solicita login no npm quando necessário, cria o ambiente caso esteja ausente, confere a regra de tags e configura os seis pacotes. Execute diretamente no terminal, sem redirecionar a saída. Se o npm pedir autenticação de dois fatores, pressione Enter e confirme no navegador oficial. Para cada consulta interativa, digite `criar` somente se a lista estiver vazia, ou `ok` se o vínculo já corresponder ao destino exibido. Se houver divergência, digite `sair` para interromper. Enter sem resposta repete a pergunta. Não compartilhe links de autenticação ou códigos. Se houver uma configuração conflitante, revise-a antes de repetir. Nenhum comando publica pacotes. Restrinja também a criação das tags com um ruleset.
 
 ### Configuração única
 

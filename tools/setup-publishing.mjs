@@ -1,6 +1,8 @@
 // Run interactively on a maintainer's machine. No package upload or Git tag.
 import { execFileSync } from 'node:child_process'
 import { createInterface } from 'node:readline/promises'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { names } from './publish-alpha.mjs'
 
 const repo = 'dclaumanndeveloper/tessurix'
@@ -8,10 +10,27 @@ const base = 'repos/' + repo + '/environments'
 const target = base + '/npm'
 const pattern = 'v*-alpha.*'
 const registry = '--registry=https://registry.npmjs.org/'
+// Invoke the Windows CLI with Node directly, without cmd.exe or shell quoting.
+function windowsNpm() {
+  const candidates = [
+    process.env.APPDATA && join(process.env.APPDATA, 'npm'),
+    dirname(process.execPath),
+  ]
+  for (const dir of candidates) {
+    if (!dir) continue
+    const cli = join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js')
+    if (existsSync(cli)) return cli
+  }
+  throw Error('npm-cli.js não encontrado. Verifique a instalação do Node.js e do npm.')
+}
+const npmCli = process.platform === 'win32' ? windowsNpm() : undefined
 function run(command, args, capture = false) {
+  if (command === 'npm' && npmCli) {
+    command = process.execPath
+    args = [npmCli, ...args]
+  }
   return execFileSync(command, args, {
     encoding: 'utf8', stdio: ['inherit', capture ? 'pipe' : 'inherit', 'inherit'],
-    shell: process.platform === 'win32' && command === 'npm',
   })?.trim()
 }
 const api = (path, ...args) => JSON.parse(run('gh', ['api', path, ...args], true))
@@ -53,10 +72,15 @@ async function configured(name) {
     const rl = createInterface({ input: process.stdin, output: process.stdout })
     try {
       console.log('Destino: ' + repo + ' / release.yml / ambiente npm / permissão publish')
-      const answer = await rl.question('Digite criar se não houver vínculo, ok se já for o destino acima ou Enter para parar: ')
-      if (answer.trim().toLowerCase() === 'ok') return true
-      if (answer.trim().toLowerCase() === 'criar') return false
-      throw Error('Configuração interrompida para revisar ' + name)
+      while (true) {
+        const answer = await rl.question('Sem vínculo: criar | Vínculo igual ao destino: ok | Cancelar: sair > ')
+        switch (answer.trim().toLowerCase()) {
+          case 'ok': return true
+          case 'criar': return false
+          case 'sair': return null
+          default: console.log('Digite criar, ok ou sair. Enter sozinho não escolhe uma opção.')
+        }
+      }
     } finally {
       rl.close()
     }
@@ -77,7 +101,14 @@ if (process.argv[2] === '--dry-run') {
   if (!api('repos/' + repo).permissions.admin) throw Error('Use uma conta administradora do Tessurix')
   try { npm('whoami') } catch { npm('login', '--auth-type=web'); npm('whoami') }
   const missing = []
-  for (const name of names) if (!(await configured(name))) missing.push(name)
+  for (const name of names) {
+    const result = await configured(name)
+    if (result === null) {
+      console.log('Cancelado antes de alterar ambientes ou vínculos.')
+      process.exit(0)
+    }
+    if (!result) missing.push(name)
+  }
   const environments = api(base + '?per_page=100')
   if (environments.total_count > environments.environments.length) throw Error('Revise a paginação dos ambientes')
   if (!environments.environments.some(e => e.name === 'npm')) {
