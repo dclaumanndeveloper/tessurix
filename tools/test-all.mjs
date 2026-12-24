@@ -24,6 +24,7 @@ if (report.at(-1).status === 'passed') {
     'test.mjs',
     'test-security.mjs',
     'test-isr.mjs',
+    'test-reactivity.mjs',
     'test-ui-cli.mjs',
   ])
     node(file)
@@ -37,6 +38,7 @@ if (report.at(-1).status === 'passed') {
     node('tools/alpha-check.mjs')
     node('test-release.mjs')
     node('test-foundations.mjs')
+    node('test-applications.mjs')
   }
   test(
     'NVDA',

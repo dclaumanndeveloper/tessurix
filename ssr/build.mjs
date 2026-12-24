@@ -4,36 +4,168 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 const chunks = {}
 import { build } from 'esbuild'
-import { readdir, mkdir, writeFile } from 'node:fs/promises'
+import { readdir, mkdir, writeFile, appendFile } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
-import { generateStatic } from './routes.mjs'
+import { generateStatic, pathMatcher } from './routes.mjs'
 
-import { parseSegments, rank } from './patterns.mjs'
+import { parseSegments, rank, isGroup, canonicalPath } from './patterns.mjs'
+import { unknownMetadata } from './seo.mjs'
+import { imageSettings, widths } from './images.mjs'
+import { publicVariables, checkEnvironment, cssModules } from './project.mjs'
 const islands = new Map()
 const routes = []
-const seen = new Set()
+const seen = new Map()
 await mkdir('.tessurix', { recursive: true })
 const images = await buildAssets()
 let site = {}
+let remote = 'undefined'
+const environment = await publicVariables()
+const modules = await cssModules()
+const drawings = {}
+let guarded = () => false
+let protectedPaths = []
+const isProtected = (path) =>
+  protectedPaths.some((p) => canonicalPath(path) === p || canonicalPath(path).startsWith(p + '/'))
+const closed = Object.assign((path) => isProtected(path) || guarded(path), { protected: isProtected })
 const files = (await readdir('src/pages', { recursive: true })).map((f) => f.split(sep).join('/')).sort()
 files.sort((a, b) => Number(b.endsWith('.client.tsx')) - Number(a.endsWith('.client.tsx')))
-files.sort((a, b) => Number(b === '_routes.server.ts') - Number(a === '_routes.server.ts'))
+// The configuration and the middleware decide how the pages are built.
+const first = ['_middleware.server.ts', '_routes.server.ts']
+files.sort((a, b) => first.indexOf(b) - first.indexOf(a))
+const adapter = (client, owner) => ({
+  name: 'tsx-adapter',
+  setup(b) {
+    b.onLoad({ filter: /\.js$/ }, (args) => {
+      if (!args.path.startsWith(resolve('dist') + sep)) return
+      const source = resolve('src', args.path.slice(resolve('dist').length + 1, -3))
+      if (!existsSync(source + '.ts') && !existsSync(source + '.tsx'))
+        throw Error('Missing source for ' + args.path)
+      if (client) return checkEnvironment(args.path)
+    })
+    b.onLoad({ filter: /\.css$/ }, (args) => {
+      if (!modules.names[args.path])
+        throw Error('Import global styles in src/style.css, or rename the file to .module.css')
+      return { contents: 'export default ' + JSON.stringify(modules.names[args.path]) }
+    })
+    if (!client) {
+      b.onResolve({ filter: /\.server\.js$/ }, async (args) => {
+        const path = resolve(args.resolveDir, args.path)
+        if (!args.importer.startsWith(resolve('dist') + sep) || !path.startsWith(resolve('dist') + sep)) return
+        const name = await sharedModule(path, owner)
+        return name && { path: './' + name, external: true }
+      })
+      b.onResolve({ filter: /\.client\.js$/ }, (args) => {
+        if (args.namespace === 'tx-client') return
+        const path = resolve(args.resolveDir, args.path)
+        if (!islands.has(path)) throw Error('Client components must be in src/pages')
+        return { path, namespace: 'tx-client' }
+      })
+      b.onLoad({ filter: /.*/, namespace: 'tx-client' }, (args) => ({
+        resolveDir: process.cwd(),
+        contents:
+          'import View,* as Client from ' +
+          JSON.stringify(args.path) +
+          ";import {island} from './ssr/renderer.mjs';export default function Island(props){return island(View,'" +
+          islands.get(args.path) +
+          "',Reflect.get(Client,'hydrateOn'),props)}",
+      }))
+    }
+    b.onResolve({ filter: /^@tessurix\/runtime$/ }, () => ({
+      path: resolve('ssr/renderer.mjs'),
+    }))
+    b.onResolve({ filter: /runtime\.js$/ }, (args) => {
+      if (
+        args.importer !== resolve('ssr/renderer.mjs') &&
+        resolve(args.resolveDir, args.path) === resolve('dist/runtime.js')
+      )
+        return { path: resolve('ssr/renderer.mjs') }
+    })
+    b.onLoad({ filter: /[\\/]ui-kit[\\/].*\.js$/ }, async (args) => ({
+      contents: (await readFile(args.path, 'utf8')).replace(
+        /=\s*uiComponent\(/g,
+        '= /* @__PURE__ */ uiComponent(',
+      ),
+    }))
+    if (client)
+      b.onLoad({ filter: /\.server\.[cm]?js$/ }, () => {
+        throw Error('Server module in browser bundle')
+      })
+  },
+})
+const defines = (client, track) => ({
+  __TX_IMAGES__: JSON.stringify(JSON.stringify(images)),
+  __TX_CAPTURE__: String(track),
+  __TX_BROWSER__: String(client),
+  __TX_REMOTE__: remote,
+  ...environment,
+  ...(client && {
+    // Packages may read process.env. In the browser it only has NODE_ENV.
+    'process.env': '{}',
+    'process.env.NODE_ENV': JSON.stringify(track ? 'development' : 'production'),
+  }),
+})
+/**
+ * Server modules imported by the project are built once and shared by every route,
+ * so a database pool or a value kept in memory exists only once in the process.
+ */
+const shared = new Map()
+// Which modules each one waits for. A module that waits for itself would never finish.
+const waits = new Map()
+const reaches = (from, to) => from === to || [...(waits.get(from) ?? [])].some((next) => reaches(next, to))
+function sharedModule(path, owner) {
+  if (owner) {
+    // Modules that import each other stay in the same file.
+    if (reaches(path, owner)) return
+    waits.set(owner, (waits.get(owner) ?? new Set()).add(path))
+  }
+  if (!shared.has(path))
+    shared.set(
+      path,
+      (async () => {
+        const { outputFiles } = await build({
+          entryPoints: [path],
+          bundle: true,
+          define: defines(false, false),
+          format: 'esm',
+          minify: true,
+          write: false,
+          sourcemap: 'inline',
+          sourcesContent: false,
+          outfile: '.tessurix/shared.mjs',
+          platform: 'node',
+          plugins: [adapter(false, path)],
+        })
+        const code = outputFiles[0].contents
+        const name = 'shared-' + createHash('sha256').update(code).digest('hex').slice(0, 24) + '.mjs'
+        await writeFile('.tessurix/' + name, code)
+        return name
+      })(),
+    )
+  return shared.get(path)
+}
 for (const path of files) {
   const leaf = path.split('/').at(-1)
   const island = path.endsWith('.client.tsx')
   const config = path === '_routes.server.ts'
-  const api = path.startsWith('api/') && path.endsWith('.server.ts')
+  const middleware = path === '_middleware.server.ts'
+  const address = path.split('/').filter((part) => !isGroup(part))
+  // Outside api/ only route.server.ts answers requests, so helpers such as db.server.ts stay private.
+  const api =
+    !config &&
+    !middleware &&
+    path.endsWith('.server.ts') &&
+    (address[0] === 'api' || leaf === 'route.server.ts')
   if (
-    !(path.endsWith('.tsx') || config || api) ||
+    !(path.endsWith('.tsx') || config || api || middleware) ||
     /^_(layout|loading|error|not-found|slot-[\w-]+)\.server\.tsx$/.test(leaf)
   )
     continue
-  const serverOnly = config || api || path.endsWith('.server.tsx')
+  const serverOnly = config || api || middleware || path.endsWith('.server.tsx')
   const parts = path.replace(/(\.server|\.client)?\.tsx?$/, '').split('/')
   const layouts = [],
     special = {},
     slots = {}
-  for (let i = 0; !api && !island && !config && i < parts.length; i++) {
+  for (let i = 0; !api && !island && !config && !middleware && i < parts.length; i++) {
     const folder = parts.slice(0, i)
     const file = (name) => [...folder, name + '.server.tsx'].join('/')
     if (files.includes(file('_layout'))) layouts.push(file('_layout'))
@@ -44,15 +176,24 @@ for (const path of files) {
       if (key && candidate === file('_slot-' + key)) slots[key] = candidate
     }
   }
-  const kind = island ? 'island' : api ? 'api' : config ? 'config' : 'page'
+  const kind = island ? 'island' : api ? 'api' : config ? 'config' : middleware ? 'middleware' : 'page'
+  if (kind === 'page' && parts.at(-1).includes('.') && !parts.at(-1).startsWith('['))
+    throw Error('Invalid route ' + path + '. Use a folder with route.server.ts for names with a dot')
   if (parts.at(-1) === 'index' || (api && parts.at(-1) === 'route')) parts.pop()
-  const segments = parseSegments(parts)
-  const pattern = kind + ':' + segments.map((s) => s.replace(/^:([?*]*)\w+$/, ':$1')).join('/')
-  if (seen.has(pattern)) throw Error('Duplicate route ' + path)
-  seen.add(pattern)
+  const segments = parseSegments(parts.filter((part) => !isGroup(part)))
+  // A page and a handler cannot answer the same address. Client components have no address.
+  const pattern = island ? path : (kind === 'api' ? 'page' : kind) + ':' + segments.map((s) => s.replace(/^:([?*]*)\w+$/, ':$1')).join('/')
+  if (seen.has(pattern))
+    throw Error('Duplicate route ' + path + ' and ' + seen.get(pattern))
+  seen.set(pattern, path)
   const id = routes.length
   const route = { kind, segments, id, serverOnly, layouts }
-  if (special['not-found']) route.missing = parseSegments(special['not-found'].split('/').slice(0, -1))
+  if (special['not-found']) route.missing = parseSegments(
+      special['not-found']
+        .split('/')
+        .slice(0, -1)
+        .filter((part) => !isGroup(part)),
+    )
   routes.push(route)
   const compiled = (file) => './dist/pages/' + file.replace(/tsx?$/, 'js')
   const page = compiled(path)
@@ -67,15 +208,15 @@ for (const path of files) {
        export function start(root){return hydrateIsland(root,Component)}`
       : client
         ? `import Page from '${page}'
-       import {hydrate} from './ssr/renderer.mjs'
+       import {hydratePage} from './ssr/renderer.mjs'
        export function start(root,url){
          const params=JSON.parse(root.dataset.params)
-         const dispose=hydrate(root.firstElementChild,Page({locale:root.dataset.locale,params,query:url.searchParams,...JSON.parse(root.dataset.identity??"{}")}))
+         const dispose=hydratePage(root,()=>Page({locale:root.dataset.locale,params,query:url.searchParams,...JSON.parse(root.dataset.identity??"{}")}))
          performance.mark('ready')
          return dispose
        }`
         : `import * as page from '${page}'
-       import {render,frame,hydrated} from './ssr/renderer.mjs'
+       import {render,frame,hydrated,settle} from './ssr/renderer.mjs'
        ${layouts.map((layout, i) => 'import Layout' + i + " from '" + compiled(layout) + "'").join('\n')}
        ${Object.values(auxiliaries)
          .map((file, i) => 'import Aux' + i + " from '" + compiled(file) + "'")
@@ -83,7 +224,7 @@ for (const path of files) {
        export const boundaries={${Object.keys(auxiliaries)
          .map((name, i) => JSON.stringify(name) + ':Aux' + i)
          .join(',')}}
-       export {page,render,frame,hydrated}
+       export {page,render,frame,hydrated,settle}
        export const wrappers=[${layouts.map((_, i) => 'Layout' + i).join(',')}]`
     const track = client && !!process.env.TESSURIX_DEV_ID
     const hot = track
@@ -92,7 +233,7 @@ for (const path of files) {
     const result = await build({
       ...(client ? { splitting: true, outdir: 'assets', chunkNames: 'chunk-[hash]' } : {}),
       bundle: true,
-      define: { __TX_IMAGES__: JSON.stringify(JSON.stringify(images)), __TX_CAPTURE__: String(track), __TX_BROWSER__: String(client) },
+      define: defines(client, track),
       format: 'esm',
       minify: true,
       write: false,
@@ -102,56 +243,7 @@ for (const path of files) {
         : { sourcemap: 'inline', sourcesContent: false, outfile: '.tessurix/' + id + '.mjs' }),
       platform: client ? 'browser' : 'node',
       stdin: { contents: contents + hot, resolveDir: process.cwd() },
-      plugins: [
-        {
-          name: 'tsx-adapter',
-          setup(b) {
-            b.onLoad({ filter: /\.js$/ }, (args) => {
-              if (!args.path.startsWith(resolve('dist') + sep)) return
-              const source = resolve('src', args.path.slice(resolve('dist').length + 1, -3))
-              if (!existsSync(source + '.ts') && !existsSync(source + '.tsx'))
-                throw Error('Missing source for ' + args.path)
-            })
-            if (!client) {
-              b.onResolve({ filter: /\.client\.js$/ }, (args) => {
-                if (args.namespace === 'tx-client') return
-                const path = resolve(args.resolveDir, args.path)
-                if (!islands.has(path)) throw Error('Client components must be in src/pages')
-                return { path, namespace: 'tx-client' }
-              })
-              b.onLoad({ filter: /.*/, namespace: 'tx-client' }, (args) => ({
-                resolveDir: process.cwd(),
-                contents:
-                  'import View,* as Client from ' +
-                  JSON.stringify(args.path) +
-                  ";import {island} from './ssr/renderer.mjs';export default function Island(props){return island(View,'" +
-                  islands.get(args.path) +
-                  "',Reflect.get(Client,'hydrateOn'),props)}",
-              }))
-            }
-            b.onResolve({ filter: /^@tessurix\/runtime$/ }, () => ({
-              path: resolve('ssr/renderer.mjs'),
-            }))
-            b.onResolve({ filter: /runtime\.js$/ }, (args) => {
-              if (
-                args.importer !== resolve('ssr/renderer.mjs') &&
-                resolve(args.resolveDir, args.path) === resolve('dist/runtime.js')
-              )
-                return { path: resolve('ssr/renderer.mjs') }
-            })
-            b.onLoad({ filter: /[\\/]ui-kit[\\/].*\.js$/ }, async (args) => ({
-              contents: (await readFile(args.path, 'utf8')).replace(
-                /=\s*uiComponent\(/g,
-                '= /* @__PURE__ */ uiComponent(',
-              ),
-            }))
-            if (client)
-              b.onLoad({ filter: /\.server\.[cm]?js$/ }, () => {
-                throw Error('Server module in browser bundle')
-              })
-          },
-        },
-      ],
+      plugins: [adapter(client)],
     })
     if (client) {
       route.asset = createHash('sha256')
@@ -163,8 +255,23 @@ for (const path of files) {
     }
     await writeFile('.tessurix/' + id + (client ? '.js' : '.mjs'), result.outputFiles[0].contents)
   }
-  if (config) site = (await import('../.tessurix/' + route.id + '.mjs')).page.site ?? {}
-  if (kind === 'page') await generateStatic(route, site)
+  if (config) {
+    const { page } = await import('../.tessurix/' + route.id + '.mjs')
+    site = page.site ?? {}
+    protectedPaths = page.protectedPaths ?? []
+    const extra = unknownMetadata(site.metadata)
+    if (extra) throw Error('Unknown metadata key: ' + extra)
+    const { allow, maxAge } = imageSettings(page.images)
+    const path = process.env.TESSURIX_TARGET === 'vercel' ? '/_vercel/image' : '/_tessurix/image'
+    if (allow.length) remote = JSON.stringify(JSON.stringify({ allow, widths, path }))
+    await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge }))
+  }
+  if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher)
+  if (kind === 'page') {
+    await generateStatic(route, site, closed)
+    for (const hash of Object.values(route.og ?? {}))
+      drawings['/_tessurix/og/' + hash + '.png'] = { type: 'image/png', hash }
+  }
 }
 routes.sort((a, b) => {
   for (let i = 0; i < Math.max(a.segments.length, b.segments.length); i++) {
@@ -181,6 +288,11 @@ const client = await build({
   minify: true,
   write: false,
 })
+const assets = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
+await writeFile('.tessurix/assets.json', JSON.stringify({ ...assets, ...drawings }))
+if (!files.includes('_routes.server.ts'))
+  await writeFile('.tessurix/images.json', JSON.stringify({ allow: [], widths }))
+await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promise.all(shared.values()))]))
 await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
 await writeFile('.tessurix/navigation.js', client.outputFiles[0].contents)
 await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
@@ -202,6 +314,7 @@ execFileSync(
   ],
   { stdio: 'inherit' },
 )
+if (modules.css) await appendFile('dist/style.css', '\n' + modules.css)
 // The standalone DOM demo shares one runtime with the bundled component library.
 if ((await readdir('dist')).includes('ui.js'))
   await build({

@@ -1,5 +1,5 @@
 import { localPath } from './patterns.mjs'
-export async function dispatch(req, res, actions, name, origin, router) {
+export async function dispatch(req, res, actions, name, origin, router, locals) {
   const fail = (code) => res.writeHead(code).end()
   if (!Object.hasOwn(actions, name)) return fail(404)
   if (req.method !== 'POST') return res.writeHead(405, { Allow: 'POST' }).end()
@@ -19,7 +19,7 @@ export async function dispatch(req, res, actions, name, origin, router) {
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > 16384) return fail(413)
+    if (size > (action.maxBytes ?? 16384)) return fail(413)
     chunks.push(chunk)
   }
   let input
@@ -32,6 +32,7 @@ export async function dispatch(req, res, actions, name, origin, router) {
   if (!action.validate(input)) return fail(400)
   const target = form ? localPath(action.success ?? '/') : null
   const result = await action.run(input, req, res, {
+    locals,
     revalidatePath: router?.revalidatePath,
     revalidateTag: router?.revalidateTag,
   })

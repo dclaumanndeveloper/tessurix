@@ -8,6 +8,25 @@ function absolute(site, path) {
     throw Error('Invalid site.origin')
   return url.origin + local
 }
+const known = {
+  '': 'title description keywords canonical robots dir themeColor openGraph twitter icons jsonLd other',
+  openGraph: 'title description type siteName image imageAlt',
+  twitter: 'card site creator title description image',
+  icons: 'icon apple',
+}
+/** Name of the first metadata key that would be ignored. */
+export function unknownMetadata(meta = {}) {
+  for (const [group, keys] of Object.entries(known)) {
+    const value = group ? meta?.[group] : meta
+    if (!value || typeof value !== 'object') continue
+    const extra = Object.keys(value).find((key) => !keys.split(' ').includes(key))
+    if (extra) return (group ? group + '.' : '') + extra
+  }
+}
+const warned = new Set()
+/** Local path, or an https URL such as an image in a CDN. */
+const address = (site, value) =>
+  /^https:\/\//.test(value) ? new URL(value).href : site ? absolute(site, value) : localPath(value)
 export function language(site = {}, params = {}) {
   const locale = (site.locales ? params.locale : undefined) ?? site.defaultLocale ?? 'pt-BR'
   if (params.locale && site.locales && !site.locales.includes(locale)) return
@@ -17,16 +36,34 @@ export async function metadata(route, props) {
   const { site = {}, page, segments } = route
   const locale = (props.locale = language(site, props.params))
   if (!locale) throw Error('Unsupported locale')
-  const m = { ...site.metadata, ...page.metadata, ...(await page.generateMetadata?.(props)) }
+  const generated = await page.generateMetadata?.(props)
+  const extra = unknownMetadata(generated)
+  if (extra && !warned.has(extra)) {
+    warned.add(extra)
+    console.warn('[tessurix] Unknown metadata key: ' + extra)
+  }
+  const m = { ...site.metadata, ...page.metadata, ...generated }
   const title = m.title ?? page.title ?? 'Tessurix'
   const canonical = absolute(site, m.canonical ?? pathname(segments, props.params))
-  const og = m.openGraph ?? {}
+  // A page that sets one field keeps the others of the site.
+  const merged = (key) => ({ ...site.metadata?.[key], ...page.metadata?.[key], ...generated?.[key] })
+  const og = merged('openGraph')
+  const twitter = merged('twitter')
+  // Images generated at build time have a fixed file. The others are drawn on request.
+  const path = pathname(segments, props.params)
+  const drawn = page.openGraphImage && !page.identity && (route.open?.(path) ?? true)
+    ? absolute(site, route.og?.[path] ? '/_tessurix/og/' + route.og[path] + '.png' : '/_tessurix/og.png') +
+      (route.og?.[path] ? '' : '?path=' + encodeURIComponent(path))
+    : undefined
+  const image = og.image ? address(site, og.image) : drawn
   const tags = []
   function meta(key, value, attr = 'name') {
     if (value != null)
       tags.push('<meta data-tx-head ' + attr + '="' + key + '" content="' + e(value) + '">')
   }
   meta('description', m.description)
+  meta('keywords', Array.isArray(m.keywords) ? m.keywords.join(', ') : m.keywords)
+  meta('theme-color', m.themeColor)
   meta('robots', m.robots ?? (page.identity ? 'noindex' : 'index,follow'))
   for (const [key, value] of Object.entries({
     title: og.title ?? title,
@@ -34,9 +71,34 @@ export async function metadata(route, props) {
     type: og.type ?? 'website',
     url: canonical,
     locale: locale.replaceAll('-', '_'),
-    image: og.image && absolute(site, og.image),
+    site_name: og.siteName,
+    image,
+    'image:alt': image && og.imageAlt,
   }))
     meta('og:' + key, value, 'property')
+  if (m.twitter || image)
+    for (const [key, value] of Object.entries({
+      card: twitter.card ?? (twitter.image || image ? 'summary_large_image' : 'summary'),
+      site: twitter.site,
+      creator: twitter.creator,
+      title: twitter.title,
+      description: twitter.description,
+      image: twitter.image && address(site, twitter.image),
+    }))
+      meta('twitter:' + key, value)
+  for (const [key, value] of Object.entries(m.other ?? {})) meta(e(key), value)
+  const icons = typeof m.icons === 'string' ? { icon: m.icons } : (m.icons ?? {})
+  for (const [rel, href] of [
+    ['icon', icons.icon],
+    ['apple-touch-icon', icons.apple],
+  ])
+    if (href) tags.push('<link data-tx-head rel="' + rel + '" href="' + e(address(null, href)) + '">')
+  for (const data of [m.jsonLd ?? []].flat())
+    tags.push(
+      '<script data-tx-head type="application/ld+json">' +
+        JSON.stringify(data).replaceAll('<', '\\u003c') +
+        '</script>',
+    )
   tags.push('<link data-tx-head rel="canonical" href="' + e(canonical) + '">')
   if (segments.includes(':locale'))
     for (const lang of site.locales ?? []) {
@@ -119,14 +181,9 @@ export function resources(config, pages, files) {
       (r.segments.some((x) => x.startsWith(':')) ? [] : [pathname(r.segments, {})]))
       if (!denied.some((p) => path === p || path.startsWith(p === '/' ? p : p + '/'))) paths.add(path)
   }
-  if (site.origin)
-    map.set('/sitemap.xml', {
-      type: 'application/xml',
-      body:
-        '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
-        Array.from(paths, (p) => '<url><loc>' + e(absolute(site, p)) + '</loc></url>').join('') +
-        '</urlset>',
-    })
+  if (site.origin) map.set('/sitemap.xml', { type: 'application/xml', body: sitemapXml(site, paths) })
+  else if (config.sitemap) throw Error('sitemap requires site.origin')
+  map.paths = paths
   map.set('/robots.txt', {
     type: 'text/plain',
     body:
@@ -135,4 +192,31 @@ export function resources(config, pages, files) {
       (site.origin ? 'Sitemap: ' + absolute(site, '/sitemap.xml') + '\n' : ''),
   })
   return map
+}
+const frequencies = new Set(['always', 'hourly', 'daily', 'weekly', 'monthly', 'yearly', 'never'])
+/** Later entries replace earlier ones, so data can add a date to an automatic path. */
+export function sitemapXml(site, ...lists) {
+  const urls = new Map()
+  for (const list of lists)
+    for (const entry of list) {
+      const item = typeof entry === 'string' ? { path: entry } : entry
+      const { path, lastModified, changeFrequency, priority } = item
+      let tags = '<loc>' + e(absolute(site, path)) + '</loc>'
+      if (lastModified != null) tags += '<lastmod>' + new Date(lastModified).toISOString() + '</lastmod>'
+      if (changeFrequency != null) {
+        if (!frequencies.has(changeFrequency)) throw Error('Invalid changeFrequency: ' + changeFrequency)
+        tags += '<changefreq>' + changeFrequency + '</changefreq>'
+      }
+      if (priority != null) {
+        if (!(priority >= 0 && priority <= 1)) throw Error('Invalid sitemap priority')
+        tags += '<priority>' + priority + '</priority>'
+      }
+      urls.set(path, '<url>' + tags + '</url>')
+    }
+  if (urls.size > 50000) throw Error('A sitemap file accepts at most 50000 addresses')
+  return (
+    '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+    [...urls.values()].join('') +
+    '</urlset>'
+  )
 }

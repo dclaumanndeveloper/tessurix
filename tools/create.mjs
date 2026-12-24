@@ -22,6 +22,7 @@ for (const path of [
   'src/base.css',
   'src/pages/index.tsx',
   'src/runtime.ts',
+  'src/tessurix.d.ts',
   '.gitignore',
 ])
   await copyFile(join(template, path === '.gitignore' ? 'ignore' : path), join(root, path))

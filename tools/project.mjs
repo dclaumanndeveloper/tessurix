@@ -84,11 +84,18 @@ async function compile() {
   else await copy(source('server'), 'application.mjs')
   if (existsSync('actions.server.mjs')) await copy(root, 'actions.server.mjs')
   await copy(source('server'), 'server.mjs')
-  await run(stage, [resolve('node_modules/typescript/bin/tsc'), '--noEmit'], process.env)
+  // Projects created before CSS Modules do not have the declaration.
+  if (!existsSync(join(stage, 'src/tessurix.d.ts')))
+    await writeFile(
+      join(stage, 'src/tessurix.d.ts'),
+      "declare module '*.module.css' {\n  const classes: Readonly<Record<string, string>>\n  export default classes\n}\n",
+    )
+  await run(stage, [resolve('node_modules/typescript/bin/tsc'), '--noEmit', '--jsxFragmentFactory', 'Fragment'], process.env)
   if (!local) await copy(source('runtime'), 'src/runtime.ts')
   await run(stage, ['tools/build-vercel.mjs', '--portable', '--project'], {
     ...process.env,
     TESSURIX_DEV_ID: cmd === 'dev' ? id : '',
+    TESSURIX_TARGET: process.argv.includes('--vercel') ? 'vercel' : '',
   })
   return id
 }
@@ -113,7 +120,13 @@ async function launch(id, previous) {
   })
   return { port, child, id }
 }
+/** .env.local wins over .env, and the variables of the process win over both. */
+function loadEnvironment() {
+  for (const file of ['.env.local', '.env'])
+    if (existsSync(file)) process.loadEnvFile(file)
+}
 async function main() {
+  loadEnvironment()
   await mkdir(base, { recursive: true })
   if ((await lstat(base)).isSymbolicLink()) throw Error('Diretório de releases inválido')
   const old = await read()
@@ -212,7 +225,8 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first)loca
   }
   const onChange = (_, name) => {
     dirty = true
-    css = css && !!name?.endsWith('.css')
+    // CSS Modules change the class names inside the pages.
+    css = css && !!name?.endsWith('.css') && !name.endsWith('.module.css')
     clearTimeout(timer)
     timer = setTimeout(refresh, 150)
   }

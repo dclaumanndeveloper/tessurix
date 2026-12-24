@@ -111,7 +111,7 @@ try{
   let now=90000
   const session=auth({account,idle:2,lifetime:3,now:()=>now})
   const req={headers:{},socket:{remoteAddress:'local'}}
-  const res={setHeader:(_,value)=>req.headers.cookie=value.split(';')[0]}
+  const res={appendHeader:(_,value)=>req.headers.cookie=value.split(';')[0]}
   const localLogin=()=>session.actions.login.run({name:username,password,code:factor(username,secrets[0]).generate({timestamp:now})},req,res)
   await localLogin()
   now+=1500
