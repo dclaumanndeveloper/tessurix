@@ -48,7 +48,7 @@ export function createApp({
   demoAssets = false,
   protectedPaths = [],
   monitoring = {},
-  compress = router?.config?.compress ?? process.env.TESSURIX_COMPRESS === '1',
+  compress = router?.config?.compress ?? (process.env.TESSURIX_COMPRESS ? process.env.TESSURIX_COMPRESS === '1' : !process.env.TESSURIX_DEV),
 } = {}) {
   const store = redis ?? connectStore(process.env.TESSURIX_REDIS_URL)
   const config = router?.config ?? {}
@@ -273,7 +273,10 @@ export function createApp({
         }
         const body =
           asset && (typeof asset.body === 'function' ? await asset.body() : (asset.body ?? (await readFile(asset.file))))
-        if (asset && body !== undefined) return cached(asset.type, body, 0, asset.hash)
+        if (asset && body !== undefined) {
+          // The name of these fonts has the hash of the file.
+          return cached(asset.type, body, 0, asset.hash, path.startsWith('/_tessurix/fonts/') ? 31536000 : 0)
+        }
         if (routes?.scripts.has(path)) {
           if (/^\/_tessurix\/(?:[a-f0-9]{24}|chunk-[A-Z0-9]+)\.js$/.test(path))
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')

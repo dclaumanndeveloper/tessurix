@@ -8,7 +8,7 @@ import { eachAttribute, activateAttributes, svgTags, withBase } from '../dist/ru
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
 import { effect as domEffect, superviseView, keepContext, read } from '../dist/runtime.js'
 import { signal as createSignal } from '../dist/runtime.js'
-export { basePath, withBase, withoutBase, createTranslator, localFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, loadScript, remoteSet } from '../dist/runtime.js'
+export { basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, loadScript, remoteSet } from '../dist/runtime.js'
 export { computed, batch, untrack, createContext, defineAction, navigate, isBinding, read } from '../dist/runtime.js'
 
 let collecting

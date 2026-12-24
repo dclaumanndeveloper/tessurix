@@ -1,5 +1,5 @@
 import { createElement, type AnchorHTMLAttributes, type ReactNode, type Ref } from 'react'
-import { withBase } from '../runtime.js'
+import { withBase, type Route } from '../runtime.js'
 
 interface Address {
   pathname?: string
@@ -7,7 +7,7 @@ interface Address {
   hash?: string
 }
 export interface LinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
-  href: string | Address
+  href: Route | Address
   replace?: boolean | undefined
   /** Loads the page before the click: with the intention, when visible, or never. */
   prefetch?: boolean | 'intent' | 'visible' | 'none' | null | undefined

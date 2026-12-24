@@ -113,6 +113,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     spec.exports = { './manifest': './compiler/Cargo.toml', './package.json': './package.json' }
     await copy('ssr/build.mjs')
     await copy('ssr/build-cache.mjs')
+    await copy('ssr/mdx.mjs')
     await copy('tools/build-vercel.mjs')
     await copy('tools/package-vercel.mjs')
     for (const path of ['Cargo.toml', 'Cargo.lock', 'src/main.rs']) await copy('compiler/' + path)
@@ -129,7 +130,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
       './auth': './ssr/auth.mjs',
     }
     for (const f of await readdir('ssr'))
-      if (f.endsWith('.mjs') && !f.startsWith('build')) await copy('ssr/' + f)
+      if (f.endsWith('.mjs') && !f.startsWith('build') && f !== 'mdx.mjs') await copy('ssr/' + f)
     await copy('server.mjs')
     await copy('tessurix-server.mjs')
     await put(

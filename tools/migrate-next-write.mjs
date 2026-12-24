@@ -1,7 +1,7 @@
 // tessurix migrate-next <next project> --write <tessurix project>
 // Edits the source text in place, so names, comments and format are kept. What needs a decision goes to a report.
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, posix, relative, resolve } from 'node:path'
+import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
 import { placeOf, readProject, slash, ts, walk } from './next-source.mjs'
 
 const K = ts.SyntaxKind
@@ -38,7 +38,9 @@ const objectOf = (node) => {
 
 export function convertNext(root) {
   const project = readProject(root)
-  const { base, app, files, routes } = project
+  const { base, app, files, routes, texts } = project
+  const webfonts = []
+  const known = fontData(base)
   const output = new Map() // path -> text
   const copies = new Map() // path -> source file
   const review = []
@@ -48,6 +50,7 @@ export function convertNext(root) {
   const usedFiles = new Set()
   const islands = new Map()
   let usesActions = false
+  let markdown = false
   const note = (file, node, kind, text) => {
     const line = node ? file.source.getLineAndCharacterOfPosition(node.getStart(file.source)).line + 1 : 1
     if (!review.some((r) => r.file === file.name && r.line === line && r.kind === kind)) review.push({ file: file.name, line, kind, text })
@@ -80,6 +83,39 @@ export function convertNext(root) {
       output.set(path, `import { reactComponent } from '@tessurix/react'\nimport ${name === 'default' ? 'View' : `{ ${name} as View }`} from '${view}'\n\nexport default reactComponent(View)\n`)
     }
     return islands.get(key)
+  }
+
+  const placeOfText = (path) => posix.join('src', slash(relative(base, path)).replace(/^src\//, ''))
+  /** The options of next/font become a call in site.fonts. Only written values are copied. */
+  function webfont(file, node, family, options) {
+    const text = (name) => isProp(options, name)?.initializer?.getText()
+    const fixed = (value) => !value || !/[A-Za-z_$][\w$]*\s*(?![\w$]*['"`])/.test(value.replace(/'[^']*'|"[^"]*"/g, '').replace(/\b(true|false|src|path|weight|style)\b/g, ''))
+    const all = ['weight', 'style', 'subsets', 'display', 'preload', 'src'].map(text)
+    if (!all.every(fixed)) return false
+    const [weight, style, subsets, display, preload] = all
+    const rest = (display ? ', display: ' + display : '') + (preload ? ', preload: ' + preload : '')
+    if (family !== 'localFont') {
+      const wght = known?.[family]?.axes?.find((axis) => axis.tag === 'wght')
+      const automatic = !weight || /^['"]variable['"]$/.test(weight)
+      const range = wght ? wght.min + '..' + wght.max : known?.[family] ? undefined : '100..900'
+      if (automatic && !known?.[family]) note(file, node, 'conferir', 'Confira o peso de ' + family + ' em site.fonts. Fontes variáveis usam uma faixa, como 100..900.')
+      webfonts.push(`googleFont({ family: ${quote(family)}` + (automatic ? (range ? `, weight: '${range}'` : '') : ', weight: ' + weight) + (style ? ', style: ' + style : '') + (subsets ? ', subsets: ' + subsets : '') + rest + ' })')
+      return true
+    }
+    const src = unwrap(isProp(options, 'src')?.initializer)
+    const items = src && ts.isArrayLiteralExpression(src) ? src.elements.map(objectOf) : [options]
+    const lines = []
+    for (const item of items) {
+      const path = isProp(item, item === options ? 'src' : 'path')?.initializer
+      if (!path || !ts.isStringLiteralLike(path)) return false
+      const from = resolve(dirname(file.path), path.text)
+      if (!/\.woff2?$/.test(from) || !existsSync(from)) return false
+      const own = (name) => isProp(item, name)?.initializer?.getText() ?? text(name)
+      copies.set('public/fonts/' + basename(from), from)
+      lines.push(`localFont({ family: ${quote(node.name.getText())}, src: '/fonts/${basename(from)}'` + (own('weight') ? ', weight: ' + own('weight') : '') + (own('style') ? ', style: ' + own('style') : '') + rest + ' })')
+    }
+    webfonts.push(...lines)
+    return true
   }
 
   // ---------------------------------------------------------------- one file
@@ -184,6 +220,11 @@ export function convertNext(root) {
           both(link(out, path))
           return [lines[0] + " with { type: 'json' }"]
         }
+        if (/\.mdx?$/.test(target)) {
+          both(link(out, placeOfText(target)))
+          if (target.endsWith('.md')) copies.set(placeOfText(target), target)
+          return lines
+        }
         const path = 'public/' + basename(target)
         copies.set(path, target)
         report(node, 'imagem', 'Imagem importada. O arquivo foi copiado para ' + path + '. Informe width e height no lugar do objeto importado.')
@@ -224,6 +265,7 @@ export function convertNext(root) {
         return [`import ${node.importClause.getText()} from '${spec}'`]
       }
       if (/^next\/font\//.test(spec)) return []
+      if (spec === 'mdx/types') return [`type ${specText('', named.map((el) => el.name.text)).replace(/[{} ]/g, '')} = Record<string, unknown>`]
       if (spec === 'next/server') {
         const other = named.filter((el) => !['NextRequest', 'NextResponse', 'after', 'userAgent'].includes(el.name.text))
         for (const el of values) if (['after', 'userAgent'].includes(el.name.text)) runtime.add(text(el))
@@ -308,6 +350,12 @@ export function convertNext(root) {
 
     // ---- values common to both sides
     walk(file.source, (node) => {
+      // import(`@/texts/${name}.mdx`)
+      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isTemplateExpression(node.arguments[0])) {
+        const { head, templateSpans } = node.arguments[0]
+        const folder = /\.mdx$/.test(templateSpans.at(-1).literal.text) && project.locate(file.path, head.text)
+        if (folder) edit.replace(head, '`' + link(out, placeOfText(folder)) + (head.text.endsWith('/') ? '/' : '') + '${')
+      }
       if (ts.isPropertyAccessExpression(node) && /^process\.env\.NEXT_PUBLIC_\w+$/.test(node.getText())) edit.replace(node.name, node.name.text.replace('NEXT_', ''))
       if (ts.isVariableDeclaration(node) && node.initializer && isFont(node.initializer)) font(node)
       if (ts.isCallExpression(node) && /(^|\.)(join|resolve)$/.test(node.expression.getText()) && node.arguments[0]?.getText() === 'process.cwd()') {
@@ -330,7 +378,7 @@ export function convertNext(root) {
       const weights = isProp(options, 'weight')?.initializer
       fonts.set(name, { family: family === 'localFont' ? node.name.getText() : family, variable: variable?.slice(1, -1) })
       edit.replace(node.initializer, `{ className: '${name}'${variable ? `, variable: '${name}-variable'` : ''}, style: { fontFamily: ${quote(family)} } }`)
-      report(node, 'fonte', `Coloque o arquivo .woff2 de ${family}${weights ? ' (' + weights.getText().replace(/\s+/g, ' ') + ')' : ''} em public/fonts e declare localFont() em site.fonts, no arquivo _routes.server.ts. A classe ${name} já está em src/style.css.`)
+      if (!webfont(file, node, family, options)) report(node, 'fonte', `Coloque o arquivo .woff2 de ${family}${weights ? ' (' + weights.getText().replace(/\s+/g, ' ') + ')' : ''} em public/fonts e declare localFont() em site.fonts, no arquivo _routes.server.ts. A classe ${name} já está em src/style.css.`)
     }
 
     // ---- React side
@@ -716,6 +764,27 @@ export default reactComponent(() =>
     if (kind === 'page' && /\bparams\b|searchParams/.test(file.text)) note(file, undefined, 'rota', 'Página do cliente que lê params ou searchParams das propriedades. Use useParams() e useSearchParams().')
   }
 
+  for (const { path, name, text, imports, parts } of texts) {
+    const out = parts ? folder(parts) + '/index' + extname(path) : placeOfText(path)
+    let code = text
+    for (const { start, end, line, spec, target, file } of imports.toReversed()) {
+      let next = line
+      if (spec === 'next/link' || spec === 'next/image') {
+        const id = spec === 'next/link' ? 'Link' : 'Image'
+        const as = /^import\s+(\w+)/.exec(line)?.[1] ?? id
+        next = `import { ${as === id ? id : id + ' as ' + as} } from '@tessurix/runtime'`
+      } else if (file?.client) {
+        const [, first, list = ''] = /^import\s+(\w+)?\s*,?\s*(?:\{([^}]*)\})?/.exec(line)
+        const items = list.split(',').map((item) => item.trim().split(/\s+as\s+/)).filter(([item]) => item)
+        next = [...(first ? [['default', first]] : []), ...items].map(([item, as = item]) => `import ${as} from '${link(out, island(file, item))}'`).join('\n')
+      } else if (file || target) next = line.replace(/(['"])[^'"]+\1(?=;?$)/, () => quote(link(out, file ? outOf(file, 'server') : placeOfText(target))))
+      code = code.slice(0, start) + next + code.slice(end)
+    }
+    if (parts && path.endsWith('.md')) markdown = true
+    output.set(out, code)
+    general(name, 'conferir', 'Confira os componentes usados no texto. Plugins de remark e rehype vão em "tessurix.mdx", no package.json.')
+  }
+
   // ---------------------------------------------------------------- other files
   for (const file of files.values()) {
     if (routes.some((r) => r.file === file) && !file.client) continue
@@ -785,11 +854,13 @@ export const POST = actionHandler(actions, {
   if (image && !(meta && isProp(meta.object, 'openGraph'))) extras.push(`  openGraph: { image: '/${image.inside}' },`)
   const metaBlock = metaText.slice(0, -1) + extras.map((line) => line + '\n').join('') + '}'
   const rules = nextRules(base, general)
+  const fontNames = ['googleFont', 'localFont'].filter((name) => webfonts.some((line) => line.startsWith(name)))
+  if (fontNames.length) site.imports.unshift(`import { ${fontNames.join(', ')} } from '@tessurix/runtime'`)
   output.set(routesFile, `${site.imports.join('\n')}${site.imports.length ? '\n\n' : ''}export const site = {
   ${originText ? `origin: '${originText}',\n  ` : ''}defaultLocale: '${site.lang ?? 'en'}',
   metadata: ${metaBlock.replaceAll('\n', '\n  ')},
-}
-${embedded ? "export const csp = { 'img-src': ['data:'] }\n" : ''}${rules.text}`)
+${webfonts.length ? '  fonts: [\n' + [...new Set(webfonts)].map((line) => '    ' + line + ',\n').join('') + '  ],\n' : ''}}
+${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${embedded ? "export const csp = { 'img-src': ['data:'] }\n" : ''}${rules.text}`)
 
   const { pkg, dependencies: deps } = project
   const old = /^\D*3/.test(deps.tailwindcss ?? '')
@@ -817,7 +888,7 @@ ${embedded ? "export const csp = { 'img-src': ['data:'] }\n" : ''}${rules.text}`
     if (old) general('package.json', 'estilo', 'Tailwind 3 passou para 4. Algumas classes mudaram de tamanho, como shadow-sm, rounded e ring. Confira com npx @tailwindcss/upgrade.')
   } else css += '\n.contents {\n  display: contents;\n}\n'
   for (const [name, { family, variable }] of fonts)
-    css += `\n.${name} {\n  font-family: '${family}', ui-sans-serif, system-ui, sans-serif;\n}\n` + (variable ? `.${name}-variable {\n  ${variable}: '${family}', ui-sans-serif, system-ui, sans-serif;\n}\n` : '')
+    css += `\n.${name} {\n  font-family: '${family}', '${family} Fallback', ui-sans-serif, system-ui, sans-serif;\n}\n` + (variable ? `.${name}-variable {\n  ${variable}: '${family}', '${family} Fallback', ui-sans-serif, system-ui, sans-serif;\n}\n` : '')
   output.set('src/style.css', css.trim().replace(/\n{3,}/g, '\n\n') + '\n')
 
   for (const name of ['middleware', 'proxy'])
@@ -831,7 +902,7 @@ ${embedded ? "export const csp = { 'img-src': ['data:'] }\n" : ''}${rules.text}`
     const output = /\boutput:\s*['"](export|standalone)['"]/.exec(text)?.[1]
     if (output) general(next, 'configuração', 'output: use tessurix build --' + output + '.')
   }
-  const dropped = /^(next|next-auth|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@auth\/.*)$/
+  const dropped = /^(next|next-auth|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@auth\/.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*)$/
   const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => !dropped.test(name)))
   const devDependencies = Object.fromEntries(Object.entries(pkg.devDependencies ?? {}).filter(([name]) => !dropped.test(name)))
   for (const name of project.unused)
@@ -840,12 +911,22 @@ ${embedded ? "export const csp = { 'img-src': ['data:'] }\n" : ''}${rules.text}`
   const code = [...output].filter(([path]) => !/\.css$/.test(path))
   const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
   return {
-    output, copies, data: [...data], dependencies, devDependencies,
+    output, copies, mdx: texts.length > 0, markdown, data: [...data], dependencies, devDependencies,
     review: review.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
     react: usesActions || code.some(([, text]) => text.includes('@tessurix/react')),
     counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
     base, app,
   }
+}
+
+const nextText = (base) => {
+  const file = ['ts', 'js', 'mjs'].map((ext) => join(base, 'next.config.' + ext)).find((path) => existsSync(path))
+  return file ? readFileSync(file, 'utf8') : ''
+}
+/** The list of families that the installed Next.js has, with the axes of each one. */
+function fontData(base) {
+  const file = join(base, 'node_modules/next/dist/compiled/@next/font/dist/google/font-data.json')
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined
 }
 
 /** The rules have the same syntax, so their code is copied when it only needs itself. */
@@ -937,6 +1018,8 @@ export function writeMigration(root, target, { force = false } = {}) {
     pkg.dependencies['@tessurix/react'] ??= version
     Object.assign(pkg.devDependencies, { '@types/react': '^19.0.0', '@types/react-dom': '^19.0.0' })
   }
+  if (result.mdx) pkg.devDependencies['@mdx-js/mdx'] = '^3.1.1'
+  if (result.markdown) pkg.tessurix = { ...pkg.tessurix, mdx: { ...pkg.tessurix?.mdx, md: true } }
   if (result.data.length) pkg.tessurix = { ...pkg.tessurix, files: [...new Set([...(pkg.tessurix?.files ?? []), ...result.data])] }
   writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n')
   // The options that Next.js projects do not use by default.

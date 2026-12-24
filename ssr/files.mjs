@@ -12,6 +12,7 @@ export async function serverFiles(project = true) {
       }),
     ),
     '.tessurix/base.json',
+    '.tessurix/fonts.json',
     '.tessurix/chunks.json',
     '.tessurix/draft',
     ...(await json('shared')).map((name) => {

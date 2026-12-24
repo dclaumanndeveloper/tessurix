@@ -31,6 +31,10 @@
 - `redirects`, `rewrites` e `headers` com os padrões do Next.js, inclusive reescrita para outro servidor. Veja [FUNDAMENTOS.md](FUNDAMENTOS.md).
 - `after()`, `draftMode()`, `forbidden()`, `unauthorized()` e `site.manifest`. Veja [APLICACOES.md](APLICACOES.md).
 - `headers()`, `cookies()`, `userAgent()` e `permanentRedirect()` em qualquer função do servidor. `life` em `cache()`. Sitemap dividido, com imagens e idiomas.
+- Páginas e textos em MDX, com `src/mdx-components.tsx` e plugins de remark e rehype.
+- `googleFont` baixa fontes do Google no build. Toda fonte ganha uma reserva com as mesmas medidas.
+- `typedRoutes` confere os endereços de `Link`, `navigate()` e `redirect()`.
+- Mudança: a compressão fica ligada por padrão em produção, como no Next.js. `compress = false` desliga.
 - `basePath` coloca o aplicativo dentro de um endereço, como `/loja`.
 - `tessurix build --standalone` grava uma pasta com o servidor e só o que ele usa.
 - `Image` com `fill`, `placeholder="blur"`, `quality` e AVIF. `Script` com `strategy`, e `loadScript()`.

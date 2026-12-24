@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { installedApp, launchBrowser } from './tools/installed-app.mjs'
+import { fontMirror, installedApp, launchBrowser } from './tools/installed-app.mjs'
 
 const own = JSON.parse(await readFile('package.json', 'utf8')).devDependencies
 const { app, root, cli, build, serve } = await installedApp('migracao', {
   '@tessurix/react': '',
+  '@mdx-js/mdx': '^3.1.1',
   ...Object.fromEntries(['react', 'react-dom', '@types/react', '@types/react-dom', '@types/node'].map((name) => [name, own[name]])),
 })
 const files = {
@@ -23,6 +24,22 @@ const config: NextConfig = {
 }
 export default config`,
   'middleware.ts': 'export function middleware() {}',
+  'app/guia/page.mdx': `import Contador from '@/components/contador'
+import Link from 'next/link'
+
+export const metadata = { title: 'Guia' }
+
+# Guia
+
+Texto **forte**. <Link href="/">Início</Link>
+
+<Contador passo={2} />
+`,
+  'mdx-components.tsx': `import type { MDXComponents } from 'mdx/types'
+const components: MDXComponents = { h1: ({ children }: { children?: React.ReactNode }) => <h1 className="guia">{children}</h1> }
+export function useMDXComponents(): MDXComponents {
+  return components
+}`,
   'textos/sobre.md': 'Texto lido do disco',
   '.env.example': 'NEXT_PUBLIC_NOME=loja\nSEGREDO=\n',
   'public/foto.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
@@ -149,7 +166,9 @@ const first = migrate()
 assert.equal(first.status, 0, first.stderr)
 await assert.rejects(stat(join(app, 'src/pages/index.tsx')), 'the starter page leaves')
 const report = await read('MIGRACAO-NEXT.md')
-for (const expected of ['middleware.ts', 'next.config.ts', 'app/antigo.ts', 'fonte', 'autorização', 'app/layout.tsx']) assert.ok(report.includes(expected), expected)
+for (const expected of ['middleware.ts', 'next.config.ts', 'app/antigo.ts', 'Confira o peso de Inter', 'autorização', 'app/layout.tsx']) assert.ok(report.includes(expected), expected)
+assert.match(await read('src/pages/_routes.server.ts'), /googleFont\(\{ family: 'Inter', weight: '100\.\.900', subsets: \['latin'\] \}\)/)
+assert.match(await read('src/pages/guia/index.mdx'), /from '\.\.\/react\/contador\.client\.js'[\s\S]*from '@tessurix\/runtime'/)
 const home = await read('src/pages/index.server.tsx')
 assert.match(home, /style="margin-top:4px;line-height:2"/)
 assert.match(home, /prefetch="none"/)
@@ -168,7 +187,9 @@ assert.match(await read('src/pages/index.server.tsx'), /editado/)
 const inside = spawnSync(process.execPath, [cli, 'migrate-next', app, '--write', '.'], { cwd: app, encoding: 'utf8' })
 assert.equal(inside.status, 1)
 
-let result = build()
+const mirror = await fontMirror()
+let result = build({ TESSURIX_GOOGLE_FONTS: mirror.url })
+mirror.stop()
 assert.equal(result.status, 0, result.stdout + result.stderr)
 const browser = await launchBrowser()
 const send = (base) => {
@@ -182,6 +203,8 @@ await serve('start', async (base) => {
   const moved = await fetch(base + '/antigo/7', { redirect: 'manual' })
   assert.deepEqual([moved.status, moved.headers.get('location')], [308, '/produtos/7'], 'rules of next.config')
   assert.equal((await fetch(base + '/')).headers.get('x-loja'), 'sim')
+  const guide = await (await fetch(base + '/guia')).text()
+  assert.match(guide, /<title>Guia[\s\S]*<h1 class="guia">Guia<\/h1>[\s\S]*<strong>forte<\/strong>/)
   assert.match(await (await fetch(base + '/produtos/7')).text(), /<section class="modelo">[\s\S]*id="produto"/)
 })
 const route = 'src/pages/api/actions/lib-acoes.server.ts'

@@ -63,12 +63,7 @@ A página e os layouts são enviados primeiro. Cada região entra no lugar dela 
 
 ## Compressão
 
-```ts
-// src/pages/_routes.server.ts
-export const compress = true
-```
-
-Páginas, dados, scripts e estilos a partir de 1 KiB saem em Brotli ou gzip, conforme o navegador. `TESSURIX_COMPRESS=1` faz o mesmo sem alterar o projeto. Fica desligada por padrão, porque um proxy ou CDN costuma comprimir. Na Vercel a opção é ignorada. Como em qualquer servidor com compressão, evite repetir na mesma resposta um segredo e um texto enviado pelo visitante. `text/event-stream` e respostas com `no-transform` não são alterados.
+Páginas, dados, scripts e estilos a partir de 1 KiB saem em Brotli ou gzip, conforme o navegador. Quando um proxy ou CDN já comprime, desligue com `export const compress = false` em `_routes.server.ts`, ou com `TESSURIX_COMPRESS=0`, que não altera o projeto. Em desenvolvimento ela fica desligada. Na Vercel a opção é ignorada. Como em qualquer servidor com compressão, evite repetir na mesma resposta um segredo e um texto enviado pelo visitante. `text/event-stream` e respostas com `no-transform` não são alterados.
 
 `/style.css` passou a ter ETag: o navegador guarda o arquivo e só confirma se mudou.
 
@@ -111,3 +106,18 @@ Node 24.24.0, Intel(R) Xeon(R) Processor @ 2.30GHz com 4 núcleos, Next.js 16.5.
 - As respostas não têm o mesmo tamanho: a página do Next.js inclui os dados do React. O Next.js comprime também respostas pequenas, o Tessurix não.
 - A medição anterior, em `FASE-5.md`, tinha 100 amostras por rota, em um Core i5-1334U, e mostrou p95 pior no Tessurix. Ela não foi repetida naquela máquina.
 - O primeiro acesso `STALE` relatado antes é esperado: um HTML gerado há mais tempo que `revalidate` já nasce vencido e é renovado nessa visita.
+
+## Página de texto comparada com o Next.js
+
+`node bench-next/content.mjs` monta a mesma página nos dois: texto em MDX, fonte Inter do Google, imagem de 1600 x 900, um botão interativo e `basePath`. O Next.js 16.5.3 usa `@next/mdx`, `next/font/google` e `next/image`. Rede de 1,6 Mbit/s com 150 ms de espera e CPU quatro vezes mais lenta. Medianas de 8 visitas sem cache, em ordem alternada, no Chromium:
+
+| | Tessurix | Next.js |
+| --- | --- | --- |
+| Primeiro conteúdo | 608 ms | 516 ms |
+| Maior conteúdo (LCP) | 608 ms | 1172 ms |
+| O botão responde | 709 ms | 1732 ms |
+| Movimento da página (CLS) | 0,0014 | 0,002 |
+| JavaScript recebido | 10,7 kB | 145,2 kB |
+| Total recebido | 98,2 kB | 232,8 kB |
+
+O Next.js ainda mostra o primeiro conteúdo antes, porque o CSS dele nesta página é menor. O Tessurix inclui o CSS do projeto inicial.

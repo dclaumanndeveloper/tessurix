@@ -58,8 +58,8 @@ export function readProject(root) {
     }
   })(base)
 
-  /** Path of the project file that an import names. undefined for packages. */
-  function find(from, name) {
+  /** Path that an import names, with the aliases of tsconfig. */
+  function locate(from, name) {
     let target
     if (/^\.\.?(\/|$)/.test(name)) target = resolve(dirname(from), name)
     else
@@ -70,6 +70,11 @@ export function readProject(root) {
           break
         }
       }
+    return target
+  }
+  /** Path of the project file that an import names. undefined for packages. */
+  function find(from, name) {
+    const target = locate(from, name)
     if (!target) return
     const plain = target.replace(/\.(m?js|jsx)$/, '')
     for (const path of [target, ...['.tsx', '.ts', '.jsx', '.js', '.mjs'].map((ext) => target + ext), plain + '.ts', plain + '.tsx',
@@ -134,6 +139,29 @@ export function readProject(root) {
     })
     if (sends && !waits) file.client = file.promoted = true
   }
+  // Texts in MDX. Only their imports are read.
+  const texts = []
+  for (const path of all) {
+    const inside = slash(relative(app, path))
+    const page = /^(.*\/)?page\.mdx?$/.exec(inside)
+    if (!path.endsWith('.mdx') && !page) continue
+    const text = readFileSync(path, 'utf8')
+    const imports = []
+    let fence = false
+    let at = 0
+    for (const line of text.split('\n')) {
+      if (/^\s*(```|~~~)/.test(line)) fence = !fence
+      const found = !fence && /^import\s.*['"]([^'"]+)['"];?\s*$/.exec(line)
+      if (found) {
+        const target = find(path, found[1])
+        const code = target && /\.(m?[jt]s|[jt]sx)$/.test(target)
+        imports.push({ start: at, end: at + line.trimEnd().length, line: line.trimEnd(), spec: found[1], target, file: code ? open(target) : undefined })
+      }
+      at += line.length + 1
+    }
+    texts.push({ path, name: slash(relative(base, path)), text, imports, parts: page && !inside.startsWith('..') ? (page[1] ?? '').split('/').filter(Boolean) : undefined })
+  }
+  const components = ['', 'src/'].flatMap((folder) => ['tsx', 'jsx', 'ts', 'js'].map((ext) => join(base, folder + 'mdx-components.' + ext))).find((path) => existsSync(path))
   const mark = (file, where) => {
     if (file[where] || file.actions) return
     file[where] = true
@@ -141,6 +169,8 @@ export function readProject(root) {
       if (item.file && !onlyTypes(item) && !(where === 'server' && item.file.client)) mark(item.file, where)
   }
   for (const { file } of routes) if (!file.client) mark(file, 'server')
+  if (components) mark(open(components), 'server')
+  for (const { imports } of texts) for (const { file } of imports) if (file && !file.client) mark(file, 'server')
   for (const file of files.values()) if (file.client) mark(file, 'browser')
   for (const file of files.values()) if (file.actions) for (const item of file.imports) if (item.file && !onlyTypes(item)) mark(item.file, 'server')
   // Files that no page uses are listed, not converted.
@@ -150,7 +180,7 @@ export function readProject(root) {
     .map((path) => slash(relative(base, path)))
   const pkg = JSON.parse(readFileSync(join(base, 'package.json'), 'utf8'))
   const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
-  return { base, app, pkg, dependencies, files, routes, other, unused, find }
+  return { base, app, pkg, dependencies, files, routes, other, texts, unused, find, locate }
 }
 
 /** Path in the new project, before the suffix that tells where the file runs. */
