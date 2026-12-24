@@ -49,7 +49,7 @@ git push origin "refs/tags/v$version"
 
 ### Verificação e recuperação
 
-Após aprovação das verificações do Linux e do Windows, o job `publish` baixa os seis arquivos validados no Linux e confere os hashes SHA-256. Ele consulta o registro antes do primeiro envio e verifica a integridade SHA-512 e a tag pública após cada envio. O gerador `create-tessurix` sai por último.
+Após aprovação das verificações do Linux e do Windows, o job `publish` baixa os seis arquivos validados no Linux e confere os hashes SHA-256. Ele consulta o registro antes do primeiro envio, envia as cinco bibliotecas e verifica a integridade SHA-512 e a tag pública de cada uma. O npm pode levar alguns minutos para disponibilizar um envio aceito, por isso a verificação aguarda até cerca de 10 minutos. O gerador `create-tessurix` sai por último, somente depois que todas as bibliotecas estiverem confirmadas.
 
 Em caso de falha parcial, corrija a configuração e use **Re-run failed jobs** na mesma execução enquanto os artefatos estiverem disponíveis (14 dias). O job pula versões idênticas já publicadas com a tag correta. Se houver divergência de conteúdo ou uma versão mais nova em `alpha`, ele interrompe o processo. Não mova a tag Git nem tente sobrescrever uma versão publicada.
 
