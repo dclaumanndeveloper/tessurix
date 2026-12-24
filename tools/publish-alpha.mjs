@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { join } from 'node:path'
+
+export const names = [
+  '@tessurix/runtime', '@tessurix/compiler', '@tessurix/server',
+  '@tessurix/ui', '@tessurix/cli', 'create-tessurix',
+]
+const registry = 'https://registry.npmjs.org/'
+const alpha = /^(\d+)\.(\d+)\.(\d+)-alpha\.(\d+)$/
+
+export function authorize(env, version) {
+  assert.equal(env.GITHUB_REPOSITORY, 'dclaumanndeveloper/tessurix')
+  assert.equal(env.GITHUB_EVENT_NAME, 'push')
+  assert.equal(env.GITHUB_REF, 'refs/tags/v' + version)
+  assert(env.ACTIONS_ID_TOKEN_REQUEST_URL, 'GitHub OIDC unavailable')
+}
+
+export async function artifacts(dir, version) {
+  assert.match(version, alpha)
+  const report = JSON.parse(await readFile(join(dir, 'alpha-packages.json'), 'utf8'))
+  assert.equal(report.version, version)
+  assert.deepEqual(report.packages.map(p => p.name), names)
+  return Promise.all(report.packages.map(async ({ name, filename, sha256, version: packed }) => {
+    assert.equal(packed, version)
+    assert.equal(filename, name.replace('@', '').replace('/', '-') + '-' + version + '.tgz')
+    const file = join(dir, filename)
+    const bytes = await readFile(file)
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), sha256, filename)
+    const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64')
+    return { name, version, file, integrity }
+  }))
+}
+
+async function lookup(name) {
+  const response = await fetch(registry + name.replace('/', '%2f'), {
+    signal: AbortSignal.timeout(15000), redirect: 'error',
+  })
+  if (response.status === 404) return {}
+  assert(response.ok, name + ': npm HTTP ' + response.status)
+  return response.json()
+}
+
+// Check every package before publishing the first one. A retry can skip identical uploads.
+export async function plan(packages, read = lookup) {
+  const pending = []
+  for (const pkg of packages) {
+    const { name, version, integrity } = pkg
+    const remote = await read(name)
+    const current = remote['dist-tags']?.alpha
+    if (current && current !== version) {
+      assert.match(current, alpha)
+      const a = current.match(alpha).slice(1).map(BigInt)
+      const b = version.match(alpha).slice(1).map(BigInt)
+      const i = a.findIndex((n, index) => n !== b[index])
+      assert(i >= 0 && a[i] < b[i], name + ': refusing to downgrade alpha')
+    }
+    const existing = remote.versions?.[version]
+    if (!existing) pending.push(pkg)
+    else {
+      assert.equal(existing.dist.integrity, integrity, name + ': different archive already published')
+      assert.equal(current, version, name + ': check the alpha tag on npm')
+    }
+  }
+  return pending
+}
+
+// The public registry may briefly return metadata from before the upload.
+export async function confirm(pkg, read = lookup, pause = sleep) {
+  for (let attempt = 0; attempt < 7; attempt++) {
+    if (attempt) await pause(5000)
+    const remote = await read(pkg.name)
+    const published = remote.versions?.[pkg.version]
+    if (!published) continue
+    assert.equal(published.dist.integrity, pkg.integrity, pkg.name + ': npm integrity mismatch')
+    if (remote['dist-tags']?.alpha === pkg.version) return
+  }
+  throw Error(pkg.name + ': alpha publication not confirmed')
+}
+
+if (import.meta.main) {
+  const { version, private: isPrivate } = JSON.parse(await readFile('package.json', 'utf8'))
+  assert(isPrivate)
+  const live = process.argv[2] === '--publish'
+  if (live) authorize(process.env, version)
+  const files = await artifacts('.tessurix/npm', version)
+  const pending = live ? await plan(files) : files
+  for (const pkg of pending) {
+    execFileSync('npm', [
+      'publish', pkg.file, '--registry', registry, '--access', 'public', '--tag', 'alpha',
+      '--ignore-scripts', ...(live ? ['--provenance'] : ['--dry-run', '--offline']),
+    ], { stdio: 'inherit' })
+    if (live) await confirm(pkg)
+  }
+  console.log(live ? 'Published or verified' : 'Dry run completed', version)
+}

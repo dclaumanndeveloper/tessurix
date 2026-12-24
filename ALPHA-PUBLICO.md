@@ -1,6 +1,6 @@
 # Tessurix 0.6.0-alpha.2 · decisão de lançamento
 
-**Candidato local validado para alpha. Publicação pendente.** O escopo proposto é uma prévia para avaliação com Node 24 e pnpm 11.3.0. Não há compromisso de uso em produção ou compatibilidade direta com Next.js, React e shadcn/ui.
+**Registro histórico da validação local.** Para as próximas versões, siga o [fluxo automático de publicação](LANCAMENTO.md#publicação-automática-no-npm-pelo-github-actions). O escopo proposto é uma prévia para avaliação com Node 24 e pnpm 11.3.0. Não há compromisso de uso em produção ou compatibilidade direta com Next.js, React e shadcn/ui.
 
 ## Evidências locais
 

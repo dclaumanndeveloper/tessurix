@@ -1,4 +1,4 @@
-name: Tessurix validation
+name: Tessurix validation and npm alpha
 on:
   pull_request:
   push:
@@ -42,7 +42,10 @@ jobs:
         run: pnpm run pack:artifacts
       - if: runner.os == 'Windows'
         run: pnpm test:release
-      - run: pnpm alpha:check
+      - run: node tools/alpha-check.mjs --stage
+      - run: node --test test-publish.mjs
+      - if: runner.os == 'Linux'
+        run: node tools/publish-alpha.mjs
       - run: node test-alpha-registry.mjs
       - if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
@@ -51,8 +54,35 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: tessurix-${{ matrix.os }}
-          path: .tessurix/pack-*/*/*.tgz
+          path: .tessurix/npm/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
 
+  publish:
+    needs: verify
+    if: >-
+      github.repository == 'dclaumanndeveloper/tessurix' &&
+      github.event_name == 'push' && github.event.created &&
+      startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-alpha.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    concurrency:
+      group: tessurix-npm-alpha
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: tessurix-ubuntu-latest
+          path: .tessurix/npm
+      - run: node tools/publish-alpha.mjs --publish
