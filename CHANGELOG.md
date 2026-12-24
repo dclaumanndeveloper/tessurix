@@ -27,6 +27,8 @@
 - Biome como lint e formatador padrão do framework e dos projetos novos, com `pnpm lint` e `pnpm format`.
 - `tessurix test` com `renderToString`, e `_instrumentation.server.ts` com `register`, `tracing` e `onRequestError`. Veja [FERRAMENTAS.md](FERRAMENTAS.md).
 - Suporte a Node 22.18 ou mais novo, 24 e 26. Política de versões em [SUPORTE.md](SUPORTE.md).
+- Menos dependências: projetos novos deixam de instalar `@vercel/functions`, `otpauth`, `ioredis` e `openid-client`. Os dois primeiros saíram do framework.
+- Mudança: para usar `TESSURIX_REDIS_URL`, instale `ioredis`. Para usar `TESSURIX_SSO`, instale `openid-client`. O servidor não inicia sem eles e informa o comando. Projetos existentes já os têm.
 - `tessurix.files` no `package.json` leva pastas de dados para o build.
 - Corrigido: aplicações instaladas rodavam as bibliotecas com `NODE_ENV` de desenvolvimento também em produção.
 - Corrigido: a página de erro do `tessurix dev` podia não recarregar quando a correção ficava pronta muito rápido.

@@ -1,5 +1,6 @@
-import {waitUntil} from '@vercel/functions'
 import {createApplication} from '../application.mjs'
+// The contract of waitUntil in @vercel/functions, which would bring more than 20 packages.
+const waitUntil=promise=>globalThis[Symbol.for('@vercel/request-context')]?.get?.()?.waitUntil?.(promise)
 
 const env=process.env
 const origin=env.TESSURIX_ORIGIN || (env.VERCEL_URL && 'https://'+env.VERCEL_URL)

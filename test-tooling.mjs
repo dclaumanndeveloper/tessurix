@@ -162,5 +162,14 @@ await serve('start', async (base) => {
   assert(!spans.some((s) => s.nome.includes('live')))
   assert.deepEqual(erros, [{ id: failed.headers.get('x-request-id'), method: 'GET', route: '/item/:id', mensagem: 'Error: banco fora' }])
 })
+// Redis and OpenID Connect are installed only by the projects that use them.
+const installed = await readdir(join(app, 'node_modules/.pnpm'))
+for (const name of ['ioredis', 'openid-client', 'otpauth', '@vercel+functions', 'zod'])
+  assert(!installed.some((folder) => folder.startsWith(name + '@')), name)
+for (const [env, name] of [
+  [{ TESSURIX_REDIS_URL: 'redis://127.0.0.1:1' }, /pnpm add ioredis/],
+  [{ TESSURIX_ORIGIN: 'https://a.example', TESSURIX_SSO: '{"issuer":"https://b.example"}' }, /pnpm add openid-client/],
+])
+  await assert.rejects(serve('start', async () => {}, env), name)
 await remove()
 console.log('OK tooling: tessurix test, OpenTelemetry and onRequestError in an installed app')
