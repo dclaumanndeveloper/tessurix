@@ -200,6 +200,11 @@ export function createApp({
     }
     const request = {
       req,
+      // For @tessurix/runtime/auth, which writes addresses and cookies.
+      origin: (process.env.TESSURIX_DEV && req.headers['x-tessurix-origin']) || (origin ?? 'http://127.0.0.1:' + req.socket.localPort),
+      get sent() {
+        return res.headersSent
+      },
       cookies: () => ctx.cookies,
       after: later.collector(res, trace.background),
       draft: draft(router?.draftSecret, {

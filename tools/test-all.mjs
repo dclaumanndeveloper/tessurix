@@ -59,6 +59,7 @@ if (report.at(-1).status === 'passed') {
     node('test-extras.mjs')
     node('test-options.mjs')
     node('test-images.mjs')
+    node('test-auth.mjs')
     node('tools/redis.mjs', 'test-partial.mjs')
   }
   test(

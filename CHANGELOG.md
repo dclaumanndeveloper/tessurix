@@ -1,5 +1,9 @@
 # Histórico do Tessurix
 
+## Não publicado
+
+- Login no estilo do NextAuth, sem pacote externo: `createAuth()` em `@tessurix/runtime/auth`, com Google, GitHub, Microsoft, GitLab, Discord, qualquer provedor OpenID Connect ou OAuth 2, senha e link por e-mail. `useSession`, `signIn` e `signOut` em `@tessurix/runtime/session` e `@tessurix/react/session`. Guia em `LOGIN.md`.
+
 ## 0.6.0-alpha.6
 
 - Handlers `GET` prontos no build, com `prerender`, `revalidate` e `generateStaticParams`.
