@@ -33,14 +33,14 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 
 | Next.js | Tessurix | Situação |
 | --- | --- | --- |
-| `metadata`, `generateMetadata` | O mesmo nome | Parcial: as chaves estão em [APLICACOES.md](APLICACOES.md) |
+| `metadata`, `generateMetadata` | O mesmo nome, em páginas e layouts | Completo: `site.origin` no lugar de `metadataBase` |
 | `viewport`, `generateViewport` | `viewport`, `themeColor` e `colorScheme` em `metadata` e `generateMetadata` | Completo |
 | `manifest` | `site.manifest` | Pronto |
 | `robots`, `sitemap` | Gerados, com `site.disallow` e `sitemap()`, inclusive imagens e idiomas | Pronto |
 | `generateSitemaps` | Divisão automática acima de 50 mil endereços | Pronto |
-| `opengraph-image`, `ImageResponse` | `openGraphImage` com SVG | Parcial: recebe SVG, sem layout com CSS |
+| `opengraph-image`, `twitter-image`, `ImageResponse` | `_opengraph-image.server.tsx`, `_twitter-image.server.tsx`, `ImageResponse`, ou `openGraphImage` na página | Completo: HTML com CSS em `style`. O atributo experimental `tw` não existe |
 | `generateImageMetadata` | O mesmo nome, na página ou no ícone | Sim |
-| `icon`, `apple-icon` | `icons` em `metadata`, `_icon.server.tsx`, `_apple-icon.server.tsx` | Parcial: desenho em SVG, feito no build |
+| `icon`, `apple-icon` | `icons` em `metadata`, `_icon.server.tsx`, `_apple-icon.server.tsx` | Completo: HTML ou SVG, no build ou por página |
 
 ## Funções do servidor
 
@@ -77,7 +77,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `useLinkStatus` | Atributo `data-pending` no link | Pronto |
 | `useSelectedLayoutSegment`, `useSelectedLayoutSegments` | Os mesmos nomes, como sinais. Em React, `@tessurix/react/navigation` | Pronto |
 | `useReportWebVitals` | `reportWebVitals` em `_instrumentation.client.ts` | Pronto |
-| `next/dynamic` | O código já é dividido por página | Parcial: sem carregamento sob demanda dentro da página |
+| `next/dynamic` | `dynamic`. Em React, `@tessurix/react/dynamic` | Pronto |
 | `Suspense` com streaming | `Defer` | Pronto |
 | Transições de página | `viewTransitions` | Pronto |
 
@@ -95,11 +95,11 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `compress` | `compress` | Pronto |
 | `experimental.inlineCss` | `inlineCss`, ligado por padrão | Pronto |
 | `env`, `NEXT_PUBLIC_` | `PUBLIC_` | Pronto |
-| `typedRoutes` | `typedRoutes` | Parcial: `/item/a/b` é aceito onde só existe `/item/[id]` |
+| `typedRoutes` | `typedRoutes` | Pronto |
 | `sassOptions` | `tessurix.sass` no `package.json` | Sim |
 | Tailwind e CSS Modules | Tailwind 4 e CSS Modules | Pronto |
-| `cacheHandlers` | Memória ou Redis | Parcial: sem adaptador próprio |
-| `adapterPath` | Node e Vercel | Parcial |
+| `cacheHandlers` | Memória, Redis ou `cacheHandler` | Pronto |
+| `adapterPath` | `tessurix build --adapter`, com contrato próprio | Pronto |
 | `webpack`, `turbopack*`, `reactCompiler` | | Não se aplica |
 
 ## Desempenho das funções desta etapa

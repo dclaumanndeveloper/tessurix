@@ -1041,12 +1041,64 @@ export interface Viewport {
   viewportFit?: 'auto' | 'contain' | 'cover' | undefined
   interactiveWidget?: 'resizes-visual' | 'resizes-content' | 'overlays-content' | undefined
 }
+type Many<T> = T | readonly T[]
+/** Local path, address relative to the page such as './', or a whole address. */
+export type MetaUrl = string | URL
+type MetaLink = MetaUrl | { url: MetaUrl; title?: string }
+type MetaLinks = Record<string, Many<MetaLink>>
+/** The template of a level is used by the pages inside it, never by the level itself: { default: 'Loja', template: '%s | Loja' }. */
+export type MetaTitle = string | { default?: string; template?: string; absolute?: string }
+export interface MetaMedia {
+  url: MetaUrl
+  secureUrl?: MetaUrl
+  type?: string
+  width?: string | number
+  height?: string | number
+  alt?: string
+}
+export interface MetaIcon {
+  url: MetaUrl
+  type?: string
+  sizes?: string
+  color?: string
+  rel?: string
+  media?: string
+  fetchPriority?: 'high' | 'low' | 'auto'
+}
+interface RobotRules {
+  index?: boolean
+  follow?: boolean
+  noarchive?: boolean
+  nosnippet?: boolean
+  noimageindex?: boolean
+  nocache?: boolean
+  notranslate?: boolean
+  indexifembedded?: boolean
+  nositelinkssearchbox?: boolean
+  unavailable_after?: string
+  'max-video-preview'?: number | string
+  'max-image-preview'?: 'none' | 'standard' | 'large'
+  'max-snippet'?: number
+}
+type MetaTrack = MetaUrl | { url: MetaUrl; disc?: number; track?: number }
+interface MetaApple {
+  url: MetaUrl
+  app_store_id?: string | number
+  app_name?: string
+}
+interface MetaWindows {
+  url: MetaUrl
+  app_id?: string
+  app_name?: string
+}
+/** Metadata of a page, of a layout or of the site. The page wins over its layouts, and they win over the site. */
 export interface Metadata {
-  title?: string
+  title?: MetaTitle
   description?: string
   keywords?: string | readonly string[]
-  canonical?: string
-  robots?: string
+  /** The same as alternates.canonical. Default: the address of the page. */
+  canonical?: MetaUrl
+  robots?: string | (RobotRules & { googleBot?: string | RobotRules })
   dir?: 'ltr' | 'rtl'
   /** One color, or one for each condition, such as { media: '(prefers-color-scheme: dark)', color: 'black' }. */
   themeColor?: string | readonly { color: string; media?: string }[]
@@ -1054,27 +1106,132 @@ export interface Metadata {
   /** Fields of <meta name="viewport">. Default: width 'device-width' and initialScale 1. */
   viewport?: Viewport
   openGraph?: {
-    title?: string
+    title?: MetaTitle
     description?: string
     type?: string
     siteName?: string
-    image?: string
+    /** One image. imageAlt describes it, or the image drawn by openGraphImage. */
+    image?: MetaUrl
     imageAlt?: string
+    images?: Many<MetaUrl | MetaMedia>
+    videos?: Many<MetaUrl | MetaMedia>
+    audio?: Many<MetaUrl | MetaMedia>
+    url?: MetaUrl
+    locale?: string
+    alternateLocale?: Many<string>
+    determiner?: 'a' | 'an' | 'the' | 'auto' | ''
+    countryName?: string
+    ttl?: number
+    emails?: Many<string>
+    phoneNumbers?: Many<string>
+    faxNumbers?: Many<string>
+    // article, book and profile
+    publishedTime?: string | Date
+    modifiedTime?: string | Date
+    expirationTime?: string | Date
+    authors?: Many<MetaUrl>
+    section?: string
+    tags?: Many<string>
+    isbn?: string
+    releaseDate?: string | Date
+    firstName?: string
+    lastName?: string
+    username?: string
+    gender?: string
+    // music.* and video.*
+    duration?: number
+    albums?: Many<MetaTrack>
+    songs?: Many<MetaTrack>
+    musicians?: Many<MetaUrl>
+    creators?: Many<MetaUrl>
+    actors?: Many<MetaUrl | { url: MetaUrl; role?: string }>
+    directors?: Many<MetaUrl>
+    writers?: Many<MetaUrl>
+    series?: MetaUrl
   }
   twitter?: {
-    card?: 'summary' | 'summary_large_image'
+    card?: 'summary' | 'summary_large_image' | 'player' | 'app'
     site?: string
+    siteId?: string
     creator?: string
-    title?: string
+    creatorId?: string
+    title?: MetaTitle
     description?: string
-    image?: string
+    image?: MetaUrl
+    images?: Many<MetaUrl | MetaMedia>
+    players?: Many<{ playerUrl: MetaUrl; streamUrl?: MetaUrl; width: number; height: number }>
+    app?: {
+      name?: string
+      id: { iphone?: string | number; ipad?: string | number; googleplay?: string }
+      url?: { iphone?: MetaUrl; ipad?: MetaUrl; googleplay?: MetaUrl }
+    }
   }
   /** Local paths, or https URLs allowed by the CSP. */
-  icons?: string | { icon?: string; apple?: string }
+  icons?:
+    | Many<MetaUrl | MetaIcon>
+    | {
+        icon?: Many<MetaUrl | MetaIcon>
+        shortcut?: Many<MetaUrl | MetaIcon>
+        apple?: Many<MetaUrl | MetaIcon>
+        other?: Many<MetaIcon>
+      }
   jsonLd?: object | readonly object[]
-  /** Other <meta name> tags, such as site verification. */
-  other?: Record<string, string>
+  /** Other <meta name> tags. */
+  other?: Record<string, Many<string | number>>
+  applicationName?: string
+  authors?: Many<{ name?: string; url?: MetaUrl }>
+  generator?: string
+  referrer?: 'no-referrer' | 'origin' | 'no-referrer-when-downgrade' | 'origin-when-cross-origin' | 'same-origin' | 'strict-origin' | 'strict-origin-when-cross-origin'
+  creator?: string
+  publisher?: string
+  /** Other addresses of the page: by language, by media query and by type, such as { 'application/rss+xml': '/feed.xml' }. */
+  alternates?: { canonical?: MetaLink; languages?: MetaLinks; media?: MetaLinks; types?: MetaLinks }
+  /** Address of a manifest of your own. site.manifest writes one. */
+  manifest?: MetaUrl
+  facebook?: { appId?: string; admins?: Many<string> }
+  pinterest?: { richPin?: string | boolean }
+  /** Codes that prove who owns the site. */
+  verification?: {
+    google?: Many<string | number>
+    yahoo?: Many<string | number>
+    yandex?: Many<string | number>
+    me?: Many<string | number>
+    other?: Record<string, Many<string | number>>
+  }
+  appleWebApp?:
+    | boolean
+    | {
+        capable?: boolean
+        title?: string
+        startupImage?: Many<string | { url: string; media?: string }>
+        statusBarStyle?: 'default' | 'black' | 'black-translucent'
+      }
+  /** false tells the phone not to turn numbers and dates into links. */
+  formatDetection?: { telephone?: boolean; date?: boolean; address?: boolean; email?: boolean; url?: boolean }
+  itunes?: { appId: string; appArgument?: MetaUrl }
+  appLinks?: {
+    ios?: Many<MetaApple>
+    iphone?: Many<MetaApple>
+    ipad?: Many<MetaApple>
+    android?: Many<{ package: string; url?: MetaUrl; class?: string; app_name?: string }>
+    windows_phone?: Many<MetaWindows>
+    windows?: Many<MetaWindows>
+    windows_universal?: Many<MetaWindows>
+    web?: Many<{ url: MetaUrl; should_fallback?: boolean }>
+  }
+  abstract?: string
+  archives?: Many<string>
+  assets?: Many<string>
+  bookmarks?: Many<string>
+  pagination?: { previous?: MetaUrl; next?: MetaUrl }
+  category?: string
+  classification?: string
 }
+type OpenGraph = NonNullable<Metadata['openGraph']>
+/** Second argument of generateMetadata: what the site and the layouts above decided. */
+export type ResolvingMetadata = Promise<
+  Omit<Metadata, 'openGraph'> & { openGraph: Omit<OpenGraph, 'images'> & { images: readonly (MetaUrl | MetaMedia)[] } }
+>
 export interface SitemapEntry {
   path: string
   lastModified?: string | Date
@@ -1278,18 +1435,39 @@ export function makeImage(create: typeof h) {
 // biome-ignore lint/suspicious/noEmptyInterface: completed by src/tessurix-routes.d.ts
 export interface Register {}
 /** Address accepted by Link, navigate() and redirect(). With typedRoutes, only the ones that exist. */
-export type Route = Register extends { routes: infer R extends string }
-  ? R | `${R}${'?' | '#'}${string}` | `${'?' | '#'}${string}` | `${string}:${string}`
+export type Route<T extends string = string> = Register extends { routes: infer R extends string; patterns: infer P extends string }
+  ? string extends T
+    ? R | `${R}${'?' | '#'}${string}` | `${'?' | '#'}${string}` | `${string}:${string}`
+    : Known<T, P>
   : string
+/** The address itself, or the ones that exist, which the message of the compiler shows. */
+type Known<T extends string, P extends string> = T extends `${'?' | '#'}${string}` | `${string}:${string}`
+  ? T
+  : true extends (P extends P ? Fits<Bare<T>, P> : never)
+    ? T
+    : P
+type Bare<T extends string> = T extends `${infer A}#${string}` ? Bare<A> : T extends `${infer A}?${string}` ? A : T
+/** Compares each part of the address with a pattern such as /item/[id]. */
+type Fits<T extends string, P extends string> = P extends `[...${string}]`
+  ? T extends '' ? false : true
+  : P extends `${infer A}/${infer B}`
+    ? T extends `${infer X}/${infer Y}`
+      ? A extends `[${string}]`
+        ? X extends '' ? false : Fits<Y, B>
+        : X extends A ? Fits<Y, B> : false
+      : false
+    : P extends `[${string}]`
+      ? T extends '' | `${string}/${string}` ? false : true
+      : T extends P ? true : false
 export function makeLink(create: typeof h) {
-  return function Link({
+  return function Link<T extends string>({
     href,
     prefetch = 'intent',
     scroll = true,
     children,
     ...rest
   }: Omit<Attrs, 'href'> & {
-    href: Route
+    href: Route<T>
     prefetch?: 'intent' | 'visible' | 'none'
     /** false keeps the scroll and the focus where they are. */
     scroll?: boolean
@@ -1452,6 +1630,23 @@ export function unauthorized(): never {
 export function after(_task: () => unknown): void {
   throw Error('after() only works in .server files')
 }
+export interface ImageOptions {
+  /** Default: 1200 by 630. */
+  width?: number
+  height?: number
+  /** Font files: TTF, OTF, WOFF or WOFF2. The ones of public/fonts are already known by the name of the family. */
+  fonts?: readonly { name: string; data: ArrayBuffer | Uint8Array; weight?: number; style?: 'normal' | 'italic' }[]
+  status?: number
+  statusText?: string
+  headers?: HeadersInit
+}
+/** A PNG drawn from HTML with CSS, for openGraphImage, for icons and for endpoints. */
+export class ImageResponse extends Response {
+  constructor(_element: HTMLElement | Promise<HTMLElement>, _options?: ImageOptions) {
+    super()
+    throw Error('ImageResponse only works in .server files')
+  }
+}
 /** Unpublished content for who has the cookie of enable(). Pages and cache() skip what is stored. */
 export function draftMode(): { readonly isEnabled: boolean; enable(): void; disable(): void } {
   throw Error('draftMode() only works in .server files')
@@ -1507,8 +1702,30 @@ export function userAgent(_request?: Request | Headers): UserAgent {
   throw Error('userAgent() only works in .server files')
 }
 /** Local path, or an absolute URL whose origin is in redirectOrigins (_routes.server.ts). */
-export function redirect(_path: Route): never {
+export function redirect<T extends string>(_path: Route<T>): never {
   throw Error('redirect() only works in .server files. In the browser, use navigate()')
+}
+/**
+ * Component whose code the browser loads when it is first shown. Call it outside of components:
+ * const Mapa = dynamic(() => import('./mapa.js'), { loading: () => <p>Carregando</p> })
+ */
+export function dynamic<P extends object>(
+  _load: () => Promise<{ default: (props: P) => Child } | ((props: P) => Child)>,
+  _options: {
+    /** false draws the component only in the browser. The server sends loading. */
+    ssr?: boolean
+    /** Shown until the code arrives. error is set when it could not be loaded. */
+    loading?: (state: { error?: unknown; retry: () => void }) => Child
+  } = {},
+): (props: P) => HTMLElement {
+  throw Error('dynamic() needs the Tessurix build')
+}
+/** Where the results of cache(), fetch() and the stored pages are kept, in place of the memory or Redis. */
+export interface CacheHandler {
+  /** The last value of this key, or nothing. */
+  get(key: string): Uint8Array | null | undefined | Promise<Uint8Array | null | undefined>
+  /** ttl: seconds after which the value may be deleted. */
+  set(key: string, value: Uint8Array, options: { ttl: number }): unknown
 }
 /** Path of the page, inside a component. It changes on each navigation. */
 export function usePathname(): Readable<string> {
@@ -1531,7 +1748,7 @@ export function useSelectedLayoutSegment(_region?: string): Readable<string | nu
   throw Error('useSelectedLayoutSegment() needs the Tessurix build')
 }
 /** Opens a page from browser code. Without a path, it loads the current page again. */
-export function navigate(path?: Route, options: { replace?: boolean; scroll?: boolean } = {}): void {
+export function navigate<T extends string>(path?: Route<T>, options: { replace?: boolean; scroll?: boolean } = {}): void {
   const url = new URL(path === undefined ? location.href : pageUrl(path), location.href)
   const detail = { url, replace: options.replace || path === undefined, scroll: options.scroll !== false }
   // Without the navigation script, the browser opens the address.

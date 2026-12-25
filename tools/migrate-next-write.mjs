@@ -233,9 +233,9 @@ export function convertNext(root) {
       }
       // Packages
       if (spec === 'next') {
-        const keep = named.map((el) => el.name.text).filter((name) => name === 'Metadata')
-        if (named.some((el) => el.name.text !== 'Metadata')) report(node, 'tipo', 'Tipos de "next" sem equivalente direto.')
-        if (keep.length) runtime.add('type Metadata')
+        const same = new Set(['Metadata', 'ResolvingMetadata'])
+        for (const { name } of named) if (same.has(name.text)) runtime.add('type ' + name.text)
+        if (named.some((el) => !same.has(el.name.text))) report(node, 'tipo', 'Tipos de "next" sem equivalente direto.')
         return []
       }
       if (['next/link', 'next/image', 'next/form'].includes(spec)) {
@@ -246,6 +246,15 @@ export function convertNext(root) {
         if (views) runtime.add(id)
         else lines.push(`import { ${id} } from '@tessurix/react/${name.toLowerCase()}'`)
         return lines
+      }
+      if (spec === 'next/dynamic' && clause.name && !named.length) {
+        const as = clause.name.text
+        const id = as === 'dynamic' ? as : 'dynamic as ' + as
+        if (views) {
+          runtime.add(id)
+          return []
+        }
+        return [`import { ${id} } from '@tessurix/react/dynamic'`]
       }
       if (spec === 'next/navigation') {
         const hooks = values.map(text).filter((name) => /^use(Pathname|SearchParams|Params|Router|SelectedLayoutSegments?)\b/.test(name))
@@ -268,9 +277,15 @@ export function convertNext(root) {
       if (/^next\/font\//.test(spec)) return []
       if (spec === 'mdx/types') return [`type ${specText('', named.map((el) => el.name.text)).replace(/[{} ]/g, '')} = Record<string, unknown>`]
       if (spec === 'next/server') {
-        const other = named.filter((el) => !['NextRequest', 'NextResponse', 'after', 'userAgent'].includes(el.name.text))
-        for (const el of values) if (['after', 'userAgent'].includes(el.name.text)) runtime.add(text(el))
+        const other = named.filter((el) => !['NextRequest', 'NextResponse', 'after', 'userAgent', 'ImageResponse'].includes(el.name.text))
+        for (const el of values) if (['after', 'userAgent', 'ImageResponse'].includes(el.name.text)) runtime.add(text(el))
         if (other.length) report(node, 'servidor', other.map((el) => el.name.text).join(', ') + ' de "next/server" sem equivalente direto.')
+        return []
+      }
+      if (spec === 'next/og' && server) {
+        for (const el of values) if (el.name.text === 'ImageResponse') runtime.add(text(el))
+        const other = named.filter((el) => el.name.text !== 'ImageResponse')
+        if (other.length) report(node, 'imagem', other.map((el) => el.name.text).join(', ') + ' de "next/og" sem equivalente direto.')
         return []
       }
       if (spec === 'next/headers' && server && values.length && values.every((el) => ['draftMode', 'headers', 'cookies'].includes(el.name.text))) {
@@ -282,9 +297,7 @@ export function convertNext(root) {
           ? 'next-auth depende do Next.js. Use as sessões, OIDC e TOTP do Tessurix, ou outra biblioteca de sessão.'
           : spec === 'next/headers'
             ? 'cookies() e headers() só existem em arquivos .server, em @tessurix/runtime.'
-            : spec === 'next/dynamic'
-              ? 'Componentes .client.tsx já são carregados por página. Remova dynamic().'
-              : '"' + spec + '" não existe no Tessurix.'
+            : '"' + spec + '" não existe no Tessurix.'
         report(node, /auth/.test(spec) ? 'autenticação' : 'next', why)
         return [`import ${node.importClause.getText()} from '${spec}'`]
       }
@@ -348,6 +361,15 @@ export function convertNext(root) {
     }
     for (const [name, view] of wrapped) extra.push(`const ${name} = reactComponent(${view})`)
     if (wrapped.size) heads.push(`import { reactComponent } from '@tessurix/react'`)
+
+    for (const { node, file: other } of file.later) {
+      // import('./x').then((m) => m.Name): each client component has its own file, with a default export.
+      const call = node.parent?.parent
+      const pick = ts.isPropertyAccessExpression(node.parent) && node.parent.name.text === 'then' && ts.isCallExpression(call) ? call : undefined
+      const name = pick && /=>\s*\(?\s*(?:\{\s*default:\s*)?\w+\.(\w+)/.exec(pick.arguments[0]?.getText() ?? '')?.[1]
+      if (server && other.client) edit.replace(name ? pick : node, `import('${link(out, island(other, name ?? 'default'))}')`)
+      else edit.replace(node.arguments[0], `'${link(out, outOf(other, where))}'`)
+    }
 
     // ---- values common to both sides
     walk(file.source, (node) => {
@@ -558,59 +580,10 @@ export function convertNext(root) {
   }
 
   // ---------------------------------------------------------------- metadata
-  const keep = 'title description keywords canonical robots dir themeColor colorScheme viewport openGraph twitter icons jsonLd other'.split(' ')
-  function firstImage(value) {
-    const list = unwrap(value)
-    const first = ts.isArrayLiteralExpression(list) ? unwrap(list.elements[0]) : list
-    const object = first && objectOf(first)
-    return object ? isProp(object, 'url')?.initializer?.getText() : first?.getText()
-  }
-  /** Text of the object with the shape of Tessurix. */
-  function metadata(file, object, template, view) {
+  /** Text of the object with the shape of Tessurix, which has the same keys. The origin comes from site.origin. */
+  function metadata(file, object, view) {
     const lines = view ? viewportLines(file, view) : []
-    for (const prop of object.properties) {
-      if (ts.isSpreadAssignment(prop) || !prop.name) { lines.push(prop.getText()); continue }
-      const name = prop.name.getText()
-      const value = ts.isPropertyAssignment(prop) ? prop.initializer : prop.name
-      const inner = objectOf(value)
-      const skip = (text) => note(file, prop, 'metadados', text)
-      if (name === 'title') {
-        let text = value.getText()
-        if (inner) {
-          const absolute = isProp(inner, 'absolute')
-          text = (absolute ?? isProp(inner, 'default'))?.initializer?.getText()
-          if (!text) continue
-        } else if (template) {
-          text = ts.isStringLiteralLike(value) ? quote(template.replace('%s', () => value.text)) : '`' + template.replace('%s', () => '${' + value.getText() + '}') + '`'
-        }
-        lines.push(text === 'title' ? 'title' : 'title: ' + text)
-      } else if (name === 'metadataBase') continue
-      else if (name === 'alternates' && inner) {
-        const canonical = isProp(inner, 'canonical')
-        if (canonical) lines.push('canonical: ' + canonical.initializer.getText())
-        if (inner.properties.length > (canonical ? 1 : 0)) skip('Só alternates.canonical foi convertido. Idiomas vêm de site.locales.')
-      } else if ((name === 'openGraph' || name === 'twitter') && inner) {
-        const allowed = (name === 'openGraph' ? 'title description type siteName image imageAlt' : 'card site creator title description image').split(' ')
-        const parts = []
-        for (const item of inner.properties) {
-          const key = item.name?.getText()
-          if (key === 'images') {
-            const image = firstImage(item.initializer ?? item.name)
-            if (image) parts.push('image: ' + image)
-          } else if (allowed.includes(key)) parts.push(item.getText())
-          else if (key !== 'url' && key !== 'locale') note(file, item, 'metadados', name + '.' + key + ' não existe no Tessurix.')
-        }
-        lines.push(`${name}: { ${parts.join(', ')} }`)
-      } else if (name === 'icons' && inner) {
-        const parts = inner.properties.filter((p) => /^(icon|apple)$/.test(p.name?.getText()) && ts.isStringLiteralLike(p.initializer))
-        if (parts.length < inner.properties.length) skip('icons aceita icon e apple, um endereço cada.')
-        lines.push(`icons: { ${parts.map((p) => p.getText()).join(', ')} }`)
-      } else if (name === 'robots' && inner) {
-        const no = (key) => isProp(inner, key)?.initializer?.kind === K.FalseKeyword
-        lines.push(`robots: '${no('index') ? 'noindex' : 'index'},${no('follow') ? 'nofollow' : 'follow'}'`)
-      } else if (keep.includes(name)) lines.push(prop.getText())
-      else skip(name + ' não existe em metadata. Use other para <meta name>.')
-    }
+    for (const prop of object.properties) if (prop.name?.getText() !== 'metadataBase') lines.push(prop.getText())
     return '{\n' + lines.map((line) => '  ' + line + ',\n').join('') + '}'
   }
   /** Lines of `export const viewport` inside metadata. */
@@ -634,21 +607,15 @@ export function convertNext(root) {
       if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations) if (d.name.getText() === 'metadata' && objectOf(d.initializer)) return { statement: s, object: objectOf(d.initializer), declaration: d }
   }
   const layouts = routes.filter((r) => r.kind === 'layout')
-  /** The template of the closest layout above the folder of the page. */
-  function templateFor(parts) {
-    const above = layouts.filter((l) => l.parts.length < parts.length && l.parts.every((p, i) => p === parts[i])).sort((a, b) => b.parts.length - a.parts.length)
-    for (const layout of above) {
-      const title = isProp(metadataOf(layout.file)?.object, 'title')?.initializer
-      const value = title && objectOf(title) && isProp(objectOf(title), 'template')?.initializer
-      if (value && ts.isStringLiteralLike(value)) return value.text
-    }
-  }
 
   // ---------------------------------------------------------------- route files
   const site = { imports: [], meta: undefined, origin: undefined, lang: undefined, icons: {} }
   const settings = new Set(['runtime', 'dynamic', 'fetchCache', 'preferredRegion', 'maxDuration', 'experimental_ppr', 'unstable_instant', 'prefetch'])
   function pageRules(route) {
     const { file, kind, parts } = route
+    // The metadata of the first layout becomes site.metadata.
+    const own = kind === 'page' || (kind === 'layout' && parts.length > 0)
+    const picture = /-image$|icon$/.test(kind)
     return ({ edit, report, runtime }) => {
       for (const s of file.source.statements) {
         if (ts.isVariableStatement(s) && s.declarationList.declarations.length === 1) {
@@ -661,12 +628,12 @@ export function convertNext(root) {
           } else if (name === 'viewport') {
             const object = objectOf(d.initializer)
             // With metadata, the fields go into it. The ones of the first layout go to site.metadata.
-            if (kind === 'page' && object && !metadataOf(file)) {
+            if (own && object && !metadataOf(file)) {
               runtime.add('type Metadata')
               edit.replace(s, 'export const metadata: Metadata = { ' + viewportLines(file, object).join(', ') + ' }')
             } else {
               edit.remove(s)
-              if (!object || (kind === 'layout' && parts.length)) report(s, 'metadados', 'Mova viewport para metadata nas páginas ou para site.metadata.')
+              if (!object) report(s, 'metadados', 'Mova viewport para metadata nas páginas ou para site.metadata.')
             }
           } else if (name === 'revalidate' && !ts.isNumericLiteral(d.initializer)) {
             edit.remove(s)
@@ -676,18 +643,16 @@ export function convertNext(root) {
         if (ts.isFunctionDeclaration(s) && s.name?.text === 'generateViewport') report(s, 'metadados', 'Devolva themeColor, colorScheme e viewport em generateMetadata no lugar de generateViewport.')
       }
       const meta = metadataOf(file)
-      if (meta && kind === 'page') edit.replace(meta.object, metadata(file, meta.object, templateFor(parts), exported(file, 'viewport')))
-      else if (meta && kind === 'layout') {
-        edit.remove(meta.statement)
-        if (parts.length) note(file, meta.statement, 'metadados', 'Layouts não têm metadata. Os modelos de título foram aplicados às páginas. Mova os demais campos.')
-      }
+      if (meta && own) edit.replace(meta.object, metadata(file, meta.object, exported(file, 'viewport')))
+      else if (meta && kind === 'layout') edit.remove(meta.statement)
       walk(file.source, (node) => {
         if (ts.isFunctionDeclaration(node) && node.name?.text === 'generateMetadata')
           walk(node.body, (inner) => {
-            if (ts.isReturnStatement(inner) && objectOf(inner.expression)) edit.replace(objectOf(inner.expression), metadata(file, objectOf(inner.expression), templateFor(parts)))
+            if (ts.isReturnStatement(inner) && objectOf(inner.expression)) edit.replace(objectOf(inner.expression), metadata(file, objectOf(inner.expression)))
           })
         // params and searchParams are values here, not promises.
-        if (ts.isPropertySignature(node) && /^(params|searchParams)$/.test(node.name.getText()) && node.type) {
+        if (ts.isJsxAttribute(node) && node.name.getText() === 'tw') report(node, 'imagem', 'tw não existe em imagens. Escreva o CSS em style.')
+        if (ts.isPropertySignature(node) && (picture ? /^(params|id)$/ : /^(params|searchParams)$/).test(node.name.getText()) && node.type) {
           const promise = ts.isTypeReferenceNode(node.type) && node.type.typeName.getText() === 'Promise'
           if (node.name.getText() === 'searchParams') edit.replace(node, 'query: URLSearchParams')
           else if (promise) edit.replace(node.type, node.type.typeArguments[0].getText())
@@ -771,7 +736,7 @@ export function convertNext(root) {
       note(file, undefined, 'layout', 'Um layout com "use client" não recebe as regiões, que aparecem depois da página. Coloque-as em um layout do servidor.')
     usedFiles.add(file)
     if (kind === 'route') {
-      const out = folder(parts) + '/route.server.ts'
+      const out = folder(parts) + '/route.server.ts' + (file.tsx ? 'x' : '')
       output.set(out, transform(file, 'server', out, pageRules(route)))
       continue
     }
@@ -880,7 +845,7 @@ export const POST = actionHandler(actions, {
   const icon = project.other.find((o) => /^(favicon\.ico|icon\.\w+)$/.test(o.inside))
   for (const { path, name, inside } of project.other) {
     if (/\.(ico|png|jpe?g|svg|webp)$/.test(name) && !inside.includes('/')) copies.set('public/' + basename(path), path)
-    else general(name, 'metadados', /robots|sitemap/.test(name) ? 'robots.txt e sitemap.xml são gerados. Use site.disallow e sitemap() em _routes.server.ts.' : /(^|\/)(icon|apple-icon)\w*\.[jt]sx?$/.test(name) ? 'Desenhe com <svg> em _icon.server.tsx ou _apple-icon.server.tsx, na mesma pasta. generateImageMetadata continua igual.' : /image\w*\.[jt]sx?$/.test(name) ? 'Desenhe com <svg> em openGraphImage, na página. generateImageMetadata continua igual, e id chega nas propriedades.' : 'Arquivo de metadados sem conversão.')
+    else general(name, 'metadados', /robots|sitemap/.test(name) ? 'robots.txt e sitemap.xml são gerados. Use site.disallow e sitemap() em _routes.server.ts.' : /\d\.[jt]sx?$/.test(name) ? 'Junte os arquivos numerados em um só, com generateImageMetadata.' : 'Arquivo de metadados sem conversão.')
   }
   const image = project.other.find((o) => /^opengraph-image\.(png|jpe?g)$/.test(o.inside))
   if (icon) site.icons.icon ??= '/' + icon.inside

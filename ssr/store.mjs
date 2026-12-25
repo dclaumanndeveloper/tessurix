@@ -38,6 +38,99 @@ redis.call('EXPIRE',KEYS[1],ARGV[3])
 redis.call('DEL',KEYS[2])
 return 1`
 
+const expire =
+  "redis.call('DEL',KEYS[2]);redis.call('HSET',KEYS[1],'body',ARGV[1],'created',0);return redis.call('EXPIRE',KEYS[1],ARGV[2])"
+
+/**
+ * cacheHandler of _routes.server.ts: get and set over any storage, with the commands of Redis that the caches use.
+ * Without an atomic command, two processes may sometimes refresh the same content. The result is still right.
+ */
+export function handlerStore(handler) {
+  if (typeof handler?.get !== 'function' || typeof handler.set !== 'function') throw Error('cacheHandler needs get(key) and set(key, value, { ttl })')
+  const limit = async (run) => {
+    let timer
+    try {
+      return await Promise.race([
+        run(),
+        new Promise((_, fail) => {
+          timer = setTimeout(() => fail(Error('cacheHandler did not answer')), 1500)
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  const getBuffer = async (key) => {
+    const value = await limit(() => handler.get(key))
+    return value?.length ? Buffer.from(value) : null
+  }
+  const get = async (key) => (await getBuffer(key))?.toString() ?? null
+  const write = (key, value, seconds) =>
+    limit(() => handler.set(key, typeof value === 'string' ? Buffer.from(value) : value, { ttl: Math.max(1, Math.ceil(seconds)) }))
+  const mget = (...keys) => Promise.all(keys.map(get))
+  // The storage may keep a lock for longer than asked, so it says when it ends.
+  const claim = async (key, token, ms) => {
+    const [, until] = (await get(key))?.split(' ') ?? []
+    if (Number(until) > Date.now()) return null
+    await write(key, token + ' ' + (Date.now() + ms), ms / 1000)
+    return 'OK'
+  }
+  const free = (key) => write(key, '- 0', 1)
+  const members = async (key) => JSON.parse((await get(key)) ?? '[]')
+  const page = async (key) => JSON.parse((await get(key)) ?? 'null')
+  const chain = (commands) => {
+    const jobs = []
+    const self = {
+      exec: async () => {
+        const results = []
+        for (const job of jobs) results.push([null, await job()])
+        return results
+      },
+    }
+    for (const [name, run] of Object.entries(commands))
+      self[name] = (...args) => {
+        jobs.push(() => run(...args))
+        return self
+      }
+    return self
+  }
+  return {
+    status: 'ready',
+    get,
+    getBuffer,
+    mget,
+    set: (key, value, unit, time, only) => {
+      const seconds = unit === 'PX' ? time / 1000 : time
+      return only ? claim(key, value, seconds * 1000) : write(key, value, seconds)
+    },
+    del: free,
+    pipeline: () => chain({ mget, smembers: members }),
+    multi: () =>
+      chain({
+        sadd: async (key, ...values) => write(key, JSON.stringify([...new Set([...(await members(key)), ...values])]), 86400 * 30),
+        expire: () => 1,
+      }),
+    async eval(script, _, key, lock, ...args) {
+      if (script === expire) {
+        await free(lock)
+        return write(key, JSON.stringify([args[0], 0]), args[1])
+      }
+      if (script === publish) {
+        const [token, body, seconds] = args
+        if ((await get(lock))?.split(' ')[0] !== token) return 0
+        await write(key, JSON.stringify([body, Date.now()]), seconds)
+        await free(lock)
+        return 1
+      }
+      const [initial, created, life, token, seconds] = args
+      let saved = await page(key)
+      if (!saved) await write(key, JSON.stringify((saved = [initial, created])), seconds)
+      const left = life - Math.max(0, Date.now() - saved[1])
+      return left > 0 ? [saved[0], 'HIT', 0, left] : [saved[0], 'STALE', (await claim(lock, token, 15000)) ? 1 : 0]
+    },
+  }
+}
+
 export function sharedPage(
   redis,
   identity,
@@ -106,7 +199,7 @@ export function sharedPage(
   get.invalidate = async () => {
     if (pending) await pending
     await redis.eval(
-      "redis.call('DEL',KEYS[2]);redis.call('HSET',KEYS[1],'body',ARGV[1],'created',0);return redis.call('EXPIRE',KEYS[1],ARGV[2])",
+      expire,
       2,
       key,
       lock,

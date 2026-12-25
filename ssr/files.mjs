@@ -1,5 +1,13 @@
 // Files that a built server reads. Used by --standalone and by the package of Vercel.
 import { readFile } from 'node:fs/promises'
+/** A build made on the system of the functions can take the library that draws. */
+export const vercelDraws = process.platform === 'linux' && process.arch === 'x64'
+/** Says if images are drawn while the server runs. */
+export async function drawsImages(manifest) {
+  if (manifest.some((route) => route.drawsLater)) return true
+  for (const { id, kind } of manifest) if (kind !== 'island' && (await readFile('.tessurix/' + id + '.mjs', 'utf8')).includes('tessurix.image"')) return true
+  return false
+}
 export async function serverFiles(project = true) {
   const json = async (name) => JSON.parse(await readFile('.tessurix/' + name + '.json', 'utf8'))
   const manifest = await json('routes')

@@ -76,6 +76,20 @@ assert.equal(result.status, 0, result.stdout + result.stderr)
 const types = await readFile(join(app, 'src/tessurix-routes.d.ts'), 'utf8')
 for (const line of ['| "/"', '| "/guia"', '| "/privado/nota"', '| `/textos/$' + '{string}`']) has(types, line)
 assert(!types.includes('conta'), types)
+// Each part of the address is compared, not only its start.
+const typed = (code) => put('src/enderecos.ts', "import {navigate,type Route} from '@tessurix/runtime'\nexport const ir=(id:string,rota:Route)=>{" + code + '}\n')
+await typed("navigate(rota);navigate('/textos/um?a=1#b');navigate(`/textos/$" + "{id}`);navigate(`/textos/$" + "{id}?q=$" + "{id}`);navigate('?x=1');navigate('/privado/nota')")
+result = build(env)
+assert.equal(result.status, 0, result.stdout + result.stderr)
+for (const wrong of ["'/textos/um/dois'", '`/textos/$' + '{id}/dois`', "'/textos/'", "'/guia/x'", "'/nada'", 'id']) {
+  await typed('navigate(' + wrong + ')')
+  result = build(env)
+  assert.notEqual(result.status, 0, wrong)
+  assert.match(result.stdout + result.stderr, /enderecos\.ts.*TS2345/, wrong)
+}
+await rm(join(app, 'src/enderecos.ts'))
+result = build(env)
+assert.equal(result.status, 0, result.stdout + result.stderr)
 
 const visit = async (url) => {
   const home = await (await fetch(url)).text()

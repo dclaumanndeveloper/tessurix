@@ -1,8 +1,10 @@
 import { build } from 'esbuild'
-import { mkdir, copyFile, writeFile, readFile, readdir } from 'node:fs/promises'
+import { cp, mkdir, copyFile, writeFile, readFile, readdir } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { dirname, resolve, basename } from 'node:path'
 import { mkdtemp, realpath, rename } from 'node:fs/promises'
-import { serverFiles } from '../ssr/files.mjs'
+import { drawsImages, serverFiles, vercelDraws } from '../ssr/files.mjs'
+import { copyPackages } from '../ssr/pack.mjs'
 
 const project=process.argv[2]==='--project'
 const root=project?process.argv[3]:'.vercel/output'
@@ -16,6 +18,12 @@ const { manifest, files } = await serverFiles(project)
 const [base, assets] = JSON.parse(await readFile('.tessurix/base.json', 'utf8'))
 await mkdir(fn + '/ssr', { recursive: true })
 const obsolete = []
+// What the last package had for drawing images. It is copied again when it is still needed.
+const extra = ['node_modules', 'public', 'ssr/inter.woff2', 'ssr/inter-LICENSE.txt'].filter((path) => existsSync(fn + '/' + path))
+if (extra.length) {
+  const archive = await mkdtemp(resolve('.tessurix/previous-vercel-'))
+  for (const old of extra) await rename(fn + '/' + old, resolve(archive, basename(old)))
+}
 const allowed = new Set([...files, 'ssr/handler.mjs', '.vc-config.json'])
 for (const entry of await readdir(fn, { recursive: true, withFileTypes: true })) {
   if (entry.isSymbolicLink()) throw Error('Unexpected symlink in function output')
@@ -50,7 +58,7 @@ await build({
   format: 'esm',
   target: 'node24',
   bundle: true,
-  // Vercel resizes the images. The social images were drawn in the build.
+  // Vercel resizes the images. The library goes along only when images are drawn on request.
   external: ['sharp'],
   outfile: fn + '/ssr/handler.mjs',
   banner: {
@@ -105,12 +113,16 @@ const images = {
     }
   }),
 }
-const later = manifest.filter((r) => r.drawsLater)
-if (later.length)
-  console.warn(
-    'openGraphImage só funciona na Vercel em páginas geradas no build. Sem imagem: ' +
-      later.map((r) => '/' + r.segments.join('/')).join(', '),
-  )
+if (await drawsImages(manifest)) {
+  if (vercelDraws) {
+    await copyPackages(['sharp'], process.cwd(), fn)
+    for (const name of ['inter.woff2', 'inter-LICENSE.txt']) await copyFile(new URL('../ssr/' + name, import.meta.url), fn + '/ssr/' + name)
+    if (existsSync('public/fonts')) await cp('public/fonts', fn + '/public/fonts', { recursive: true })
+  } else {
+    const later = manifest.filter((r) => r.drawsLater).map((r) => '/' + r.segments.join('/'))
+    console.warn('Imagens desenhadas sob demanda precisam do build em Linux x64, como o da Vercel.' + (later.length ? ' Sem imagem neste pacote: ' + later.join(', ') : ''))
+  }
+}
 await json(root + '/config.json', {
   version: 3,
   ...(allow.length ? { images } : {}),

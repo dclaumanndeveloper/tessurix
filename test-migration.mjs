@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import sharp from 'sharp'
 import { fontMirror, installedApp, launchBrowser } from './tools/installed-app.mjs'
 
 const own = JSON.parse(await readFile('package.json', 'utf8')).devDependencies
@@ -75,6 +76,8 @@ const inter = Inter({ subsets: ['latin'], variable: '--fonte' })
 export const metadata: Metadata = {
   title: { template: '%s | Loja', default: NOME },
   metadataBase: new URL('https://loja.example/x'),
+  verification: { google: 'codigo' },
+  icons: { icon: [{ url: '/foto.svg', type: 'image/svg+xml' }] },
 }
 export const viewport: Viewport = { themeColor: 'navy', width: 900 }
 export default function Root({ children }: { children: React.ReactNode }) {
@@ -128,6 +131,12 @@ export default async function Page({ params, searchParams }: Props) {
 export default function Erro({ error, reset }: { error: Error; reset: () => void }) {
   return <button type="button" onClick={() => reset()}>Tentar de novo: {error.message}</button>
 }`,
+  'app/recados/layout.tsx': `import type { Metadata, ResolvingMetadata } from 'next'
+export async function generateMetadata(_: unknown, parent: ResolvingMetadata): Promise<Metadata> {
+  const images = (await parent).openGraph?.images || []
+  return { title: { default: 'Mural', template: '%s | Mural' }, category: 'n' + images.length, alternates: { types: { 'application/rss+xml': '/rss' } } }
+}
+export default function Layout({ children }: { children: React.ReactNode }) { return <>{children}</> }`,
   'app/recados/page.tsx': `import { Formulario } from '@/components/formulario'
 import { recados } from '@/lib/recados'
 export const metadata = { title: 'Recados' }
@@ -139,6 +148,28 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ q: new URL(request.url).searchParams.get('q') })
 }`,
   'app/antigo.ts': 'export const semUso = 1',
+  'app/produtos/[id]/opengraph-image.tsx': `import { ImageResponse } from 'next/og'
+import { NOME } from '@/lib/nome'
+export const runtime = 'nodejs'
+export const alt = 'Produto'
+export const size = { width: 200, height: 100 }
+export const contentType = 'image/png'
+export default async function Image({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  return new ImageResponse(
+    <div style={{ display: 'flex', width: '100%', height: '100%', background: id === '7' ? 'blue' : 'red', color: 'white', fontSize: 20 }}>{NOME} {id}</div>,
+    { ...size },
+  )
+}`,
+  'app/quadro/icon.tsx': `import { ImageResponse } from 'next/og'
+export const size = { width: 48, height: 48 }
+export default function Icon() {
+  return new ImageResponse(<div style={{ width: '100%', height: '100%', backgroundColor: 'lime' }} />, size)
+}`,
+  'app/cartaz/route.tsx': `import { ImageResponse } from 'next/og'
+export async function GET() {
+  return new ImageResponse(<div style={{ width: '100%', height: '100%', background: 'red' }} />, { width: 30, height: 20 })
+}`,
   'components/cartao.tsx': `export function Cartao({ titulo, className }: { titulo: string; className?: string }) {
   return <section className={className}><label htmlFor="n">{titulo}</label><svg strokeWidth="2" viewBox="0 0 1 1" /></section>
 }`,
@@ -158,6 +189,16 @@ export function Formulario({ id }: { id: string }) {
   const [estado, acao] = useActionState(enviar.bind(null, id), {} as Estado)
   return <form action={acao}><input name="texto" aria-label="texto" /><button type="submit">Enviar</button><output>{estado.erro}</output></form>
 }`,
+  'components/mapa.tsx': `"use client"
+export function Mapa({ nome }: { nome: string }) { return <u id={nome}>mapa {nome}</u> }`,
+  'components/abas.tsx': `"use client"
+import dynamic from 'next/dynamic'
+const Mapa = dynamic(() => import('./mapa').then((m) => m.Mapa), { loading: () => <p>Carregando</p> })
+export default function Abas() { return <Mapa nome="dentro" /> }`,
+  'app/tarde/page.tsx': `import dynamic from 'next/dynamic'
+const Mapa = dynamic(() => import('@/components/mapa').then((m) => m.Mapa))
+const Abas = dynamic(() => import('@/components/abas'))
+export default function Page() { return <main><Mapa nome="fora" /><Abas /></main> }`,
   'lib/acoes.ts': `'use server'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
@@ -229,6 +270,21 @@ await serve('start', async (base) => {
   assert.equal((await send(base)({ 'x-tessurix-action': '1' })).status, 403, 'actions start closed')
   const moved = await fetch(base + '/antigo/7', { redirect: 'manual' })
   assert.deepEqual([moved.status, moved.headers.get('location')], [308, '/produtos/7'], 'rules of next.config')
+  const late = (await (await fetch(base + '/tarde')).text()).replaceAll(/<!--.*?-->/g, '')
+  for (const name of ['dentro', 'fora']) assert.match(late, new RegExp('<u id="' + name + '">mapa ' + name + '</u>'), 'next/dynamic')
+  const head = async (path) => (await (await fetch(base + path)).text()).split('</head>')[0]
+  const wall = await head('/recados')
+  for (const part of ['<title>Recados | Mural</title>', 'name="category" content="n0"', 'type="application/rss+xml" href="https://loja.example/rss"', 'site-verification" content="codigo"', 'rel="icon" type="image/svg+xml" href="/foto.svg"']) assert(wall.includes(part), part)
+  assert.match(await head('/produtos/7'), /<title>Produto 7 \| Loja<\/title>.*og:image" content="https:\/\/loja\.example\/_tessurix\/og[^"]*".*og:image:alt" content="Produto"/s)
+  const drawn = async (address) => {
+    const res = await fetch(base + address.replaceAll('&amp;', '&'))
+    assert.equal(res.headers.get('content-type'), 'image/png', address)
+    const { data, info } = await sharp(Buffer.from(await res.arrayBuffer())).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+    return [info.width, info.height, ...data.subarray(-3)].join()
+  }
+  assert.equal(await drawn(/og:image" content="https:\/\/loja\.example([^"]+)"/.exec(await head('/produtos/7'))[1]), '200,100,0,0,255')
+  assert.equal(await drawn(/rel="icon" type="image\/png" sizes="48x48" href="([^"]+)"/.exec(await head('/quadro'))[1]), '48,48,0,255,0')
+  assert.equal(await drawn('/cartaz'), '30,20,255,0,0')
   assert.equal((await fetch(base + '/')).headers.get('x-loja'), 'sim')
   const guide = await (await fetch(base + '/guia')).text()
   assert.match(guide, /<title>Guia[\s\S]*<h1 class="guia">Guia<\/h1>[\s\S]*<strong>forte<\/strong>/)

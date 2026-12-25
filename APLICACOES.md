@@ -31,6 +31,18 @@ export default function Carrinho() {
 - Em páginas e layouts `.server.tsx`, um componente pode ser assíncrono e usado como `<Pedidos />`. A página espera todos eles. Para enviar partes antes, use `Defer`, descrito em [DESEMPENHO.md](DESEMPENHO.md), `_slot-*`, `_loading` ou `stream`.
 - Não há portais. Para diálogos e menus, use os componentes da biblioteca, que recorrem a `dialog` e `popover` do navegador.
 
+## Código carregado depois
+
+```tsx
+import { h, dynamic } from '@tessurix/runtime'
+
+const Mapa = dynamic(() => import('../components/mapa.js'), {
+  loading: ({ error, retry }) => (error ? <button onClick={retry}>Tentar de novo</button> : <p>Carregando</p>),
+})
+```
+
+O código de cada página já é separado. Use `dynamic()` para o que pesa e poucos abrem, como um editor. Chame-o fora dos componentes. O servidor envia o HTML do componente, e o navegador baixa o código quando ele aparece, sem trocar os elementos que já estão na tela. Com `ssr: false`, o servidor envia só `loading`, para bibliotecas que usam `window` ao carregar. Sem `loading`, uma falha no download vai para o `errorBoundary` mais próximo. Em React, use `@tessurix/react/dynamic`.
+
 ## Módulos do servidor
 
 Um módulo `.server.ts` importado por páginas, handlers ou ações é carregado uma vez por processo. Um pool de banco criado nele é o mesmo em todas as rotas. Dois módulos que importam um ao outro ficam no mesmo arquivo e podem ter mais de uma cópia: não guarde estado neles.
@@ -185,14 +197,45 @@ export const csp = { 'script-src': ["'nonce'", 'https://metricas.exemplo.com'] }
 
 ## Metadados
 
-O tipo `Metadata` cobre `title`, `description`, `keywords`, `canonical`, `robots`, `dir`, `themeColor`, `colorScheme`, `viewport`, `openGraph`, `twitter`, `icons`, `jsonLd` e `other`. Uma chave desconhecida em `metadata` interrompe o build. Em `generateMetadata` ela gera um aviso.
+O tipo `Metadata` aceita todas as chaves do Next.js, mais `canonical`, `dir`, `themeColor`, `colorScheme`, `viewport` e `jsonLd`. Uma chave desconhecida em `metadata` interrompe o build. Em `generateMetadata` ela gera um aviso.
 
+- Layouts também aceitam `metadata` e `generateMetadata`. A página completa o que os layouts definem, e cada chave é substituída por inteiro, como no Next.js.
+- `title` aceita um texto ou `{ default, template, absolute }`. O `template` vale para as páginas dentro do layout.
+- `generateMetadata(props, parent)` recebe em `parent` uma promessa com os metadados dos níveis acima.
+- Endereços relativos usam `site.origin`, no lugar de `metadataBase`. `./` parte do endereço da página.
+- `openGraph.title` de um layout vale mais que o `title` da página. Para trocar, defina `openGraph.title` na página.
 - `viewport` recebe `width`, `height`, `initialScale`, `minimumScale`, `maximumScale`, `userScalable`, `viewportFit` e `interactiveWidget`. Os campos da página completam os do site, e o padrão é `width=device-width,initial-scale=1`. `themeColor` aceita uma cor ou uma lista de `{ color, media }`.
-- `export function openGraphImage(props)` devolve um `<svg>` com largura e altura. Em páginas estáticas o PNG sai no build, nas demais sob demanda. As fontes de `public/fonts` são usadas em Linux e macOS. Páginas protegidas não têm imagem.
 - `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`. Cada item aceita `images` e `alternates` por idioma. Acima de 50 mil endereços, `/sitemap.xml` vira um índice de `/sitemap/1.xml` e seguintes.
-- `export function generateImageMetadata(props)` devolve `[{ id, alt, size }]` quando a página tem mais de uma imagem. `openGraphImage` roda uma vez para cada item e recebe `id`.
-- `_icon.server.tsx` e `_apple-icon.server.tsx` devolvem um `<svg>` e viram PNG no build. Valem para a pasta e as de dentro, e a mais próxima ganha. Também aceitam `generateImageMetadata`, para vários tamanhos.
 - `site.manifest` em `_routes.server.ts` cria `/manifest.webmanifest` e o endereço dele em todas as páginas.
+
+### Imagens e ícones
+
+`_opengraph-image.server.tsx` desenha a imagem das páginas da pasta e das pastas de dentro. O arquivo mais próximo ganha:
+
+```tsx
+import { h, ImageResponse, type ServerProps } from '@tessurix/runtime'
+
+export const alt = 'Artigo'
+export const size = { width: 1200, height: 630 }
+
+export default async function Imagem({ params }: ServerProps) {
+  return new ImageResponse(
+    <div style="display:flex;align-items:center;width:100%;height:100%;padding:60px;background:#0f172a;color:white;font-size:72px">
+      {String(params.slug)}
+    </div>,
+    size,
+  )
+}
+```
+
+- A função recebe as propriedades da página. Ela pode devolver uma `ImageResponse`, HTML ou um `<svg>`.
+- `_twitter-image.server.tsx`, `_icon.server.tsx` e `_apple-icon.server.tsx` seguem as mesmas regras. Sem `size`, os ícones têm 32 e 180 pixels de lado. Um ícone dentro de uma pasta com parâmetro, como `[slug]`, é desenhado para cada página.
+- `export function openGraphImage(props)` faz o mesmo para uma só página, no arquivo dela.
+- `export function generateImageMetadata(props)` devolve `[{ id, alt, size }]` quando há mais de uma imagem. O desenho roda uma vez para cada item e recebe `id`.
+- `ImageResponse` também funciona em handlers. Para escrever HTML em um handler, use o nome `route.server.tsx`.
+- O CSS vai em `style`: blocos, flexbox, posição, margens, bordas, sombras, gradientes, transformações e texto. `display: grid`, `calc()` e gradientes cônicos interrompem o desenho com uma mensagem.
+- `fonts` recebe `[{ name, data, weight, style }]`, em TTF, OTF, WOFF ou WOFF2. As fontes de `public/fonts` já são conhecidas pelo nome da família. Sem nenhuma, o texto usa Inter, que acompanha o pacote só no peso normal.
+- Em páginas estáticas o PNG sai no build. Nas demais, sob demanda, com o prazo de `revalidate`. Páginas protegidas não têm imagem.
 
 ## Regiões com páginas
 
@@ -355,7 +398,7 @@ Os arquivos baixados ficam em `.tessurix-releases/fonts`. Se a rede exigir proxy
 
 ## Endereços conferidos
 
-`export const typedRoutes = true` em `_routes.server.ts` grava `src/tessurix-routes.d.ts` com os endereços do projeto. `Link`, `navigate()` e `redirect()` passam a recusar um caminho que não existe, no editor e no build. Endereços externos, `#parte` e `?busca` continuam livres. Para um texto montado em tempo de execução, use `endereco as Route`. O `<a>` comum não é conferido.
+`export const typedRoutes = true` em `_routes.server.ts` grava `src/tessurix-routes.d.ts` com os endereços do projeto. `Link`, `navigate()` e `redirect()` passam a recusar um caminho que não existe, no editor e no build. Endereços externos, `#parte` e `?busca` continuam livres. Para um texto montado em tempo de execução, use `endereco as Route`. O `<a>` comum não é conferido. Cada parte é comparada: com `/item/[id]`, `/item/7/fotos` é recusado.
 
 ## Aplicativo dentro de um endereço
 
@@ -372,6 +415,34 @@ export const assetPrefix = 'https://cdn.exemplo.com'
 ```
 
 Com `assetPrefix` em `_routes.server.ts`, os scripts, as fontes geradas e o CSS passam a vir desse endereço. Configure a CDN para buscar no aplicativo o que ela não tiver, mantendo o caminho. Os endereços mudam com o conteúdo, então ela pode guardar tudo por um ano. A origem entra sozinha na CSP. Arquivos de `public/` e imagens continuam no aplicativo, e `tessurix dev` ignora a opção.
+
+## Cache em outro armazenamento
+
+O cache fica na memória, ou no Redis de `TESSURIX_REDIS_URL`. Para usar outro serviço, exporte `cacheHandler` em `_routes.server.ts`:
+
+```ts
+import type { CacheHandler } from '@tessurix/runtime'
+
+export const cacheHandler: CacheHandler = {
+  get: (chave) => armazenamento.ler(chave),
+  set: (chave, valor, { ttl }) => armazenamento.gravar(chave, valor, ttl),
+}
+```
+
+Os valores são `Uint8Array`, e `ttl` é em segundos. Páginas guardadas, `cache()`, `fetch` e as invalidações usam esse armazenamento, então vários servidores compartilham tudo. Prazos e tags são conferidos pelo Tessurix. Sem uma operação atômica, dois servidores podem às vezes renovar o mesmo conteúdo. Se `get` falhar ou passar de 1,5 segundo, o conteúdo é produzido de novo. As sessões continuam na memória ou no Redis.
+
+## Adaptadores de hospedagem
+
+`tessurix build --adapter ./adaptador.ts` grava a pasta de `--standalone` e chama o seu módulo, para preparar o envio a um serviço:
+
+```ts
+export default {
+  name: 'meu-servico',
+  async onBuildComplete({ outputDir, routes, basePath, immutable }) {},
+}
+```
+
+`outputDir` roda com `node server.mjs`. `routes` traz `kind`, `path` e os endereços gerados no build em `prerendered`. `immutable` lista os scripts que uma CDN pode guardar para sempre. Também chegam `buildId`, `projectDir`, `assetPrefix` e `trailingSlash`. O formato é do Tessurix: adaptadores do Next.js não funcionam.
 
 ## Servidor em uma pasta
 
@@ -390,4 +461,4 @@ Faça o build no mesmo sistema do contêiner quando houver pacotes nativos, como
 
 ## Vercel
 
-As imagens remotas usam o serviço da plataforma, que tem cobrança própria. `openGraphImage` funciona só em páginas geradas no build, e o empacotamento lista as que ficam sem imagem. O corpo de uma requisição é limitado pela plataforma, independentemente de `maxBytes`.
+As imagens remotas usam o serviço da plataforma, que tem cobrança própria. Imagens desenhadas sob demanda precisam que o build rode em Linux x64, como o da Vercel. Em outro sistema, o empacotamento lista as páginas que ficam sem imagem. O corpo de uma requisição é limitado pela plataforma, independentemente de `maxBytes`.

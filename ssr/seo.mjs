@@ -2,6 +2,7 @@ import { pathname, localPath } from './patterns.mjs'
 import { escape as e } from './renderer.mjs'
 import { pageUrl, withAssets, withBase, withVersion } from './base.mjs'
 import { fonts } from './fonts.mjs'
+import { headTags, known, robotsText, titleText } from './head.mjs'
 function absolute(site, path) {
   const local = pageUrl(localPath(path))
   if (!site.origin) return local
@@ -10,25 +11,26 @@ function absolute(site, path) {
     throw Error('Invalid site.origin')
   return url.origin + local
 }
-const known = {
-  '': 'title description keywords canonical robots dir themeColor colorScheme viewport openGraph twitter icons jsonLd other',
-  openGraph: 'title description type siteName image imageAlt',
-  twitter: 'card site creator title description image',
-  icons: 'icon apple',
-  viewport: 'width height initialScale minimumScale maximumScale userScalable viewportFit interactiveWidget',
-}
 /** Name of the first metadata key that would be ignored. */
 export function unknownMetadata(meta = {}) {
   for (const [group, keys] of Object.entries(known)) {
     const value = group ? meta?.[group] : meta
-    if (!value || typeof value !== 'object') continue
-    const extra = Object.keys(value).find((key) => !keys.split(' ').includes(key))
+    if (!value || typeof value !== 'object' || Array.isArray(value) || value instanceof URL) continue
+    const extra = Object.keys(value).find((key) => !keys.includes(key))
     if (extra) return (group ? group + '.' : '') + extra
   }
 }
+/** Images drawn for a page, by the page itself or by a file of its folder or of one above it. */
+export function picturesOf({ page, pictures = {} }) {
+  if (page.identity) return []
+  const list = Object.entries(pictures).map(([kind, { file, near }]) => ({ kind, near, source: file, view: file.default }))
+  return page.openGraphImage ? [{ kind: 'og', source: page, view: page.openGraphImage }, ...list.filter(({ kind }) => kind !== 'og')] : list
+}
+/** Name of a drawn image inside its page. */
+export const pictureKey = (kind, id = '') => (kind === 'og' ? '' : kind + ':') + id
 /** generateImageMetadata() of a page or icon. Without it there is one image, and it has no id. */
 export async function imageList(page, props) {
-  if (!page.generateImageMetadata) return [{}]
+  if (!page.generateImageMetadata) return [page.openGraphImage ? {} : { alt: page.alt, size: page.size }]
   const list = await page.generateImageMetadata(props)
   if (!Array.isArray(list) || !list.length) throw Error('generateImageMetadata must return a list of images')
   const ids = new Set()
@@ -48,10 +50,49 @@ export function viewportText(view = {}) {
     .map(([key, value]) => key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()) + '=' + text(value))
     .join(',')
 }
+/** Size of an icon that does not say one. */
+export const iconSize = (rel) => (rel === 'icon' ? { width: 32, height: 32 } : { width: 180, height: 180 })
 const warned = new Set()
-/** Local path, or an https URL such as an image in a CDN. */
-const address = (site, value) =>
-  /^https:\/\//.test(value) ? new URL(value).href : site ? absolute(site, value) : withBase(localPath(value))
+/** Local path, or a whole address such as an image in a CDN. */
+function address(site, value, path = '/') {
+  const text = String(value)
+  if (/^[a-z][a-z\d+.-]*:/i.test(text)) return new URL(text).href
+  // './' is the page itself, and './mais' is inside it.
+  const { pathname: full, search, hash } = new URL(text, 'http://local' + (text.startsWith('.') ? path.replace(/\/?$/, '/') : path))
+  const local = text.startsWith('.') ? full.replace(/(.)\/$/, '$1') : full
+  if (text.startsWith('//') || /[\\\s]/.test(text)) throw Error('Invalid address in metadata: ' + text)
+  return (site ? absolute(site, local) : withBase(local)) + search + hash
+}
+/** Second argument of generateMetadata. The images are always a list, to add one to them. */
+async function above(list) {
+  const { openGraph, ...rest } = joined(list)
+  return { ...rest, openGraph: { ...openGraph, images: [openGraph?.images ?? openGraph?.image ?? []].flat() } }
+}
+const spread = (value) => (value && typeof value === 'object' ? value : {})
+/** Metadata of each level, from the site to the page: _routes.server.ts, the layouts and the page. */
+async function levels(route, props) {
+  const { site = {}, page, heads = [] } = route
+  const list = [site.metadata]
+  for (const { metadata, generateMetadata } of [...heads, page]) {
+    // What the levels above decided, such as the images of openGraph.
+    const generated = await generateMetadata?.(props, above(list))
+    const extra = unknownMetadata(generated)
+    if (extra && !warned.has(extra)) {
+      warned.add(extra)
+      console.warn('[tessurix] Unknown metadata key: ' + extra)
+    }
+    list.push(join(metadata, generated))
+  }
+  return list.map((level) => level ?? {})
+}
+const groups = ['openGraph', 'twitter', 'viewport']
+// A level that sets one field keeps the others of the level above.
+const join = (above = {}, own = {}) => ({
+  ...above,
+  ...Object.fromEntries(Object.entries(own ?? {}).filter(([, value]) => value !== undefined)),
+  ...Object.fromEntries(groups.filter((key) => above?.[key] || own?.[key]).map((key) => [key, { ...spread(above?.[key]), ...spread(own?.[key]) }])),
+})
+const joined = (list) => list.reduce(join, {})
 export function language(site = {}, params = {}) {
   const locale = (site.locales ? params.locale : undefined) ?? site.defaultLocale ?? 'pt-BR'
   if (params.locale && site.locales && !site.locales.includes(locale)) return
@@ -61,30 +102,30 @@ export async function metadata(route, props) {
   const { site = {}, page, segments } = route
   const locale = (props.locale = language(site, props.params))
   if (!locale) throw Error('Unsupported locale')
-  const generated = await page.generateMetadata?.(props)
-  const extra = unknownMetadata(generated)
-  if (extra && !warned.has(extra)) {
-    warned.add(extra)
-    console.warn('[tessurix] Unknown metadata key: ' + extra)
-  }
-  const m = { ...site.metadata, ...page.metadata, ...generated }
-  const title = m.title ?? page.title ?? 'Tessurix'
-  const canonical = absolute(site, m.canonical ?? pathname(segments, props.params))
-  // A page that sets one field keeps the others of the site.
-  const merged = (key) => ({ ...site.metadata?.[key], ...page.metadata?.[key], ...generated?.[key] })
-  const og = merged('openGraph')
-  const twitter = merged('twitter')
+  const all = await levels(route, props)
+  const m = joined(all)
+  const title = titleText([...all.slice(0, -1).map((level) => level.title), all.at(-1).title ?? page.title]) ?? 'Tessurix'
+  const own = pathname(segments, props.params)
+  const url = (value) => address(site, value, own)
+  const main = m.canonical ?? m.alternates?.canonical ?? own
+  const canonical = url(main?.url ?? main)
+  const og = m.openGraph ?? {}
+  const twitter = m.twitter ?? {}
   // Images generated at build time have a fixed file. The others are drawn on request.
-  const path = pathname(segments, props.params)
-  const drawn = page.openGraphImage && !page.identity && (route.open?.(path) ?? true)
-    ? (await imageList(page, props)).map(({ id, alt, size }) => {
-        const file = route.og?.[path]?.[id ?? '']
-        const local = file ? absolute(site, '/_tessurix/og/' + file + '.png') : absolute(site, '/_tessurix/og.png') + '?path=' + encodeURIComponent(path) + (id === undefined ? '' : '&id=' + encodeURIComponent(id))
-        return { url: local, alt, size }
-      })
-    : []
-  const images = og.image ? [{ url: address(site, og.image) }] : drawn
-  const image = images[0]?.url
+  const path = own
+  const drawn = {}
+  for (const { kind, source, near } of (route.open?.(path) ?? true) ? picturesOf(route) : [])
+    drawn[kind] = Object.assign((await imageList(source, props)).map(({ id, alt, size }) => {
+      const file = route.og?.[path]?.[pictureKey(kind, id)]
+      const query = { path, ...(id === undefined ? {} : { id }), ...(kind === 'og' ? {} : { kind }) }
+      const address = file ? '/_tessurix/og/' + file + '.png' : '/_tessurix/og.png'
+      return { url: absolute(site, address) + (file ? '' : '?' + Object.entries(query).map(([key, value]) => key + '=' + encodeURIComponent(value)).join('&')), alt: alt ?? (kind === 'og' ? og.imageAlt : undefined), size }
+    }), { near })
+  const flat = (list) => list.map(({ size, ...image }) => ({ ...image, ...size }))
+  // The file of a folder wins over metadata, except over the one of a page further inside.
+  const pick = (kind, name, set) => (drawn[kind] && (drawn[kind].near || (drawn[kind].near === false && !(all.at(-1)[name]?.images ?? all.at(-1)[name]?.image))) || !set.length ? flat(drawn[kind] ?? []) : set)
+  const images = pick('og', 'openGraph', [og.images ?? (og.image ? { url: og.image, alt: og.imageAlt } : [])].flat())
+  const banner = pick('twitter', 'twitter', [twitter.images ?? twitter.image ?? []].flat())
   const tags = []
   function meta(key, value, attr = 'name') {
     if (value != null)
@@ -97,44 +138,35 @@ export async function metadata(route, props) {
     tags.push('<meta data-tx-head name="theme-color"' + (media ? ' media="' + e(media) + '"' : '') + ' content="' + e(color) + '">')
   }
   meta('color-scheme', m.colorScheme)
-  meta('robots', m.robots ?? (page.identity ? 'noindex' : 'index,follow'))
-  for (const [key, value] of Object.entries({
-    title: og.title ?? title,
-    description: og.description ?? m.description,
-    type: og.type ?? 'website',
-    url: canonical,
-    locale: locale.replaceAll('-', '_'),
-    site_name: og.siteName,
-  }))
-    meta('og:' + key, value, 'property')
-  // The details of an image come after its address.
-  for (const { url, alt, size } of images) {
-    meta('og:image', url, 'property')
-    meta('og:image:alt', alt ?? og.imageAlt, 'property')
-    meta('og:image:width', size?.width, 'property')
-    meta('og:image:height', size?.height, 'property')
-  }
-  if (m.twitter || image)
-    for (const [key, value] of Object.entries({
-      card: twitter.card ?? (twitter.image || image ? 'summary_large_image' : 'summary'),
-      site: twitter.site,
-      creator: twitter.creator,
-      title: twitter.title,
-      description: twitter.description,
-      image: twitter.image && address(site, twitter.image),
-    }))
-      meta('twitter:' + key, value)
-  for (const [key, value] of Object.entries(m.other ?? {})) meta(e(key), value)
-  const icons = typeof m.icons === 'string' ? { icon: m.icons } : (m.icons ?? {})
-  for (const [rel, href] of [
+  meta('robots', robotsText(m.robots) ?? (page.identity ? 'noindex' : 'index,follow'))
+  tags.push(
+    ...headTags(m, {
+      url,
+      title: titleText(all.map((level) => level.openGraph?.title)) ?? title,
+      og: { ...og, url: og.url ? url(og.url) : canonical, locale: og.locale ?? locale.replaceAll('-', '_') },
+      twitter: { ...twitter, ...(banner.length ? { image: undefined, images: banner } : {}), title: titleText(all.map((level) => level.twitter?.title)) },
+      images,
+      card: (m.twitter || banner.length || images.length) && (twitter.card ?? (banner.length || images.length ? 'summary_large_image' : 'summary')),
+    }),
+  )
+  const single = typeof m.icons === 'string' || m.icons instanceof URL || Array.isArray(m.icons) || m.icons?.url
+  const icons = single ? { icon: m.icons } : (m.icons ?? {})
+  for (const [rel, list] of [
+    ['shortcut icon', icons.shortcut],
     ['icon', icons.icon],
     ['apple-touch-icon', icons.apple],
+    ['', icons.other],
   ]) {
     // Icons drawn by _icon.server.tsx and _apple-icon.server.tsx.
-    const own = route.icons?.[rel]
-    for (const { path, sizes } of own ?? [])
-      tags.push('<link data-tx-head rel="' + rel + '" type="image/png" sizes="' + sizes + '" href="' + e(withBase(path)) + '">')
-    if (!own && href) tags.push('<link data-tx-head rel="' + rel + '" href="' + e(address(null, href)) + '">')
+    const own = route.icons?.[rel] ?? drawn[rel]?.map(({ url: href, size: { width, height } = iconSize(rel) }) => ({ href: href.slice(new URL(href).origin.length), sizes: width + 'x' + height }))
+    for (const { path, href = withBase(path), sizes } of own ?? [])
+      tags.push('<link data-tx-head rel="' + rel + '" type="image/png" sizes="' + sizes + '" href="' + e(href) + '">')
+    if (own) continue
+    for (const item of [list ?? []].flat()) {
+      const { url: href, rel: chosen, fetchPriority, ...rest } = typeof item === 'string' || item instanceof URL ? { url: item } : item
+      const more = Object.entries({ ...rest, fetchpriority: fetchPriority }).filter(([, value]) => value != null)
+      tags.push('<link data-tx-head rel="' + e(chosen ?? (rel || 'icon')) + '"' + more.map(([key, value]) => ' ' + e(key) + '="' + e(String(value)) + '"').join('') + ' href="' + e(address(null, href, path)) + '">')
+    }
   }
   for (const data of [m.jsonLd ?? []].flat())
     tags.push(
@@ -142,9 +174,10 @@ export async function metadata(route, props) {
         JSON.stringify(data).replaceAll('<', '\\u003c') +
         '</script>',
     )
-  if (site.manifest) tags.push('<link data-tx-head rel="manifest" href="' + withBase('/manifest.webmanifest') + '">')
-  tags.push('<link data-tx-head rel="canonical" href="' + e(canonical) + '">')
-  if (segments.includes(':locale'))
+  if (m.manifest) tags.push('<link data-tx-head rel="manifest" href="' + e(address(null, m.manifest, path)) + '">')
+  else if (site.manifest) tags.push('<link data-tx-head rel="manifest" href="' + withBase('/manifest.webmanifest') + '">')
+  tags.push('<link data-tx-head rel="canonical"' + (main?.title ? ' title="' + e(main.title) + '"' : '') + ' href="' + e(canonical) + '">')
+  if (!m.alternates?.languages && segments.includes(':locale'))
     for (const lang of site.locales ?? []) {
       const path = pathname(segments, { ...props.params, locale: lang })
       if (!route.entries || route.entries.some((x) => x.path === path))
@@ -163,7 +196,7 @@ export async function metadata(route, props) {
   return {
     title,
     locale,
-    viewport: viewportText(merged('viewport')),
+    viewport: viewportText(m.viewport),
     dir: m.dir ?? (/^(ar|he|fa|ur)(-|$)/.test(locale) ? 'rtl' : 'ltr'),
     html: tags.join(''),
   }
@@ -210,7 +243,7 @@ export function resources(config, pages, files) {
       r.page.identity ||
       r.page.sitemap === false ||
       (r.page.generateMetadata && r.page.sitemap !== true) ||
-      /noindex/i.test(r.page.metadata?.robots ?? site.metadata?.robots ?? '')
+      /noindex/i.test(robotsText(joined([site.metadata, ...(r.heads ?? []).map((head) => head.metadata), r.page.metadata]).robots) ?? '')
     )
       continue
     for (const path of r.entries?.map((x) => x.path) ??

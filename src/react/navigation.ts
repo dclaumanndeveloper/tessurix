@@ -21,13 +21,13 @@ export function useSelectedLayoutSegments(region?: string): string[] {
 /** The first of those parts, or null. */
 export const useSelectedLayoutSegment = (region?: string): string | null => useSelectedLayoutSegments(region)[0] ?? null
 const router = {
-  push: (href: Route, options?: { scroll?: boolean }) => navigate(href, options),
-  replace: (href: Route, options?: { scroll?: boolean }) => navigate(href, { ...options, replace: true }),
+  push: <T extends string>(href: Route<T>, options?: { scroll?: boolean }) => navigate(href, options),
+  replace: <T extends string>(href: Route<T>, options?: { scroll?: boolean }) => navigate(href, { ...options, replace: true }),
   /** Loads the data of the current page again. */
   refresh: () => navigate(),
   back: () => history.back(),
   forward: () => history.forward(),
   /** Links load the next page by themselves. */
-  prefetch: (_href: Route) => {},
+  prefetch: <T extends string>(_href: Route<T>) => {},
 }
 export const useRouter = (): typeof router => router

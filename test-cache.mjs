@@ -155,6 +155,48 @@ at(dataCache({ now }))
   await get(1)
   assert.equal(runs, 1)
 }
+// cacheHandler: two processes over any storage with get and set, which may ignore the ttl.
+{
+  const { handlerStore, sharedPage } = await import('./ssr/store.mjs')
+  const { softToken, tagKey } = await import('./ssr/data.mjs')
+  const saved = new Map()
+  const handler = {
+    get: async (key) => saved.get(key),
+    set: async (key, value, { ttl }) => {
+      assert(value instanceof Uint8Array && ttl >= 1)
+      saved.set(key, new Uint8Array(value))
+    },
+  }
+  assert.throws(() => handlerStore({}), /cacheHandler/)
+  time = Date.now()
+  const stores = [0, 1].map(() => dataCache({ redis: handlerStore(handler), namespace: 'h', now, release: () => 'r1' }))
+  let runs = 0
+  const get = cache(async () => ({ n: ++runs, at: new Date(7) }), { key: 'dois', revalidate: 60, tags: ['t'] })
+  const from = (i) => (at(stores[i]), get())
+  assert.equal((await from(0)).n, 1)
+  const other = await from(1)
+  assert(other.n === 1 && other.at instanceof Date)
+  const redis = handlerStore(handler)
+  await redis.set(tagKey('h', 'tag', 't'), 'marca', 'EX', 60)
+  time += 1001
+  assert.deepEqual([(await from(0)).n, (await from(1)).n], [2, 2])
+  await redis.set(tagKey('h', 'soft', 't'), softToken(time + 60000), 'EX', 60)
+  time += 1001
+  assert.equal((await from(1)).n, 2, 'the old result while a new one is made')
+  await sleep(50)
+  time += 1001
+  assert.deepEqual([(await from(0)).n, (await from(1)).n], [3, 3])
+  let pages = 0
+  const [a, b] = [0, 1].map(() => sharedPage(handlerStore(handler), '/p', 'inicial', Date.now(), 60, async () => 'nova ' + ++pages, { localMs: 0 }))
+  assert.deepEqual([(await a()).cache, (await b()).body], ['HIT', 'inicial'])
+  await a.invalidate()
+  assert.deepEqual((await Promise.resolve(b())).cache, 'STALE')
+  await sleep(20)
+  assert.deepEqual([(await a()).body, (await b()).body, pages], ['nova 1', 'nova 1', 1])
+  // A storage that fails does not stop the page.
+  const broken = sharedPage(handlerStore({ get: () => Promise.reject(Error('fora')), set: () => {} }), '/p', 'própria', Date.now(), 60, async () => '', {})
+  assert.deepEqual(await broken(), { body: 'própria', cache: 'BYPASS' })
+}
 if (process.env.TESSURIX_REDIS_URL) {
   const { connectStore } = await import('./ssr/store.mjs')
   const { softToken, tagKey } = await import('./ssr/data.mjs')

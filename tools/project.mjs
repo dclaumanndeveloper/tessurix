@@ -211,6 +211,36 @@ async function launch(id, previous) {
   })
   return { port, child, id }
 }
+/** --adapter: a module of the project that prepares the result of the build for a hosting service. */
+async function adapt(file, id, output) {
+  if (!file || file.startsWith('--')) throw Error('Informe o arquivo do adaptador: tessurix build --adapter ./adaptador.ts')
+  const { default: adapter } = await import(pathToFileURL(resolve(file)))
+  if (typeof adapter?.onBuildComplete !== 'function') throw Error('O adaptador precisa exportar { name, onBuildComplete() } como padrão')
+  const json = async (name) => JSON.parse(await readFile(join(dir(id), '.tessurix', name + '.json'), 'utf8'))
+  const [basePath, assetPrefix, trailingSlash] = await json('base')
+  const routes = await json('routes')
+  const pattern = (segments) =>
+    '/' + segments.map((part) => (/^:[?*]/.test(part) ? '[...' + part.replace(/^:[?*]+/, '') + ']' : part[0] === ':' ? '[' + part.slice(1) + ']' : part)).join('/')
+  await adapter.onBuildComplete({
+    buildId: id,
+    projectDir: root,
+    /** Folder that runs with node server.mjs. */
+    outputDir: output,
+    basePath,
+    assetPrefix,
+    trailingSlash,
+    routes: routes
+      .filter(({ kind }) => kind === 'page' || kind === 'api')
+      .map(({ kind, segments, static: fixed, entries }) => ({
+        kind,
+        path: pattern(segments),
+        prerendered: fixed ? [pattern(segments)] : (entries ?? []).map(({ path }) => path),
+      })),
+    /** Files with an address that changes with their content. */
+    immutable: [...routes.filter((r) => !r.serverOnly).map((r) => '/_tessurix/' + r.asset + '.js'), ...Object.keys(await json('chunks')).map((name) => '/_tessurix/' + name)],
+  })
+  console.log('Adaptador ' + (adapter.name ?? file) + ' concluído')
+}
 /** .env.local wins over .env, and the variables of the process win over both. */
 function loadEnvironment() {
   for (const file of ['.env.local', '.env'])
@@ -242,14 +272,16 @@ async function main() {
     if (folder > 0) {
       const target = resolve(process.argv[folder + 1] ?? 'out')
       if (!target.startsWith(root + sep)) throw Error('Exporte para uma pasta dentro do projeto')
-      await run(dir(id), ['ssr/export.mjs', target], { ...process.env, TESSURIX_REDIS_URL: '', TESSURIX_COMPRESS: '0' })
+      await run(dir(id), ['ssr/export.mjs', target], { ...process.env, TESSURIX_REDIS_URL: '', TESSURIX_CACHE_HANDLER: '0', TESSURIX_COMPRESS: '0' })
     }
     const alone = process.argv.indexOf('--standalone')
-    if (alone > 0) {
-      const name = process.argv[alone + 1]
+    const plug = process.argv.indexOf('--adapter')
+    if (alone > 0 || plug > 0) {
+      const name = alone > 0 ? process.argv[alone + 1] : undefined
       const target = resolve(name && !name.startsWith('--') ? name : 'standalone')
       if (!target.startsWith(root + sep)) throw Error('Escolha uma pasta dentro do projeto')
       await run(dir(id), ['ssr/standalone.mjs', target, root], process.env)
+      if (plug > 0) await adapt(process.argv[plug + 1], id, target)
     }
     await publish(id, old.id)
     console.log('Build', id)

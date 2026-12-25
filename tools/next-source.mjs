@@ -96,6 +96,8 @@ export function readProject(root) {
       actions: directive(source.statements, 'use server'),
       exports: exportsOf(source),
       imports: [],
+      // import('./file'), usually inside dynamic().
+      later: [],
       server: false,
       browser: false,
     }
@@ -107,6 +109,11 @@ export function readProject(root) {
       const code = target && /\.(m?[jt]s|[jt]sx)$/.test(target)
       file.imports.push({ node, spec, target, file: code ? open(target) : undefined })
     }
+    walk(source, (node) => {
+      if (!ts.isCallExpression(node) || node.expression.kind !== ts.SyntaxKind.ImportKeyword || !node.arguments[0] || !ts.isStringLiteralLike(node.arguments[0])) return
+      const target = find(path, node.arguments[0].text)
+      if (target && /\.(m?[jt]s|[jt]sx)$/.test(target)) file.later.push({ node, file: open(target) })
+    })
     return file
   }
   const onlyTypes = ({ node, file }) => {
@@ -123,7 +130,7 @@ export function readProject(root) {
   for (const path of all) {
     const inside = slash(relative(app, path))
     if (inside.startsWith('..')) continue
-    const match = /^(.*\/)?(page|layout|loading|error|not-found|route|template|default|global-error)\.(tsx?|jsx?)$/.exec(inside)
+    const match = /^(.*\/)?(page|layout|loading|error|not-found|route|template|default|global-error|icon|apple-icon|opengraph-image|twitter-image)\.(tsx?|jsx?)$/.exec(inside)
     const parts = (match?.[1] ?? '').split('/').filter(Boolean)
     if (match && !parts.some((part) => part.startsWith('_'))) routes.push({ kind: match[2], parts, file: open(path) })
     else if (/^(favicon\.ico|(icon|apple-icon|opengraph-image|twitter-image)[\w-]*\.\w+|robots\.\w+|sitemap\.\w+|manifest\.\w+)$/.test(inside.split('/').at(-1)))
@@ -168,6 +175,7 @@ export function readProject(root) {
     file[where] = true
     for (const item of file.imports)
       if (item.file && !onlyTypes(item) && !(where === 'server' && item.file.client)) mark(item.file, where)
+    for (const item of file.later) if (!(where === 'server' && item.file.client)) mark(item.file, where)
   }
   for (const { file } of routes) if (!file.client) mark(file, 'server')
   if (components) mark(open(components), 'server')
