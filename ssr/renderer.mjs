@@ -8,7 +8,7 @@ import { eachAttribute, activateAttributes, svgTags, withBase } from '../dist/ru
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
 import { effect as domEffect, superviseView, keepContext, read } from '../dist/runtime.js'
 import { signal as createSignal } from '../dist/runtime.js'
-export { basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, loadScript, remoteSet } from '../dist/runtime.js'
+export { basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, loadScript, imageSizes } from '../dist/runtime.js'
 export { computed, batch, untrack, createContext, defineAction, navigate, isBinding, read } from '../dist/runtime.js'
 
 let collecting
@@ -37,6 +37,8 @@ const voids = /* @__PURE__ */ words('area br col hr img input source track wbr')
 // Shared by the copies of this file in the page bundles and in the server modules.
 const marker = Symbol.for('tessurix.element')
 const outlet = { [marker]: true }
+/** Where a layout places a region. */
+export const regionMark = (name) => '<!--tx-region:' + name + '-->'
 const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export function escape(value) {
   const text = String(value)
@@ -129,10 +131,14 @@ export function h(tag, props, ...children) {
   return finish({ [marker]: true, tag, attrs, items })
 }
 /** changes: parts that follow the address by themselves, so they do not identify the layout. */
-export async function frame(Layout, props, at) {
+export async function frame(Layout, props, at, regions = []) {
   const changes = []
-  const tree = await settle(Layout({ ...props, children: outlet }))
-  const pair = render(tree, at && { ...at, changes }).split('<!--outlet-->')
+  const places = Object.fromEntries(regions.filter((name) => !(name in props)).map((name) => [name, { [marker]: true, region: name }]))
+  const tree = await settle(Layout({ ...props, ...places, children: outlet }))
+  const html = render(tree, at && { ...at, changes })
+  for (const name of regions)
+    if (html.split(regionMark(name)).length > 2) throw Error('Layout must render the region "' + name + '" only once')
+  const pair = html.split('<!--outlet-->')
   if (pair.length !== 2) throw Error('Layout must render children exactly once')
   return [...pair, changes]
 }
@@ -151,6 +157,7 @@ export function render(node, at) {
     }
   }
   if (node === outlet) return '<!--outlet-->'
+  if (node?.region) return regionMark(node.region)
   if (thenable(node)) throw Error('Async components only work in .server.tsx pages and layouts')
   if (!node?.[marker]) throw Error('Expected a TSX element')
   if (node.slot) return renderSlot(node)
@@ -622,7 +629,7 @@ function renderUnused(slots) {
   for (const node of slots) {
     if (node.used) continue
     const content = renderItems(node.items)
-    if (content.includes('<!--outlet-->'))
+    if (/<!--(outlet|tx-region:[\w-]+)-->/.test(content))
       throw Error('A client component around the layout children must render them on the server')
     html += '<template data-slot="' + node.slot + '">' + content + '</template>'
   }

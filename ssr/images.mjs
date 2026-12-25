@@ -2,11 +2,11 @@ import { existsSync } from 'node:fs'
 import { writeFile, mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-export const widths = [320, 640, 960, 1280, 1920]
+const standard = [320, 640, 960, 1280, 1920]
 const formats = new Set(['png', 'jpeg', 'webp', 'heif', 'gif'])
 
 /** Validated `images` of _routes.server.ts. Each entry is an origin, with an optional path prefix. */
-export function imageSettings({ remote = [], maxBytes = 10 * 1024 * 1024, maxAge = 86400, qualities = [75], formats = ['image/webp'], ...rest } = {}) {
+export function imageSettings({ remote = [], maxBytes = 10 * 1024 * 1024, maxAge = 86400, qualities = [75], formats = ['image/webp'], widths = standard, ...rest } = {}) {
   if (Object.keys(rest).length) throw Error('Unknown images option: ' + Object.keys(rest)[0])
   for (const [name, value] of Object.entries({ maxBytes, maxAge }))
     if (!Number.isSafeInteger(value) || value < 1) throw Error('Invalid images.' + name)
@@ -30,7 +30,9 @@ export function imageSettings({ remote = [], maxBytes = 10 * 1024 * 1024, maxAge
     throw Error('Invalid images.qualities')
   if (!Array.isArray(formats) || !formats.length || formats.some((f) => !['image/avif', 'image/webp'].includes(f)))
     throw Error('images.formats accepts image/avif and image/webp')
-  return { allow, maxBytes, maxAge, qualities, formats }
+  if (!Array.isArray(widths) || !widths.length || widths.length > 25 || widths.some((w) => !Number.isSafeInteger(w) || w < 16 || w > 3840))
+    throw Error('images.widths needs 1 to 25 widths, from 16 to 3840')
+  return { allow, maxBytes, maxAge, qualities, formats, widths: [...new Set(widths)].sort((a, b) => a - b) }
 }
 
 let library
@@ -170,7 +172,7 @@ export function remoteImages(settings) {
       !url ||
       url.username ||
       url.password ||
-      !widths.includes(width) ||
+      !settings.widths.includes(width) ||
       !settings.qualities.includes(quality) ||
       /(%2f|%5c)\.\.|\.\.(%2f|%5c)/i.test(url.pathname) ||
       !settings.allow.some((prefix) => url.href.startsWith(prefix))

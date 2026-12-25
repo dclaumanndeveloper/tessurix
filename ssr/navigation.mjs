@@ -4,6 +4,7 @@ import { vitals } from './vitals.mjs'
 import { snapshot, mountDev } from './hot.mjs'
 import { match } from './patterns.mjs'
 const base = __TX_BASE__
+const assets = __TX_ASSETS__ + base
 /** Path inside the app, or undefined for another app of the same domain. */
 const local = (path) => (!base ? path : (path + '/').startsWith(base + '/') ? path.slice(base.length) || '/' : undefined)
 /** Addresses that only the server answers. */
@@ -164,6 +165,40 @@ function keepIslands(next) {
       if (taken.has(prefix(other))) changed = moving.delete(el)
   }
 }
+/** Regions that a layout places. They outlive pages, and change inside the layouts that stay. */
+const staying = new Set()
+const region = (root, name) => root.querySelector('[data-region="' + name + '"]')
+/** A region without a page for the new address keeps the one it shows, as long as both addresses have the region. */
+function keepRegions(next) {
+  const now = container.querySelector('[data-page]')
+  const page = next.querySelector('[data-page]')
+  if (!now?.dataset.regions || !page.dataset.regions) return
+  const before = JSON.parse(now.dataset.regions)
+  const after = JSON.parse(page.dataset.regions)
+  const find = (root, name) => root.querySelector(':scope > [data-parallel="' + name + '"]')
+  for (const [name, [from, , missed]] of Object.entries(after)) {
+    const inside = region(container, name)
+    // What did not arrive yet would never arrive after this navigation.
+    if (missed && inside && before[name]?.[0] === from && !inside.querySelector('[data-tx-defer]') && region(next, name)) {
+      staying.add(name)
+      region(next, name).replaceChildren()
+      after[name] = [from, before[name][1], 1]
+      continue
+    }
+    const old = find(now, name)
+    if (!missed || !old || before[name]?.[0] !== from) continue
+    // The copy marks the place. The islands that already run move to it.
+    const copy = old.cloneNode(true)
+    const fresh = copy.querySelectorAll('[data-island]')
+    old.querySelectorAll('[data-island]').forEach((el, i) => live.has(el) && moving.set(fresh[i], el))
+    const place = find(page, name)
+    if (place) place.replaceWith(copy)
+    else page.append(copy)
+    copy.setAttribute('data-kept', '')
+    after[name] = [from, before[name][1], 1]
+  }
+  page.dataset.regions = JSON.stringify(after)
+}
 const hydrateIslands = (root, saved) => hydrateAll(root.querySelectorAll('[data-island]'), saved)
 /** Keeps a click that arrives before the code of a region, and repeats it when the code runs or fails. */
 function holdClicks(el, wake, links) {
@@ -206,7 +241,7 @@ async function hydrateAll(islands, saved) {
       if (!/^[a-f0-9]{24}$/.test(id)) throw Error('Invalid client boundary')
       const mode = el.dataset.hydrate
       const lazy = ['visible', 'idle', 'interaction'].includes(mode)
-      const load = () => import(base + '/_tessurix/' + id + '.js')
+      const load = () => import(assets + '/_tessurix/' + id + '.js')
       let task
       const start = () =>
         (task ??= load().then((mod) => {
@@ -249,7 +284,7 @@ async function hydrateAll(islands, saved) {
 }
 // Layouts outlive pages. Their islands are released only when the layout leaves the document.
 const owners = new Map()
-const boundary = '[data-layout],[data-page],dialog'
+const boundary = '[data-layout],[data-region],[data-page],dialog'
 function own(el, release) {
   owners.set(el, [...(owners.get(el) ?? []), release])
 }
@@ -260,10 +295,10 @@ function sweep(all = false) {
       releases.forEach((release) => release())
     }
 }
-async function hydrateLayouts(root, saved) {
+async function hydrateLayouts(root, saved, others = []) {
   const ready = []
   try {
-    for (const layout of root.querySelectorAll('[data-layout]')) {
+    for (const layout of new Set([...root.querySelectorAll('[data-layout],[data-region]'), ...others])) {
       const islands = [...layout.querySelectorAll('[data-island]')].filter(
         (el) => el.closest(boundary) === layout,
       )
@@ -327,7 +362,7 @@ async function activate(root, url, saved) {
   const src = page.dataset.page
   page.querySelector('[data-tx-loading]')?.remove()
   if (!src) return hydrateIslands(page, saved)
-  if (!/^\/_tessurix\/[a-f0-9]{24}\.js$/.test(local(src))) throw Error('Invalid page bundle')
+  if (!src.startsWith(assets) || !/^\/_tessurix\/[a-f0-9]{24}\.js$/.test(src.slice(assets.length))) throw Error('Invalid page bundle')
   const started = import(src).then((mod) => (__TX_DEV__ ? mountDev(mod, page, url, saved) : mod.start(page, url)))
   const release = holdClicks(page, () => started.catch(() => {}))
   try {
@@ -356,6 +391,12 @@ function needsLoad(root) {
 }
 function swap(next) {
   const [old, fresh] = outlets(next)
+  for (const el of next.querySelectorAll('[data-region]')) {
+    const current = region(container, el.dataset.region)
+    if (!staying.has(el.dataset.region)) {
+      if (!fresh.contains(el)) current?.replaceWith(el)
+    } else if (fresh.contains(el)) el.replaceWith(current)
+  }
   old.replaceChildren(...fresh.childNodes)
 }
 // One JSON string per complete HTML fragment. Network reads may split UTF-8 or join frames.
@@ -458,10 +499,12 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     const next = doc.getElementById('tessurix')
     if (!next || seq !== version) throw Error()
     // The scripts of a page that answers its own form already ran.
-    if (!(submitted && provided) && needsLoad(outlets(next)[1])) throw Error('Scripts need a full load')
+    if (!(submitted && provided) && (needsLoad(outlets(next)[1]) || [...next.querySelectorAll('[data-region]')].some(needsLoad))) throw Error('Scripts need a full load')
     const state = __TX_DEV__ && refresh ? snapshot(container) : undefined
     if (pop === 'replace' && !refresh) keepIslands(next)
     else moving.clear()
+    staying.clear()
+    if (!canIntercept(next.querySelector('[data-page]'), local(location.pathname))) keepRegions(next)
     const cleanup = await activate(next, url, state)
     if (seq !== version) {
       cleanup?.()
@@ -474,7 +517,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       if (submitted) focusInvalid(overlay.dialog)
       return
     }
-    const layouts = await hydrateLayouts(outlets(next)[1], state)
+    const layouts = await hydrateLayouts(outlets(next)[1], state, next.querySelectorAll('[data-region]'))
     if (seq !== version) {
       cleanup?.()
       layouts.forEach(([, release]) => release())
@@ -496,7 +539,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     }
     for (const [el, old] of moving) {
       const stop = live.get(old)
-      el.replaceWith(old)
+      // An island inside another one that moved is already in place.
+      if (next.contains(el)) el.replaceWith(old)
       releases.push(() => {
         if ([...moving.values()].includes(old)) return
         live.delete(old)
@@ -519,6 +563,9 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     document.head.querySelectorAll('[data-tx-head]').forEach((el) => el.remove())
     document.head.append(...doc.head.querySelectorAll('[data-tx-head]'))
     document.title = doc.title
+    const view = 'meta[name=viewport]'
+    const nextView = doc.querySelector(view).content
+    if (document.querySelector(view).content !== nextView) document.querySelector(view).content = nextView
     document.dispatchEvent(new CustomEvent('tessurix:navigated', { detail: { url } }))
     const kept = refocus?.()
     // The CSS may be a link or be written in the document. It is the same in every page, so the current one stays.
@@ -536,6 +583,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
           if (controller.signal.aborted) return
           const template = document.createElement('template')
           template.innerHTML = html
+          for (const region of template.content.querySelectorAll(':scope > [data-parallel]'))
+            if (page.querySelector(':scope > [data-kept][data-parallel="' + region.dataset.parallel + '"]')) region.remove()
           if (!(submitted && provided) && needsLoad(template.content)) {
             location.assign(url)
             return
@@ -545,8 +594,10 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
             release()
             return
           }
-          releases.push(release)
           const fills = template.content.querySelectorAll('[data-tx-fill]')
+          const holder = fills[0] && document.querySelector('[data-tx-defer="' + fills[0].dataset.txFill + '"]')?.closest(boundary)
+          if (holder?.matches('[data-region]')) own(holder, release)
+          else releases.push(release)
           // A region may hold the place of another one that comes later.
           if (fills.length) fills.forEach((fill) => place(fill))
           else page.append(template.content)
@@ -594,7 +645,12 @@ if (arriving) {
       place(fill)
       if (target)
         hydrateIslands(target)
-          .then((release) => (live ? releases.push(release) : release()))
+          .then((release) => {
+            const holder = target.closest(boundary)
+            if (holder?.matches('[data-region]')) own(holder, release)
+            else if (live) releases.push(release)
+            else release()
+          })
           .catch((error) => console.error('Hydration failed', error))
     }
   }).then(visibleLinks)

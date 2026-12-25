@@ -36,6 +36,13 @@
 - `typedRoutes` confere os endereços de `Link`, `navigate()` e `redirect()`.
 - Mudança: a compressão fica ligada por padrão em produção, como no Next.js. `compress = false` desliga.
 - Em produção, o CSS de até 40 KiB vai dentro do documento, liberado por hash na CSP. `inlineCss = false` desliga.
+- `viewport`, `colorScheme` e `themeColor` por condição em `metadata`. Perfis próprios em `cacheLife`. `images.widths` e `loader` em `Image`.
+- Regiões com páginas próprias em `_slot-nome/`, com `_default.server.tsx`, que continuam na tela quando o novo endereço não tem conteúdo para elas. O layout escolhe onde cada região aparece. Veja [APLICACOES.md](APLICACOES.md#regiões-com-páginas).
+- `generateImageMetadata` para várias imagens por página, e ícones desenhados em `_icon.server.tsx` e `_apple-icon.server.tsx`.
+- `useSelectedLayoutSegment` e `useSelectedLayoutSegments` em `@tessurix/react/navigation`.
+- `assetPrefix` para servir scripts, fontes geradas e CSS por uma CDN.
+- Sass em `src/style.scss` e `*.module.scss`, com o pacote `sass` do projeto. O conversor leva os arquivos e `sassOptions`.
+- Corrigido: `typedRoutes` com `@tessurix/react` interrompia o build. `useRouter()` agora aceita os endereços tipados.
 - `basePath` coloca o aplicativo dentro de um endereço, como `/loja`.
 - `tessurix build --standalone` grava uma pasta com o servidor e só o que ele usa.
 - `Image` com `fill`, `placeholder="blur"`, `quality` e AVIF. `Script` com `strategy`, e `loadScript()`.

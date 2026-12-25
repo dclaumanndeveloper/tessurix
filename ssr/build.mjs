@@ -13,13 +13,17 @@ import { readdir, mkdir, writeFile, appendFile } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
 import { generateStatic, pathMatcher } from './routes.mjs'
 
-import { parseSegments, rank, isGroup, canonicalPath } from './patterns.mjs'
-import { unknownMetadata } from './seo.mjs'
+import { parseSegments, isGroup, canonicalPath } from './patterns.mjs'
+import { imageList, unknownMetadata } from './seo.mjs'
 import { compileRules } from './rules.mjs'
-import { basePath, setBase } from './base.mjs'
+import { assetPrefix, basePath, setAssets, setBase } from './base.mjs'
+import { bySegments, shape, slotPart } from './slots.mjs'
+import { compileSass, globalSass } from './sass.mjs'
+import { renderPng } from './images.mjs'
 import { prepareFonts } from './fonts.mjs'
 import { mdxComponents, mdxModule } from './mdx.mjs'
-import { imageSettings, widths } from './images.mjs'
+import { imageSettings } from './images.mjs'
+import { setLives } from './data.mjs'
 import { publicVariables, checkEnvironment, cssModules } from './project.mjs'
 const islands = new Map()
 const routes = []
@@ -36,13 +40,14 @@ const tailwind = spawn(
 const styled = once(tailwind, 'close')
 styled.catch(() => {})
 const bundle = await bundler(process.env.TESSURIX_BUILD_CACHE)
-const images = await buildAssets()
 let site = {}
 const mdx = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.mdx?.md === true ? /\.mdx?$/ : /\.mdx$/
 let remote = 'undefined'
 let transitions = false
 const environment = await publicVariables()
 const modules = await cssModules()
+const sassNames = Object.entries(modules.names).filter(([path]) => /\.s[ac]ss$/.test(path))
+const sassClasses = sassNames.length > 0 && JSON.stringify(JSON.stringify(sassNames))
 const drawings = {}
 let guarded = () => false
 let protectedPaths = []
@@ -65,6 +70,8 @@ files.sort((a, b) => Number(b.endsWith('.client.tsx')) - Number(a.endsWith('.cli
 // The configuration and the middleware decide how the pages are built.
 const first = ['_middleware.server.ts', '_routes.server.ts']
 files.sort((a, b) => first.indexOf(b) - first.indexOf(a))
+// images.widths is known only after _routes.server.ts, which is built first.
+let images = files.includes('_routes.server.ts') ? {} : await buildAssets()
 /**
  * React comes from one file, loaded once and shared by every island.
  * Each island imports only the names it uses.
@@ -144,7 +151,7 @@ const adapter = (client, owner, notes) => ({
     })
     b.onResolve({ filter: /^tessurix:components$/ }, mdxComponents)
     b.onLoad({ filter: /.*/, namespace: 'tx-mdx' }, () => ({ contents: 'export const useMDXComponents=()=>({})' }))
-    b.onLoad({ filter: /\.css$/ }, (args) => {
+    b.onLoad({ filter: /\.(css|s[ac]ss)$/ }, (args) => {
       if (!modules.names[args.path])
         throw Error('Import global styles in src/style.css, or rename the file to .module.css')
       return { contents: 'export default ' + JSON.stringify(modules.names[args.path]) }
@@ -222,6 +229,9 @@ const defines = (client, track) => ({
   __TX_BROWSER__: String(client),
   __TX_REMOTE__: remote,
   __TX_BASE__: JSON.stringify(basePath()),
+  __TX_ASSETS__: JSON.stringify(assetPrefix()),
+  // The classes of a Sass file may come from another file, which the bundles do not read.
+  ...(sassClasses && { __TX_SASS__: sassClasses }),
   'process.env.NODE_ENV': JSON.stringify(track || process.env.TESSURIX_DEV_ID ? 'development' : 'production'),
   ...environment,
   ...(client && {
@@ -278,7 +288,100 @@ function sharedModule(path, owner) {
   return shared.get(path)
 }
 if (!files.includes('_routes.server.ts')) await prepareFonts()
+/** Icons drawn by code, for the pages of the folder and the ones inside it. */
+const icons = {}
 for (const path of files) {
+  const [, name] = /^_(icon|apple-icon)\.server\.tsx$/.exec(path.split('/').at(-1)) ?? []
+  if (!name) continue
+  const folder = path.split('/').slice(0, -1).join('/')
+  const outfile = '.tessurix/icon-' + createHash('sha256').update(path).digest('hex').slice(0, 24) + '.mjs'
+  const notes = []
+  const { outputFiles } = await bundle('icon:' + path, {
+    bundle: true,
+    define: defines(false, false),
+    format: 'esm',
+    minify: true,
+    write: false,
+    sourcemap: 'inline',
+    sourcesContent: false,
+    banner,
+    outfile,
+    platform: 'node',
+    stdin: {
+      contents: `import * as page from './dist/pages/${path.replace(/tsx$/, 'js')}'\nexport {page}\nexport {render,settle} from './ssr/renderer.mjs'`,
+      resolveDir: '.',
+    },
+    plugins: [adapter(false, undefined, notes)],
+  }, notes, unchanged())
+  await writeFile(outfile, outputFiles[0].contents)
+  const { page, render, settle } = await import('../' + outfile)
+  const list = []
+  for (const { id } of await imageList(page, { params: {} })) {
+    const png = await renderPng(render(await settle(await page.default({ id }))))
+    const hash = createHash('sha256').update(png).digest('hex')
+    await writeFile('.tessurix/' + hash + '.asset', png)
+    const address = '/_tessurix/icon/' + hash.slice(0, 24) + '.png'
+    drawings[address] = { type: 'image/png', hash }
+    // The header of a PNG starts with its size.
+    list.push({ path: address, sizes: png.readUInt32BE(16) + 'x' + png.readUInt32BE(20) })
+  }
+  icons[(name === 'icon' ? 'icon' : 'apple-touch-icon') + ':' + folder] = list
+}
+/** Pages of the regions: folder of the region, name, file and address. */
+const regionPages = []
+/** Layout, error and loading files of the folders of a region. */
+const regionLevels = {}
+for (const path of files) {
+  const parts = path.split('/')
+  const at = parts.findIndex((part) => slotPart.test(part))
+  if (at < 0 || path.endsWith('.client.tsx')) continue
+  const leaf = parts.at(-1)
+  if (!/\.(tsx|mdx?)$/.test(leaf)) continue
+  const [, level] = /^_(layout|error|loading)\.server\.tsx$/.exec(leaf) ?? []
+  if (level) {
+    ;(regionLevels[parts.slice(0, -1).join('/')] ??= {})[level] = path
+    continue
+  }
+  if (!leaf.endsWith('.server.tsx') || (leaf.startsWith('_') && (leaf !== '_default.server.tsx' || parts.length !== at + 2)))
+    throw Error(path + ': uma região aceita páginas .server.tsx, _layout, _error, _loading e, na raiz dela, _default')
+  const folder = parts.slice(0, at)
+  const tree = [...parts.slice(at + 1, -1), leaf.replace(/\.server\.tsx$/, '')]
+  if (tree.at(-1) === 'index') tree.pop()
+  const own = leaf === '_default.server.tsx' ? undefined : [...folder, ...tree].filter((part) => !isGroup(part))
+  regionPages.push({ from: folder.join('/'), name: slotPart.exec(parts[at])[1], path, own, segments: own && parseSegments(own), tree: own && treeOf(tree) })
+}
+/** Parts of a file address with the groups. The parameters have the form of the segments. */
+function treeOf(parts) {
+  return parts.map((part) => (isGroup(part) ? part : parseSegments([part])[0]))
+}
+/** Code of the levels around a page of a region. */
+function levelsOf(path, imports) {
+  const parts = path.split('/')
+  const list = []
+  for (let i = parts.findIndex((part) => slotPart.test(part)) + 1; i < parts.length; i++) {
+    const level = regionLevels[parts.slice(0, i).join('/')]
+    if (level) list.push('{' + Object.entries(level).map(([name, file]) => name + ':' + imports(file)).join(',') + '}')
+  }
+  return '[' + list + ']'
+}
+const inRegion = (path) => path.split('/').some((part) => slotPart.test(part))
+const isPage = (path) => !inRegion(path) && /\.(tsx|mdx?)$/.test(path) && !path.endsWith('.client.tsx') && (!/\.mdx?$/.test(path) || mdx.test(path)) && !path.split('/').at(-1).startsWith('_')
+const addressOf = (path) => {
+  const parts = path.replace(/(\.server)?\.(tsx|mdx?)$/, '').split('/').filter((part) => !isGroup(part))
+  if (parts.at(-1) === 'index') parts.pop()
+  return parseSegments(parts)
+}
+// An address that only a region has shows _default.server.tsx in the place of the page.
+const sources = new Map(files.map((path) => [path, path]))
+const answered = new Set(files.filter(isPage).map((path) => shape(addressOf(path))))
+for (const { from, own, segments, path } of regionPages) {
+  const fallback = (from ? from + '/' : '') + '_default.server.tsx'
+  if (!own || answered.has(shape(segments)) || !files.includes(fallback)) continue
+  answered.add(shape(segments))
+  const inside = path.split('/').slice(from ? from.split('/').length + 1 : 1)
+  sources.set((from ? from + '/' : '') + inside.join('/'), fallback)
+}
+for (const [path, source] of sources) {
   const leaf = path.split('/').at(-1)
   const island = path.endsWith('.client.tsx')
   const text = mdx.test(path)
@@ -295,7 +398,8 @@ for (const path of files) {
     (address[0] === 'api' || leaf === 'route.server.ts')
   if (
     !(path.endsWith('.tsx') || text || config || api || middleware || instrumentation) ||
-    /^_(layout|loading|error|not-found|forbidden|unauthorized|template|slot-[\w-]+)\.server\.tsx$/.test(leaf)
+    /^_(layout|loading|error|not-found|forbidden|unauthorized|template|default|icon|apple-icon|slot-[\w-]+)\.server\.tsx$/.test(leaf) ||
+    (inRegion(path) && !island)
   )
     continue
   const serverOnly = config || api || middleware || instrumentation || text || path.endsWith('.server.tsx')
@@ -311,14 +415,27 @@ for (const path of files) {
       if (files.includes(file('_' + name))) special[name] = file('_' + name)
     for (const candidate of files) {
       const key = /^_slot-([\w-]+)\.server\.tsx$/.exec(candidate.split('/').at(-1))?.[1]
-      if (key && candidate === file('_slot-' + key)) slots[key] = candidate
+      if (key && candidate === file('_slot-' + key)) slots[key] = { from: folder.join('/'), file: candidate }
     }
+    for (const { from, name } of regionPages)
+      if (from === folder.join('/')) {
+        if (slots[name]?.file && slots[name].from === from) throw Error('Use _slot-' + name + '.server.tsx ou a pasta _slot-' + name + ', não os dois')
+        slots[name] = { from }
+      }
   }
   const kind = island ? 'island' : api ? 'api' : config ? 'config' : middleware ? 'middleware' : instrumentation ? 'instrumentation' : 'page'
   if (kind === 'page' && parts.at(-1).includes('.') && !parts.at(-1).startsWith('['))
     throw Error('Invalid route ' + path + '. Use a folder with route.server.ts for names with a dot')
   if (parts.at(-1) === 'index' || (api && parts.at(-1) === 'route')) parts.pop()
   const segments = parseSegments(parts.filter((part) => !isGroup(part)))
+  for (const [name, slot] of Object.entries(slots)) {
+    if (slot.file) continue
+    const own = regionPages.filter((region) => region.from === slot.from && region.name === name)
+    slot.fallback = own.find((region) => !region.own)?.path
+    slot.pages = own.filter((region) => region.own).sort((a, b) => bySegments(a.segments, b.segments))
+    if (!slot.fallback && !slot.pages.some((region) => shape(region.segments) === shape(segments)))
+      throw Error('A região _slot-' + name + ' não tem página para /' + parts.join('/') + '. Crie ' + (slot.from ? slot.from + '/' : '') + '_slot-' + name + '/_default.server.tsx')
+  }
   // A page and a handler cannot answer the same address. Client components have no address.
   const pattern = island ? path : (kind === 'api' ? 'page' : kind) + ':' + segments.map((s) => s.replace(/^:([?*]*)\w+$/, ':$1')).join('/')
   if (seen.has(pattern))
@@ -326,6 +443,17 @@ for (const path of files) {
   seen.set(pattern, path)
   const id = routes.length
   const route = { kind, segments, id, serverOnly, layouts }
+  if (kind === 'page') {
+    route.tree = treeOf(parts)
+    if (Object.keys(slots).length) route.slots = Object.fromEntries(Object.entries(slots).map(([name, { from }]) => [name, from]))
+    for (const rel of ['icon', 'apple-touch-icon'])
+      for (let i = path.split('/').length - 1; i >= 0; i--) {
+        const list = icons[rel + ':' + path.split('/').slice(0, i).join('/')]
+        if (!list) continue
+        route.icons = { ...route.icons, [rel]: list }
+        break
+      }
+  }
   if (special['not-found']) route.missing = parseSegments(
       special['not-found']
         .split('/')
@@ -334,11 +462,21 @@ for (const path of files) {
     )
   routes.push(route)
   const compiled = (file) => './dist/pages/' + file.replace(/tsx?$/, 'js')
-  const page = compiled(path)
+  const page = compiled(source)
   const auxiliaries = {
     ...special,
-    ...Object.fromEntries(Object.entries(slots).map(([k, v]) => ['slot:' + k, v])),
+    ...Object.fromEntries(Object.entries(slots).flatMap(([k, v]) => (v.file ? [['slot:' + k, v.file]] : []))),
   }
+  const regions = Object.entries(slots).filter(([, slot]) => !slot.file)
+  const regionFiles = new Map()
+  const regionFile = (file) => {
+    if (!regionFiles.has(file)) regionFiles.set(file, 'Region' + regionFiles.size)
+    return regionFiles.get(file)
+  }
+  const regionViews = regions.map(
+    ([name, slot]) =>
+      `${JSON.stringify('slot:' + name)}:slotView(${JSON.stringify(slot.from)},[${slot.pages.map((region) => `[${JSON.stringify(region.segments)},${JSON.stringify(region.tree)},${regionFile(region.path)},${levelsOf(region.path, regionFile)}]`)}],${slot.fallback ? `[${regionFile(slot.fallback)},${levelsOf(slot.fallback, regionFile)}]` : 'undefined'},{errorBoundary,Defer})`,
+  )
   for (const client of island ? [true] : serverOnly ? [false] : [true, false]) {
     const contents = island
       ? `import Component from '${page}'
@@ -359,9 +497,12 @@ for (const path of files) {
        ${Object.values(auxiliaries)
          .map((file, i) => 'import Aux' + i + " from '" + compiled(file) + "'")
          .join('\n')}
-       export const boundaries={${Object.keys(auxiliaries)
-         .map((name, i) => JSON.stringify(name) + ':Aux' + i)
-         .join(',')}}
+       ${regions.length ? "import {slotView} from './ssr/slots.mjs'\nimport {errorBoundary,Defer} from './ssr/renderer.mjs'" : ''}
+       ${[...regionFiles].map(([file, name]) => `import ${name} from '${compiled(file)}'`).join('\n')}
+       export const boundaries={${[
+         ...Object.keys(auxiliaries).map((name, i) => JSON.stringify(name) + ':Aux' + i),
+         ...regionViews,
+       ].join(',')}}
        export {page,render,frame,hydrated,settle}
        export const wrappers=[${layouts.map((_, i) => 'Layout' + i).join(',')}]`
     const track = client && !!process.env.TESSURIX_DEV_ID
@@ -400,33 +541,30 @@ for (const path of files) {
     const { page } = await import('../.tessurix/' + route.id + '.mjs')
     site = page.site ?? {}
     setBase(page.basePath)
+    setAssets(page.assetPrefix)
+    setLives(page.cacheLife)
     transitions = page.viewTransitions === true
+    const { allow, maxAge, qualities, formats, widths } = imageSettings(page.images)
+    images = await buildAssets(page.images?.widths && widths)
     await prepareFonts(site.fonts)
     // Reports a wrong rule here instead of when the server starts.
     await compileRules(page)
     protectedPaths = page.protectedPaths ?? []
     const extra = unknownMetadata(site.metadata)
     if (extra) throw Error('Unknown metadata key: ' + extra)
-    const { allow, maxAge, qualities, formats } = imageSettings(page.images)
     const path = process.env.TESSURIX_TARGET === 'vercel' ? '/_vercel/image' : '/_tessurix/image'
     if (formats.includes('image/avif')) await buildAvif()
-    if (allow.length) remote = JSON.stringify(JSON.stringify({ allow, widths, path, qualities }))
+    if (allow.length || page.images?.widths) remote = JSON.stringify(JSON.stringify({ allow, widths, path, qualities }))
     await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge, qualities, formats }))
   }
   if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher)
   if (kind === 'page') {
     await generateStatic(route, site, closed)
-    for (const hash of Object.values(route.og ?? {}))
+    for (const hash of Object.values(route.og ?? {}).flatMap((images) => Object.values(images)))
       drawings['/_tessurix/og/' + hash + '.png'] = { type: 'image/png', hash }
   }
 }
-routes.sort((a, b) => {
-  for (let i = 0; i < Math.max(a.segments.length, b.segments.length); i++) {
-    const order = rank(a.segments[i]) - rank(b.segments[i])
-    if (order) return order
-  }
-  return a.id - b.id
-})
+routes.sort((a, b) => bySegments(a.segments, b.segments) || a.id - b.id)
 // Runs in the browser before the page becomes interactive.
 const browserHooks = {
   name: 'instrumentation',
@@ -456,12 +594,12 @@ const client = await build({
 const assets = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
 await writeFile('.tessurix/assets.json', JSON.stringify({ ...assets, ...drawings }))
 if (!files.includes('_routes.server.ts'))
-  await writeFile('.tessurix/images.json', JSON.stringify({ allow: [], widths, qualities: [75], formats: ['image/webp'] }))
+  await writeFile('.tessurix/images.json', JSON.stringify({ ...imageSettings(), maxBytes: undefined, maxAge: undefined }))
 await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promise.all(shared.values()))]))
 if (externals.size && process.env.TESSURIX_TARGET === 'vercel')
   throw Error('Pacotes com código nativo não funcionam no build da Vercel: ' + [...externals].join(', '))
 await writeFile('.tessurix/externals.json', JSON.stringify([...externals]))
-await writeFile('.tessurix/base.json', JSON.stringify(basePath()))
+await writeFile('.tessurix/base.json', JSON.stringify([basePath(), assetPrefix()]))
 await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
 // Signs the cookie of draftMode(). A new build ends the drafts that were open.
 await writeFile('.tessurix/draft', randomBytes(32).toString('hex'), { mode: 0o600 })
@@ -469,6 +607,7 @@ await writeFile('.tessurix/navigation.js', client.outputFiles[0].contents)
 await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
 
 if ((await styled)[0] !== 0) throw Error('Tailwind failed')
+for (const path of await globalSass()) await appendFile('dist/style.css', '\n' + (await compileSass(path)))
 if (modules.css) await appendFile('dist/style.css', '\n' + modules.css)
 // The standalone DOM demo shares one runtime with the bundled component library.
 if ((await readdir('dist')).includes('ui.js'))

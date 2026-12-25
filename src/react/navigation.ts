@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { navigate } from '../runtime.js'
+import { navigate, type Route } from '../runtime.js'
 import { usePlace } from './core.js'
 
 /** Path of the page. On the server and after each navigation it is the address of the browser. */
@@ -13,14 +13,21 @@ export function useSearchParams(): URLSearchParams {
 export function useParams<T extends Record<string, string | string[] | undefined>>(): T {
   return usePlace()[2] as T
 }
+/** In a component of a layout: the active parts of the address below it, with the groups. region: name of a _slot. */
+export function useSelectedLayoutSegments(region?: string): string[] {
+  const [, , , segments, regions] = usePlace()
+  return region === undefined ? segments : (regions[region] ?? [])
+}
+/** The first of those parts, or null. */
+export const useSelectedLayoutSegment = (region?: string): string | null => useSelectedLayoutSegments(region)[0] ?? null
 const router = {
-  push: (href: string, _options?: { scroll?: boolean }) => navigate(href),
-  replace: (href: string, _options?: { scroll?: boolean }) => navigate(href, { replace: true }),
+  push: (href: Route, _options?: { scroll?: boolean }) => navigate(href),
+  replace: (href: Route, _options?: { scroll?: boolean }) => navigate(href, { replace: true }),
   /** Loads the data of the current page again. */
   refresh: () => navigate(),
   back: () => history.back(),
   forward: () => history.forward(),
   /** Links load the next page by themselves. */
-  prefetch: (_href: string) => {},
+  prefetch: (_href: Route) => {},
 }
 export const useRouter = (): typeof router => router

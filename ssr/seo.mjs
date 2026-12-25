@@ -1,6 +1,6 @@
 import { pathname, localPath } from './patterns.mjs'
 import { escape as e } from './renderer.mjs'
-import { withBase } from './base.mjs'
+import { withAssets, withBase, withVersion } from './base.mjs'
 import { fonts } from './fonts.mjs'
 function absolute(site, path) {
   const local = withBase(localPath(path))
@@ -11,10 +11,11 @@ function absolute(site, path) {
   return url.origin + local
 }
 const known = {
-  '': 'title description keywords canonical robots dir themeColor openGraph twitter icons jsonLd other',
+  '': 'title description keywords canonical robots dir themeColor colorScheme viewport openGraph twitter icons jsonLd other',
   openGraph: 'title description type siteName image imageAlt',
   twitter: 'card site creator title description image',
   icons: 'icon apple',
+  viewport: 'width height initialScale minimumScale maximumScale userScalable viewportFit interactiveWidget',
 }
 /** Name of the first metadata key that would be ignored. */
 export function unknownMetadata(meta = {}) {
@@ -24,6 +25,28 @@ export function unknownMetadata(meta = {}) {
     const extra = Object.keys(value).find((key) => !keys.split(' ').includes(key))
     if (extra) return (group ? group + '.' : '') + extra
   }
+}
+/** generateImageMetadata() of a page or icon. Without it there is one image, and it has no id. */
+export async function imageList(page, props) {
+  if (!page.generateImageMetadata) return [{}]
+  const list = await page.generateImageMetadata(props)
+  if (!Array.isArray(list) || !list.length) throw Error('generateImageMetadata must return a list of images')
+  const ids = new Set()
+  return list.map(({ id, alt, size, contentType = 'image/png' }) => {
+    const name = String(id ?? '')
+    if (!/^[\w.-]{1,64}$/.test(name) || ids.has(name)) throw Error('generateImageMetadata needs a different id for each image, with letters, digits, "-", "_" or "."')
+    if (contentType !== 'image/png') throw Error('Images are drawn as image/png')
+    ids.add(name)
+    return { id: name, alt, size }
+  })
+}
+/** Content of <meta name="viewport">. A field with undefined leaves out the default. */
+export function viewportText(view = {}) {
+  const text = (value) => (typeof value === 'boolean' ? (value ? 'yes' : 'no') : String(value))
+  return Object.entries({ width: 'device-width', initialScale: 1, ...view })
+    .filter(([, value]) => value != null)
+    .map(([key, value]) => key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()) + '=' + text(value))
+    .join(',')
 }
 const warned = new Set()
 /** Local path, or an https URL such as an image in a CDN. */
@@ -54,10 +77,14 @@ export async function metadata(route, props) {
   // Images generated at build time have a fixed file. The others are drawn on request.
   const path = pathname(segments, props.params)
   const drawn = page.openGraphImage && !page.identity && (route.open?.(path) ?? true)
-    ? absolute(site, route.og?.[path] ? '/_tessurix/og/' + route.og[path] + '.png' : '/_tessurix/og.png') +
-      (route.og?.[path] ? '' : '?path=' + encodeURIComponent(path))
-    : undefined
-  const image = og.image ? address(site, og.image) : drawn
+    ? (await imageList(page, props)).map(({ id, alt, size }) => {
+        const file = route.og?.[path]?.[id ?? '']
+        const local = file ? absolute(site, '/_tessurix/og/' + file + '.png') : absolute(site, '/_tessurix/og.png') + '?path=' + encodeURIComponent(path) + (id === undefined ? '' : '&id=' + encodeURIComponent(id))
+        return { url: local, alt, size }
+      })
+    : []
+  const images = og.image ? [{ url: address(site, og.image) }] : drawn
+  const image = images[0]?.url
   const tags = []
   function meta(key, value, attr = 'name') {
     if (value != null)
@@ -65,7 +92,11 @@ export async function metadata(route, props) {
   }
   meta('description', m.description)
   meta('keywords', Array.isArray(m.keywords) ? m.keywords.join(', ') : m.keywords)
-  meta('theme-color', m.themeColor)
+  for (const theme of [m.themeColor ?? []].flat()) {
+    const { color, media } = typeof theme === 'string' ? { color: theme } : theme
+    tags.push('<meta data-tx-head name="theme-color"' + (media ? ' media="' + e(media) + '"' : '') + ' content="' + e(color) + '">')
+  }
+  meta('color-scheme', m.colorScheme)
   meta('robots', m.robots ?? (page.identity ? 'noindex' : 'index,follow'))
   for (const [key, value] of Object.entries({
     title: og.title ?? title,
@@ -74,10 +105,15 @@ export async function metadata(route, props) {
     url: canonical,
     locale: locale.replaceAll('-', '_'),
     site_name: og.siteName,
-    image,
-    'image:alt': image && og.imageAlt,
   }))
     meta('og:' + key, value, 'property')
+  // The details of an image come after its address.
+  for (const { url, alt, size } of images) {
+    meta('og:image', url, 'property')
+    meta('og:image:alt', alt ?? og.imageAlt, 'property')
+    meta('og:image:width', size?.width, 'property')
+    meta('og:image:height', size?.height, 'property')
+  }
   if (m.twitter || image)
     for (const [key, value] of Object.entries({
       card: twitter.card ?? (twitter.image || image ? 'summary_large_image' : 'summary'),
@@ -93,8 +129,13 @@ export async function metadata(route, props) {
   for (const [rel, href] of [
     ['icon', icons.icon],
     ['apple-touch-icon', icons.apple],
-  ])
-    if (href) tags.push('<link data-tx-head rel="' + rel + '" href="' + e(address(null, href)) + '">')
+  ]) {
+    // Icons drawn by _icon.server.tsx and _apple-icon.server.tsx.
+    const own = route.icons?.[rel]
+    for (const { path, sizes } of own ?? [])
+      tags.push('<link data-tx-head rel="' + rel + '" type="image/png" sizes="' + sizes + '" href="' + e(withBase(path)) + '">')
+    if (!own && href) tags.push('<link data-tx-head rel="' + rel + '" href="' + e(address(null, href)) + '">')
+  }
   for (const data of [m.jsonLd ?? []].flat())
     tags.push(
       '<script data-tx-head type="application/ld+json">' +
@@ -117,11 +158,12 @@ export async function metadata(route, props) {
     }
   const { css, preload } = fonts()
   for (const src of preload)
-    tags.push('<link data-tx-head rel="preload" as="font" type="font/' + (src.endsWith('2') ? 'woff2' : 'woff') + '" crossorigin href="' + e(withBase(src)) + '">')
-  if (css) tags.push('<link data-tx-fonts rel="stylesheet" href="' + withBase('/_tessurix/fonts.css') + '">')
+    tags.push('<link data-tx-head rel="preload" as="font" type="font/' + (src.endsWith('2') ? 'woff2' : 'woff') + '" crossorigin href="' + e(src.startsWith('/_tessurix/') ? withAssets(src) : withBase(src)) + '">')
+  if (css) tags.push('<link data-tx-fonts rel="stylesheet" href="' + withVersion('/_tessurix/fonts.css') + '">')
   return {
     title,
     locale,
+    viewport: viewportText(merged('viewport')),
     dir: m.dir ?? (/^(ar|he|fa|ur)(-|$)/.test(locale) ? 'rtl' : 'ltr'),
     html: tags.join(''),
   }

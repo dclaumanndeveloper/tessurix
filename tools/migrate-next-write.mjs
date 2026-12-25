@@ -45,6 +45,7 @@ export function convertNext(root) {
   const copies = new Map() // path -> source file
   const review = []
   const styles = new Set()
+  const sass = new Set()
   const fonts = new Map()
   const data = new Set()
   const usedFiles = new Set()
@@ -182,7 +183,7 @@ export function convertNext(root) {
       if (!clause) {
         if (target && /\.(css|scss|sass)$/.test(target)) {
           if (target.endsWith('.css')) styles.add(target)
-          else report(node, 'estilo', 'Sass não é compilado pelo Tessurix. Gere o CSS antes ou converta o arquivo.')
+          else sass.add(target)
           return []
         }
         if (/\.css$/.test(spec)) {
@@ -208,7 +209,7 @@ export function convertNext(root) {
         return lines
       }
       if (target) {
-        if (/\.module\.css$/.test(target)) {
+        if (/\.module\.(css|s[ac]ss)$/.test(target)) {
           const path = posix.join('src', slash(relative(base, target)).replace(/^src\//, ''))
           copies.set(path, target)
           both(link(out, path))
@@ -247,7 +248,7 @@ export function convertNext(root) {
         return lines
       }
       if (spec === 'next/navigation') {
-        const hooks = values.map(text).filter((name) => /^use(Pathname|SearchParams|Params|Router)\b/.test(name))
+        const hooks = values.map(text).filter((name) => /^use(Pathname|SearchParams|Params|Router|SelectedLayoutSegments?)\b/.test(name))
         const flow = values.map(text).filter((name) => /^(notFound|redirect|permanentRedirect|forbidden|unauthorized)\b/.test(name))
         for (const el of values) if (![...hooks, ...flow].includes(text(el))) report(node, 'navegação', el.name.text + ' não existe no Tessurix.')
         if (hooks.length) lines.push(`import { ${hooks.join(', ')} } from '@tessurix/react/navigation'`)
@@ -555,7 +556,7 @@ export function convertNext(root) {
   }
 
   // ---------------------------------------------------------------- metadata
-  const keep = 'title description keywords canonical robots dir themeColor openGraph twitter icons jsonLd other'.split(' ')
+  const keep = 'title description keywords canonical robots dir themeColor colorScheme viewport openGraph twitter icons jsonLd other'.split(' ')
   function firstImage(value) {
     const list = unwrap(value)
     const first = ts.isArrayLiteralExpression(list) ? unwrap(list.elements[0]) : list
@@ -563,8 +564,8 @@ export function convertNext(root) {
     return object ? isProp(object, 'url')?.initializer?.getText() : first?.getText()
   }
   /** Text of the object with the shape of Tessurix. */
-  function metadata(file, object, template) {
-    const lines = []
+  function metadata(file, object, template, view) {
+    const lines = view ? viewportLines(file, view) : []
     for (const prop of object.properties) {
       if (ts.isSpreadAssignment(prop) || !prop.name) { lines.push(prop.getText()); continue }
       const name = prop.name.getText()
@@ -610,6 +611,22 @@ export function convertNext(root) {
     }
     return '{\n' + lines.map((line) => '  ' + line + ',\n').join('') + '}'
   }
+  /** Lines of `export const viewport` inside metadata. */
+  function viewportLines(file, object) {
+    const own = []
+    const view = []
+    for (const prop of object.properties) {
+      const name = prop.name?.getText()
+      if (/^(themeColor|colorScheme)$/.test(name)) own.push(prop.getText())
+      else if (/^(width|height|(initial|minimum|maximum)Scale|userScalable|viewportFit|interactiveWidget)$/.test(name)) view.push(prop.getText())
+      else note(file, prop, 'metadados', 'viewport: ' + (name ?? prop.getText()) + ' não foi convertido.')
+    }
+    return [...own, ...(view.length ? [`viewport: { ${view.join(', ')} }`] : [])]
+  }
+  const exported = (file, name) => {
+    for (const s of file.source.statements)
+      if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations) if (d.name.getText() === name && objectOf(d.initializer)) return objectOf(d.initializer)
+  }
   const metadataOf = (file) => {
     for (const s of file.source.statements)
       if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations) if (d.name.getText() === 'metadata' && objectOf(d.initializer)) return { statement: s, object: objectOf(d.initializer), declaration: d }
@@ -640,17 +657,24 @@ export function convertNext(root) {
             edit.remove(s)
             if (name === 'dynamic' && /force-static|error/.test(value) && kind === 'page') edit.add(s.getStart(), s.getStart(), 'export const prerender = true\n')
           } else if (name === 'viewport') {
-            edit.remove(s)
-            report(s, 'metadados', 'viewport é fixo. themeColor fica em metadata.')
+            const object = objectOf(d.initializer)
+            // With metadata, the fields go into it. The ones of the first layout go to site.metadata.
+            if (kind === 'page' && object && !metadataOf(file)) {
+              runtime.add('type Metadata')
+              edit.replace(s, 'export const metadata: Metadata = { ' + viewportLines(file, object).join(', ') + ' }')
+            } else {
+              edit.remove(s)
+              if (!object || (kind === 'layout' && parts.length)) report(s, 'metadados', 'Mova viewport para metadata nas páginas ou para site.metadata.')
+            }
           } else if (name === 'revalidate' && !ts.isNumericLiteral(d.initializer)) {
             edit.remove(s)
             report(s, 'cache', 'revalidate aceita só um número de segundos.')
           }
         }
-        if (ts.isFunctionDeclaration(s) && /^(generateViewport|generateImageMetadata)$/.test(s.name?.text)) report(s, 'metadados', s.name.text + ' não existe no Tessurix.')
+        if (ts.isFunctionDeclaration(s) && s.name?.text === 'generateViewport') report(s, 'metadados', 'Devolva themeColor, colorScheme e viewport em generateMetadata no lugar de generateViewport.')
       }
       const meta = metadataOf(file)
-      if (meta && kind === 'page') edit.replace(meta.object, metadata(file, meta.object, templateFor(parts)))
+      if (meta && kind === 'page') edit.replace(meta.object, metadata(file, meta.object, templateFor(parts), exported(file, 'viewport')))
       else if (meta && kind === 'layout') {
         edit.remove(meta.statement)
         if (parts.length) note(file, meta.statement, 'metadados', 'Layouts não têm metadata. Os modelos de título foram aplicados às páginas. Mova os demais campos.')
@@ -721,17 +745,27 @@ export function convertNext(root) {
       }
     }
   }
-  const folder = (parts) => ['src/pages', ...parts].join('/')
+  const folder = (parts) => ['src/pages', ...parts.map((part) => part.replace(/^@/, '_slot-'))].join('/')
+  /** Folders with parallel routes, where default.tsx has a meaning. */
+  const parallel = new Set(routes.flatMap(({ parts }) => parts.flatMap((part, i) => (part.startsWith('@') ? [parts.slice(0, i).join('/')] : []))))
   for (const route of routes) {
     const { kind, parts, file } = route
-    if (parts.some((part) => part.startsWith('@')) || parts.some((part) => /^\(\.+\)/.test(part))) {
-      note(file, undefined, 'rota', 'Rotas paralelas e interceptadas usam _slot-<nome>.server.tsx e interceptFrom. Converta à mão.')
+    if (parts.some((part) => /^\(\.+\)/.test(part))) {
+      note(file, undefined, 'rota', 'Rotas interceptadas usam interceptFrom na página de destino. Converta à mão.')
       continue
     }
-    if (['default', 'global-error'].includes(kind)) {
-      note(file, undefined, 'rota', kind + ' não é convertido. Use _error na raiz no lugar de global-error.')
+    const region = parts.findIndex((part) => part.startsWith('@'))
+    if (region >= 0 && (!['page', 'default', 'layout', 'error', 'loading'].includes(kind) || (kind === 'default' && region < parts.length - 1) || parts.lastIndexOf(parts.findLast((part) => part.startsWith('@'))) !== region)) {
+      note(file, undefined, 'rota', 'Uma região _slot-<nome> aceita páginas, layout, error, loading e, na raiz dela, default. Mova o conteúdo de ' + kind + ' para as páginas.')
       continue
     }
+    if (kind === 'global-error') {
+      note(file, undefined, 'rota', 'global-error não é convertido. Use _error na raiz no lugar dele.')
+      continue
+    }
+    if (kind === 'default' && region < 0 && !parallel.has(parts.join('/'))) continue
+    if (kind === 'layout' && file.client && parallel.has(parts.join('/')))
+      note(file, undefined, 'layout', 'Um layout com "use client" não recebe as regiões, que aparecem depois da página. Coloque-as em um layout do servidor.')
     usedFiles.add(file)
     if (kind === 'route') {
       const out = folder(parts) + '/route.server.ts'
@@ -843,13 +877,15 @@ export const POST = actionHandler(actions, {
   const icon = project.other.find((o) => /^(favicon\.ico|icon\.\w+)$/.test(o.inside))
   for (const { path, name, inside } of project.other) {
     if (/\.(ico|png|jpe?g|svg|webp)$/.test(name) && !inside.includes('/')) copies.set('public/' + basename(path), path)
-    else general(name, 'metadados', /robots|sitemap/.test(name) ? 'robots.txt e sitemap.xml são gerados. Use site.disallow e sitemap() em _routes.server.ts.' : 'Arquivo de metadados sem conversão.')
+    else general(name, 'metadados', /robots|sitemap/.test(name) ? 'robots.txt e sitemap.xml são gerados. Use site.disallow e sitemap() em _routes.server.ts.' : /(^|\/)(icon|apple-icon)\w*\.[jt]sx?$/.test(name) ? 'Desenhe com <svg> em _icon.server.tsx ou _apple-icon.server.tsx, na mesma pasta. generateImageMetadata continua igual.' : /image\w*\.[jt]sx?$/.test(name) ? 'Desenhe com <svg> em openGraphImage, na página. generateImageMetadata continua igual, e id chega nas propriedades.' : 'Arquivo de metadados sem conversão.')
   }
   const image = project.other.find((o) => /^opengraph-image\.(png|jpe?g)$/.test(o.inside))
   if (icon) site.icons.icon ??= '/' + icon.inside
   const extras = []
   if (Object.keys(site.icons).length && !(meta && isProp(meta.object, 'icons'))) extras.push(`  icons: ${JSON.stringify(site.icons)},`)
-  if (site.themeColor) extras.push(`  themeColor: ${quote(site.themeColor)},`)
+  const screen = rootLayout && exported(rootLayout, 'viewport')
+  if (screen) extras.push(...viewportLines(rootLayout, screen).map((line) => `  ${line},`))
+  if (site.themeColor && !(screen && isProp(screen, 'themeColor'))) extras.push(`  themeColor: ${quote(site.themeColor)},`)
   if (site.other) extras.push(`  other: ${JSON.stringify(site.other)},`)
   if (image && !(meta && isProp(meta.object, 'openGraph'))) extras.push(`  openGraph: { image: '/${image.inside}' },`)
   const metaBlock = metaText.slice(0, -1) + extras.map((line) => line + '\n').join('') + '}'
@@ -889,6 +925,8 @@ ${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = tru
   } else css += '\n.contents {\n  display: contents;\n}\n'
   for (const [name, { family, variable }] of fonts)
     css += `\n.${name} {\n  font-family: '${family}', '${family} Fallback', ui-sans-serif, system-ui, sans-serif;\n}\n` + (variable ? `.${name}-variable {\n  ${variable}: '${family}', '${family} Fallback', ui-sans-serif, system-ui, sans-serif;\n}\n` : '')
+  // Every partial goes along, so the relative addresses between the files are the same.
+  for (const path of project.sheets) copies.set(placeOfText(path), path)
   output.set('src/style.css', css.trim().replace(/\n{3,}/g, '\n\n') + '\n')
 
   for (const name of ['middleware', 'proxy'])
@@ -911,7 +949,7 @@ ${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = tru
   const code = [...output].filter(([path]) => !/\.css$/.test(path))
   const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
   return {
-    output, copies, mdx: texts.length > 0, markdown, data: [...data], dependencies, devDependencies,
+    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, mdx: texts.length > 0, markdown, data: [...data], dependencies, devDependencies,
     review: review.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
     react: usesActions || code.some(([, text]) => text.includes('@tessurix/react')),
     counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
@@ -946,6 +984,21 @@ function nextRules(base, general) {
     })
   let text = ''
   let prefix = ''
+  let sass
+  /** The options written with values, and the paths made with path.join(__dirname, ...). */
+  const literal = (node) => {
+    if (ts.isStringLiteralLike(node)) return node.text
+    if (node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) return node.kind === K.TrueKeyword
+    if (ts.isArrayLiteralExpression(node)) {
+      const list = node.elements.map(literal)
+      return list.includes(undefined) ? undefined : list
+    }
+    if (ts.isCallExpression(node) && /^(path\.)?(join|resolve)$/.test(node.expression.getText())) {
+      const [first, ...rest] = node.arguments
+      const list = (/^(__dirname|process\.cwd\(\)|import\.meta\.dirname)$/.test(first?.getText()) ? rest : [...node.arguments]).map(literal)
+      return list.length && !list.includes(undefined) ? posix.join(...list) : undefined
+    }
+  }
   visit(source, (node) => {
     if (!(ts.isMethodDeclaration(node) || ts.isPropertyAssignment(node)) || !ts.isIdentifier(node.name)) return
     const name = node.name.text
@@ -954,6 +1007,22 @@ function nextRules(base, general) {
       if (value && !prefix) {
         prefix = value
         text += 'export const basePath = ' + JSON.stringify(value).replaceAll('"', "'") + '\n'
+      }
+      return
+    }
+    if (name === 'assetPrefix' && ts.isPropertyAssignment(node)) {
+      if (ts.isStringLiteralLike(node.initializer) && /^https?:/.test(node.initializer.text)) text += 'export const assetPrefix = ' + quote(node.initializer.text.replace(/\/$/, '')) + '\n'
+      else general(file, 'configuração', 'assetPrefix: exporte o endereço completo em _routes.server.ts.')
+      return
+    }
+    if (name === 'sassOptions' && ts.isPropertyAssignment(node) && ts.isObjectLiteralExpression(node.initializer)) {
+      sass = {}
+      for (const prop of node.initializer.properties) {
+        const value = ts.isPropertyAssignment(prop) ? literal(prop.initializer) : undefined
+        const key = { includePaths: 'loadPaths', prependData: 'additionalData' }[prop.name?.getText()] ?? prop.name?.getText()
+        if (value === undefined) general(file, 'configuração', 'sassOptions.' + key + ': escreva o valor em "tessurix.sass", no package.json.')
+        // The files went to src/.
+        else sass[key] = key === 'loadPaths' ? [value].flat().map((path) => (/node_modules/.test(path) ? path : posix.join('src', path.replace(/^(\.\/)?(src\/)?/, '')))) : value
       }
       return
     }
@@ -973,7 +1042,7 @@ function nextRules(base, general) {
     text += 'export const ' + name + ' = async () => ' + body + '\n'
     general(file, 'conferir', name + ' foi copiado para _routes.server.ts. basePath: false, locale e destinos com partes variáveis no domínio não são aceitos.')
   })
-  return { text, base: prefix }
+  return { text, base: prefix, sass }
 }
 
 export function reportText({ review, counts }) {
@@ -1019,6 +1088,7 @@ export function writeMigration(root, target, { force = false } = {}) {
     Object.assign(pkg.devDependencies, { '@types/react': '^19.0.0', '@types/react-dom': '^19.0.0' })
   }
   if (result.mdx) pkg.devDependencies['@mdx-js/mdx'] = '^3.1.1'
+  if (result.sass) pkg.tessurix = { ...pkg.tessurix, sass: { ...result.sass, ...pkg.tessurix?.sass } }
   if (result.markdown) pkg.tessurix = { ...pkg.tessurix, mdx: { ...pkg.tessurix?.mdx, md: true } }
   if (result.data.length) pkg.tessurix = { ...pkg.tessurix, files: [...new Set([...(pkg.tessurix?.files ?? []), ...result.data])] }
   writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n')

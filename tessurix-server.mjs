@@ -14,7 +14,7 @@ import { submit } from './ssr/forms.mjs'
 import { compression } from './ssr/compress.mjs'
 import { background, draft, requests } from './ssr/request.mjs'
 import { forward } from './ssr/proxy.mjs'
-import { basePath, insideBase, prefixLocations } from './ssr/base.mjs'
+import { assetPrefix, basePath, insideBase, prefixLocations, versions } from './ssr/base.mjs'
 import { once } from 'node:events'
 import { pipeline as pipe } from 'node:stream/promises'
 import { createServer } from 'node:http'
@@ -65,7 +65,7 @@ export function createApp({
   )
   const zip = compression(compress)
   const styles = inlineStyles(router ? config.inlineCss : false)
-  const policy = contentSecurityPolicy(config.csp, router?.origins, styles.hashes)
+  const policy = contentSecurityPolicy(config.csp, router?.origins, styles.hashes, router && assetPrefix())
   const session = auth({
     ...identity,
     origin,
@@ -213,7 +213,10 @@ export function createApp({
           // The compressed and the original bytes share a weak validator.
           res.setHeader('ETag', (zip.enabled(type) ? 'W/' : '') + tag)
           if (!extra.has('cache-control')) res.setHeader('Cache-Control',
-            'public, max-age=' + browser + (browser ? '' : ', must-revalidate') + ', s-maxage=' + seconds,
+            // Without a time for shared caches, the address changes with the content.
+            browser && !seconds
+              ? 'public, max-age=' + browser + ', immutable'
+              : 'public, max-age=' + browser + (browser ? '' : ', must-revalidate') + ', s-maxage=' + seconds,
           )
           if (
             req.headers['if-none-match']
@@ -224,7 +227,7 @@ export function createApp({
           return finish(type, body, 200, tag)
         }
         if (target !== undefined) {
-          const body = await router.drawing(path)
+          const body = await router.drawing(path, new URLSearchParams(query).get('id') ?? undefined)
           return body ? cached('image/png', body, 0) : res.writeHead(404).end()
         }
         // Vercel answers /_vercel/image itself. Here it keeps the same build working outside Vercel.
@@ -267,6 +270,10 @@ export function createApp({
         }
         const builtin = path === '/login' || path === '/conta' || path.startsWith('/_tessurix/')
         const routes = router ?? (builtin ? await (builtins ??= loadRoutes(store)) : null)
+        // A CDN keeps a file while its version is in the address. Browsers ask for scripts and fonts of another origin with CORS.
+        const shared = router && assetPrefix() && (path.startsWith('/_tessurix/') || path === '/style.css')
+        if (shared) res.setHeader('Access-Control-Allow-Origin', '*')
+        const kept = shared && Object.hasOwn(versions, path) && query === 'v=' + versions[path] ? 31536000 : 0
         let asset = routes?.assets?.get(path)
         const avif = asset?.type === 'image/webp' && path.startsWith('/_tessurix/img/') && routes.assets.get(path.slice(0, -4) + 'avif')
         if (avif) {
@@ -276,11 +283,11 @@ export function createApp({
         const body =
           asset && (typeof asset.body === 'function' ? await asset.body() : (asset.body ?? (await readFile(asset.file))))
         if (asset && body !== undefined) {
-          // The name of these fonts has the hash of the file.
-          return cached(asset.type, body, 0, asset.hash, path.startsWith('/_tessurix/fonts/') ? 31536000 : 0)
+          // The names of these fonts and icons have the hash of the file.
+          return cached(asset.type, body, 0, asset.hash, /^\/_tessurix\/(fonts|icon)\//.test(path) ? 31536000 : kept)
         }
         if (routes?.scripts.has(path)) {
-          if (/^\/_tessurix\/(?:[a-f0-9]{24}|chunk-[A-Z0-9]+)\.js$/.test(path))
+          if (kept || /^\/_tessurix\/(?:[a-f0-9]{24}|chunk-[A-Z0-9]+)\.js$/.test(path))
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
           return send(types['.js'], routes.scripts.get(path), 200, routes.scripts.get(path))
         }
@@ -291,7 +298,7 @@ export function createApp({
             if (error.code !== 'ENOENT') throw error
           }))
         // The browser keeps the style sheet and only asks whether it changed.
-        if (style) return cached('text/css; charset=utf-8', style, 0)
+        if (style) return cached('text/css; charset=utf-8', style, 0, undefined, kept)
         const route =
           posted ?? (await routes?.resolve(path, query, ctx.user, session.ssoEnabled, res, context))
         if (res.destroyed) return

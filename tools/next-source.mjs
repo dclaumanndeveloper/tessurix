@@ -139,6 +139,7 @@ export function readProject(root) {
     })
     if (sends && !waits) file.client = file.promoted = true
   }
+  const sheets = all.filter((path) => /\.s[ac]ss$/.test(path))
   // Texts in MDX. Only their imports are read.
   const texts = []
   for (const path of all) {
@@ -180,7 +181,7 @@ export function readProject(root) {
     .map((path) => slash(relative(base, path)))
   const pkg = JSON.parse(readFileSync(join(base, 'package.json'), 'utf8'))
   const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
-  return { base, app, pkg, dependencies, files, routes, other, texts, unused, find, locate }
+  return { base, app, pkg, dependencies, files, routes, other, texts, sheets, unused, find, locate }
 }
 
 /** Path in the new project, before the suffix that tells where the file runs. */

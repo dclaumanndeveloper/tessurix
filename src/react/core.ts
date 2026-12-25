@@ -24,6 +24,8 @@ interface Place {
   text(): string
   /** Position of these children in the region, the same on the server and in the browser. */
   index(part: Embedded): number
+  /** Address of the browser now. */
+  here?(): string
   /** False while the element is not in the page yet. */
   ready?(): boolean
 }
@@ -132,7 +134,7 @@ export function bridge({ toHtml, start }: Engine) {
         element: { tree, parts },
         html(attrs) {
           const at = current()
-          const text = at?.text ?? '["/","",{}]'
+          const text = at?.text ?? '["/","",{},[],{}]'
           let asked = false
           const place: Place = {
             index: (part) => parts.indexOf(part),
@@ -154,7 +156,8 @@ export function bridge({ toHtml, start }: Engine) {
         attach(el, first) {
           const server = el.dataset.at
           const place: Place = {
-            text: () => server ?? here(),
+            text: () => server ?? here(el),
+            here: () => here(el),
             index: (part) => parts.indexOf(part),
             ready: () => el.isConnected,
           }
@@ -176,18 +179,37 @@ export function bridge({ toHtml, start }: Engine) {
   return reactComponent
 }
 
-function here() {
-  const params = document.querySelector<HTMLElement>('#tessurix [data-page]')?.dataset.params ?? '{}'
-  return JSON.stringify([withoutBase(location.pathname), location.search.slice(1), JSON.parse(params)])
+function here(el?: HTMLElement) {
+  const { params = '{}', segments = '[]', regions = '{}' } =
+    document.querySelector<HTMLElement>('#tessurix [data-page]')?.dataset ?? {}
+  // Only a component of a layout has parts of the address below it.
+  const layout = el?.closest<HTMLElement>('[data-layout],[data-region],[data-page],dialog')?.dataset.layout
+  const folders = layout?.split('/').slice(0, -1)
+  const own = Object.entries(JSON.parse(regions) as Record<string, [string, string[]]>).filter(([, [from]]) => from === folders?.join('/'))
+  return JSON.stringify([
+    withoutBase(location.pathname),
+    location.search.slice(1),
+    JSON.parse(params),
+    folders ? JSON.parse(segments).slice(folders.length) : [],
+    Object.fromEntries(own.map(([name, [, parts]]) => [name, parts])),
+  ])
 }
 const moved = (notify: () => void) => {
   document.addEventListener('tessurix:navigated', notify)
   return () => document.removeEventListener('tessurix:navigated', notify)
 }
-/** Path, query and params of the page, the same on the server and in the first render. */
-export function usePlace(): [path: string, search: string, params: Record<string, string | string[] | undefined>] {
+/** Path, query and params of the page, the same on the server and in the first render.
+ * Then the parts of the address below the layout, and the ones of its regions. */
+export function usePlace(): [
+  path: string,
+  search: string,
+  params: Record<string, string | string[] | undefined>,
+  segments: string[],
+  regions: Record<string, string[]>,
+] {
   const place = useContext(PlaceContext)
+  const now = () => place?.here?.() ?? here()
   const server = () => place?.text() ?? here()
-  const text = useSyncExternalStore(moved, () => (place?.ready?.() === false ? server() : here()), server)
+  const text = useSyncExternalStore(moved, () => (place?.ready?.() === false ? server() : now()), server)
   return useMemo(() => JSON.parse(text), [text])
 }

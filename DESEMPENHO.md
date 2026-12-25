@@ -25,6 +25,12 @@ export const produtos = cache(async (categoria: string) => banco.produtos(catego
 
 `life` escolhe um par pronto de `revalidate` e `stale`: `seconds`, `minutes`, `hours`, `days`, `weeks` ou `max`. Por exemplo, `cache(ler, { key: 'lista', life: 'hours' })` renova após 1 hora e ainda usa o valor antigo por até 1 dia enquanto busca o novo.
 
+`cacheLife` em `_routes.server.ts` cria outros nomes ou troca os prontos, em segundos:
+
+```ts
+export const cacheLife = { blog: { revalidate: 900, stale: 86400 } }
+```
+
 ### Páginas estáticas e ISR
 
 Uma página guardada herda as tags dos dados que leu: `revalidateTag('produtos')` atualiza os dados e as páginas que os usam, sem repetir as tags em `tags`. O prazo da página continua sendo o dela. Valem as tags encontradas no build e em cada nova geração.

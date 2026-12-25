@@ -13,7 +13,7 @@ for (const dir of [root,root+'/functions',fn,fn+'/ssr',root+'/static']){
 }
 const { manifest, files } = await serverFiles(project)
 // Vercel serves the static files with the whole address.
-const base = JSON.parse(await readFile('.tessurix/base.json', 'utf8'))
+const [base, assets] = JSON.parse(await readFile('.tessurix/base.json', 'utf8'))
 await mkdir(fn + '/ssr', { recursive: true })
 const obsolete = []
 const allowed = new Set([...files, 'ssr/handler.mjs', '.vc-config.json'])
@@ -117,7 +117,7 @@ await json(root + '/config.json', {
   routes: [
     {
       src: '^' + base.replaceAll('.', '\\.') + '/_tessurix/([a-f0-9]{24}|chunk-[A-Z0-9]+)\\.js$',
-      headers: { 'Cache-Control': 'public, max-age=31536000, immutable' },
+      headers: { 'Cache-Control': 'public, max-age=31536000, immutable', ...(assets ? { 'Access-Control-Allow-Origin': '*' } : {}) },
       continue: true,
     },
     { handle: 'filesystem' },

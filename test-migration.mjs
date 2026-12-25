@@ -9,14 +9,17 @@ const own = JSON.parse(await readFile('package.json', 'utf8')).devDependencies
 const { app, root, cli, build, serve } = await installedApp('migracao', {
   '@tessurix/react': '',
   '@mdx-js/mdx': '^3.1.1',
+  sass: '^2.3.0',
   ...Object.fromEntries(['react', 'react-dom', '@types/react', '@types/react-dom', '@types/node'].map((name) => [name, own[name]])),
 })
 const files = {
-  'package.json': JSON.stringify({ dependencies: { next: 'latest', react: '^19', clsx: '^2.1.1' }, devDependencies: { tailwindcss: '^3.4.0', '@types/node': '^24' } }),
+  'package.json': JSON.stringify({ dependencies: { next: 'latest', react: '^19', clsx: '^2.1.1' }, devDependencies: { tailwindcss: '^3.4.0', sass: '^2.3.0', '@types/node': '^24' } }),
   'tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./*"] } } } // comentário',
-  'next.config.ts': `import type { NextConfig } from 'next'
+  'next.config.ts': `import path from 'node:path'
+import type { NextConfig } from 'next'
 const config: NextConfig = {
   images: { remotePatterns: [] },
+  sassOptions: { includePaths: [path.join(process.cwd(), 'estilos')], additionalData: '$folga: 9px;' },
   async redirects() {
     return [{ source: '/antigo/:id', destination: '/produtos/:id', permanent: true }]
   },
@@ -45,8 +48,26 @@ export function useMDXComponents(): MDXComponents {
   'public/foto.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
   'tailwind.config.ts': `export default { content: [], theme: { extend: { colors: { marca: '#123456' } } }, plugins: [] }`,
   'app/globals.css': '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n.titulo { letter-spacing: 1px; }\n',
+  'estilos/_cores.scss': '$azul: rgb(1, 2, 3);\n',
+  'app/_partes.scss': '.parte { padding: 9px; }\n',
+  'app/extra.scss': "@use 'cores';\n@use './partes';\n.extra { color: cores.$azul; margin: $folga; .x { margin: 0 } }\n",
+  'app/quadro/layout.tsx': `import { Aba } from '@/components/aba'
+export default function Quadro({ children, equipe }: { children: React.ReactNode; equipe: React.ReactNode }) { return <div><Aba /><aside>{equipe}</aside>{children}</div> }`,
+  'app/quadro/page.tsx': `import s from './quadro.module.scss'\nexport default function Page() { return <h1 className={s.titulo}>Quadro</h1> }`,
+  'app/quadro/quadro.module.scss': "@use 'cores';\n.titulo { color: cores.$azul; padding: $folga }\n",
+  'app/tela/page.tsx': `import type { Viewport } from 'next'
+export const viewport: Viewport = { colorScheme: 'dark', userScalable: false }
+export default function Page() { return <h1>Tela</h1> }`,
+  'app/quadro/default.tsx': `export default function Default() { return <h1>Quadro padrão</h1> }`,
+  'app/quadro/@equipe/layout.tsx': `export default function Equipe({ children }: { children: React.ReactNode }) { return <section>{children}</section> }`,
+  'app/quadro/@equipe/default.tsx': `export default function Default() { return null }`,
+  'app/quadro/@equipe/pessoa/[id]/page.tsx': `export default async function Page({ params }: { params: Promise<{ id: string }> }) { return <h2>Pessoa {(await params).id}</h2> }`,
+  'components/aba.tsx': `'use client'
+import { useSelectedLayoutSegment } from 'next/navigation'
+export function Aba() { return <i id="aba">{useSelectedLayoutSegment('equipe') ?? 'nada'}</i> }`,
   'app/layout.tsx': `import './globals.css'
-import type { Metadata } from 'next'
+import './extra.scss'
+import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
 import { NOME } from '@/lib/nome'
 const inter = Inter({ subsets: ['latin'], variable: '--fonte' })
@@ -54,6 +75,7 @@ export const metadata: Metadata = {
   title: { template: '%s | Loja', default: NOME },
   metadataBase: new URL('https://loja.example/x'),
 }
+export const viewport: Viewport = { themeColor: 'navy', width: 900 }
 export default function Root({ children }: { children: React.ReactNode }) {
   return <html lang="pt-BR"><body className={inter.className}>{children}</body></html>
 }`,
@@ -205,6 +227,15 @@ await serve('start', async (base) => {
   assert.equal((await fetch(base + '/')).headers.get('x-loja'), 'sim')
   const guide = await (await fetch(base + '/guia')).text()
   assert.match(guide, /<title>Guia[\s\S]*<h1 class="guia">Guia<\/h1>[\s\S]*<strong>forte<\/strong>/)
+  assert.match(await (await fetch(base + '/quadro')).text(), /<i id="aba">nada<\/i>[\s\S]*Quadro<\/h1>/)
+  assert.match(await (await fetch(base + '/quadro/pessoa/7')).text(), /<i id="aba">pessoa<\/i>[\s\S]*<aside><div class="contents" data-region="equipe"><section><h2>Pessoa (<!--sep-->)?7[\s\S]*<\/aside>[\s\S]*Quadro padrão<\/h1>/)
+  const tela = await (await fetch(base + '/tela')).text()
+  assert.match(tela, /name="viewport" content="width=900,initial-scale=1,user-scalable=no"/)
+  assert.match(tela, /name="theme-color" content="navy"><meta data-tx-head name="color-scheme" content="dark">/)
+  const sheet = await (await fetch(base + '/style.css')).text()
+  assert.match(sheet, /\.parte \{\s*padding: 9px/)
+  assert.match(sheet, /\.extra \{\s*color: rgb\(1, 2, 3\)/)
+  assert.match(sheet, /_titulo\{color:#010203;padding:9px\}/)
   assert.match(await (await fetch(base + '/produtos/7')).text(), /<section class="modelo">[\s\S]*id="produto"/)
 })
 const route = 'src/pages/api/actions/lib-acoes.server.ts'

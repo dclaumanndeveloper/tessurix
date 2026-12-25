@@ -28,7 +28,8 @@ const types = {
   webmanifest: 'application/manifest+json',
   json: 'application/json',
 }
-export async function buildAssets() {
+/** chosen: images.widths of _routes.server.ts, in order. */
+export async function buildAssets(chosen = [320, 640, 1280, 1920, 2560]) {
   const files = {}
   async function put(path, type, data) {
     const hash = createHash('sha256').update(data).digest('hex')
@@ -56,8 +57,8 @@ export async function buildAssets() {
         const { width, height, orientation, pages } = await img.metadata()
         if (pages > 1) continue
         const max = orientation >= 5 ? height : width
-        const widths = [320, 640, 1280, 1920].filter((w) => w < max)
-        widths.push(Math.min(max, 2560))
+        const widths = chosen.slice(0, -1).filter((w) => w < max)
+        widths.push(Math.min(max, chosen.at(-1)))
         for (const w of widths)
           await put(
             '/_tessurix/img/' + w + path + '.webp',

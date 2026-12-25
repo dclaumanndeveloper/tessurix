@@ -50,6 +50,7 @@ if (report.at(-1).status === 'passed') {
     node('test-parity.mjs')
     node('test-hosting.mjs')
     node('test-content.mjs')
+    node('test-segments.mjs')
   }
   test(
     'NVDA',

@@ -170,11 +170,61 @@ export const csp = { 'script-src': ["'nonce'", 'https://metricas.exemplo.com'] }
 
 ## Metadados
 
-O tipo `Metadata` cobre `title`, `description`, `keywords`, `canonical`, `robots`, `dir`, `themeColor`, `openGraph`, `twitter`, `icons`, `jsonLd` e `other`. Uma chave desconhecida em `metadata` interrompe o build. Em `generateMetadata` ela gera um aviso.
+O tipo `Metadata` cobre `title`, `description`, `keywords`, `canonical`, `robots`, `dir`, `themeColor`, `colorScheme`, `viewport`, `openGraph`, `twitter`, `icons`, `jsonLd` e `other`. Uma chave desconhecida em `metadata` interrompe o build. Em `generateMetadata` ela gera um aviso.
 
+- `viewport` recebe `width`, `height`, `initialScale`, `minimumScale`, `maximumScale`, `userScalable`, `viewportFit` e `interactiveWidget`. Os campos da página completam os do site, e o padrão é `width=device-width,initial-scale=1`. `themeColor` aceita uma cor ou uma lista de `{ color, media }`.
 - `export function openGraphImage(props)` devolve um `<svg>` com largura e altura. Em páginas estáticas o PNG sai no build, nas demais sob demanda. As fontes de `public/fonts` são usadas em Linux e macOS. Páginas protegidas não têm imagem.
 - `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`. Cada item aceita `images` e `alternates` por idioma. Acima de 50 mil endereços, `/sitemap.xml` vira um índice de `/sitemap/1.xml` e seguintes.
+- `export function generateImageMetadata(props)` devolve `[{ id, alt, size }]` quando a página tem mais de uma imagem. `openGraphImage` roda uma vez para cada item e recebe `id`.
+- `_icon.server.tsx` e `_apple-icon.server.tsx` devolvem um `<svg>` e viram PNG no build. Valem para a pasta e as de dentro, e a mais próxima ganha. Também aceitam `generateImageMetadata`, para vários tamanhos.
 - `site.manifest` em `_routes.server.ts` cria `/manifest.webmanifest` e o endereço dele em todas as páginas.
+
+## Regiões com páginas
+
+`_slot-nome.server.tsx` mostra uma região ao lado de todas as páginas da pasta. Quando ela muda com o endereço, use uma pasta com páginas:
+
+```text
+src/pages/painel/index.server.tsx
+src/pages/painel/visitas.server.tsx
+src/pages/painel/_default.server.tsx
+src/pages/painel/_slot-equipe/index.server.tsx
+src/pages/painel/_slot-equipe/membro/[id].server.tsx
+src/pages/painel/_slot-equipe/_default.server.tsx
+```
+
+- Em `/painel/membro/7`, a região mostra `membro/[id]` e o lugar da página mostra `painel/_default.server.tsx`.
+- Em `/painel/visitas`, a região não tem página. Ao chegar por um link, ela continua como estava, com o estado dos componentes. Ao abrir o endereço direto, mostra `_slot-equipe/_default.server.tsx`.
+- Sem `_default` na região, o build aponta o endereço que ficou sem conteúdo. Uma página da região sem `_default` na pasta não cria um endereço.
+- Uma região aceita `_layout`, `_error` e `_loading` em qualquer pasta dela. Devolver `null` a deixa vazia.
+
+O layout da pasta recebe cada região em uma propriedade com o nome dela e escolhe onde ela aparece:
+
+```tsx
+import { h, type LayoutProps } from '@tessurix/runtime'
+
+export default function Painel({ children, equipe }: LayoutProps & { equipe: HTMLElement }) {
+  return (
+    <div class="painel">
+      <main>{children}</main>
+      <aside>{equipe}</aside>
+    </div>
+  )
+}
+```
+
+Coloque cada região uma só vez. A que o layout não usa aparece depois da página, em `<div data-parallel="equipe">`. Com a região no layout, o início da página espera por ela; `_loading` na região envia o restante antes.
+
+Em componentes React de um layout, `useSelectedLayoutSegment()` de `@tessurix/react/navigation` devolve a parte ativa do endereço abaixo dele, e `useSelectedLayoutSegments('equipe')` devolve as partes ativas de uma região.
+
+## Sass
+
+Instale o compilador com `pnpm add -D sass`. `src/style.scss` entra depois de `src/style.css`, e `*.module.scss` funciona como CSS Modules. As opções ficam no `package.json`:
+
+```json
+{ "tessurix": { "sass": { "loadPaths": ["src/estilos"], "additionalData": "$cor: #123456;" } } }
+```
+
+`files` lista outras folhas globais no lugar de `src/style.scss`. `implementation` aceita `sass-embedded`. As demais opções vão para o compilador.
 
 ## Imagens
 
@@ -182,6 +232,8 @@ O tipo `Metadata` cobre `title`, `description`, `keywords`, `canonical`, `robots
 - `placeholder="blur"` mostra uma cópia pequena das imagens de `public/` até a original chegar.
 - `images.formats: ['image/avif', 'image/webp']` em `_routes.server.ts` acrescenta AVIF, enviado só a quem aceita. O build fica mais lento, e por isso o padrão é WebP.
 - `quality` vale para imagens remotas e aceita os valores de `images.qualities`. O padrão é `[75]`.
+- `images.widths: [320, 640, 1280]` troca as larguras geradas para imagens de `public/` e remotas.
+- `loader` escreve o endereço de cada largura em um serviço próprio: `<Image loader={({ src, width, quality }) => …} />`. A origem precisa estar em `csp['img-src']`.
 
 ## Scripts por etapa
 
@@ -262,6 +314,14 @@ export const basePath = '/loja'
 ```
 
 Com `basePath` em `_routes.server.ts`, o aplicativo responde só em `/loja`. Continue escrevendo os endereços sem o prefixo: `Link`, `<a>`, `Image`, `navigate()`, `redirect()`, regras, sitemap e metadados o recebem sozinhos, e `path` e `usePathname()` chegam sem ele. Dois casos ficam com você: em `fetch()` use `basePath + '/api/…'`, importado de `@tessurix/runtime`, e em `src/style.css` escreva o endereço completo em `url()`. Em componentes React, use `Link` e `Image`: um `<a>` comum não recebe o prefixo. `/_tessurix/live` e `/_tessurix/ready` também respondem na raiz, para a verificação do servidor. A troca exige novo build.
+
+## Arquivos em uma CDN
+
+```ts
+export const assetPrefix = 'https://cdn.exemplo.com'
+```
+
+Com `assetPrefix` em `_routes.server.ts`, os scripts, as fontes geradas e o CSS passam a vir desse endereço. Configure a CDN para buscar no aplicativo o que ela não tiver, mantendo o caminho. Os endereços mudam com o conteúdo, então ela pode guardar tudo por um ano. A origem entra sozinha na CSP. Arquivos de `public/` e imagens continuam no aplicativo, e `tessurix dev` ignora a opção.
 
 ## Servidor em uma pasta
 

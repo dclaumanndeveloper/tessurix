@@ -610,8 +610,8 @@ export function eachAttribute(
   if (tag === 'img') {
     if (attrs.alt == null) emit('alt', '', 'text')
     const set = attrs.responsiveSet
-    const candidate =
-      /^\/_(tessurix\/img\/[\w./ -]+|(tessurix|vercel)\/image\?url=[\w.%!~*'()-]+&w=\d+&q=\d+) \d+w$/
+    // Files of the project, or the addresses that a loader writes.
+    const candidate = /^(\/_tessurix\/img\/[\w./ -]+|(https?:\/\/|\/(?!\/))[^\s\\]+[^\s\\,]) \d+w$/
     if (typeof set === 'string' && set.split(', ').every((item) => candidate.test(item)))
       emit('srcset', set.split(', ').map(withBase).join(', '), 'text')
   }
@@ -1025,6 +1025,16 @@ export interface MiddlewareContext {
   /** Answer with another page of the application, keeping the address. */
   rewrite(path: string): void
 }
+export interface Viewport {
+  width?: string | number | undefined
+  height?: string | number | undefined
+  initialScale?: number | undefined
+  minimumScale?: number | undefined
+  maximumScale?: number | undefined
+  userScalable?: boolean | undefined
+  viewportFit?: 'auto' | 'contain' | 'cover' | undefined
+  interactiveWidget?: 'resizes-visual' | 'resizes-content' | 'overlays-content' | undefined
+}
 export interface Metadata {
   title?: string
   description?: string
@@ -1032,7 +1042,11 @@ export interface Metadata {
   canonical?: string
   robots?: string
   dir?: 'ltr' | 'rtl'
-  themeColor?: string
+  /** One color, or one for each condition, such as { media: '(prefers-color-scheme: dark)', color: 'black' }. */
+  themeColor?: string | readonly { color: string; media?: string }[]
+  colorScheme?: 'normal' | 'light' | 'dark' | 'light dark' | 'dark light' | 'only light'
+  /** Fields of <meta name="viewport">. Default: width 'device-width' and initialScale 1. */
+  viewport?: Viewport
   openGraph?: {
     title?: string
     description?: string
@@ -1136,10 +1150,25 @@ export function remoteSet(src: string, width: number, quality?: number) {
   if (!allow.some((prefix) => url.startsWith(prefix))) return
   const q = quality ?? qualities[0]
   if (!qualities.includes(q!)) throw Error('Add ' + q + ' to images.qualities (_routes.server.ts)')
-  const enough = width ? widths.findIndex((w) => w >= width * 2) : -1
-  const list = enough < 0 ? widths : widths.slice(0, enough + 1)
+  const list = fitting(widths, width)
   const at = (w: number) => path + '?url=' + encodeURIComponent(url) + '&w=' + w + '&q=' + q
   return { src: at(list.at(-1)!), set: list.map((w) => at(w) + ' ' + w + 'w').join(', ') }
+}
+/** Address of an image in a service of its own, for one width. */
+export type ImageLoader = (image: { src: string; width: number; quality?: number | undefined }) => string
+/** The sizes of an image, from its loader or from images.remote. */
+export function imageSizes(src: string, width = 0, quality?: number, loader?: ImageLoader) {
+  if (!loader) return remoteSet(src, width, quality)
+  const all =
+    typeof __TX_REMOTE__ === 'undefined' ? [320, 640, 960, 1280, 1920] : (JSON.parse(__TX_REMOTE__) as { widths: number[] }).widths
+  const list = fitting(all, width)
+  const at = (w: number) => loader({ src, width: w, quality })
+  return { src: at(list.at(-1)!), set: list.map((w) => at(w) + ' ' + w + 'w').join(', ') }
+}
+/** The widths up to twice the size on the page, for dense screens. */
+function fitting(widths: number[], width: number) {
+  const enough = width ? widths.findIndex((w) => w >= width * 2) : -1
+  return enough < 0 ? widths : widths.slice(0, enough + 1)
 }
 export interface ImageLook {
   /** Fills the parent, which needs a position, such as relative. Use it instead of width and height. */
@@ -1174,6 +1203,7 @@ export function makeImage(create: typeof h) {
     sizes = '100vw',
     class: cls,
     quality,
+    loader,
     ...look
   }: ImageLook & {
     src: string
@@ -1182,12 +1212,14 @@ export function makeImage(create: typeof h) {
     height?: number
     /** For remote images. One of images.qualities. */
     quality?: number
+    /** Writes the address of each size, for an image service. Its origin goes in csp['img-src']. */
+    loader?: ImageLoader
     priority?: boolean
     sizes?: string
     class?: string
   }) {
     checkImage(alt, look.fill, [width, height])
-    const remote = remoteSet(src, width ?? 0, quality)
+    const remote = imageSizes(src, width, quality, loader)
     const style = imageLook(src, look)
     return create('img', {
       src: remote?.src ?? src,
@@ -1322,8 +1354,8 @@ export interface CacheOptions<A extends unknown[]> {
   key: string
   /** Seconds until the result is refreshed. Without it, only the tags refresh it. */
   revalidate?: number
-  /** Ready pair of revalidate and stale, from 1 second to 30 days. The other options replace its values. */
-  life?: 'seconds' | 'minutes' | 'hours' | 'days' | 'weeks' | 'max'
+  /** Ready pair of revalidate and stale, or a name of cacheLife (_routes.server.ts). The other options replace its values. */
+  life?: 'seconds' | 'minutes' | 'hours' | 'days' | 'weeks' | 'max' | (string & {})
   /** Seconds in which an old result is still sent while a new one is produced. Default: the same as revalidate. */
   stale?: number
   /** Refreshed by revalidateTag(). */
