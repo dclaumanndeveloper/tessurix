@@ -86,6 +86,8 @@ function seconds(value, name) {
   return value === undefined ? Infinity : value * 1000
 }
 
+// What each request already read with privateCache().
+const visits = new WeakMap()
 export function dataCache({
   redis,
   namespace = 'local',
@@ -307,6 +309,26 @@ export function dataCache({
       region?.used.set(name, entry.payload)
       parent?.add(entry.tags, entry, settings.revalidate / 1000)
       return deserialize(entry.payload)
+    },
+    /** Data of one visitor: it is shared only inside the request, and the browser may keep the region. */
+    async mine(run, options, args) {
+      const request = requests.get()
+      const seconds = options?.stale ?? 300
+      if (seconds !== Infinity && (!Number.isSafeInteger(seconds) || seconds < 0)) throw Error('Invalid stale in privateCache()')
+      const visit = visits.get(request.req) ?? new Map()
+      visits.set(request.req, visit)
+      const found = visit.get(run) ?? new Map()
+      visit.set(run, found)
+      const id = stable(args)
+      let entry = found.get(id)
+      if (!entry) {
+        entry = { fill: { stale: seconds } }
+        entry.job = requests.run(Object.assign(Object.create(request), { place: 'private', fill: entry.fill }), async () => run(...args))
+        found.set(id, entry)
+      }
+      const value = await entry.job
+      if (request.fill) request.fill.stale = Math.min(request.fill.stale, entry.fill.stale)
+      return value
     },
     /** until: the old result may be sent until then, while a new one is produced. */
     invalidate(tag, until) {

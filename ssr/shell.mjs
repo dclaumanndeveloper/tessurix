@@ -17,6 +17,11 @@ export function withData(stored, run) {
   const request = requests.get()
   return request ? requests.run(Object.assign(Object.create(request), { stored }), run) : run()
 }
+/** Runs a region that takes note of what privateCache() allows. */
+export function withFill(fill, run) {
+  const request = requests.get()
+  return request ? requests.run(Object.assign(Object.create(request), { fill }), run) : run()
+}
 export const digest = (html) => createHash('sha256').update(html).digest('base64url').slice(0, 22)
 export const fillHoles = (html, find) => html.replace(mark, (whole, key) => find(key) ?? whole)
 /** The place of a view that arrives later. A layout stays in the browser, so its regions can change again. */

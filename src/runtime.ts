@@ -1844,6 +1844,20 @@ export function cache<A extends unknown[], T>(
 ): (...args: A) => Promise<T> {
   throw Error('cache() only works in .server files')
 }
+export interface PrivateCacheOptions {
+  /** Seconds in which the browser shows the region again without asking the server. Default: 300. Infinity leaves the time to the others. */
+  stale?: number
+}
+/**
+ * Reads the data, or draws the component, of one visitor. It may use cookies() and headers(), runs once per request for
+ * each group of arguments and is never stored in the server. With cacheComponents, the browser keeps the <Defer> that uses it.
+ */
+export function privateCache<A extends unknown[], T>(
+  _run: (...args: A) => T | Promise<T>,
+  _options?: PrivateCacheOptions,
+): (...args: A) => Promise<T> {
+  throw Error('privateCache() only works in .server files')
+}
 /** Ends the page with the closest _not-found. Works in any component or function of the server. */
 export function notFound(): never {
   throw Error('notFound() only works in .server files')

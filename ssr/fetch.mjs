@@ -1,7 +1,7 @@
 // The cache options that Next.js adds to fetch: cache: 'force-cache', next.revalidate and next.tags.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash } from 'node:crypto'
-import { forever } from './request.mjs'
+import { changing, forever } from './request.mjs'
 
 const store = Symbol.for('tessurix.cache')
 const mark = Symbol.for('tessurix.fetch')
@@ -186,6 +186,7 @@ async function send(original, input, init) {
   if (time !== undefined) return stored(original, input, init, time, tags)
   const never = forever('fetch() sem cache')
   if (never) return never
+  changing()
   // A stored page that made this request is refreshed by its tags.
   if (tags.length) globalThis[store].note(tags)
   return original(input, plain)

@@ -285,6 +285,7 @@ export function createApp({
           },
           path: ctx.original,
           fresh: req.headers['x-tessurix-fresh'] === '1',
+          have: req.headers['x-tessurix-have'],
           notFound() {
             throw Object.assign(Error('not found'), { txNotFound: true })
           },

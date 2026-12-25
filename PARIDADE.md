@@ -63,7 +63,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `NextRequest`, `NextResponse` | `Request` e `Response` da Web | Pronto |
 | `unstable_rethrow` | O mesmo nome | Pronto |
 | `experimental_taintObjectReference`, `experimental_taintUniqueValue` | `taintObjectReference`, `taintUniqueValue` | Pronto |
-| `use cache: private` | A leitura feita na própria página, sem `cache()` | Parcial: não fica guardada no navegador, exceto com `staleTimes` |
+| `use cache: private` | `privateCache()` | Pronto: o navegador guarda o `Defer` que a usa. Em desenvolvimento, nada fica guardado no servidor |
 | `use cache: remote` | `cache()` com Redis ou `cacheHandler` | Pronto |
 | `cacheComponents`, `io` | Os mesmos nomes, com `Defer` no lugar de `Suspense` | Parcial: o build descobre a parte estática. Metadados que dependem da requisição deixam a página dinâmica, e a página anterior não continua montada como com `<Activity>` |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |

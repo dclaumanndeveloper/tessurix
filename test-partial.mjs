@@ -72,6 +72,22 @@ await put('src/pages/painel/onde.client.tsx', `/** @jsxRuntime automatic */\n/**
   export default reactComponent(({filtro}:{filtro?:boolean})=>filtro?<Filtro/>:<Onde/>)\n`)
 await put('src/pages/painel/index.server.tsx', `${rt('Defer')}import Onde from './onde.client.js'
   export default ()=><section><h1>Painel</h1><Onde/><Defer fallback={<i>filtro</i>}>{()=><Onde filtro/>}</Defer></section>\n`)
+// Data of one visitor, which the browser keeps.
+await put('src/pages/minha/_layout.server.tsx', `${rt('Link, type Child')}export default ({children}:{children?:Child})=><main><Link id="ir-a" href="/minha">A</Link><Link id="ir-b" href="/minha/outra">B</Link>{children}</main>\n`)
+await put('src/pages/minha/outra.server.tsx', `export default ()=><h1 id="outra">Outra</h1>\n`)
+await put('src/pages/minha/index.server.tsx', `${rt('Defer, cache, connection, cookies, privateCache')}import Contador from '../app/contador.client.js'
+  import {count} from '../../count.js'
+  const nome=privateCache(async(tipo:string)=>tipo+' '+(cookies().get('nome')??'ninguém')+' '+count('minha'),{stale:60})
+  const curto=privateCache(async()=>count('curto'),{stale:1})
+  const Cartao=privateCache(async({id}:{id:string})=><b id={id}>cartão {count('cartao')}</b>,{stale:Infinity})
+  const publico=cache(async()=>nome('dentro'),{key:'publico',life:'hours'})
+  export default ()=><section><h1 id="minha">Minha</h1>
+    <Defer fallback={<i>.</i>}>{async()=><div id="um">{await nome('eu')}|{await nome('eu')}<Contador nome="somar"/></div>}</Defer>
+    <Defer fallback={<i>.</i>}>{async()=>{await connection();return <p id="vivo">{await nome('eu')} vez {count('vivo')}</p>}}</Defer>
+    <Defer fallback={<i>.</i>}>{async()=><p id="curto">{await nome('eu')} {await curto()}</p>}</Defer>
+    <Defer fallback={<i>.</i>}>{()=><Cartao id="cartao"/>}</Defer>
+    <Defer fallback={<i>.</i>}>{async()=><p id="erro">{await publico().catch((e:Error)=>e.message)}</p>}</Defer></section>\n`)
+await put('src/pages/fora/privada.server.tsx', `${rt('privateCache')}const x=privateCache(async()=>1)\n  export default async()=><h1>{await x()}</h1>\n`)
 await put('src/pages/inteira.server.tsx', `${rt('Defer')}export default ()=><h1>Inteira <Defer>{async()=><b>mesmo</b>}</Defer></h1>\n`)
 await put('src/pages/cofre.server.tsx', `export default ()=><h1>segredo</h1>\n`)
 await put('src/pages/mudou.server.tsx', `${rt('Defer, cookies')}import {counts} from '../count.js'
@@ -88,8 +104,9 @@ try {
   assert.equal(status, 0, out)
   assert.match(out, /\/fora\/cookie não tem parte estática: cookies\(\) fora de <Defer>/)
   assert.match(out, /\/fora\/relogio não tem parte estática: um valor que muda/)
+  assert.match(out, /\/fora\/privada não tem parte estática: privateCache\(\) fora de <Defer>/)
   assert.match(out, /\/fora\/solta não tem parte estática/)
-  assert.doesNotMatch(out, /\/(motivos|app|app\/lenta|app\/ajustes|inteira|mudou|painel) não tem/)
+  assert.doesNotMatch(out, /\/(motivos|app|app\/lenta|app\/ajustes|inteira|mudou|painel|minha) não tem/)
   await serve('start', async (base, log) => {
     const get = async (path, headers = {}) => {
       const started = performance.now()
@@ -148,6 +165,23 @@ try {
       for (const part of [/id="onde"[^>]*>\/painel</, /equipe chegando/, />filtro</]) assert.match(shell, part)
       assert.match(rest, /id="equipe">sem equipe/)
       assert.match(rest, /id="filtro">azul/)
+    }
+    {
+      const { shell, rest } = await get('/minha', { cookie: 'nome=Ana' })
+      assert.doesNotMatch(shell, /Ana|cartão/)
+      // Several regions read the same data, and it ran once.
+      assert.match(rest.replaceAll('<!--sep-->', ''), /id="um">eu Ana 1\|eu Ana 1</)
+      // Data of a visitor never enters the cache of everyone.
+      assert.match(shell, /id="erro">privateCache\(\) does not work inside cache\(\)/)
+      const marks = Object.fromEntries([...rest.matchAll(/<div data-tx-fill="([^"]+)"(?: data-tx-stale="(\d+) ([^"]+)")?><(?:p|b|div) id="(\w+)"/g)].map(([, key, seconds, edition, id]) => [id, { key, seconds, edition }]))
+      assert.deepEqual(Object.entries(marks).map(([id, { seconds }]) => [id, seconds]).sort(), [['cartao', undefined], ['curto', '1'], ['um', '60'], ['vivo', undefined]])
+      const { edition, key } = marks.um
+      const less = await get('/minha', { cookie: 'nome=Ana', 'x-tessurix-have': edition + ':' + key + ',nada' })
+      assert.match(less.rest, new RegExp('data-tx-mine="' + key + '"'))
+      assert.doesNotMatch(less.rest, /id="um"/)
+      assert.match(less.rest, /id="vivo"/)
+      // With another shared part, everything comes.
+      assert.match((await get('/minha', { 'x-tessurix-have': 'velha:' + key })).rest, /id="um"/)
     }
     {
       const one = await get('/app/produto/1', { 'accept-language': 'pt' })
@@ -230,6 +264,37 @@ try {
       await page.waitForSelector('#equipe')
       await page.waitForFunction(() => document.querySelector('#filtro')?.textContent === 'azul')
       assert.equal(await page.textContent('#onde'), '/painel')
+      await page.goto(base + '/minha')
+      await page.waitForSelector('#vivo')
+      await page.waitForSelector('#curto')
+      await page.waitForSelector('#cartao')
+      await press('#somar')
+      const show = async () => {
+        await page.waitForSelector('#um')
+        await page.waitForSelector('#vivo')
+        await page.waitForSelector('#curto')
+        return Object.fromEntries(await page.evaluate(() => ['um', 'vivo', 'curto'].map((id) => [id, document.getElementById(id).textContent])))
+      }
+      const first = await show()
+      assert.match(first.um, /1$/)
+      const leave = async () => {
+        await page.click('#ir-b')
+        await page.waitForSelector('#outra')
+      }
+      await leave()
+      await sleep(1100)
+      await page.click('#ir-a')
+      const second = await show()
+      // The same data, and the island starts again.
+      assert.equal(second.um, first.um.replace(/1$/, '0'))
+      assert.notEqual(second.vivo, first.vivo)
+      assert.notEqual(second.curto, first.curto)
+      await press('#somar')
+      assert.equal((await show()).um, first.um)
+      await leave()
+      await page.evaluate(() => document.dispatchEvent(new Event('tessurix:changed')))
+      await page.click('#ir-a')
+      assert.notEqual((await show()).um, second.um)
       // The shared part got old without a tag: the browser asks for the page once more.
       await page.goto(base + '/mudou')
       assert.equal(await page.textContent('#nome'), 'Bia')

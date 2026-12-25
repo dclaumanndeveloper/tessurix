@@ -25,7 +25,7 @@ import { escape } from './renderer.mjs'
 import { fillVersions, setAssets, setBase, setSlash, versions, withAssets, withVersion } from './base.mjs'
 import { fonts, loadFonts } from './fonts.mjs'
 import { selected, withProps } from './slots.mjs'
-import { anonymous, digest, drawShell, fillHoles, holeMark, holeView, pack, withData } from './shell.mjs'
+import { anonymous, digest, drawShell, fillHoles, holeMark, holeView, pack, withData, withFill } from './shell.mjs'
 
 // Used by the build. loadRoutes() installs the store of the server.
 installCache(dataCache())
@@ -268,12 +268,15 @@ async function shellOf(route, params, path) {
   return { text: JSON.stringify({ holes, shapes, data: pack(data), v8: process.versions.v8 }) + '\n' + whole.join(''), holes, tags: [...new Set(tags)], life }
 }
 /** Sends the shared part at once, and then what each region shows to this visitor. */
-function resumed(route, props, here, { holes, shapes, data, v8 }, html, miss) {
+function resumed(route, props, here, { holes, shapes, data, v8, edition }, html, miss, have) {
+  // The regions that the browser kept, while the shared part is still the one it knows.
+  const known = have?.startsWith(edition + ':') ? have.slice(edition.length + 1).split(',') : []
+  const kept = holes.filter((key) => known.includes(key))
   return {
     cache: 'PARTIAL',
     progressive: !route.page.interceptFrom,
     async *chunks(progressive = false) {
-      const regions = []
+      const regions = Object.assign([], { edition })
       // The format of the data belongs to the version of Node.js that wrote it.
       const stored = v8 === process.versions.v8 ? data : {}
       // Only the views with regions run again. When one of them has another text, the shared part is old.
@@ -282,14 +285,15 @@ function resumed(route, props, here, { holes, shapes, data, v8 }, html, miss) {
         if (digest(html) !== shapes[key]) throw Error('The shared part changed')
         await Promise.all(
           found.map((hole) => {
-            if (holes.includes(hole.key)) return regions.push({ view: () => withData(stored, hole.view), key: hole.key })
+            if (kept.includes(hole.key)) return false
+            if (holes.includes(hole.key)) return regions.push({ view: hole.view, key: hole.key, around: (run) => withData(stored, run) })
             return Object.hasOwn(shapes, hole.key) && follow(hole)
           }),
         )
       }
       const jobs = new Map(
         pageParts(route, props, here)
-          .filter(({ key }) => Object.hasOwn(shapes, key))
+          .filter(({ key }) => kept.length < holes.length && Object.hasOwn(shapes, key))
           .map((part) => [part.key, withData(stored, () => follow(part)).then(() => ({ name: part.key, html: '' }))]),
       )
       for (const job of jobs.values()) job.catch(() => {})
@@ -297,6 +301,7 @@ function resumed(route, props, here, { holes, shapes, data, v8 }, html, miss) {
       const first = parts.next()
       first.catch(() => {})
       yield progressive ? html : html.slice(0, -closing.length) + '<template data-tx-shell></template>'
+      for (const key of kept) yield '<template data-tx-mine="' + key + '"></template>'
       try {
         for (let part = await first; !part.done; part = await parts.next()) if (part.value) yield part.value
       } catch {
@@ -320,22 +325,26 @@ async function fallbackView(route, props, error) {
     : '<p role="alert">Falha ao carregar conteúdo.</p>'
 }
 const denied = { 401: 'unauthorized', 403: 'forbidden' }
+/** For how long the browser may show the region again, and with which shared part. */
+const lasting = ({ stale, live }, edition) => (edition && !live && stale > 0 && stale < Infinity ? ' data-tx-stale="' + stale + ' ' + edition + '"' : '')
 /** Yields each part as soon as it is ready, with the regions that the parts declare. */
 async function* arrivals(route, props, jobs, regions) {
   let next = 0
   const start = () => {
     for (; next < regions.length; next++) {
-      const { view, key: id = next } = regions[next]
-      const job = Promise.resolve()
-        .then(view)
-        .then((tree) => route.settle(tree, regions))
-        .then((tree) => route.render(tree, at(props, 'r' + String(id).replaceAll('.', '-'))))
-        .catch((error) => fallbackView(route, props, error))
+      const { view, key: id = next, around = (run) => run() } = regions[next]
+      const fill = { stale: Infinity }
+      const job = around(() =>
+        withFill(fill, async () => route.render(await route.settle(await view(), regions), at(props, 'r' + String(id).replaceAll('.', '-')))),
+      ).catch((error) => {
+        fill.live = true
+        return fallbackView(route, props, error)
+      })
       jobs.set(
         'region ' + id,
         job.then((html) => ({
           name: 'region ' + id,
-          html: '<div data-tx-fill="' + id + '">' + html + '</div><template data-tx-done></template>',
+          html: '<div data-tx-fill="' + id + '"' + lasting(fill, regions.edition) + '>' + html + '</div><template data-tx-done></template>',
         })),
       )
     }
@@ -924,13 +933,14 @@ export async function loadRoutes(redis, waitUntil) {
     }
     const { found, html } = known
     if (!found) return
+    found.edition ??= digest(html)
     if (!found.holes.length) return { body: html, cache: state }
     return resumed(route, props, { ...publicProps(params, path), locale: props.locale }, found, html, () => {
       if (missed.size >= 1024) missed.delete(missed.keys().next().value)
       missed.set(path, (missed.get(path) ?? 0) + 1)
       route.files.delete(path)
       cache.delete(path)
-    })
+    }, context.draft ? undefined : context.have)
   }
   async function boundary(route, props, name, status) {
     const view = route.boundaries[name]

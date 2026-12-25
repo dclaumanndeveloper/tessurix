@@ -34,7 +34,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `next/dynamic` | `dynamic` |
 | `route.ts` | Handler com `Request` e `Response` |
 | `Suspense` | `Defer` |
-| `cacheComponents` | O mesmo nome em `_routes.server.ts`. `"use cache"` vira `cache()`, à mão |
+| `cacheComponents` | O mesmo nome em `_routes.server.ts`. `"use cache"` vira `cache()`, e `"use cache: private"` vira `privateCache()`, à mão |
 | `className`, `htmlFor`, `style` com objeto | Atributos HTML |
 | Rotas paralelas em `@nome` e `default` | `_slot-nome/` e `_default.server.tsx`. O layout recebe as regiões com o mesmo nome |
 | Rotas interceptadas em `(.)foto`, `(..)foto` e `(...)foto` | As mesmas pastas, com `index.server.tsx` |
