@@ -646,7 +646,7 @@ for (const [path, source] of sources) {
     stale = JSON.stringify(staleTimes(page.staleTimes))
     browserLog = JSON.stringify(browserLevel(page.logging))
     corner = JSON.stringify(indicator(page.devIndicators))
-    for (const name of ['reactStrictMode', 'generateEtags']) if (page[name] !== undefined && typeof page[name] !== 'boolean') throw Error(name + ' needs true or false')
+    for (const name of ['reactStrictMode', 'generateEtags', 'exposeTestingApi']) if (page[name] !== undefined && typeof page[name] !== 'boolean') throw Error(name + ' needs true or false')
     strict = page.reactStrictMode !== false
     vercel = vercelOptions(page)
     maps = page.browserSourceMaps === true && !process.env.TESSURIX_DEV_ID

@@ -305,6 +305,7 @@ async function launch(id, previous) {
       TESSURIX_USERS_DIR: resolve('.tessurix/users'),
       TESSURIX_PREVIOUS: previous ? dir(previous) : '',
       TESSURIX_DEV: '1',
+      TESSURIX_HMR_CACHE: join(base, 'fetches'),
     },
   })
   const port = await new Promise((ok, fail) => {
@@ -421,6 +422,7 @@ async function main() {
     )
     return
   }
+  await rm(join(base, 'fetches'), { recursive: true, force: true })
   let active = null,
     failure = '',
     types = '',

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { readFile, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 
@@ -13,7 +14,7 @@ const { app, put: write, build, serve, remove } = await installedApp('partial', 
   '@types/node': JSON.parse(await readFile('package.json', 'utf8')).devDependencies['@types/node'],
 })
 const put = (path, text) => write(path, (path.endsWith('.tsx') && !text.startsWith('/**') ? rt('h') : '') + text)
-await put('src/pages/_routes.server.ts', `export const cacheComponents=true\nexport const partialPrefetching=true\nexport const protectedPaths=['/cofre']\n`)
+await put('src/pages/_routes.server.ts', `export const cacheComponents=true\nexport const partialPrefetching=true\nexport const exposeTestingApi=true\nexport const protectedPaths=['/cofre']\n`)
 await put('src/count.ts', `const box=globalThis as unknown as {counts?:Record<string,number>}
   export const count=(name:string)=>{const all=(box.counts??={});return all[name]=(all[name]??0)+1}
   export const counts=()=>box.counts??{}\n`)
@@ -572,6 +573,39 @@ try {
       await page.goto(base + '/mudou')
       await page.waitForFunction(() => document.querySelector('h1').textContent === 'Versão 1' && document.querySelector('#nome')?.textContent === 'Bia')
       assert.deepEqual(errors, [])
+      {
+        // instant(): the data waits while the test looks at what a visitor sees first.
+        const context = await browser.newContext({ baseURL: base })
+        await context.addCookies([{ name: 'nome', value: 'Ana', url: base }])
+        const page = await context.newPage()
+        const { instant } = await import(pathToFileURL(join(app, 'node_modules/@tessurix/runtime/dist/playwright.js')))
+        const settled = (key) => page.waitForFunction((key) => performance.getEntriesByName(key).length > 0, key)
+        await assert.rejects(instant(page, async () => {}), /baseURL/)
+        assert.equal(await instant(page, async () => {
+          await page.goto('/antes/minha', { waitUntil: 'commit' })
+          await page.waitForSelector('#antes-minha')
+          await sleep(300)
+          assert.equal(await page.locator('#guardada, #agora').count(), 0)
+          return 'visto'
+        }, { baseURL: base }), 'visto')
+        await page.waitForSelector('#agora')
+        await page.goto('/antes')
+        await settled('tessurix:boot')
+        await page.waitForLoadState('networkidle')
+        await instant(page, async () => {
+          await page.click('#i-comum')
+          await page.waitForSelector('#comum')
+          await sleep(300)
+          assert.equal(await page.locator('#quem').count(), 0)
+        })
+        await page.waitForSelector('#quem')
+        // A page without a static part does not appear, and the check of the test fails.
+        await assert.rejects(instant(page, () => page.goto('/antes/solta', { timeout: 700 })), /Timeout/)
+        await page.goto('/antes/solta')
+        assert.equal(await page.textContent('#solta'), 'Ana')
+        assert.equal((await fetch(base + '/_tessurix/instant?hold=x', { method: 'POST' })).status, 400)
+        await context.close()
+      }
     } finally {
       await browser.close()
     }

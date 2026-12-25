@@ -39,6 +39,28 @@ pnpm exec tessurix test --test-reporter=dot
 - `tessurix test` não verifica tipos. `tessurix build` verifica, inclusive nos arquivos de teste.
 - Importar módulos `node:` em TypeScript exige `@types/node` no projeto. `test` e `assert` de `@tessurix/runtime/testing` não exigem.
 
+### O que aparece antes dos dados
+
+Com `cacheComponents`, `instant()` segura os dados de cada visita enquanto o teste do Playwright confere a parte que aparece na hora:
+
+```ts
+import { expect, test } from '@playwright/test'
+import { instant } from '@tessurix/runtime/playwright'
+
+test('o painel aparece na hora', async ({ page }) => {
+  await page.goto('/')
+  await instant(page, async () => {
+    await page.getByRole('link', { name: 'Painel' }).click()
+    await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible()
+  })
+  await expect(page.getByText('Pedidos de hoje')).toBeVisible()
+})
+```
+
+- Para conferir a primeira visita, faça `page.goto()` dentro da função e passe `{ baseURL }` como terceiro argumento.
+- Uma página sem parte estática não aparece dentro de `instant()`, e o teste falha por tempo.
+- Funciona em `tessurix dev`. Para testar o build, exporte `exposeTestingApi = true` em `_routes.server.ts` só no servidor de teste, por exemplo `process.env.TESTE === '1'`. Deixe desligado no site publicado.
+
 ## Instrumentação
 
 `src/pages/_instrumentation.server.ts` é opcional. `register` termina antes de o servidor carregar as páginas, e não roda durante o build:
@@ -106,6 +128,8 @@ pnpm exec tessurix dev --port 4000 --hostname 0.0.0.0
 No canto da página, um indicador mostra se a rota é estática ou dinâmica e quando há compilação. Um clique esconde até recarregar. Em `_routes.server.ts`, `export const devIndicators = false` remove, e `{ position: 'top-right' }` muda o canto. Ele não existe em produção.
 
 Os builds ficam em `.tessurix-releases`. Para outra pasta dentro do projeto, use `"tessurix": { "distDir": "build" }` no `package.json` e inclua a pasta no `.gitignore`.
+
+Quando um arquivo muda, a página é redesenhada com as respostas que os `fetch` dela já tinham, para não repetir chamadas lentas ou pagas. Recarregar a página busca tudo de novo. `export const serverComponentsHmrCache = false` em `_routes.server.ts` desliga.
 
 O que aparece no terminal é escolhido em `_routes.server.ts`, e vale só no desenvolvimento:
 

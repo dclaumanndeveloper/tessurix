@@ -5,6 +5,8 @@ import { changing, forever } from './request.mjs'
 
 const store = Symbol.for('tessurix.cache')
 const mark = Symbol.for('tessurix.fetch')
+// Set by the development server, with `serverComponentsHmrCache`.
+const hmr = Symbol.for('tessurix.hmr')
 // The current render: the requests that it already made, and the address of its page.
 const made = new AsyncLocalStorage()
 globalThis[Symbol.for('tessurix.rendering')] = {
@@ -189,5 +191,6 @@ async function send(original, input, init) {
   changing()
   // A stored page that made this request is refreshed by its tags.
   if (tags.length) globalThis[store].note(tags)
-  return original(input, plain)
+  const kept = globalThis[hmr]
+  return kept && made.getStore() ? kept.run(() => original(input, plain), sameKey(input, init)) : original(input, plain)
 }

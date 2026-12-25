@@ -2,6 +2,7 @@ import { operations } from './ssr/operations.mjs'
 import { endpoint, cookies } from './ssr/http.mjs'
 import { localPath, destination } from './ssr/patterns.mjs'
 import { contentSecurityPolicy } from './ssr/csp.mjs'
+import { pauses } from './ssr/instant.mjs'
 import { inlineStyles } from './ssr/inline.mjs'
 import { describe, errorPage } from './ssr/errors.mjs'
 import { auth } from './ssr/auth.mjs'
@@ -92,8 +93,10 @@ export function createApp({
   api = { ...api, '/api/me': (_, ctx) => ({ name: ctx.user }) }
   let builtins
   const later = background(router?.waitUntil)
+  const test = process.env.TESSURIX_DEV || config.exposeTestingApi === true ? pauses() : undefined
   const server = createServer((req, res) => {
     const [whole, search] = req.url.split(/\?(.*)/s)
+    if (test && whole === '/_tessurix/instant') return test.answer(req, res, search)
     const outer = router?.outside
     if (outer) {
       const query = new URLSearchParams(search)
@@ -367,6 +370,10 @@ export function createApp({
         const same = !!edition && req.headers.accept === 'application/x-tessurix-stream' && req.headers['x-tessurix-shell'] === edition
         if (same) res.setHeader('X-Tessurix-Shell', 'same')
         if (same && !route.chunks) return send('application/x-tessurix-stream', 'null\n')
+        // The static part goes, and the rest waits. A page that has none waits as a whole.
+        const held = !early && route && !['SSG', 'HIT', 'STALE'].includes(route.cache) ? test?.wait(req) : undefined
+        const partly = route?.cache === 'PARTIAL' && route.chunks
+        if (held && !partly) await held
         if (route?.chunks) {
           const progressive = route.progressive && req.headers.accept === 'application/x-tessurix-stream'
           const type = progressive ? 'application/x-tessurix-stream' : 'text/html'
@@ -382,12 +389,14 @@ export function createApp({
               if (res.destroyed) return
               if (skip) {
                 skip = false
+                await held
                 continue
               }
               if (first) chunk = styles.document(req, res, chunk)
               first = false
               const data = progressive ? JSON.stringify(chunk) + '\n' : chunk
               if (!out.write(data)) await once(out, 'drain', { signal: AbortSignal.timeout(15000) })
+              if (partly) await held
             }
             if (progressive) out.write('null\n')
           }

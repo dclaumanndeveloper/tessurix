@@ -18,6 +18,7 @@ import { dataCache, installCache, recordTags, setLives, softEnd, softToken, stal
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { compileRules } from './rules.mjs'
 import { development } from './logging.mjs'
+import { keepAnswers } from './hmr.mjs'
 import { senders } from './origins.mjs'
 import { installFetch, locate, oneRender } from './fetch.mjs'
 import { withoutVisitor } from './request.mjs'
@@ -661,6 +662,7 @@ export async function loadRoutes(redis, waitUntil) {
   setSlash(config.trailingSlash)
   setAssets(config.assetPrefix)
   setCrossOrigin(config.crossOrigin)
+  keepAnswers(process.env.TESSURIX_DEV && process.env.TESSURIX_HMR_CACHE, config.serverComponentsHmrCache)
   setLives(config.cacheLife)
   const size = config.cacheMaxMemorySize ?? 64 * 1024 * 1024
   if (!Number.isSafeInteger(size) || size < 0) throw Error('cacheMaxMemorySize needs bytes, or 0 to keep nothing in memory')

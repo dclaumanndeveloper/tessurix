@@ -64,9 +64,12 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     await copy('dist/runtime.js')
     await copy('src/testing.ts')
     await copy('dist/testing.js')
+    await copy('src/playwright.ts')
+    await copy('dist/playwright.js')
     spec.exports = {
       '.': { types: './src/runtime.ts', default: './dist/runtime.js' },
       './testing': { types: './src/testing.ts', default: './dist/testing.js' },
+      './playwright': { types: './src/playwright.ts', default: './dist/playwright.js' },
     }
   }
   if (name === 'ui') {

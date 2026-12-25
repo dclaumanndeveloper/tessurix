@@ -1112,7 +1112,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     if (seq !== version) return
     const have = window.TextDecoderStream && !stale && !again && !provided && !submitted && !refresh ? owned(bare(url), early?.edition) : new Map()
     const { signal } = pending
-    const headers = { Accept: window.TextDecoderStream ? streamType : 'text/html', ...(stale && { 'X-Tessurix-Fresh': '1' }), ...(have.size && { 'X-Tessurix-Have': [...have.values()][0].edition + ':' + [...have.keys()] }) }
+    const headers = { Accept: window.TextDecoderStream ? streamType : 'text/html', ...(stale && { 'X-Tessurix-Fresh': '1' }), ...(__TX_DEV__ && refresh && { 'X-Tessurix-Refresh': '1' }), ...(have.size && { 'X-Tessurix-Have': [...have.values()][0].edition + ':' + [...have.keys()] }) }
     let asked
     if (early?.edition && window.TextDecoderStream) {
       const link = new AbortController()

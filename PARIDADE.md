@@ -150,8 +150,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `useTypeScriptCli` | O build sempre chama o `tsc` do projeto | Não se aplica |
 | `staticGeneration*`, `onDemandEntries`, `reactMaxHeadersLength`, `incrementalCacheHandlerPath`, `enablePrerenderSourceMaps`, `mdxRs`, `appDir`, `urlImports`, `exportPathMap` | Ajustes internos, ou opções retiradas do Next.js | Não se aplica |
 | `agentFeedback`, `agentUpgrade` | Relatos e avisos de versão do próprio Next.js, sem telemetria aqui | Não se aplica |
-| `serverComponentsHmrCache` |  | Falta |
-| `exposeTestingApiInProductionBuild`, `instant()` do Playwright |  | Falta |
+| `serverComponentsHmrCache` | O mesmo nome | Pronto |
+| `exposeTestingApiInProductionBuild`, `instant()` do Playwright | `exposeTestingApi` e `instant()` em `@tessurix/runtime/playwright` | Pronto |
 | `goRoutes`, `route.go`, `proxy.go` | Use `rewrites` para um servidor em Go | Falta |
 | `reactCompiler` |  | Falta |
 | `webpack`, `turbopack*` |  | Não se aplica |

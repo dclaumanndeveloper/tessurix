@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 
 const { app, put, build, serve, remove } = await installedApp('options', {
@@ -44,6 +46,12 @@ const fails = (pattern) => {
   assert.equal(status, 1)
   assert.match(stdout + stderr, pattern)
 }
+let calls = 0
+const source = createServer((_, res) => res.end('resposta ' + ++calls)).listen(0, '127.0.0.1')
+await once(source, 'listening')
+const dados = (title) =>
+  put('src/pages/dados.server.tsx', rt('h') + `export default async()=>{const texto=await(await fetch('http://127.0.0.1:${source.address().port}/',{cache:'no-store'})).text();return <main><h1>${title}</h1><p>{texto}</p></main>}`)
+await dados('Um')
 const browser = await launchBrowser()
 try {
   ok()
@@ -65,6 +73,8 @@ try {
     assert.equal((await get('/fixa', { 'If-None-Match': '"outra"' })).status, 200)
     const own = await get('/propria')
     assert.deepEqual([own.headers.get('cache-control'), own.headers.get('etag')], ['public, max-age=5', null])
+    // The door of the tests is closed in production.
+    assert.equal((await fetch(base + '/_tessurix/instant?hold=12345678', { method: 'POST' })).status, 405)
     const live = await get('/viva', { Cookie: 'a=Ana' })
     assert.deepEqual([live.headers.get('cache-control'), live.headers.get('etag')], ['no-store', null])
     const view = await browser.newPage()
@@ -134,10 +144,18 @@ try {
     await view.getByRole('button', { name: 'efeito 1' }).waitFor()
     assert.deepEqual(await view.evaluate(() => [globalThis.ligou, globalThis.parou]), [2, 1])
     assert.deepEqual(problems, [])
+    // A change in a file draws the page again with the same data. A full load asks for it.
+    await view.goto(base + '/dados')
+    const said = await view.textContent('p')
+    await dados('Dois')
+    await view.locator('h1', { hasText: 'Dois' }).waitFor()
+    assert.equal(await view.textContent('p'), said)
+    await view.reload()
+    assert.notEqual(await view.textContent('p'), said)
     await view.close()
   })
   await options({ agentRules: false, typescript: { ignoreBuildErrors: true } })
-  await settings('export const reactStrictMode=false')
+  await settings('export const reactStrictMode=false\nexport const serverComponentsHmrCache=false')
   await serve('dev', async (base) => {
     assert.equal(await readFile(join(app, 'AGENTS.md'), 'utf8'), '# Projeto\n\nRegra da equipe.\n')
     const view = await browser.newPage()
@@ -145,9 +163,15 @@ try {
     await view.getByRole('button', { name: 'efeito 0' }).click()
     await view.getByRole('button', { name: 'efeito 1' }).waitFor()
     assert.deepEqual(await view.evaluate(() => [globalThis.ligou, globalThis.parou ?? 0]), [1, 0])
+    await view.goto(base + '/dados')
+    const said = await view.textContent('p')
+    await dados('Três')
+    await view.locator('h1', { hasText: 'Três' }).waitFor()
+    assert.notEqual(await view.textContent('p'), said)
     await view.close()
   })
 } finally {
+  source.close()
   await browser.close()
   await remove()
 }
