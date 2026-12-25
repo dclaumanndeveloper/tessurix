@@ -50,6 +50,8 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `cacheMaxMemorySize`, `expireTime`, `htmlLimitedBots`, `logging`, `productionBrowserSourceMaps`, `skipTrailingSlashRedirect`, `staleTimes`, `allowedOrigins`, `images.unoptimized` | Opções em `_routes.server.ts`, quando o valor está escrito no arquivo |
 | `maxDuration` e `preferredRegion` | Os mesmos nomes |
 | `@next/third-parties/google` | Os mesmos nomes, com as origens em `csp` |
+| `crossOrigin`, `generateEtags`, `reactStrictMode`, `compress` | Os mesmos nomes em `_routes.server.ts` |
+| `outputHashSalt`, `serverExternalPackages`, `typescript.ignoreBuildErrors`, `agentRules` | `tessurix.hashSalt`, `external`, `typescript` e `agentRules` no `package.json` |
 | `distDir`, `devIndicators` | `tessurix.distDir` no `package.json` e `devIndicators` |
 | `allowedDevOrigins` | `tessurix.devHosts` no `package.json` |
 | Arquivos lidos de `process.cwd()` | `tessurix.files` no `package.json` |

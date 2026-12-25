@@ -114,3 +114,11 @@ export const logging = { requests: { ignore: [/^\/saude/] }, fetches: true, brow
 ```
 
 `requests: true` mostra todas as requisições. `fetches` mostra as chamadas feitas pelo servidor, com `(cache)` nas que não saíram dele. `browser` traz o console do navegador: `'error'`, `'warn'` ou `true` para tudo, com o arquivo e a linha em `src/`.
+
+## Opções do build
+
+Ficam em `"tessurix"`, no `package.json`:
+
+- `"typescript": { "tsconfigPath": "tsconfig.build.json" }` escolhe outro arquivo da raiz para conferir os tipos. Com `"ignoreBuildErrors": true` o build não confere, e um erro de tipo pode chegar à produção.
+- `"hashSalt": "2"` muda o nome de todos os scripts e a versão do CSS, sem mudar o código. Serve para descartar o que uma CDN guardou. `TESSURIX_HASH_SALT` no ambiente do build se soma a ele.
+- `"agentRules": false` impede `tessurix dev` de escrever em `AGENTS.md`. O bloco diz aos agentes de código onde está o guia da versão instalada, em `node_modules/@tessurix/cli/docs/`. O resto do arquivo não muda.

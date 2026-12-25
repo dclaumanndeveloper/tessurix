@@ -966,7 +966,7 @@ ${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = tru
   const code = [...output].filter(([path]) => !/\.css$/.test(path))
   const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
   return {
-    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, mdx: texts.length > 0, markdown, data: [...data], dependencies, devDependencies,
+    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options: rules.options ?? {}, mdx: texts.length > 0, markdown, data: [...data], dependencies, devDependencies,
     review: review.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
     react: usesActions || code.some(([, text]) => text.includes('@tessurix/react')),
     counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
@@ -1004,6 +1004,15 @@ function googleSources(names) {
   }
   return csp
 }
+const manual = {
+  instrumentationInject: 'importe os módulos no começo de src/pages/_instrumentation.server.ts.',
+  instrumentationClientInject: 'importe os módulos no começo de src/pages/_instrumentation.client.ts.',
+  httpAgentOptions: 'o fetch do servidor é o do Node. Troque o agente dele com setGlobalDispatcher(), do undici, em src/pages/_instrumentation.server.ts.',
+  webpack: 'o build usa esbuild e não lê estas regras.',
+  turbopack: 'o build usa esbuild e não lê estas regras.',
+  cacheHandler: 'exporte cacheHandler em _routes.server.ts. O contrato é próprio.',
+  cacheHandlers: 'exporte cacheHandler em _routes.server.ts. O contrato é próprio.',
+}
 function nextRules(base, general) {
   const file = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
   if (!file) return { text: '' }
@@ -1023,6 +1032,8 @@ function nextRules(base, general) {
   let sass
   let devHosts
   let distDir
+  /** The ones that go to "tessurix", in package.json. */
+  const options = {}
   /** The options written with values, and the paths made with path.join(__dirname, ...). */
   const literal = (node) => {
     if (ts.isStringLiteralLike(node)) return node.text
@@ -1043,7 +1054,8 @@ function nextRules(base, general) {
     return ts.isNumericLiteral(node) ? Number(node.text) : parts.length && !parts.includes(undefined) ? parts[0] * parts[1] : undefined
   }
   /** Options with a value that Tessurix reads with the same meaning. */
-  const converted = ({ initializer }, name) => {
+  const converted = (node, name) => {
+    const { initializer } = node
     const add = (key, value) => {
       if (value === undefined) general(file, 'configuração', name + ': exporte ' + key + ' em _routes.server.ts.')
       else text += 'export const ' + key + ' = ' + (typeof value === 'string' ? value : json(value)) + '\n'
@@ -1054,6 +1066,37 @@ function nextRules(base, general) {
     if (name === 'skipTrailingSlashRedirect') return initializer.kind === K.TrueKeyword ? add(name, true) : true
     if (name === 'htmlLimitedBots') return add(name, initializer.kind === K.RegularExpressionLiteral ? initializer.getText() : undefined)
     if (name === 'cacheComponents' || name === 'partialPrefetching') return initializer.kind === K.TrueKeyword ? add(name, true) : true
+    const top = !ts.isPropertyAssignment(node.parent.parent)
+    if (name === 'crossOrigin' && top) {
+      const value = literal(initializer)
+      return add(name, typeof value === 'string' ? quote(value) : undefined)
+    }
+    // The other value of these options is the default of both.
+    for (const [option, plain] of [['generateEtags', true], ['reactStrictMode', true], ['compress', true]])
+      if (name === option && top) return literal(initializer) === plain ? true : add(name, literal(initializer))
+    if (name === 'agentRules' && top) {
+      if (literal(initializer) === false) options.agentRules = false
+      return true
+    }
+    if (name === 'outputHashSalt' || name === 'serverExternalPackages') {
+      const [to, value] = [name === 'outputHashSalt' ? 'hashSalt' : 'external', literal(initializer)]
+      if (value === undefined) general(file, 'configuração', name + ': escreva o valor em "tessurix.' + to + '", no package.json.')
+      else options[to] = value
+      return true
+    }
+    if (name === 'typescript' && top && ts.isObjectLiteralExpression(initializer)) {
+      for (const prop of initializer.properties) {
+        const [key, value] = [prop.name?.getText(), ts.isPropertyAssignment(prop) ? literal(prop.initializer) : undefined]
+        if (key === 'ignoreBuildErrors' && value === false) continue
+        if (key === 'ignoreBuildErrors' && value) options.typescript = { ...options.typescript, ignoreBuildErrors: true }
+        else general(file, 'configuração', 'typescript.' + key + ': confira o tsconfig do destino e use "tessurix.typescript", no package.json.')
+      }
+      return true
+    }
+    if (manual[name] && top) {
+      general(file, 'configuração', name + ': ' + manual[name])
+      return true
+    }
     if (name === 'viewTransition') return initializer.kind === K.TrueKeyword ? add('viewTransitions', true) : true
     if (name === 'allowedOrigins') {
       const list = literal(initializer)
@@ -1148,7 +1191,7 @@ function nextRules(base, general) {
     text += 'export const ' + name + ' = async () => ' + body + '\n'
     general(file, 'conferir', name + ' foi copiado para _routes.server.ts. locale e destinos com partes variáveis no domínio não são aceitos.')
   })
-  return { text, base: prefix, sass, devHosts, distDir }
+  return { text, base: prefix, sass, devHosts, distDir, options }
 }
 
 export function reportText({ review, counts }) {
@@ -1196,6 +1239,7 @@ export function writeMigration(root, target, { force = false } = {}) {
   if (result.mdx) pkg.devDependencies['@mdx-js/mdx'] = '^3.1.1'
   if (result.devHosts) pkg.tessurix = { ...pkg.tessurix, devHosts: result.devHosts }
   if (result.distDir) pkg.tessurix = { ...pkg.tessurix, distDir: result.distDir }
+  if (Object.keys(result.options).length) pkg.tessurix = { ...pkg.tessurix, ...result.options }
   if (result.sass) pkg.tessurix = { ...pkg.tessurix, sass: { ...result.sass, ...pkg.tessurix?.sass } }
   if (result.markdown) pkg.tessurix = { ...pkg.tessurix, mdx: { ...pkg.tessurix?.mdx, md: true } }
   if (result.data.length) pkg.tessurix = { ...pkg.tessurix, files: [...new Set([...(pkg.tessurix?.files ?? []), ...result.data])] }

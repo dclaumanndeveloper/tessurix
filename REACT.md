@@ -99,4 +99,5 @@ Cada função exportada vira um endereço público, por isso `authorize` é obri
 - Formulários com função em `action` precisam de JavaScript. Para funcionar sem ele, use `defineAction` e `Form`.
 - Quando a mesma página recebe dados novos (uma ação, `router.refresh()`, outra consulta no endereço), as ilhas React recebem as propriedades e os filhos novos e mantêm o estado, o foco e os campos. Para começar de novo, mude a `key` do componente. Enquanto uma região `Defer` espera, ela continua mostrando os dados anteriores. Ao navegar para outra página, ilhas dentro de um layout que imprime `path` começam de novo.
 - Páginas guardadas no build são geradas sem os parâmetros da busca. `useSearchParams` recebe o valor depois da hidratação.
+- Em desenvolvimento as ilhas rodam no Strict Mode do React, que repete os efeitos para mostrar os que não se limpam. `export const reactStrictMode = false` em `_routes.server.ts` desliga.
 - React e ReactDOM são enviados uma vez e compartilhados pelas ilhas. Só as páginas com ilhas React carregam o arquivo.

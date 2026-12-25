@@ -53,6 +53,16 @@ export function createApp({
 } = {}) {
   const store = redis ?? connectStore(process.env.TESSURIX_REDIS_URL)
   const config = router?.config ?? {}
+  const tags = new Map()
+  /** The same page is sent many times. */
+  const tagOf = (body) => {
+    let tag = tags.get(body)
+    if (!tag) {
+      if (tags.size >= 256) tags.clear()
+      tags.set(body, (tag = '"' + createHash('sha256').update(body).digest('hex') + '"'))
+    }
+    return tag
+  }
   const rules = router?.rules
   // {'/old': '/new'}. Lists and functions are patterns, in ssr/rules.mjs.
   const fixed = (value) =>
@@ -239,11 +249,16 @@ export function createApp({
         if (req.headers['x-tessurix-prefetch'] && !early && (!share || req.method !== 'GET')) return res.writeHead(204).end()
         if (early && (!router || external || redirects.has(original) || Object.hasOwn(api, path) || router.api?.(path) || router.assets?.get(path) || /^\/(_|(login|conta|style\.css)$)/.test(path)))
           return nothing()
+        /** The browser already has this content. */
+        const unchanged = (tag) =>
+          req.headers['if-none-match']
+            ?.split(/,\s*/)
+            .some((v) => v === '*' || v.replace(/^W\//, '') === tag)
         function cached(type, body, seconds, hash, browser = 0) {
           if (res.hasHeader('Set-Cookie')) return finish(type, body, 200)
           const tag = '"' + (hash ?? createHash('sha256').update(body).digest('hex')) + '"'
           // The compressed and the original bytes share a weak validator.
-          res.setHeader('ETag', (zip.enabled(type) ? 'W/' : '') + tag)
+          if (config.generateEtags !== false || !type.startsWith('text/html')) res.setHeader('ETag', (zip.enabled(type) ? 'W/' : '') + tag)
           if (!extra.has('cache-control')) res.setHeader('Cache-Control',
             // Without a time for shared caches, the address changes with the content.
             browser && !seconds
@@ -252,12 +267,7 @@ export function createApp({
                 // expireTime: the CDN may send the old page while it asks for the new one.
                 (seconds && router?.expire > seconds ? ', stale-while-revalidate=' + (router.expire - seconds) : ''),
           )
-          if (
-            req.headers['if-none-match']
-              ?.split(/,\s*/)
-              .some((v) => v === '*' || v.replace(/^W\//, '') === tag)
-          )
-            return res.writeHead(304).end()
+          if (res.hasHeader('ETag') && unchanged(tag)) return res.writeHead(304).end()
           return finish(type, body, 200, tag)
         }
         if (target !== undefined && !asked) {
@@ -391,6 +401,13 @@ export function createApp({
         const stored = ['SSG', 'HIT', 'STALE'].includes(route?.cache)
         if (route) {
           const body = styles.document(req, res, route.body, stored)
+          // The browser keeps a page that is the same for everyone, and asks if it changed. After the login nothing stays in it.
+          if (stored && route.status === 200 && config.generateEtags !== false && !ctx.user && !res.hasHeader('Set-Cookie') && res.getHeader('Cache-Control') === 'no-store') {
+            const tag = tagOf(body)
+            res.setHeader('Cache-Control', 'private, no-cache')
+            res.setHeader('ETag', (zip.enabled('text/html') ? 'W/' : '') + tag)
+            if (unchanged(tag)) return res.writeHead(304).end()
+          }
           return send('text/html', body, route.status, stored ? body : undefined)
         }
         if (Object.hasOwn(pages, path)) {

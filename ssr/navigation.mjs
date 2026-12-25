@@ -13,6 +13,8 @@ const local = (path) => {
 }
 /** Addresses that only the server answers. */
 const foreign = (url) => url.origin !== location.origin || /^\/(api|auth)\/|^$/.test(local(url.pathname) ?? '')
+// @tessurix/react: Strict Mode runs only in development.
+if (__TX_DEV__ && __TX_STRICT__) globalThis[Symbol.for('tessurix.strict')] = true
 if (hooks.reportWebVitals) vitals(hooks.reportWebVitals)
 /** Read by useOffline(). The attribute lets the CSS of the page react without any code. */
 const connection = (globalThis[Symbol.for('tessurix.connection')] = { offline: false, online })

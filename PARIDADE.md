@@ -133,7 +133,28 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `deploymentId`, `generateBuildId` | Arquivos com hash no nome, e `TESSURIX_PREVIOUS` para manter os da versão anterior | Pronto |
 | `poweredByHeader` | O cabeçalho nunca é enviado | Não se aplica |
 | `distDir`, `devIndicators` | `tessurix.distDir` no `package.json`, sempre dentro do projeto, e `devIndicators` | Pronto |
-| `webpack`, `turbopack*`, `reactCompiler` |  | Não se aplica |
+| `crossOrigin`, `generateEtags`, `reactStrictMode` | Os mesmos nomes | Pronto |
+| `typescript.ignoreBuildErrors`, `typescript.tsconfigPath` | `tessurix.typescript` no `package.json` | Pronto |
+| `outputHashSalt`, `NEXT_HASH_SALT` | `tessurix.hashSalt` no `package.json` e `TESSURIX_HASH_SALT` | Pronto |
+| `agentRules` | `tessurix.agentRules` no `package.json`, e `--no-agents-md` ao criar | Pronto |
+| `experimental.webVitalsAttribution` | `attribution` sempre chega em LCP, CLS e INP | Pronto |
+| `experimental.authInterrupts` | `forbidden()` e `unauthorized()` funcionam sem opção | Pronto |
+| `instrumentationInject`, `instrumentationClientInject` | `import` em `_instrumentation.server.ts` e `_instrumentation.client.ts` | Pronto |
+| `pageExtensions` | Os nomes dos arquivos dizem o que é página. `tessurix.mdx.md` aceita `.md` | Não se aplica |
+| `proxyClientMaxBodySize` | O corpo passa ao outro servidor sem ficar na memória | Não se aplica |
+| `skipProxyUrlNormalize` | O middleware recebe o mesmo endereço no carregamento e na navegação. Só os cabeçalhos `X-Tessurix-*` mudam | Não se aplica |
+| `httpAgentOptions` | O `fetch` é o do Node. `setGlobalDispatcher()` do `undici` troca o agente | Não se aplica |
+| `cssChunking`, `useLightningcss` | Um só arquivo de CSS, dentro do documento quando é pequeno | Não se aplica |
+| `experimental.prefetchInlining` | Cada link faz uma requisição só | Não se aplica |
+| `supportsImmutableAssets` | Todo arquivo com hash no nome já é imutável | Não se aplica |
+| `useTypeScriptCli` | O build sempre chama o `tsc` do projeto | Não se aplica |
+| `staticGeneration*`, `onDemandEntries`, `reactMaxHeadersLength`, `incrementalCacheHandlerPath`, `enablePrerenderSourceMaps`, `mdxRs`, `appDir`, `urlImports`, `exportPathMap` | Ajustes internos, ou opções retiradas do Next.js | Não se aplica |
+| `agentFeedback`, `agentUpgrade` | Relatos e avisos de versão do próprio Next.js, sem telemetria aqui | Não se aplica |
+| `serverComponentsHmrCache` |  | Falta |
+| `exposeTestingApiInProductionBuild`, `instant()` do Playwright |  | Falta |
+| `goRoutes`, `route.go`, `proxy.go` | Use `rewrites` para um servidor em Go | Falta |
+| `reactCompiler` |  | Falta |
+| `webpack`, `turbopack*` |  | Não se aplica |
 
 ## Desempenho das funções desta etapa
 

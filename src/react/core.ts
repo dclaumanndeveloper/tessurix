@@ -38,6 +38,8 @@ interface Place {
 }
 // Older versions of React 19 do not have it.
 const Activity = Reflect.get(React, 'Activity') as typeof React.Activity | undefined
+/** Set by the browser code of the development server. */
+const strict = () => !!Reflect.get(globalThis, Symbol.for('tessurix.strict'))
 /** Pages that leave keep their state. Set by the server with cacheComponents. */
 const keeping = () => !!Reflect.get(globalThis, Symbol.for('tessurix.activity'))
 export const PlaceContext = createContext<Place | undefined>(undefined)
@@ -194,7 +196,10 @@ export function bridge({ toHtml, start }: Engine) {
           const inside = Activity && life && (!hydrate || (mark?.nodeType === 8 && (mark as Comment).data === '&')) ? Activity : undefined
           let node = tree()
           let mode: 'visible' | 'hidden' = 'visible'
-          const draw = () => createElement(PlaceContext.Provider, { value: place }, inside ? createElement(inside, { mode, children: node }) : node)
+          const draw = () => {
+            const view = createElement(PlaceContext.Provider, { value: place }, inside ? createElement(inside, { mode, children: node }) : node)
+            return strict() ? createElement(React.StrictMode, null, view) : view
+          }
           const root = start(el, draw(), el.dataset.foreign ?? '', hydrate)
           const change = (next: typeof mode) => {
             mode = next

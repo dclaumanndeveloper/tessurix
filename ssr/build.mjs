@@ -20,7 +20,7 @@ import { generateStatic, pathMatcher } from './routes.mjs'
 import { parseSegments, isGroup, canonicalPath } from './patterns.mjs'
 import { iconSize, imageList, unknownMetadata } from './seo.mjs'
 import { compileRules } from './rules.mjs'
-import { assetPrefix, basePath, setAssets, setBase, setSlash, trailingSlash } from './base.mjs'
+import { assetPrefix, basePath, setAssets, setBase, setCrossOrigin, setSlash, trailingSlash } from './base.mjs'
 import { bySegments, intercepted, markPart, shape, slotPart } from './slots.mjs'
 import { compileSass, globalSass } from './sass.mjs'
 import { imageOf } from './images.mjs'
@@ -29,6 +29,14 @@ import { mdxComponents, mdxModule } from './mdx.mjs'
 import { imageSettings } from './images.mjs'
 import { setLives } from './data.mjs'
 import { publicVariables, checkEnvironment, cssModules } from './project.mjs'
+/** Options of the build in the package.json of the project. */
+const options = JSON.parse(await readFile('package.json', 'utf8')).tessurix ?? {}
+if (options.hashSalt !== undefined && typeof options.hashSalt !== 'string') throw Error('tessurix.hashSalt needs a text')
+const salt = (options.hashSalt ?? '') + (process.env.TESSURIX_HASH_SALT ?? '')
+// Part of the content of each file, so every name and version changes with it.
+const salted = salt ? '/*' + createHash('sha256').update(salt).digest('hex').slice(0, 16) + '*/' : ''
+const footer = salted && { footer: { js: salted } }
+const tsconfig = options.typescript?.tsconfigPath && { tsconfig: options.typescript.tsconfigPath }
 const islands = new Map()
 const routes = []
 const seen = new Map()
@@ -55,6 +63,7 @@ let stale = 'null'
 let maps = false
 let browserLog = 'false'
 let corner = JSON.stringify(indicator())
+let strict = true
 let vercel = {}
 const functions = {}
 const environment = await publicVariables()
@@ -133,7 +142,7 @@ async function reactVendor() {
     platform: 'browser',
     define: { 'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production') },
   })
-  const text = outputFiles[0].text
+  const text = outputFiles[0].text + salted
   const name = 'chunk-' + createHash('sha256').update(text).digest('hex').slice(0, 24).toUpperCase() + '.js'
   const from = " from './" + name + "'"
   const shims = Object.fromEntries(
@@ -299,6 +308,7 @@ function sharedModule(path, owner) {
           entryPoints: [path.slice(process.cwd().length + 1)],
           bundle: true,
           define: defines(false, false),
+          ...tsconfig,
           format: 'esm',
           minify: true,
           write: false,
@@ -332,6 +342,7 @@ for (const path of files) {
   const { outputFiles } = await bundle('icon:' + path, {
     bundle: true,
     define: defines(false, false),
+    ...tsconfig,
     format: 'esm',
     minify: true,
     write: false,
@@ -579,6 +590,7 @@ for (const [path, source] of sources) {
       ...(client ? { splitting: true, outdir: 'assets', chunkNames: 'chunk-[hash]' } : {}),
       bundle: true,
       define: defines(client, track),
+      ...tsconfig,
       format: 'esm',
       minify: true,
       write: false,
@@ -587,6 +599,7 @@ for (const [path, source] of sources) {
         ? { sourcemap: track ? 'inline' : maps && 'external', sourcesContent: true }
         : { sourcemap: 'inline', sourcesContent: false, banner, outfile: '.tessurix/' + id + '.mjs' }),
       platform: client ? 'browser' : 'node',
+      ...(client && footer),
       ...(client ? {} : { mainFields }),
       stdin: { contents: contents + hot, resolveDir: '.' },
       plugins: [adapter(client, undefined, notes)],
@@ -623,6 +636,7 @@ for (const [path, source] of sources) {
     setBase(page.basePath)
     setSlash(page.trailingSlash)
     setAssets(page.assetPrefix)
+    setCrossOrigin(page.crossOrigin)
     setLives(page.cacheLife)
     transitions = page.viewTransitions === true
     activity = page.cacheComponents === true
@@ -632,6 +646,8 @@ for (const [path, source] of sources) {
     stale = JSON.stringify(staleTimes(page.staleTimes))
     browserLog = JSON.stringify(browserLevel(page.logging))
     corner = JSON.stringify(indicator(page.devIndicators))
+    for (const name of ['reactStrictMode', 'generateEtags']) if (page[name] !== undefined && typeof page[name] !== 'boolean') throw Error(name + ' needs true or false')
+    strict = page.reactStrictMode !== false
     vercel = vercelOptions(page)
     maps = page.browserSourceMaps === true && !process.env.TESSURIX_DEV_ID
     const { allow, maxAge, qualities, formats, widths, unoptimized } = imageSettings(page.images)
@@ -687,10 +703,12 @@ const client = await build({
     __TX_STALE__: stale,
     __TX_BROWSER_LOG__: browserLog,
     __TX_INDICATOR__: corner,
+    __TX_STRICT__: String(strict),
   },
   logOverride: { 'import-is-undefined': 'silent' },
   plugins: [browserHooks, adapter(true)],
   entryPoints: ['ssr/navigation.mjs'],
+  ...footer,
   bundle: true,
   format: 'esm',
   minify: true,
@@ -717,6 +735,7 @@ await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
 if ((await styled)[0] !== 0) throw Error('Tailwind failed')
 for (const path of await globalSass()) await appendFile('dist/style.css', '\n' + (await compileSass(path)))
 if (modules.css) await appendFile('dist/style.css', '\n' + modules.css)
+if (salted) await appendFile('dist/style.css', salted)
 // The standalone DOM demo shares one runtime with the bundled component library.
 if ((await readdir('dist')).includes('ui.js'))
   await build({

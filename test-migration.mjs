@@ -24,6 +24,14 @@ const config: NextConfig = {
   expireTime: 3600,
   htmlLimitedBots: /MeuRobo|Outro/i,
   distDir: 'saida/site',
+  crossOrigin: 'anonymous',
+  generateEtags: false,
+  reactStrictMode: true,
+  agentRules: false,
+  outputHashSalt: 'sal',
+  serverExternalPackages: ['pacote-nativo'],
+  typescript: { ignoreBuildErrors: false, tsconfigPath: 'outro.json' },
+  instrumentationInject: ['./lib/rastro.js'],
   cacheComponents: true,
   partialPrefetching: true,
   devIndicators: { position: 'top-right' },
@@ -306,7 +314,15 @@ assert(settings.includes('export const partialPrefetching = true\n'))
 const now = await read('src/pages/agora/index.server.tsx')
 assert.match(now, /import \{[^}]*connection[^}]*io[^}]*\} from '@tessurix\/runtime'|import \{[^}]*io[^}]*connection[^}]*\} from '@tessurix\/runtime'/)
 assert.match(report, /"use cache" não guarda nada aqui/)
-assert.equal(JSON.parse(await read('package.json')).tessurix.distDir, 'saida/site')
+{
+  const { distDir, hashSalt, external, agentRules, typescript } = JSON.parse(await read('package.json')).tessurix
+  assert.deepEqual([distDir, hashSalt, external, agentRules, typescript], ['saida/site', 'sal', ['pacote-nativo'], false, undefined])
+  const rules = await read('src/pages/_routes.server.ts')
+  assert.match(rules, /export const crossOrigin = 'anonymous'\n/)
+  assert.match(rules, /export const generateEtags = false\n/)
+  assert.doesNotMatch(rules, /reactStrictMode/)
+  for (const text of ['typescript.tsconfigPath', 'instrumentationInject: importe']) assert.ok(report.includes(text), text)
+}
 assert(settings.includes("export const devIndicators = { position: 'top-right' }\n"))
 assert.match(settings, /csp = \{ 'script-src': \['https:\/\/www\.googletagmanager\.com'\].*'frame-src': \['https:\/\/www\.youtube-nocookie\.com'\]/)
 assert.match(await read('src/pages/_layout.server.tsx'), /<GoogleAnalytics gaId="G-XYZ" \/><\/div>/)

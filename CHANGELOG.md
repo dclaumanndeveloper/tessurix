@@ -5,6 +5,9 @@
 - Com `cacheComponents`, um link traz a parte estática da página antes do clique, também para quem tem cookies. No clique ela aparece na hora. O servidor confirma a versão e envia só o que falta.
 - `partialPrefetching` prepara todos os links visíveis. `<Link prefetch="full">` e `prefetch(caminho, { full: true })` trazem também os dados do visitante. `navigation()` deixa uma região para depois do clique.
 - Quando a página recebe dados novos, os componentes React recebem as propriedades e os filhos novos sem perder o estado. Com outra `key`, começam de novo. Uma região `Defer` mostra os dados anteriores até os novos chegarem.
+- Páginas iguais para todos têm `ETag`: ao reabrir uma, o navegador só confirma se ela mudou. `generateEtags = false` desliga.
+- `crossOrigin`, `reactStrictMode` (ligado em desenvolvimento), `tessurix.typescript` e `tessurix.hashSalt`.
+- `tessurix dev` escreve em `AGENTS.md` onde os agentes de código encontram o guia da versão instalada. `tessurix.agentRules` desliga.
 - `prefetch`, `ensureStatic` e `instant` em páginas e layouts, como no Next.js.
 - Com `cacheComponents`, as três últimas páginas continuam vivas ao sair delas: componentes, campos, `<details>` e rolagem voltam como estavam. Voltar e avançar não pedem nada ao servidor. Os efeitos param na saída e rodam de novo na volta, em Tessurix e em React.
 - Mudar só a consulta do endereço, como `?pagina=2`, mantém o estado dos componentes da página.

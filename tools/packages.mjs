@@ -152,6 +152,8 @@ export async function createApplication({origin,waitUntil}={}){
     await copy('tools/certificate.mjs')
     for (const file of ['migrate-next', 'migrate-next-write', 'next-source']) await copy('tools/' + file + '.mjs')
     spec.bin = { tessurix: 'tools/project.mjs' }
+    // Read by coding agents, in the version of the project.
+    for (const name of ['APLICACOES', 'FUNDAMENTOS', 'REACT', 'FERRAMENTAS', 'MIGRACAO', 'PARIDADE', 'CHANGELOG']) await copy(name + '.md', 'docs/' + name + '.md')
   }
   if (name === 'create-tessurix') {
     await copy('tools/create.mjs', 'create.mjs')

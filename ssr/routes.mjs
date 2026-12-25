@@ -22,7 +22,7 @@ import { senders } from './origins.mjs'
 import { installFetch, locate, oneRender } from './fetch.mjs'
 import { withoutVisitor } from './request.mjs'
 import { escape } from './renderer.mjs'
-import { fillVersions, setAssets, setBase, setSlash, versions, withAssets, withVersion } from './base.mjs'
+import { crossOrigin, fillVersions, setAssets, setCrossOrigin, setBase, setSlash, versions, withAssets, withVersion } from './base.mjs'
 import { fonts, loadFonts } from './fonts.mjs'
 import { selected, withProps } from './slots.mjs'
 import { anonymous, digest, drawShell, fillHoles, holeMark, holeView, pack, withData, withFill } from './shell.mjs'
@@ -122,7 +122,7 @@ async function documentParts(route, props, meta = {}, regions, frames) {
   frames ??= await framesOf(route, props, regions)
   const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="' + withVersion('/style.css') + '">'
   const script = serverOnly ? '' : withAssets('/_tessurix/' + route.asset + '.js')
-  const preload = script ? '<link rel="modulepreload" href="' + script + '">' : ''
+  const preload = script ? '<link rel="modulepreload"' + credentials() + ' href="' + script + '">' : ''
   let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"><head><meta charset="utf-8"><meta name="viewport" content="${escape(meta.viewport ?? viewportText())}">${meta.title === null ? '' : '<title>' + escape(meta.title ?? page.title ?? 'Tessurix') + '</title>'}${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${meta.fonts ?? ''}${preload}${boot()}</script></head><body><div id="tessurix">`
   let tail = '</div></body></html>'
   frames.forEach(([before, after, changes, fill = (part) => part], i) => {
@@ -344,7 +344,8 @@ function resumed(route, props, here, { holes, shapes, data, v8, edition }, html,
   }
 }
 // The page becomes interactive before the last region arrives.
-const boot = () => '<script type="module" src="' + withVersion('/_tessurix/navigation.js') + '">'
+const credentials = () => (crossOrigin() ? ' crossorigin="' + crossOrigin() + '"' : '')
+const boot = () => '<script type="module"' + credentials() + ' src="' + withVersion('/_tessurix/navigation.js') + '">'
 const streamed = (head) => head.replace(boot(), boot().replace(' src', ' async data-tx-stream src'))
 async function fallbackView(route, props, error) {
   if (error?.txRedirect) return leave(route, error)
@@ -659,6 +660,7 @@ export async function loadRoutes(redis, waitUntil) {
   setBase(config.basePath)
   setSlash(config.trailingSlash)
   setAssets(config.assetPrefix)
+  setCrossOrigin(config.crossOrigin)
   setLives(config.cacheLife)
   const size = config.cacheMaxMemorySize ?? 64 * 1024 * 1024
   if (!Number.isSafeInteger(size) || size < 0) throw Error('cacheMaxMemorySize needs bytes, or 0 to keep nothing in memory')

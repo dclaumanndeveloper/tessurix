@@ -105,6 +105,33 @@ function explain(output, cwd) {
     .filter((line) => !/^\s+at (?!.*\bsrc\/)|^Node\.js v|node:internal|^\s*$/.test(line))
   return lines.join('\n').replaceAll('file:///', '').trim().slice(0, 6000)
 }
+/** "tessurix": { "typescript": { "ignoreBuildErrors": true, "tsconfigPath": "tsconfig.build.json" } }. */
+async function typescriptOptions() {
+  const { ignoreBuildErrors = false, tsconfigPath = 'tsconfig.json', ...rest } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.typescript ?? {}
+  if (typeof ignoreBuildErrors !== 'boolean' || Object.keys(rest).length) throw Error('tessurix.typescript aceita ignoreBuildErrors e tsconfigPath')
+  if (typeof tsconfigPath !== 'string' || !/^[\w.-]+\.json$/.test(tsconfigPath)) throw Error('tsconfigPath inválido: escolha um arquivo na raiz do projeto')
+  return { skip: ignoreBuildErrors, config: tsconfigPath }
+}
+/** Tells coding agents to read the documentation of the installed version. Only the text between the marks changes. */
+async function agentRules() {
+  const rules = /\n*<!-- BEGIN:tessurix-agent-rules -->[\s\S]*?<!-- END:tessurix-agent-rules -->\n*/
+  const own = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.agentRules ?? true
+  if (typeof own !== 'boolean') throw Error('tessurix.agentRules precisa ser true ou false')
+  const file = join(root, 'AGENTS.md')
+  const text = await readFile(file, 'utf8').catch(() => '')
+  const [before, after = ''] = text.split(rules)
+  const block = `<!-- BEGIN:tessurix-agent-rules -->
+## Tessurix não é o Next.js
+
+As APIs, convenções e pastas são próprias. Antes de escrever código, leia o guia do assunto em \`node_modules/@tessurix/cli/docs/\`, que é o da versão instalada. Comece por \`APLICACOES.md\`. Componentes React ficam em \`REACT.md\`, e a conversão de um projeto Next.js em \`MIGRACAO.md\`.
+
+\`tessurix dev\` escreve este bloco. Para desligar, use \`"tessurix": { "agentRules": false }\` no \`package.json\`.
+<!-- END:tessurix-agent-rules -->`
+  const next = [before.trimEnd(), own && block, after.trim()].filter(Boolean).join('\n\n')
+  if (!own && !rules.test(text)) return
+  if (!next) return rm(file, { force: true })
+  if (next + '\n' !== text) await writeFile(file, next + '\n')
+}
 /** What src/tessurix.d.ts does not declare, because the project is older than the feature. */
 async function missingTypes() {
   const text = '(props: { components?: Record<string, unknown>; [name: string]: unknown }): HTMLElement'
@@ -150,7 +177,8 @@ async function fill(stage) {
       },
     })
   if (existsSync('public')) await copy(root, 'public')
-  for (const path of ['src', 'package.json', 'tsconfig.json']) await copy(root, path)
+  const types = await typescriptOptions()
+  for (const path of new Set(['src', 'package.json', 'tsconfig.json', types.config])) await copy(root, path)
   for (const path of ['ssr', 'tessurix-server.mjs']) await copy(source('server'), path)
   for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/mdx.mjs', 'ssr/sass.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
   if(process.argv.includes('--vercel'))await copy(source('compiler'),'tools/package-vercel.mjs')
@@ -164,8 +192,8 @@ async function fill(stage) {
   await writeRouteTypes(root, stage)
   await writeFile(join(stage, 'src/tessurix-modules.d.ts'), await missingTypes())
   // In development the types are checked by another process, while the page already shows the edit.
-  if (cmd !== 'dev')
-    await run(stage, [resolve('node_modules/typescript/bin/tsc'), '--noEmit', '--jsxFragmentFactory', 'Fragment'], process.env)
+  if (cmd !== 'dev' && !types.skip)
+    await run(stage, [resolve('node_modules/typescript/bin/tsc'), '-p', types.config, '--noEmit', '--jsxFragmentFactory', 'Fragment'], process.env)
   if (!local) await copy(source('runtime'), 'src/runtime.ts')
   await run(stage, ['tools/build-vercel.mjs', '--portable', '--project'], {
     ...process.env,
@@ -236,7 +264,7 @@ async function checkTypes(report) {
   await writeFile(
     file,
     JSON.stringify({
-      extends: up + '/tsconfig.json',
+      extends: up + '/' + (await typescriptOptions()).config,
       compilerOptions: { noEmit: true, jsxFragmentFactory: 'Fragment' },
       include,
     }),
@@ -334,6 +362,7 @@ async function main() {
   if (!key !== !cert) throw Error('Informe --https-key e --https-cert')
   const own = cmd === 'dev' && !key && process.argv.includes('--https')
   devOrigin = process.env.TESSURIX_ORIGIN || (key || own ? 'https' : 'http') + '://127.0.0.1:' + port
+  if (cmd === 'dev' && !local) await agentRules()
   if (cmd === 'dev') devHosts = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.devHosts ?? []
   await mkdir(base, { recursive: true })
   if ((await lstat(base)).isSymbolicLink()) throw Error('Diretório de releases inválido')

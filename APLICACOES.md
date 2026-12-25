@@ -377,6 +377,8 @@ Chame-os no corpo do componente. Em um `.client.tsx` dentro do layout, o menu mu
 - `onNavigate` em `Link` roda antes de uma navegação sem recarregar, em componentes do navegador. `event.detail.url` é o destino, e `event.preventDefault()` cancela. Não roda em uma nova aba.
 - `prefetch('/caminho')` prepara uma página antes do clique. Com `{ full: true }`, traz também os dados do visitante.
 - `export const staleTimes = { dynamic: 30, static: 300 }` em `_routes.server.ts` guarda no navegador as páginas visitadas ou preparadas, por esse tempo em segundos. Sem essa opção cada visita consulta o servidor. Enviar um formulário ou uma ação descarta tudo o que foi guardado.
+- `export const generateEtags = false` em `_routes.server.ts` tira o `ETag` das páginas. Com ele, que é o padrão, uma página igual para todos volta com 304 quando não mudou. Páginas com dados do visitante nunca ficam no navegador.
+- `export const crossOrigin = 'anonymous'` põe `crossorigin` em todos os `<script>`. Também aceita `'use-credentials'`.
 - `export const skipTrailingSlashRedirect = true` responde `/pagina` e `/pagina/` sem redirecionar.
 - `/pagina/` redireciona com 308 para `/pagina`. Com `export const trailingSlash = true` em `_routes.server.ts` é o contrário: links, redirecionamentos, sitemap e canonical terminam com barra. Continue escrevendo os endereços sem ela, e `path` também chega sem ela. Arquivos, `/api/` e `.well-known` não mudam. `--export` grava `pagina/index.html`.
 

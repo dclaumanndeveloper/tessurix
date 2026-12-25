@@ -554,6 +554,7 @@ export function Script({ src, children, strategy, ...attrs }) {
   const lazy = strategy === 'lazyOnload'
   if (lazy && attrs.type && attrs.type !== 'module') throw Error('Unsupported type with lazyOnload')
   if (strategy === 'afterInteractive') attrs.async ??= true
+  if (src) attrs.crossorigin ??= globalThis[Symbol.for('tessurix.crossorigin')]
   let html = lazy ? '<script type="tessurix/lazy" data-src="' + escape(withBase(src)) + '"' : '<script' + (data ? '' : ' data-tx-script')
   for (const [name, value] of Object.entries({ src: lazy ? undefined : src && withBase(src), ...attrs, type: lazy ? undefined : attrs.type })) {
     if (value == null || value === false) continue

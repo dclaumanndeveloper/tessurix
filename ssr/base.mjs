@@ -28,6 +28,13 @@ export function setAssets(value = '') {
 export const assetPrefix = () => assets
 /** Address of a script, style or font of the build. version: for names that do not change with the content. */
 export const withAssets = (path, version) => assets + withBase(path) + (assets && version ? '?v=' + version : '')
+const credentials = Symbol.for('tessurix.crossorigin')
+/** crossOrigin of _routes.server.ts, for every script of the pages. The pages have their own copy of the renderer. */
+export function setCrossOrigin(value) {
+  if (value !== undefined && value !== 'anonymous' && value !== 'use-credentials') throw Error("crossOrigin needs 'anonymous' or 'use-credentials'")
+  globalThis[credentials] = value
+}
+export const crossOrigin = () => globalThis[credentials]
 /** Versions of the files with a fixed name, filled by loadRoutes(). Pages made in the build do not know them yet. */
 export const versions = { '/style.css': 'tx-style', '/_tessurix/fonts.css': 'tx-fonts', '/_tessurix/navigation.js': 'tx-navigation' }
 const names = Object.fromEntries(Object.entries(versions).map(([path, name]) => [name, path]))
