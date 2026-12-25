@@ -93,6 +93,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `assetPrefix` | | Falta |
 | `images` | `remote`, `maxBytes`, `maxAge`, `qualities`, `formats` | Parcial: larguras fixas |
 | `compress` | `compress` | Pronto |
+| `experimental.inlineCss` | `inlineCss`, ligado por padrão | Pronto |
 | `env`, `NEXT_PUBLIC_` | `PUBLIC_` | Pronto |
 | `typedRoutes` | `typedRoutes` | Parcial: `/item/a/b` é aceito onde só existe `/item/[id]` |
 | `sassOptions` | | Falta |

@@ -118,7 +118,7 @@ export async function metadata(route, props) {
   const { css, preload } = fonts()
   for (const src of preload)
     tags.push('<link data-tx-head rel="preload" as="font" type="font/' + (src.endsWith('2') ? 'woff2' : 'woff') + '" crossorigin href="' + e(withBase(src)) + '">')
-  if (css) tags.push('<link data-tx-head rel="stylesheet" href="' + withBase('/_tessurix/fonts.css') + '">')
+  if (css) tags.push('<link data-tx-fonts rel="stylesheet" href="' + withBase('/_tessurix/fonts.css') + '">')
   return {
     title,
     locale,

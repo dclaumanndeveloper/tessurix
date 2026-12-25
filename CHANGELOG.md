@@ -35,6 +35,7 @@
 - `googleFont` baixa fontes do Google no build. Toda fonte ganha uma reserva com as mesmas medidas.
 - `typedRoutes` confere os endereços de `Link`, `navigate()` e `redirect()`.
 - Mudança: a compressão fica ligada por padrão em produção, como no Next.js. `compress = false` desliga.
+- Em produção, o CSS de até 40 KiB vai dentro do documento, liberado por hash na CSP. `inlineCss = false` desliga.
 - `basePath` coloca o aplicativo dentro de um endereço, como `/loja`.
 - `tessurix build --standalone` grava uma pasta com o servidor e só o que ele usa.
 - `Image` com `fill`, `placeholder="blur"`, `quality` e AVIF. `Script` com `strategy`, e `loadScript()`.

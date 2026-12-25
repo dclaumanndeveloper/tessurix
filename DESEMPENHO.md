@@ -67,6 +67,12 @@ Páginas, dados, scripts e estilos a partir de 1 KiB saem em Brotli ou gzip, con
 
 `/style.css` passou a ter ETag: o navegador guarda o arquivo e só confirma se mudou.
 
+## CSS na página
+
+Em produção, o CSS do projeto e o das fontes saem dentro do documento quando somam até 40 KiB sem compressão. O primeiro conteúdo aparece sem esperar por outro pedido. A CSP continua sem `'unsafe-inline'`: ela libera só o hash desse CSS. Nas navegações internas o servidor envia o link, porque a página já tem o CSS. Uma página gerada a cada pedido custa um pouco mais ao servidor, que comprime também o CSS, mas o navegador deixa de fazer os pedidos dos arquivos.
+
+O arquivo separado continua em uso quando o CSS é maior, tem um `url()` relativo ou `@import`, ou quando `headers` ou o middleware escrevem outra `Content-Security-Policy`. Se um proxy troca a CSP depois do servidor, desligue com `export const inlineCss = false` em `_routes.server.ts`.
+
 ## Desenvolvimento
 
 `tessurix dev` reaproveita os pacotes cujos arquivos não mudaram e verifica os tipos em outro processo. A página mostra a edição sem esperar por eles. **Um erro de tipo não segura mais a versão anterior:** ele aparece no terminal e em um painel no navegador até ser corrigido. `tessurix build` continua recusando o projeto.
@@ -113,11 +119,11 @@ Node 24.24.0, Intel(R) Xeon(R) Processor @ 2.30GHz com 4 núcleos, Next.js 16.5.
 
 | | Tessurix | Next.js |
 | --- | --- | --- |
-| Primeiro conteúdo | 608 ms | 516 ms |
-| Maior conteúdo (LCP) | 608 ms | 1172 ms |
-| O botão responde | 709 ms | 1732 ms |
+| Primeiro conteúdo | 396 ms | 544 ms |
+| Maior conteúdo (LCP) | 396 ms | 1176 ms |
+| O botão responde | 713 ms | 1791 ms |
 | Movimento da página (CLS) | 0,0014 | 0,002 |
-| JavaScript recebido | 10,7 kB | 145,2 kB |
-| Total recebido | 98,2 kB | 232,8 kB |
+| JavaScript recebido | 10,9 kB | 145,2 kB |
+| Total recebido | 97,3 kB | 232,8 kB |
 
-O Next.js ainda mostra o primeiro conteúdo antes, porque o CSS dele nesta página é menor. O Tessurix inclui o CSS do projeto inicial.
+O Next.js está na configuração padrão, com o CSS em um arquivo separado. Ele também pode embutir o CSS com `experimental.inlineCss`, o que não foi medido.
