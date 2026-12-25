@@ -581,9 +581,12 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
     // Another address of this machine, such as the one that a phone on the same network uses.
     const own = new URL(devOrigin)
     const asked = req.headers.host
+    delete req.headers['x-tessurix-origin']
     if (asked && asked !== own.host && known(asked)) {
       const from = (key ? 'https://' : 'http://') + asked
       req.headers.host = own.host
+      // The sign-in returns to the address where the person started.
+      req.headers['x-tessurix-origin'] = from
       if (req.headers.origin === from) req.headers.origin = own.origin
       const head = res.writeHead
       res.writeHead = (status, headers) => {

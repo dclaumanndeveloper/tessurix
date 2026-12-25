@@ -1,0 +1,590 @@
+// Sign in with providers, passwords and links by e-mail. The server side: use it in src/auth.server.ts.
+import { randomUUID } from 'node:crypto'
+import { basePath, cookies, redirect, type ServerCookies, unstable_rethrow, withBase } from '../runtime.js'
+import { hashOf, random, same, seal, unseal } from './crypto.js'
+import { begin, finish, type Flow } from './oauth.js'
+import { escape, form, leaving, messages, page, signInPage } from './pages.js'
+import type { CredentialsProvider, EmailProvider, Profile, Provider, ProviderUser, RemoteProvider, Tokens } from './providers.js'
+
+export { credentials, discord, emailLink, github, gitlab, google, microsoft, oauth, oidc } from './providers.js'
+export type { CredentialsOptions, EmailOptions, Field, OAuthOptions, OidcOptions, Profile, Provider, ProviderOptions, ProviderUser, Tokens } from './providers.js'
+
+/** Extend it with declare module '@tessurix/runtime/auth' { interface AuthUser { papel?: string } }. */
+export interface AuthUser {
+  id: string
+  name?: string | null
+  email?: string | null
+  image?: string | null
+}
+export interface Session {
+  user: AuthUser
+  /** ISO 8601. */
+  expires: string
+}
+/** Content of the cookie with the 'jwt' strategy. The browser cannot read it. */
+export interface AuthToken {
+  sub: string
+  name?: string | null
+  email?: string | null
+  picture?: string | null
+  [name: string]: unknown
+}
+export interface Account extends Tokens {
+  type: 'oauth' | 'oidc' | 'email' | 'credentials'
+  provider: string
+  providerAccountId: string
+  userId?: string
+}
+export interface StoredUser extends AuthUser {
+  email: string
+  emailVerified: Date | null
+}
+export interface StoredSession {
+  /** A summary of the value of the cookie, never the value itself. */
+  sessionToken: string
+  userId: string
+  expires: Date
+}
+export interface VerificationToken {
+  identifier: string
+  token: string
+  expires: Date
+}
+type Maybe<T> = T | null | undefined | Promise<T | null | undefined>
+/** Where users, accounts and sessions are stored. The same methods as the adapters of Auth.js. */
+export interface AuthAdapter {
+  createUser?(user: StoredUser): StoredUser | Promise<StoredUser>
+  getUser?(id: string): Maybe<StoredUser>
+  getUserByEmail?(email: string): Maybe<StoredUser>
+  getUserByAccount?(account: { provider: string; providerAccountId: string }): Maybe<StoredUser>
+  updateUser?(user: Partial<StoredUser> & { id: string }): StoredUser | Promise<StoredUser>
+  // biome-ignore lint/suspicious/noExplicitAny: the adapters of Auth.js have their own type of account
+  linkAccount?(account: any): unknown
+  createSession?(session: StoredSession): unknown
+  getSessionAndUser?(sessionToken: string): Maybe<{ session: StoredSession; user: StoredUser }>
+  updateSession?(session: Partial<StoredSession> & { sessionToken: string }): unknown
+  deleteSession?(sessionToken: string): unknown
+  createVerificationToken?(token: VerificationToken): unknown
+  /** Returns the token and erases it, in one operation. */
+  useVerificationToken?(token: { identifier: string; token: string }): Maybe<VerificationToken>
+}
+export type AuthErrorType =
+  | 'CredentialsSignin' | 'TooManyAttempts' | 'AccountNotLinked' | 'AccessDenied' | 'Verification' | 'EmailSignin' | 'OAuthCallbackError' | 'Configuration'
+const mark: unique symbol = Symbol.for('tessurix.AuthError')
+/** Reason of a refusal. code: a text of the project, such as 'bloqueado', that arrives in the address and in signIn(). */
+export class AuthError extends Error {
+  /** The page and src/auth.server.ts are separate bundles, each with its own copy of this class. */
+  static override [Symbol.hasInstance](value: unknown): boolean {
+    // biome-ignore lint/complexity/noThisInStatic: a class that extends this one is compared as usual
+    if (this === AuthError) return value instanceof Error && Reflect.get(value, mark) === true
+    // biome-ignore lint/complexity/noThisInStatic: the same
+    return Function.prototype[Symbol.hasInstance].call(this, value)
+  }
+  readonly [mark] = true
+  readonly type: AuthErrorType
+  readonly code: string | undefined
+  constructor(type: AuthErrorType, code?: string, cause?: unknown) {
+    super(messages[type] ?? type, { cause })
+    this.name = 'AuthError'
+    this.type = type
+    this.code = code
+  }
+}
+export interface AuthConfig {
+  providers: readonly Provider[]
+  /** Default: the variable AUTH_SECRET. In a list, the first one writes and the others only read. */
+  secret?: string | readonly string[]
+  adapter?: AuthAdapter
+  session?: {
+    /** 'jwt': all in the cookie. 'database': the cookie only has a code, and signing out ends it at once. Default: 'database' with an adapter. */
+    strategy?: 'jwt' | 'database'
+    /** Seconds. Default: 30 days. */
+    maxAge?: number
+    /** Seconds between renewals. Default: one day. */
+    updateAge?: number
+  }
+  /** Pages of the project. signIn and error receive ?error=. */
+  pages?: { signIn?: string; error?: string; verifyRequest?: string; newUser?: string }
+  callbacks?: {
+    /** false refuses. A path sends the person there without a session. */
+    signIn?(data: { user: AuthUser; account: Account; profile?: Profile }): boolean | string | Promise<boolean | string>
+    /** Runs when the person enters, on updateSession() and on each renewal. null ends the session. */
+    jwt?(data: { token: AuthToken; user?: AuthUser; account?: Account; profile?: Profile; trigger?: 'signIn' | 'signUp' | 'update'; session?: unknown }): AuthToken | null | Promise<AuthToken | null>
+    /** What auth() and useSession() receive. Everything here reaches the browser. */
+    session?(data: { session: Session; token?: AuthToken; user?: StoredUser }): Session | Promise<Session>
+  }
+  events?: {
+    signIn?(data: { user: AuthUser; account: Account; isNewUser: boolean }): unknown
+    signOut?(data: { userId: string }): unknown
+    createUser?(data: { user: AuthUser }): unknown
+    linkAccount?(data: { user: AuthUser; account: Account }): unknown
+  }
+  /** Address of the handler. Default: '/api/auth'. */
+  path?: string
+}
+export interface SignInOptions {
+  /** Path opened at the end. Default: '/'. */
+  redirectTo?: string
+}
+export interface Auth {
+  /** Export them from src/pages/api/auth/[...rota].server.ts. */
+  handlers: { GET(request: Request): Promise<Response>; POST(request: Request): Promise<Response> }
+  /** Session of the visitor, or null. Works in pages, layouts, handlers, actions and the middleware. */
+  auth(): Promise<Session | null>
+  /** For actions and handlers. Always ends with a redirect, or with an AuthError. */
+  signIn(provider?: string, values?: FormData | Record<string, string>, options?: SignInOptions): Promise<never>
+  signOut(options?: SignInOptions): Promise<never>
+  /** Runs the callbacks again, with data for jwt(). Needs an answer that has not started. */
+  updateSession(data?: unknown): Promise<Session | null>
+}
+
+interface Current {
+  req?: { headers: Record<string, string | string[] | undefined>; socket: { remoteAddress?: string } }
+  origin?: string
+  sent?: boolean
+}
+interface Sealed {
+  t: AuthToken
+  /** When it was written and when it ends, in milliseconds. */
+  i: number
+  e: number
+}
+const current = () => (Reflect.get(globalThis, Symbol.for('tessurix.request')) as { get(): Current | undefined } | undefined)?.get()
+const chunk = 3600
+const text = (value: unknown) => (typeof value === 'string' ? value : '')
+const see = (location: string) => new Response(null, { status: 303, headers: { location } })
+
+export function createAuth(config: AuthConfig): Auth {
+  const { providers, adapter, callbacks = {}, events = {}, pages = {}, path = '/api/auth' } = config
+  const strategy = config.session?.strategy ?? (adapter ? 'database' : 'jwt')
+  const maxAge = (config.session?.maxAge ?? 30 * 86400) * 1000
+  const updateAge = (config.session?.updateAge ?? 86400) * 1000
+  if (!/^(\/[\w-]+)+$/.test(path)) throw Error('path needs an address such as /api/auth')
+  if (new Set(providers.map(({ id }) => id)).size !== providers.length) throw Error('Two providers have the same id')
+  if (!(maxAge > 0) || !(updateAge >= 0)) throw Error('Invalid times in session')
+  const need = (reason: string, ...names: (keyof AuthAdapter)[]) => {
+    for (const name of names) if (typeof adapter?.[name] !== 'function') throw Error(reason + ' needs an adapter with ' + name + '()')
+  }
+  if (strategy === 'database') need("strategy: 'database'", 'createSession', 'getSessionAndUser', 'updateSession', 'deleteSession')
+  if (providers.some(({ type }) => type === 'email')) need('emailLink()', 'createVerificationToken', 'useVerificationToken', 'getUserByEmail', 'createUser', 'updateUser')
+  if (adapter && providers.some(({ type }) => type === 'oauth' || type === 'oidc')) need('A provider', 'getUserByAccount', 'getUserByEmail', 'createUser', 'linkAccount')
+
+  let checked: readonly string[] | undefined
+  /** Read on the first use, so a build without the variable still works. */
+  function secrets(): readonly string[] {
+    if (checked) return checked
+    const list = [config.secret ?? process.env.AUTH_SECRET ?? []].flat()
+    if (!list.length || list.some((item) => item.length < 32)) throw Error('AUTH_SECRET needs at least 32 characters. Create one with: openssl rand -base64 32')
+    return (checked = list)
+  }
+  function visitor() {
+    const jar = cookies()
+    const request = current()
+    const origin = request?.origin
+    if (!request?.req || !origin) throw Error('Sessions need the Tessurix server')
+    const prefix = origin.startsWith('https:') ? '__Host-tessurix.' : 'tessurix.'
+    return { jar, request, origin, session: prefix + 'session', flow: prefix + 'flow' }
+  }
+  type Visitor = ReturnType<typeof visitor>
+  const callbackOf = (at: Visitor, provider: Provider) => at.origin + withBase(path + '/callback/' + provider.id)
+  /** A path of this application. Anything else becomes '/', so a link never uses the sign-in to leave the site. */
+  function local(value: unknown, origin: string): string {
+    if (typeof value !== 'string' || !value || value.length > 1024 || !URL.canParse(value, origin)) return '/'
+    const url = new URL(value, origin)
+    if (url.origin !== origin || url.pathname.startsWith('//')) return '/'
+    const whole = /^https?:/i.test(value)
+    const inside = whole && basePath && (url.pathname === basePath || url.pathname.startsWith(basePath + '/')) ? url.pathname.slice(basePath.length) || '/' : url.pathname
+    return inside.startsWith('//') ? '/' : (inside + url.search + url.hash).replaceAll('\\', '%5C')
+  }
+
+  // ---- cookies: one is limited to 4 KB, so a long content is divided
+  function readCookie({ jar }: Visitor, name: string): string | undefined {
+    const whole = jar.get(name)
+    if (whole !== undefined) return whole
+    let value = ''
+    for (let i = 0; jar.has(name + '.' + i); i++) value += jar.get(name + '.' + i)
+    return value || undefined
+  }
+  function clear({ jar }: Visitor, name: string, keep: readonly string[] = []) {
+    for (const item of (jar as ServerCookies).getAll()) if ((item.name === name || (item.name.startsWith(name + '.') && /^\d+$/.test(item.name.slice(name.length + 1)))) && !keep.includes(item.name)) jar.delete(item.name)
+  }
+  function writeCookie(at: Visitor, name: string, value: string, expires: number) {
+    const parts = value.length <= chunk ? [[name, value]] : Array.from({ length: Math.ceil(value.length / chunk) }, (_, i) => [name + '.' + i, value.slice(i * chunk, (i + 1) * chunk)])
+    if (parts.length > 5) throw Error('The session is too big for cookies. Keep less in jwt(), or use an adapter')
+    clear(at, name, parts.map(([key]) => key!))
+    for (const [key, part] of parts) at.jar.set(key!, part!, { maxAge: Math.max(1, Math.round((expires - Date.now()) / 1000)) })
+  }
+
+  // ---- session
+  const known = new WeakMap<object, Promise<Session | null>>()
+  const plain = (user: AuthUser, expires: number): Session => ({
+    user: { id: user.id, name: user.name ?? null, email: user.email ?? null, image: user.image ?? null },
+    expires: new Date(expires).toISOString(),
+  })
+  async function fromToken(token: AuthToken, expires: number): Promise<Session> {
+    const session = plain({ id: token.sub, name: token.name ?? null, email: token.email ?? null, image: token.picture ?? null }, expires)
+    return (await callbacks.session?.({ session, token })) ?? session
+  }
+  function writeToken(at: Visitor, token: AuthToken): number {
+    const expires = Date.now() + maxAge
+    writeCookie(at, at.session, seal({ t: token, i: Date.now(), e: expires } satisfies Sealed, 'session', secrets()), expires)
+    return expires
+  }
+  const readToken = (at: Visitor) => {
+    const saved = unseal<Sealed>(readCookie(at, at.session), 'session', secrets())
+    return saved && saved.e > Date.now() ? saved : undefined
+  }
+  async function read(at: Visitor): Promise<Session | null> {
+    const value = readCookie(at, at.session)
+    if (!value) return null
+    // The cookie can only change while the answer has not started.
+    const may = !at.request.sent
+    if (strategy === 'jwt') {
+      const saved = readToken(at)
+      if (!saved) return null
+      if (!may || Date.now() - saved.i < updateAge) return fromToken(saved.t, saved.e)
+      const token = callbacks.jwt ? await callbacks.jwt({ token: saved.t }) : saved.t
+      if (!token) {
+        if (!at.request.sent) clear(at, at.session)
+        return null
+      }
+      return fromToken(token, at.request.sent ? saved.e : writeToken(at, token))
+    }
+    const id = hashOf(value)
+    const found = await adapter!.getSessionAndUser!(id)
+    if (!found) return null
+    let expires = new Date(found.session.expires).getTime()
+    if (!(expires > Date.now())) {
+      await adapter!.deleteSession!(id)
+      return null
+    }
+    if (may && expires - maxAge + updateAge <= Date.now()) {
+      expires = Date.now() + maxAge
+      await adapter!.updateSession!({ sessionToken: id, expires: new Date(expires) })
+      if (!at.request.sent) writeCookie(at, at.session, value, expires)
+    }
+    const session = plain(found.user, expires)
+    return (await callbacks.session?.({ session, user: found.user })) ?? session
+  }
+  /** Read once per request, wherever it is asked. */
+  async function auth(): Promise<Session | null> {
+    const at = visitor()
+    let session = known.get(at.request)
+    if (!session) {
+      session = read(at)
+      known.set(at.request, session)
+    }
+    return session
+  }
+  async function closeSession(at: Visitor): Promise<string | undefined> {
+    const value = readCookie(at, at.session)
+    let userId: string | undefined
+    if (value && strategy === 'database') {
+      const id = hashOf(value)
+      userId = (await adapter!.getSessionAndUser!(id))?.user.id
+      if (userId) await adapter!.deleteSession!(id)
+    } else if (value) userId = readToken(at)?.t.sub
+    clear(at, at.session)
+    known.delete(at.request)
+    return userId
+  }
+  async function openSession(at: Visitor, user: AuthUser, account: Account, profile: Profile | undefined, isNew: boolean) {
+    let token: AuthToken | null = { sub: String(user.id), name: user.name ?? null, email: user.email ?? null, picture: user.image ?? null }
+    if (strategy === 'jwt' && callbacks.jwt) token = await callbacks.jwt({ token, user, account, ...(profile && { profile }), trigger: isNew ? 'signUp' : 'signIn' })
+    if (!token) throw new AuthError('AccessDenied')
+    // A new code each time: one that someone planted before is worth nothing.
+    await closeSession(at)
+    if (strategy === 'jwt') writeToken(at, token)
+    else {
+      const value = random()
+      const expires = Date.now() + maxAge
+      await adapter!.createSession!({ sessionToken: hashOf(value), userId: user.id, expires: new Date(expires) })
+      writeCookie(at, at.session, value, expires)
+    }
+    await events.signIn?.({ user, account, isNewUser: isNew })
+  }
+  async function updateSession(data?: unknown): Promise<Session | null> {
+    const at = visitor()
+    if (strategy === 'jwt') {
+      const saved = readToken(at)
+      if (!saved) return null
+      const token = callbacks.jwt ? await callbacks.jwt({ token: saved.t, trigger: 'update', session: data }) : saved.t
+      if (token) writeToken(at, token)
+      else clear(at, at.session)
+    }
+    known.delete(at.request)
+    return auth()
+  }
+
+  // ---- who enters
+  const allow = async (at: Visitor, user: AuthUser, account: Account, profile?: Profile): Promise<string | undefined> => {
+    const answer = await callbacks.signIn?.({ user, account, ...(profile && { profile }) })
+    if (answer === false) throw new AuthError('AccessDenied')
+    return typeof answer === 'string' ? local(answer, at.origin) : undefined
+  }
+  /** Finds or creates the account, and opens the session. Returns the path that comes next. */
+  async function enter(at: Visitor, provider: RemoteProvider, data: ProviderUser, account: Account, profile: Profile, next: string): Promise<string> {
+    const { emailVerified = false, ...person } = data
+    if (!person.id || person.id === 'undefined') throw Error('The profile has no id')
+    account.providerAccountId = String(person.id)
+    const email = person.email ? normal(person.email) ?? null : null
+    // Two providers may use the same number for different people.
+    let user: AuthUser = { ...person, email, id: provider.id + ':' + person.id }
+    let isNew = false
+    let link = false
+    if (adapter) {
+      const owner = await adapter.getUserByAccount!({ provider: provider.id, providerAccountId: account.providerAccountId })
+      const here = (await auth())?.user
+      if (owner) user = owner
+      else if (here) {
+        // Who is already inside adds one more way to enter.
+        user = here
+        link = true
+      } else {
+        const existing = email ? await adapter.getUserByEmail!(email) : undefined
+        if (existing && !(provider.linkByVerifiedEmail && emailVerified && existing.emailVerified)) throw new AuthError('AccountNotLinked')
+        if (existing) user = existing
+        else {
+          user = { ...user, id: randomUUID() }
+          isNew = true
+        }
+        link = true
+      }
+    }
+    const other = await allow(at, user, account, profile)
+    if (other) return other
+    if (isNew) {
+      user = await adapter!.createUser!({ ...user, email: email as string, emailVerified: emailVerified ? new Date() : null })
+      await events.createUser?.({ user })
+    }
+    if (link) {
+      await adapter!.linkAccount!({ ...account, userId: user.id })
+      await events.linkAccount?.({ user, account })
+    }
+    await openSession(at, user, account, profile, isNew)
+    return isNew && pages.newUser ? pages.newUser : next
+  }
+
+  // Only of this process. Two servers count apart.
+  const attempts = new Map<string, { count: number; until: number }>()
+  function limit(key: string, most: number, seconds: number) {
+    const now = Date.now()
+    if (attempts.size >= 10_000) {
+      for (const [name, { until }] of attempts) if (until <= now) attempts.delete(name)
+      // The oldest ones leave, so memory does not grow without end.
+      for (const name of attempts.keys()) {
+        if (attempts.size < 10_000) break
+        attempts.delete(name)
+      }
+    }
+    const saved = attempts.get(key)
+    const entry = saved && saved.until > now ? saved : { count: 0, until: now + seconds * 1000 }
+    attempts.set(key, entry)
+    if (++entry.count > most) throw new AuthError('TooManyAttempts')
+  }
+  async function byCredentials(at: Visitor, provider: CredentialsProvider, given: Record<string, string>, next: string): Promise<string> {
+    const values = Object.fromEntries(Object.keys(provider.fields).map((name) => [name, text(given[name]).slice(0, 4096)]))
+    const visible = Object.entries(values).filter(([name]) => provider.fields[name]?.type !== 'password')
+    const key = hashOf(JSON.stringify([provider.id, at.request.req!.socket.remoteAddress, visible]))
+    limit(key, 10, 60)
+    const headers = new Headers()
+    for (const [name, value] of Object.entries(at.request.req!.headers)) if (value !== undefined && !name.startsWith(':')) headers.set(name, String(value))
+    const user = await provider.authorize(values, { headers })
+    if (!user) throw new AuthError('CredentialsSignin')
+    if (!user.id) throw Error('authorize() needs to return a user with an id')
+    attempts.delete(key)
+    const account: Account = { type: 'credentials', provider: provider.id, providerAccountId: String(user.id) }
+    const other = await allow(at, user, account)
+    if (other) return other
+    await openSession(at, user, account, undefined, false)
+    return next
+  }
+  /** One address, without the forms that some servers read as two. */
+  function normal(value: unknown): string | undefined {
+    const email = text(value).trim().toLowerCase()
+    return email.length <= 254 && /^[^\s@"'<>(),;:\\[\]]+@[^\s@"'<>(),;:\\[\]]+\.[^\s@"'<>(),;:\\[\]]+$/.test(email) ? email : undefined
+  }
+  const verifyPage = () => pages.verifyRequest ?? path + '/verify-request'
+  const summary = (token: string) => hashOf(token + secrets()[0])
+  async function sendLink(at: Visitor, provider: EmailProvider, given: Record<string, string>, next: string): Promise<string> {
+    const to = normal(given.email)
+    if (!to) throw new AuthError('EmailSignin')
+    limit(hashOf('email ' + to), 5, 600)
+    const existing = await adapter!.getUserByEmail!(to)
+    const other = await allow(at, existing ?? { id: to, email: to }, { type: 'email', provider: provider.id, providerAccountId: to })
+    if (other) return other
+    const token = random()
+    const expires = new Date(Date.now() + provider.maxAge * 1000)
+    await adapter!.createVerificationToken!({ identifier: to, token: summary(token), expires })
+    const url = callbackOf(at, provider) + '?' + new URLSearchParams({ email: to, token, callbackUrl: next })
+    try {
+      await provider.send({ to, url, expires })
+    } catch (error) {
+      throw new AuthError('EmailSignin', undefined, error)
+    }
+    return verifyPage()
+  }
+  async function byLink(at: Visitor, provider: EmailProvider, given: Record<string, string>, next: string): Promise<string> {
+    const to = normal(given.email)
+    const saved = to && given.token ? await adapter!.useVerificationToken!({ identifier: to, token: summary(given.token) }) : undefined
+    if (!to || !saved || !(new Date(saved.expires).getTime() > Date.now())) throw new AuthError('Verification')
+    let user = await adapter!.getUserByEmail!(to)
+    // Someone may have registered an address that is not theirs, and would keep the access.
+    if (user && !user.emailVerified && !provider.linkUnverified) throw new AuthError('AccountNotLinked')
+    const account: Account = { type: 'email', provider: provider.id, providerAccountId: to }
+    const other = await allow(at, user ?? { id: to, email: to }, account)
+    if (other) return other
+    const isNew = !user
+    if (!user) {
+      user = await adapter!.createUser!({ id: randomUUID(), name: null, image: null, email: to, emailVerified: new Date() })
+      await events.createUser?.({ user })
+    } else if (!user.emailVerified) user = await adapter!.updateUser!({ id: user.id, emailVerified: new Date() })
+    await openSession(at, user, account, undefined, isNew)
+    return isNew && pages.newUser ? pages.newUser : next
+  }
+  const entry = (next: string, error?: string, code?: string) => {
+    const query = new URLSearchParams({ ...(error && { error }), ...(code && { code }), ...(next !== '/' && { callbackUrl: next }) }).toString()
+    return (pages.signIn ?? path + '/signin') + (query ? '?' + query : '')
+  }
+  /** Address that comes next. The one of a provider starts with https:. */
+  async function start(at: Visitor, id: string, given: Record<string, string>, next: string): Promise<string> {
+    const provider = providers.find((item) => item.id === id)
+    if (!provider) throw Error('Unknown provider: ' + id)
+    if (provider.type === 'credentials') return byCredentials(at, provider, given, next)
+    if (provider.type === 'email') return sendLink(at, provider, given, next)
+    const flow = await begin(provider, callbackOf(at, provider), next)
+    writeCookie(at, at.flow, seal(flow, 'flow', secrets()), flow.e)
+    return flow.u
+  }
+  const flowOf = (at: Visitor) => {
+    const flow = unseal<Flow>(readCookie(at, at.flow), 'flow', secrets())
+    return flow && flow.e > Date.now() ? flow : undefined
+  }
+
+  // ---- handler
+  function failure(error: unknown, otherwise: AuthErrorType): AuthError {
+    unstable_rethrow(error)
+    const known = error instanceof AuthError ? error : new AuthError(otherwise, undefined, error)
+    const cause = known.cause
+    if (cause) console.error('[tessurix] auth ' + known.type + ':', cause instanceof Error ? cause.message : cause)
+    return known
+  }
+  const refused = (error: AuthError, next: string) =>
+    error.type === 'AccessDenied' || error.type === 'Configuration' || error.type === 'Verification'
+      ? (pages.error ?? path + '/error') + '?error=' + error.type
+      : entry(next, error.type, error.code)
+  const parts = (request: Request) => {
+    const url = new URL(request.url)
+    const [action = '', id = '', ...more] = url.pathname.startsWith(path + '/') ? url.pathname.slice(path.length + 1).split('/') : []
+    return { url, action: more.length ? '' : action, id }
+  }
+  async function callback(at: Visitor, id: string, query: URLSearchParams): Promise<Response> {
+    const provider = providers.find((item) => item.id === id)
+    if (!provider || provider.type === 'credentials') return new Response(null, { status: 404 })
+    if (provider.type === 'email') {
+      const values = { email: query.get('email') ?? '', token: query.get('token') ?? '', callbackUrl: local(query.get('callbackUrl'), at.origin) }
+      // Mail filters open the links before the person. Only the button uses the code.
+      return page('Entrar', `<p>${escape(values.email)}</p>` + form(withBase(path + '/callback/' + id), values, 'Entrar'))
+    }
+    const flow = flowOf(at)
+    clear(at, at.flow)
+    let next = '/'
+    try {
+      if (!flow || flow.p !== id || !same(query.get('state') ?? '', flow.s)) throw Error('The answer does not belong to a sign-in of this browser')
+      next = flow.c
+      const error = query.get('error')
+      if (error === 'access_denied') throw new AuthError('AccessDenied')
+      if (error) throw Error('The provider answered ' + error.slice(0, 80))
+      const { profile, tokens } = await finish(provider, flow, query, callbackOf(at, provider))
+      const account: Account = { ...tokens, type: provider.type, provider: provider.id, providerAccountId: '' }
+      return see(await enter(at, provider, await provider.profile(profile, tokens), account, profile, next))
+    } catch (error) {
+      return see(refused(failure(error, 'OAuthCallbackError'), next))
+    }
+  }
+  async function GET(request: Request): Promise<Response> {
+    const at = visitor()
+    const { url, action, id } = parts(request)
+    const error = url.searchParams.get('error')
+    const back = local(url.searchParams.get('callbackUrl'), at.origin)
+    if (action === 'session' && !id) return Response.json(await auth())
+    if (action === 'callback' && id) return callback(at, id, url.searchParams)
+    if (action === 'signin' && !id) return pages.signIn ? see(entry(back, error ?? undefined)) : signInPage(providers, withBase(path), back, error)
+    if (action === 'signout' && !id) return page('Sair', form(withBase(path + '/signout'), { callbackUrl: back }, 'Sair'))
+    if (action === 'verify-request' && !id) return page('Confira seu e-mail', '<p>Enviamos um link para você entrar. Ele funciona uma vez.</p>')
+    if (action === 'error' && !id)
+      return page('Não foi possível entrar', `<p role="alert">${escape(messages[error ?? ''] ?? 'Tente de novo.')}</p><p><a href="${escape(withBase(entry('/')))}">Voltar</a></p>`)
+    if (action === 'go' && !id) {
+      const flow = flowOf(at)
+      return flow ? leaving(flow.u) : see(entry('/'))
+    }
+    return new Response(null, { status: 404 })
+  }
+  async function bodyOf(request: Request): Promise<Record<string, string>> {
+    const chunks: Uint8Array[] = []
+    let size = 0
+    for await (const part of (request.body ?? []) as AsyncIterable<Uint8Array>) {
+      if ((size += part.length) > 65_536) throw Error('The request is too big')
+      chunks.push(part)
+    }
+    const type = request.headers.get('content-type') ?? ''
+    const answer = new Response(new Blob(chunks as BlobPart[]), { headers: { 'content-type': type } })
+    const data = type.startsWith('application/json') ? Object.entries((await answer.json()) as object) : [...(await answer.formData())]
+    return Object.fromEntries(data.map(([key, value]) => [key, key === 'data' ? (value as string) : text(value)]))
+  }
+  async function POST(request: Request): Promise<Response> {
+    const at = visitor()
+    // The server already compared the origin. Every browser sends it here.
+    if (!request.headers.has('origin')) return new Response(null, { status: 403 })
+    const { action, id } = parts(request)
+    const script = request.headers.get('x-tessurix-auth') === '1'
+    let given: Record<string, string>
+    try {
+      given = await bodyOf(request)
+    } catch {
+      return new Response(null, { status: 400 })
+    }
+    const next = local(given.callbackUrl, at.origin)
+    if (action === 'session' && !id) return Response.json(await updateSession(given.data))
+    const arrive = (to: string) => (script ? Response.json({ ok: true, url: to }) : /^https?:/.test(to) ? leaving(to) : see(to))
+    try {
+      if (action === 'signin' && id) return arrive(await start(at, id, given, next))
+      if (action === 'callback' && id) {
+        const provider = providers.find((item) => item.id === id)
+        if (provider?.type === 'credentials') return arrive(await start(at, id, given, next))
+        if (provider?.type === 'email') return arrive(await byLink(at, provider, given, next))
+      }
+      if (action === 'signout' && !id) {
+        const userId = await closeSession(at)
+        if (userId) await events.signOut?.({ userId })
+        return arrive(next)
+      }
+    } catch (error) {
+      const why = failure(error, 'Configuration')
+      if (script) return Response.json({ ok: false, error: why.type, ...(why.code && { code: why.code }) }, { status: why.type === 'TooManyAttempts' ? 429 : 401 })
+      return see(refused(why, next))
+    }
+    return new Response(null, { status: 404 })
+  }
+
+  return {
+    handlers: { GET, POST },
+    auth,
+    updateSession,
+    async signIn(provider, values = {}, options = {}) {
+      const at = visitor()
+      const given = Object.fromEntries([...(values instanceof FormData ? values : Object.entries(values))].map(([key, value]) => [key, text(value)]))
+      const next = local(options.redirectTo ?? given.callbackUrl, at.origin)
+      if (!provider) return redirect(entry(next))
+      const to = await start(at, provider, given, next)
+      // The provider is another site, so a page of this one leaves for it.
+      return redirect(/^https?:/.test(to) ? path + '/go' : to)
+    },
+    async signOut(options = {}) {
+      const at = visitor()
+      const userId = await closeSession(at)
+      if (userId) await events.signOut?.({ userId })
+      return redirect(local(options.redirectTo, at.origin))
+    },
+  }
+}

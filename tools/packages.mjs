@@ -66,8 +66,18 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     await copy('dist/testing.js')
     await copy('src/playwright.ts')
     await copy('dist/playwright.js')
+    // Projects do not install the types of Node, so this part goes with its declarations.
+    execFileSync(process.execPath, [
+      'node_modules/typescript/bin/tsc', '--declaration', '--emitDeclarationOnly', '--strict', '--exactOptionalPropertyTypes', '--verbatimModuleSyntax', '--target', 'ES2022',
+      '--module', 'ESNext', '--moduleResolution', 'Bundler', '--rootDir', 'src', '--outDir', join(folder, 'types'), 'src/auth/index.ts',
+    ])
+    for (const slug of ['index', 'crypto', 'oauth', 'pages', 'providers']) await put('dist/auth/' + slug + '.js', (await readFile('dist/auth/' + slug + '.js', 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime'))
+    for (const path of ['src/session.ts', 'dist/session.js'])
+      await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime').replaceAll('./auth/index.js', '@tessurix/runtime/auth'))
     spec.exports = {
       '.': { types: './src/runtime.ts', default: './dist/runtime.js' },
+      './auth': { types: './types/auth/index.d.ts', default: './dist/auth/index.js' },
+      './session': { types: './src/session.ts', default: './dist/session.js' },
       './testing': { types: './src/testing.ts', default: './dist/testing.js' },
       './playwright': { types: './src/playwright.ts', default: './dist/playwright.js' },
     }
@@ -97,14 +107,14 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
   if (name === 'react') {
     spec.peerDependencies = { '@tessurix/runtime': version, react: '^19.0.0', 'react-dom': '^19.0.0' }
     spec.sideEffects = false
-    for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server'])
+    for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session'])
       for (const path of ['src/react/' + slug + '.ts', 'dist/react/' + slug + '.js'])
-        await put(path, (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime'))
+        await put(path, (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../session.js', '@tessurix/runtime/session'))
     const types = './src/react/browser.ts'
     spec.exports = {
       '.': { types, browser: './dist/react/browser.js', default: './dist/react/server.js' },
       ...Object.fromEntries(
-        ['navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server'].map((slug) => [
+        ['navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session'].map((slug) => [
           './' + slug,
           { types: './src/react/' + slug + '.ts', default: './dist/react/' + slug + '.js' },
         ]),
@@ -164,7 +174,7 @@ export async function createApplication({origin,waitUntil}={}){
       './package.json': './package.json',
     }
     // Read by coding agents, in the version of the project.
-    for (const name of ['APLICACOES', 'FUNDAMENTOS', 'REACT', 'FERRAMENTAS', 'MIGRACAO', 'PARIDADE', 'CHANGELOG']) await copy(name + '.md', 'docs/' + name + '.md')
+    for (const name of ['APLICACOES', 'LOGIN', 'FUNDAMENTOS', 'REACT', 'FERRAMENTAS', 'MIGRACAO', 'PARIDADE', 'CHANGELOG']) await copy(name + '.md', 'docs/' + name + '.md')
   }
   if (name === 'create-tessurix') {
     await copy('tools/create.mjs', 'create.mjs')

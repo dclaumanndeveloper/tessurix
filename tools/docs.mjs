@@ -8,6 +8,7 @@ const guides = [
   ['FUNDAMENTOS.md', 'Fundamentos'],
   ['APLICACOES.md', 'Aplicações'],
   ['DESEMPENHO.md', 'Desempenho'],
+  ['LOGIN.md', 'Login'],
   ['FERRAMENTAS.md', 'Ferramentas'],
   ['REACT.md', 'React'],
   ['MIGRACAO.md', 'Migração'],
