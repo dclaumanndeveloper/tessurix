@@ -104,7 +104,17 @@ Sem opções, o cookie vale para o site inteiro, com `HttpOnly`, `SameSite=Lax` 
 
 Páginas estáticas, páginas com `revalidate` e funções em `cache()` são iguais para todos os visitantes. Nelas, as três causam um erro em vez de guardar os dados de uma pessoa para as outras. O visitante pode alterar o `User-Agent`: não o use para segurança.
 
-`permanentRedirect()` responde com 308. `redirect()` continua temporário.
+`permanentRedirect()` responde com 308. `redirect()` continua temporário. Em uma ação, `redirect('/projetos', 'replace')` tira o formulário do histórico: voltar não o abre de novo.
+
+`_error.server.tsx` recebe `errorId`, com o tipo `ErrorProps`. É o mesmo código do registro do servidor, de `onRequestError` e do cabeçalho `X-Request-Id`:
+
+```tsx
+import { h, type ErrorProps } from '@tessurix/runtime'
+
+export default function Erro({ errorId }: ErrorProps) {
+  return <main><h1>Algo deu errado</h1><p>Informe o código {errorId} ao suporte.</p><a href="">Tentar de novo</a></main>
+}
+```
 
 ### Acesso negado
 

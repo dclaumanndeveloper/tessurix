@@ -1517,7 +1517,7 @@ document.addEventListener('submit', async (event) => {
         const to = new URL(next, location.href)
         if (foreign(to)) return location.assign(to)
         const same = to.pathname + to.search === location.pathname + location.search
-        return await navigate(to, same, undefined, false, true)
+        return await navigate(to, same || (res.headers.has('x-tessurix-replace') && 'replace'), undefined, false, true)
       }
       if (![200, 422].includes(code)) throw Error('Submission failed')
       return await navigate(new URL(location.href), true, res, false, true)

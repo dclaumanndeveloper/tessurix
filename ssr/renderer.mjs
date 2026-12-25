@@ -576,9 +576,9 @@ export const GoogleTagManager = /* @__PURE__ */ google('gtm')
 export function notFound() {
   throw Object.assign(Error('not found'), { txNotFound: true })
 }
-/** Local path, or an absolute URL whose origin is in redirectOrigins. */
-export function redirect(path) {
-  throw Object.assign(Error('redirect'), { txRedirect: String(path) })
+/** Local path, or an absolute URL whose origin is in redirectOrigins. type: 'replace' keeps the form out of the history. */
+export function redirect(path, type) {
+  throw Object.assign(Error('redirect'), { txRedirect: String(path), txReplace: type === 'replace' })
 }
 /** 308, which browsers and search engines remember. */
 export function permanentRedirect(path) {

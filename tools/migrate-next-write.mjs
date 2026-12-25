@@ -245,6 +245,8 @@ export function convertNext(root) {
         const parts = values.filter((el) => el.name.text === 'getImageProps').map(text)
         if (parts.length && views) parts.forEach((part) => runtime.add(part))
         else if (parts.length) lines.push(`import { ${parts.join(', ')} } from '@tessurix/react/image'`)
+        const status = values.filter((el) => (el.propertyName ?? el.name).text === 'useLinkStatus').map(text)
+        if (status.length) lines.push(`import { ${status.join(', ')} } from '@tessurix/react/link'`)
         if (!clause.name) return lines
         const as = clause.name?.text ?? name
         local[name.toLowerCase()] = as
@@ -799,11 +801,13 @@ import { createElement } from 'react'
 import View from '${link(view, outOf(file, 'browser'))}'
 
 // A causa fica no registro do servidor e não chega ao navegador.
-export default reactComponent(() =>
-  createElement(View, { error: new Error('Falha ao carregar a página'), reset: () => location.reload() }),
-)
+export default reactComponent(({ errorId }: { errorId: string }) => {
+  const again = () => location.reload()
+  const props = { error: Object.assign(new Error('Falha ao carregar a página'), { digest: errorId }), reset: again, retry: again }
+  return createElement(View, props)
+})
 `)
-      output.set(out, `import { h } from '@tessurix/runtime'\nimport ErrorView from '${link(out, view)}'\n\nexport default function ErrorPage() {\n  return <ErrorView />\n}\n`)
+      output.set(out, `import { h, type ErrorProps } from '@tessurix/runtime'\nimport ErrorView from '${link(out, view)}'\n\nexport default function ErrorPage({ errorId }: ErrorProps) {\n  return <ErrorView errorId={errorId} />\n}\n`)
       continue
     }
     const view = link(out, island(file, 'default'))

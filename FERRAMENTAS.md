@@ -91,7 +91,11 @@ export const reportWebVitals = (valor: WebVital) => navigator.sendBeacon('/api/m
 export const onNavigationStart: NavigationStart = (url, tipo) => console.log(tipo, url)
 ```
 
-As duas funções são opcionais. `reportWebVitals` recebe TTFB, FCP, LCP, CLS e INP uma vez por documento, com `rating`. LCP, CLS e INP chegam quando o visitante interage ou esconde a página, com o elemento responsável em `attribution`. O código de medição só entra no pacote do navegador quando a função existe.
+As duas funções são opcionais, e o código de medição só entra no pacote do navegador quando `reportWebVitals` existe. Ela recebe TTFB, FCP, LCP, CLS e INP de cada visita:
+
+- LCP, CLS e INP chegam quando o visitante interage ou esconde a página. Se ele voltar e o valor crescer, chegam de novo com o mesmo `id`. `delta` é a diferença, então some os `delta` de cada `id`.
+- Páginas abertas sem recarregar também são medidas, com `navigationType: 'soft-navigation'`, nos navegadores que oferecem essa medição. Hoje são os baseados no Chromium. `navigationURL` diz qual página foi medida.
+- `rating` classifica o valor, `attribution` aponta o elemento responsável e `entries` traz os registros do navegador.
 
 ### OpenTelemetry
 

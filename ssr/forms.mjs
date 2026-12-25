@@ -29,9 +29,9 @@ export async function submit(ctx, form, { origin, router, context, query, ssoEna
     req.resume()
     res.writeHead(code).end()
   }
-  const go = (location) => {
+  const go = (location, replace) => {
     // fetch() cannot read a cross-origin redirect, so the enhanced form receives the address.
-    if (enhanced) res.writeHead(204, { 'X-Tessurix-Location': location }).end()
+    if (enhanced) res.writeHead(204, { 'X-Tessurix-Location': location, ...(replace && { 'X-Tessurix-Replace': '1' }) }).end()
     else res.writeHead(303, { Location: location }).end()
   }
   if (!fromSite(req, origin, router) || !toSite(req, origin, router)) return fail(403)
@@ -80,7 +80,7 @@ export async function submit(ctx, form, { origin, router, context, query, ssoEna
     state.values = {}
     return await page(200)
   } catch (error) {
-    if (error?.txRedirect) return go(destination(error.txRedirect, router.origins))
+    if (error?.txRedirect) return go(destination(error.txRedirect, router.origins), error.txReplace)
     if (error?.txNotFound || error?.txDenied) return fail(error.txDenied ?? 404)
     const errors = fieldErrors(error)
     if (!errors || state.ok) throw error

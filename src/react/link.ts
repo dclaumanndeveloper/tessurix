@@ -1,4 +1,4 @@
-import { createElement, useCallback, useEffect, useRef, type AnchorHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { createContext, createElement, useCallback, useContext, useEffect, useRef, useSyncExternalStore, type AnchorHTMLAttributes, type ReactNode, type Ref, type RefObject } from 'react'
 import { pageUrl, type Route } from '../runtime.js'
 
 interface Address {
@@ -52,14 +52,45 @@ function useNavigate(onNavigate: LinkProps['onNavigate'], ref: Ref<HTMLAnchorEle
 /** Link inside a component of React. The navigation of Tessurix follows it. */
 export function Link<T extends string>({ href, replace, scroll, prefetch, transitionTypes, onNavigate, ref, ...props }: LinkProps<T>) {
   const mode = prefetch === false ? 'none' : prefetch === 'shell' ? 'auto' : prefetch === 'prefetch' ? 'full' : typeof prefetch === 'string' ? prefetch : prefetch ? 'full' : 'auto'
-  return createElement('a', {
+  const place = useRef<HTMLAnchorElement>(null)
+  const attach = useNavigate(onNavigate, ref)
+  const both = useCallback(
+    (el: HTMLAnchorElement | null) => {
+      place.current = el
+      return attach(el)
+    },
+    [attach],
+  )
+  const link = createElement('a', {
     ...props,
-    ref: useNavigate(onNavigate, ref),
+    ref: both,
     href: pageUrl(typeof href === 'string' ? href : format(href)),
     'data-prefetch': mode,
     'data-replace': replace ? '' : undefined,
     'data-scroll': scroll === false ? 'false' : undefined,
     'data-transition': transitionTypes?.length ? transitionTypes.join(' ') : undefined,
   })
+  return createElement(LinkContext.Provider, { value: place }, link)
+}
+const LinkContext = /* @__PURE__ */ createContext<RefObject<HTMLAnchorElement | null> | null>(null)
+/** Inside a Link: pending is true from the click until the page arrives. In CSS, the same is a[data-pending]. */
+export function useLinkStatus(): { pending: boolean } {
+  const place = useContext(LinkContext)
+  const watch = useCallback(
+    (changed: () => void) => {
+      const el = place?.current
+      if (!el) return () => {}
+      const observer = new MutationObserver(changed)
+      observer.observe(el, { attributeFilter: ['data-pending'] })
+      return () => observer.disconnect()
+    },
+    [place],
+  )
+  const pending = useSyncExternalStore(
+    watch,
+    () => !!place?.current?.hasAttribute('data-pending'),
+    () => false,
+  )
+  return { pending }
 }
 export default Link

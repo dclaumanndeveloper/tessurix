@@ -44,6 +44,10 @@
 - `ImageResponse` desenha emojis e aceita `debug`.
 - `onRequestError` recebe o endereço, os cabeçalhos e o tipo do que falhou, e também sabe das atualizações em segundo plano.
 - `prefetch()` com `kind` e `onInvalidate`, e `<Link prefetch="navigation">`.
+- `reportWebVitals` mede também as páginas abertas sem recarregar, com `navigationType`, `navigationURL`, `delta` e `entries`. `back_forward` agora se chama `back-forward`, e um valor que cresce depois chega de novo com o mesmo `id`.
+- `_error` recebe `errorId`, para encontrar a falha no registro.
+- `redirect(endereço, 'replace')` em uma ação ocupa o lugar do formulário no histórico.
+- `useLinkStatus` em `@tessurix/react/link`.
 - `tessurix migrate-next` converte essas funções e opções.
 - O build do servidor usa a versão em módulos dos pacotes, como o do navegador. Corrige pacotes como `styled-components`, que chegavam sem a exportação padrão.
 - A CSP padrão aceita um `<style>` vazio, pelo hash dele.

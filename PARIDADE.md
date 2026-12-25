@@ -22,6 +22,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `default` | `_default.server.tsx` | Pronto |
 | Rotas interceptadas | `(.)`, `(..)`, `(..)(..)` e `(...)` em `_slot-nome/` ou na pasta da página. `interceptFrom` abre um diálogo pronto | Pronto |
 | `template` | `_template` | Pronto |
+| `error.digest` | `errorId` em `_error`, o mesmo do registro e do cabeçalho `X-Request-Id` | Pronto |
 | `global-error` | `_error` na raiz, mostrado sem o layout que falhou | Pronto |
 | `instrumentation` | `_instrumentation.server.ts` | Pronto |
 | `instrumentation-client` | `_instrumentation.client.ts` | Pronto |
@@ -51,6 +52,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `cookies`, `headers` | `cookies`, `headers` | Pronto |
 | `draftMode` | `draftMode` | Pronto |
 | `notFound`, `redirect`, `forbidden`, `unauthorized` | Os mesmos nomes | Pronto |
+| `redirect(endereço, 'replace')` | O mesmo, nas ações | Pronto |
 | `permanentRedirect` | `permanentRedirect` | Pronto |
 | `generateStaticParams` | `generateStaticParams` | Pronto |
 | `use cache`, `unstable_cache` | `cache()` | Pronto |
@@ -91,9 +93,9 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `catchError` | `errorBoundary`. Em React, `catchError` em `@tessurix/react/error` | Pronto |
 | `useServerInsertedHTML` | O mesmo nome em `@tessurix/react/navigation` | Pronto: um registro por ilha |
 | `@next/third-parties` | Os mesmos nomes em `@tessurix/runtime` e `@tessurix/react/google` | Pronto |
-| `useLinkStatus` | Atributo `data-pending` no link | Pronto |
+| `useLinkStatus` | Atributo `data-pending` no link. Em React, `@tessurix/react/link` | Pronto |
 | `useSelectedLayoutSegment`, `useSelectedLayoutSegments` | Os mesmos nomes, como sinais. Em React, `@tessurix/react/navigation` | Pronto |
-| `useReportWebVitals` | `reportWebVitals` em `_instrumentation.client.ts` | Pronto |
+| `useReportWebVitals` | `reportWebVitals` em `_instrumentation.client.ts`, também para páginas abertas sem recarregar | Pronto |
 | `next/dynamic` | `dynamic`. Em React, `@tessurix/react/dynamic` | Pronto |
 | `Suspense` com streaming | `Defer` | Pronto |
 | Transições de página | `viewTransitions` | Pronto |

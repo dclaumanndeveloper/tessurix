@@ -1396,7 +1396,14 @@ export interface ServerProps<P = RouteParams> {
   cookies: ServerCookies
   notFound(): never
   /** Local path, or an absolute URL whose origin is in redirectOrigins (_routes.server.ts). */
-  redirect(path: string): never
+  redirect(path: string, type?: RedirectType): never
+}
+/** In the browser, an action that redirects adds a page to the history ('push'), or takes the place of the form ('replace'). */
+export type RedirectType = 'push' | 'replace'
+/** Props of _error.server.tsx. */
+export interface ErrorProps<P = RouteParams> extends ServerProps<P> {
+  /** The same id that onRequestError, the logs and the X-Request-Id header have. The message never goes to the visitor. */
+  errorId: string
 }
 /** Props of _layout.server.tsx. Request data is absent when the page is static. */
 export interface LayoutProps<P = RouteParams>
@@ -1921,9 +1928,20 @@ export interface WebVital {
   name: 'TTFB' | 'FCP' | 'LCP' | 'CLS' | 'INP'
   /** Milliseconds, except in CLS. */
   value: number
+  /** What changed since the last report with the same id. */
+  delta: number
   rating: 'good' | 'needs-improvement' | 'poor'
   id: string
-  navigationType: string
+  entries: PerformanceEntry[]
+  navigationType: 'navigate' | 'reload' | 'back-forward' | 'back-forward-cache' | 'prerender' | 'restore' | 'soft-navigation'
+  /** The visit that was measured: the document, or a page opened without loading it whole. */
+  navigationURL: string
+  /** Milliseconds since the document opened. */
+  navigationStartTime: number
+  /** From the browser. 0 where it has none. */
+  navigationId: number
+  /** soft-navigation: the interaction that opened the page. */
+  navigationInteractionId?: number
   /** What caused the value: the main image, what moved, or what was clicked. TTFB and FCP have none. */
   attribution: {
     /** Short CSS address of the element. */
@@ -2108,7 +2126,7 @@ export function userAgent(_request?: Request | Headers): UserAgent {
   throw Error('userAgent() only works in .server files')
 }
 /** Local path, or an absolute URL whose origin is in redirectOrigins (_routes.server.ts). */
-export function redirect<T extends string>(_path: Route<T>): never {
+export function redirect<T extends string>(_path: Route<T>, _type?: RedirectType): never {
   throw Error('redirect() only works in .server files. In the browser, use navigate()')
 }
 /**

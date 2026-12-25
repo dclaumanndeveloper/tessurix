@@ -304,8 +304,9 @@ export function createApp({
           locals: ctx.locals,
           nonce,
           draft: request.draft.isEnabled,
-          redirect(target) {
-            throw Object.assign(Error('redirect'), { txRedirect: target })
+          errorId: ctx.requestId,
+          redirect(target, type) {
+            throw Object.assign(Error('redirect'), { txRedirect: target, txReplace: type === 'replace' })
           },
           path: ctx.original,
           fresh: req.headers['x-tessurix-fresh'] === '1',

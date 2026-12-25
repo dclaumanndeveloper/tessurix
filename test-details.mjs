@@ -171,6 +171,62 @@ await serve('start', async (base) => {
   await browser.close()
 })
 
+// The code of an error, actions that redirect, and the values of each visit.
+await put('src/pages/quebra/_error.server.tsx', rt('h,type ErrorProps') + `export default function E({errorId}:ErrorProps){return <main><h1>Falhou</h1><code>{errorId}</code></main>}\n`)
+await put('src/pages/muda.server.tsx', rt('h,Form,Link,defineAction,redirect') + `export const actions={
+    soma:defineAction({authorize:()=>true,parse:()=>null,run:()=>redirect('/outra')}),
+    troca:defineAction({authorize:()=>true,parse:()=>null,run:(_,{redirect})=>redirect('/outra','replace')})}
+  export default function P(){return <main><h1>Muda</h1><Link href="/longe">longe</Link><Form<typeof actions> action="soma"><button>soma</button></Form><Form<typeof actions> action="troca"><button>troca</button></Form></main>}\n`)
+await put('src/pages/longe.server.tsx', page('longe'))
+await put('src/pages/_instrumentation.client.ts', `import type {WebVital} from '@tessurix/runtime'\nconst medidas:WebVital[]=[];Object.assign(globalThis,{medidas})\nexport const reportWebVitals=(v:WebVital)=>{medidas.push(v)}\n`)
+const last = build()
+assert.equal(last.status, 0, last.stdout + last.stderr)
+await serve('start', async (base) => {
+  const failed = await fetch(base + '/quebra/1')
+  const id = failed.headers.get('x-request-id')
+  assert.deepEqual([failed.status, id.length > 20, (await failed.text()).includes('<code>' + id + '</code>')], [500, true, true])
+  const browser = await launchBrowser()
+  const view = await browser.newPage()
+  const steps = async (name) => {
+    await view.goto(base + '/muda')
+    await view.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+    const before = await view.evaluate(() => history.length)
+    await view.getByRole('button', { name }).click()
+    await view.waitForURL(base + '/outra')
+    await view.getByRole('heading', { name: 'outra' }).waitFor()
+    return (await view.evaluate(() => history.length)) - before
+  }
+  assert.deepEqual([await steps('soma'), await steps('troca')], [1, 0])
+  await view.goto(base + '/muda')
+  await view.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length && performance.getEntriesByType('paint').length)
+  await view.getByRole('link', { name: 'longe' }).click()
+  await view.getByRole('heading', { name: 'longe' }).waitFor()
+  const softly = await view.evaluate(() => PerformanceObserver.supportedEntryTypes.includes('soft-navigation'))
+  if (softly) await view.waitForFunction(() => globalThis.medidas.some((item) => item.navigationType === 'soft-navigation' && item.name === 'FCP'))
+  const hide = (state) =>
+    view.evaluate((state) => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, state)
+  await hide('hidden')
+  await hide('visible')
+  await hide('hidden')
+  const values = await view.evaluate(() => globalThis.medidas.map(({ entries, ...item }) => ({ ...item, entries: entries.length })))
+  const of = (type) => values.filter((item) => item.navigationType === type)
+  const first = of('navigate')
+  assert.deepEqual([...new Set(first.map((item) => item.name))].sort().filter((name) => name !== 'INP'), ['CLS', 'FCP', 'LCP', 'TTFB'], JSON.stringify(values))
+  assert(first.every((item) => item.navigationURL === base + '/muda' && item.navigationStartTime === 0 && item.delta === item.value), JSON.stringify(values))
+  if (softly) {
+    const second = of('soft-navigation')
+    assert.deepEqual([...new Set(second.map((item) => item.name))].sort().filter((name) => name !== 'INP'), ['CLS', 'FCP', 'LCP', 'TTFB'], JSON.stringify(values))
+    assert(second.every((item) => item.navigationURL === base + '/longe' && item.navigationStartTime > 0 && item.navigationInteractionId), JSON.stringify(values))
+    assert(second.find((item) => item.name === 'LCP').attribution.target)
+  }
+  // Nothing changed after the first time, so nothing is told twice.
+  assert.equal(new Set(values.map((item) => item.id)).size, values.length)
+  await browser.close()
+})
+
 // What is wrong stops the build, with the name of the file.
 for (const [path, data, reason] of [
   ['_icon.png', 'texto', /_icon\.png: not a valid png/],

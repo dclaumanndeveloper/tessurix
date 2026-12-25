@@ -523,7 +523,7 @@ await serve('start', async (base) => {
     })
     const events = await page.evaluate(() => globalThis.eventos)
     assert.deepEqual(events.filter((e) => typeof e === 'string'), ['push /lista/a', 'push /lista/b', 'traverse /lista/a'])
-    const names = events.filter((e) => e.name).map((e) => e.name)
+    const names = events.filter((e) => e.navigationType === 'navigate').map((e) => e.name)
     for (const name of ['TTFB', 'FCP', 'LCP', 'CLS']) assert.equal(names.filter((n) => n === name).length, 1, name + ' ' + names)
     assert(events.filter((e) => e.name).every((e) => e.value >= 0 && e.rating))
     // Search forms open the page of the address without a new document.
