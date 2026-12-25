@@ -49,6 +49,7 @@ let settings = {}
 const mdx = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.mdx?.md === true ? /\.mdx?$/ : /\.mdx$/
 let remote = 'undefined'
 let transitions = false
+let activity = false
 let stale = 'null'
 let maps = false
 let browserLog = 'false'
@@ -623,6 +624,7 @@ for (const [path, source] of sources) {
     setAssets(page.assetPrefix)
     setLives(page.cacheLife)
     transitions = page.viewTransitions === true
+    activity = page.cacheComponents === true
     stale = JSON.stringify(staleTimes(page.staleTimes))
     browserLog = JSON.stringify(browserLevel(page.logging))
     corner = JSON.stringify(indicator(page.devIndicators))
@@ -676,6 +678,7 @@ const client = await build({
     ...defines(true, false),
     __TX_DEV__: JSON.stringify(process.env.TESSURIX_DEV_ID || ''),
     __TX_TRANSITIONS__: String(transitions),
+    __TX_ACTIVITY__: String(activity),
     __TX_STALE__: stale,
     __TX_BROWSER_LOG__: browserLog,
     __TX_INDICATOR__: corner,

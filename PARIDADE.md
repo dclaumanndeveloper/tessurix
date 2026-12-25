@@ -66,7 +66,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `experimental_taintObjectReference`, `experimental_taintUniqueValue` | `taintObjectReference`, `taintUniqueValue` | Pronto |
 | `use cache: private` | `privateCache()` | Pronto: o navegador guarda o `Defer` que a usa. Em desenvolvimento, nada fica guardado no servidor |
 | `use cache: remote` | `cache()` com Redis ou `cacheHandler` | Pronto |
-| `cacheComponents`, `io` | Os mesmos nomes, com `Defer` no lugar de `Suspense` | Parcial: o build descobre a parte estática. A página anterior não continua montada como com `<Activity>` |
+| `cacheComponents`, `io` | Os mesmos nomes, com `Defer` no lugar de `Suspense` | Pronto: o build descobre a parte estática |
+| Estado mantido com `<Activity>`, `bfcacheId` | Automático com `cacheComponents` | Pronto: três páginas, como no Next.js. Elas ficam fora do documento, e não escondidas nele |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
 
 ## Componentes e navegação

@@ -436,7 +436,7 @@ const usesNonce = (config) => !!config.csp?.['script-src']?.includes("'nonce'")
 export async function generateStatic(route, site, closed = () => false, config = {}) {
   const mod = await load(route)
   mod.site = site
-  mod.partial = config.cacheComponents === true
+  mod.partial = globalThis[Symbol.for('tessurix.activity')] = config.cacheComponents === true
   mod.nonce = usesNonce(config)
   const { page } = mod
   for (const { metadata } of [...(mod.heads ?? []), page]) {
@@ -638,6 +638,7 @@ export async function loadRoutes(redis, waitUntil) {
   const outer = await compileRules(config, true)
   const draftSecret = await readFile('.tessurix/draft', 'utf8').catch(() => undefined)
   const origins = redirectOrigins(config.redirectOrigins)
+  globalThis[Symbol.for('tessurix.activity')] = config.cacheComponents === true
   const bots = config.htmlLimitedBots ?? limitedBots
   if (!(bots instanceof RegExp) || bots.global || bots.sticky) throw Error('htmlLimitedBots needs a regular expression, without g and y')
   const pages = routes.filter((r) => r.kind === 'page')

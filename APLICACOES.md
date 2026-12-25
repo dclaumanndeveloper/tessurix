@@ -521,6 +521,28 @@ Coloque essas leituras em um `Defer`, ou use `_loading.server.tsx`. Um `Defer` q
 - `prerender`, `revalidate`, `cdn`, `stream`, `identity` e `staticShell` continuam valendo na página que os exporta.
 - Metadados que leem a requisição, ou dados sem `cache()`, chegam depois da parte estática. Um `nonce` lido no layout deixa a página inteira dinâmica.
 
+## Páginas que mantêm o estado
+
+Com `cacheComponents`, as três últimas páginas continuam vivas depois que o visitante sai delas.
+
+- **Voltar e avançar** mostram a página como estava: componentes, campos, `<details>`, vídeos e rolagem. Nada é pedido ao servidor.
+- **Um link** para a mesma página busca os dados de novo e mantém o estado. Um componente continua quando recebe as mesmas propriedades.
+- Depois de uma ação ou de um formulário, os dados são buscados de novo também ao voltar.
+- Na saída, cada `effect()` é limpo. Na volta, ele roda de novo. O mesmo vale para `useEffect` e `useLayoutEffect` em React 19.2 ou mais novo.
+
+Para um componente começar do zero na volta, limpe o estado na saída:
+
+```tsx
+const aberto = signal(false)
+effect(() => () => aberto.set(false))
+```
+
+Em React, use a limpeza de `useLayoutEffect`, ou `key={useRouter().bfcacheId}`: ele muda a cada visita por link e fica igual ao voltar.
+
+A página que saiu não fica no documento. Seletores, `id` e CSS dela não afetam a página atual. Um `<iframe>` recarrega na volta.
+
+O estado também sobrevive à troca de usuário. Ao sair da conta, abra o endereço com `location.href`, que recarrega a página.
+
 ## Dados de um só visitante
 
 `privateCache()` lê dados que dependem do visitante. A função pode usar `cookies()` e `headers()`, roda uma vez por requisição para cada grupo de argumentos e nunca fica guardada no servidor.

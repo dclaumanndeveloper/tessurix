@@ -84,6 +84,8 @@ const mine = new Map()
 const forget = () => {
   kept.clear()
   mine.clear()
+  // Their state stays, but the data comes again.
+  for (const page of parked.values()) page.old = true
 }
 document.addEventListener('tessurix:changed', forget)
 /** Before its islands start, so it can start again later. */
@@ -262,6 +264,10 @@ function placeAll(root) {
 const owners = new Map()
 /** cacheComponents: the shared part of the page is old, so the server draws the whole page. */
 let stale = false
+/** What hides and shows a page whose component runs whole in the browser. */
+let pageLife
+/** False while the document or an answer still has something to send. */
+let complete = false
 let dispose,
   pending,
   version = 0,
@@ -363,7 +369,7 @@ async function showRegions(list, url, pop, seq) {
   performance.mark('tessurix:navigation')
 }
 /** The part of the state of the history that opens the same regions again. */
-const regionState = () => (history.state?.regions ? { page: history.state.page, regions: history.state.regions } : {})
+const regionState = () => ({ ...(history.state?.visit && { visit: history.state.visit }), ...(history.state?.regions && { page: history.state.page, regions: history.state.regions }) })
 /** The regions that an address opens in the page that is in the document. {} closes all of them. */
 function regionsOf(url, pop) {
   const here = bare(url) === shown
@@ -443,27 +449,169 @@ visibleLinks()
 // Islands of React that pass to the next version of the same page, with their state.
 const live = new Map()
 const moving = new Map()
+const islandsOf = (root, all = '[data-island]') => [...root.querySelectorAll(all)].filter((el) => !el.dataset.slots && !el.parentElement?.closest('[data-island]'))
 /** Pairs each new island with the one it repeats: same component, same props and no children. */
 function keepIslands(next) {
+  pair(islandsOf(container, '[data-page] [data-island]'), islandsOf(next, '[data-page] [data-island]'))
+}
+function pair(before, fresh) {
   moving.clear()
-  const islands = (root) =>
-    [...root.querySelectorAll('[data-page] [data-island]')].filter(
-      (el) => el.firstElementChild?.matches('[data-foreign]') && !el.dataset.slots && !el.parentElement.closest('[data-island]'),
-    )
-  const old = islands(container).filter((el) => live.has(el))
-  const fresh = islands(next)
+  const old = before.filter((el) => live.has(el))
   for (const el of fresh) {
     const i = old.findIndex((other) => other.dataset.island === el.dataset.island && other.dataset.props === el.dataset.props)
     if (i >= 0) moving.set(el, old.splice(i, 1)[0])
   }
   // Two regions with the same prefix would repeat the ids of React.
-  const prefix = (el) => el.firstElementChild.dataset.foreign
+  const prefix = (el) => el.firstElementChild?.dataset.foreign ?? el
   for (let changed = true; changed; ) {
     changed = false
     const taken = new Set(fresh.filter((el) => !moving.has(el)).map(prefix))
     for (const [el, other] of moving)
       if (taken.has(prefix(other))) changed = moving.delete(el)
   }
+}
+/** cacheComponents: the last pages that were left, out of the document, with their elements and state. */
+const parked = new Map()
+const limit = 3
+/** Elements with their own scroll, which the browser forgets when they leave. */
+const scrolled = new Map()
+if (__TX_ACTIVITY__)
+  document.addEventListener(
+    'scroll',
+    ({ target }) => target.nodeType === 1 && scrolled.set(target, [target.scrollLeft, target.scrollTop]),
+    { capture: true, passive: true },
+  )
+/** The layouts around the place that changes. */
+function around(outlet) {
+  const list = []
+  for (let el = outlet; el !== container; el = el.parentElement.closest('[data-outlet],#tessurix')) list.unshift(el.closest('[data-layout]').dataset.layout + ' ' + el.closest('[data-layout]').dataset.key)
+  return list
+}
+function outletOf(list) {
+  let el = container
+  for (const item of list) {
+    const layout = el.firstElementChild
+    if (!layout?.dataset.layout || layout.dataset.layout + ' ' + layout.dataset.key !== item) return
+    el = layout.querySelector('[data-outlet]')
+  }
+  return el
+}
+const pathOf = (address) => local(new URL(address).pathname)
+/** Keeps the page that leaves. Without an answer, it has to be released. */
+function park(outlet) {
+  const page = current()
+  // What did not arrive yet would never arrive. A region that goes on in the next page takes a part of this one.
+  if (!complete || page.hasAttribute('aria-busy') || outlet.querySelector('[data-tx-defer]') || staying.size || [...moving.values()].some((el) => container.contains(el))) return
+  const nodes = [...outlet.childNodes]
+  const inside = (el) => el !== outlet && outlet.contains(el)
+  const entry = {
+    url: shown,
+    list: around(outlet),
+    nodes,
+    page,
+    release: dispose,
+    life: pageLife,
+    owned: [...owners].filter(([el]) => inside(el)),
+    islands: [...live.keys()].filter(inside),
+    scrolled: [...scrolled].filter(([el]) => inside(el)),
+    // The regions of a layout that stays belong to the address too.
+    alone: ![...container.querySelectorAll('[data-region]')].some((el) => !inside(el)),
+    head: [...document.head.querySelectorAll('[data-tx-head]')],
+    title: document.title,
+    lang: document.documentElement.lang,
+    dir: document.documentElement.dir,
+    viewport: document.querySelector('meta[name=viewport]').content,
+  }
+  for (const [el] of entry.owned) owners.delete(el)
+  const path = pathOf(shown)
+  drop(path)
+  parked.set(path, entry)
+  while (parked.size > limit) drop(parked.keys().next().value)
+  return () => activity(entry, 'hide')
+}
+/** The effects stop when the page leaves, and run again when it returns. */
+function activity(entry, name) {
+  for (const part of [entry.life, ...entry.islands.map((el) => live.get(el))])
+    try {
+      part?.[name]?.()
+    } catch (error) {
+      console.error('A component failed', error)
+    }
+}
+function drop(path) {
+  const entry = parked.get(path)
+  parked.delete(path)
+  if (entry) discard(entry)
+}
+function discard({ release, owned }) {
+  release?.()
+  for (const [, releases] of owned) releases.forEach((stop) => stop())
+}
+/** Back or forward: the page returns as it was, without asking the server. */
+function revive(entry, url) {
+  const outlet = entry.alone && !entry.old && entry.url === bare(url) && outletOf(entry.list)
+  if (!outlet || [...container.querySelectorAll('[data-region]')].some((el) => !outlet.contains(el))) return false
+  parked.delete(pathOf(entry.url))
+  if (opened.size) {
+    for (const name of [...opened.keys()]) uncover(name)
+    sweep()
+    describe()
+  }
+  staying.clear()
+  moving.clear()
+  const hide = park(outlet)
+  hide ? hide() : dispose?.()
+  outlet.replaceChildren(...entry.nodes)
+  sweep()
+  for (const [el, releases] of entry.owned) owners.set(el, releases)
+  for (const [el, [left, top]] of entry.scrolled) el.scrollTo({ left, top, behavior: 'instant' })
+  dispose = entry.release
+  pageLife = entry.life
+  complete = true
+  shown = entry.url
+  Object.assign(document.documentElement, { lang: entry.lang, dir: entry.dir })
+  document.head.querySelectorAll('[data-tx-head]').forEach((el) => el.remove())
+  document.head.append(...entry.head)
+  document.title = entry.title
+  document.querySelector('meta[name=viewport]').content = entry.viewport
+  activity(entry, 'show')
+  visibleLinks()
+  document.dispatchEvent(new CustomEvent('tessurix:navigated', { detail: { url } }))
+  const heading = container.querySelector('h1')
+  heading?.setAttribute('tabindex', '-1')
+  heading?.focus({ preventScroll: true })
+  scrollTo(0, history.state?.y ?? 0)
+  performance.mark('tessurix:navigation')
+  return true
+}
+const fieldKey = (el) => [el.localName, el.type, el.name, el.id, el.type === 'radio' ? el.value : '', el.localName === 'details' ? el.querySelector('summary')?.textContent : '', el.getAttribute('src')].join('|')
+/** What the visitor typed, opened or played outside the islands goes to the new version of the page. Each one is used once. */
+function carry(fields, next) {
+  for (const el of next.querySelectorAll('input,textarea,select,details,video,audio')) {
+    if (el.closest('[data-island]')) continue
+    const i = fields.findIndex((old) => fieldKey(old) === fieldKey(el))
+    if (i < 0) continue
+    const [old] = fields.splice(i, 1)
+    if (el.localName === 'details') el.open = old.open
+    else if (/^(video|audio)$/.test(el.localName)) el.replaceWith(old)
+    else if (el.localName === 'select') {
+      if ([...old.options].some((option) => option.selected !== option.defaultSelected))
+        for (const option of el.options) option.selected = [...old.selectedOptions].some(({ value }) => value === option.value)
+    } else if (/^(checkbox|radio)$/.test(el.type)) {
+      if (old.checked !== old.defaultChecked) el.checked = old.checked
+    } else if (!/^(file|hidden|submit|button|image|reset)$/.test(el.type) && old.value !== old.defaultValue) el.value = old.value
+  }
+}
+/** The parts of a page that was left, for its new version. */
+function returning(url) {
+  const path = pathOf(url)
+  const entry = parked.get(path)
+  parked.delete(path)
+  if (!entry) return
+  const box = document.createDocumentFragment()
+  box.append(...entry.nodes)
+  const fields = [...box.querySelectorAll('input,textarea,select,details,video,audio')].filter((el) => !el.closest('[data-island]'))
+  return { ...entry, box, fields }
 }
 /** Regions that a layout places. They outlive pages, and change inside the layouts that stay. */
 const staying = new Set()
@@ -535,6 +683,28 @@ function holdClicks(el, wake, links) {
     el.removeEventListener('click', click, true)
   }
 }
+const claims = new WeakMap()
+/** How to release an island. Only its last owner does it. */
+function claim(el) {
+  const mark = {}
+  claims.set(el, mark)
+  return () => {
+    if (claims.get(el) !== mark || [...moving.values()].includes(el)) return
+    const stop = live.get(el)
+    live.delete(el)
+    stop?.()
+  }
+}
+/** Puts the islands that go on in their new places. */
+function settle(next, releases, layouts = []) {
+  for (const [el, old] of moving) {
+    const holder = el.closest(boundary)
+    // An island inside another one that moved is already in place.
+    if (next.contains(el)) el.replaceWith(old)
+    if (holder?.matches('[data-layout],[data-region]')) layouts.push([holder, claim(old)])
+    else releases.push(claim(old))
+  }
+}
 async function hydrateAll(islands, saved) {
   let active = true
   const stops = [
@@ -544,11 +714,7 @@ async function hydrateAll(islands, saved) {
   ]
   const hold = (el, stop) => {
     live.set(el, stop)
-    stops.push(() => {
-      if ([...moving.values()].includes(el)) return
-      live.delete(el)
-      stop?.()
-    })
+    stops.push(claim(el))
   }
   try {
     const parts = []
@@ -826,6 +992,13 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
         // The whole page answers instead.
       }
   }
+  const same = pathOf(shown) === pathOf(url)
+  if (__TX_ACTIVITY__ && pop === true && !same && !provided && !submitted && !refresh) {
+    const entry = parked.get(pathOf(url))
+    if (entry && revive(entry, url)) return
+  }
+  // What the visitor left in this page before.
+  let back
   try {
     const hintResponse = !again && !provided && !submitted && !document.cookie ? hints.get(url.href) : undefined
     hints.clear()
@@ -860,8 +1033,14 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     // The scripts of a page that answers its own form already ran.
     if (!(submitted && provided) && (needsLoad(outlets(next)[1]) || [...next.querySelectorAll('[data-region]')].some(needsLoad))) throw Error('Scripts need a full load')
     const state = __TX_DEV__ && refresh ? snapshot(container) : undefined
-    if (pop === 'replace' && !refresh) keepIslands(next)
+    if (__TX_ACTIVITY__ && !same) back = returning(url)
+    if ((pop === 'replace' || same) && !refresh) keepIslands(next)
+    else if (back) pair(islandsOf(back.box), islandsOf(outlets(next)[1]))
     else moving.clear()
+    const page = next.querySelector('[data-page]')
+    // useRouter().bfcacheId: another one for each visit, and the same one in the history.
+    const visit = same ? (current().dataset.visit ?? '0') : pop === true ? (history.state?.visit ?? '0') : Math.random().toString(36).slice(2, 10)
+    page.dataset.visit = visit
     staying.clear()
     const views = again ? await Promise.all([...opened].map(([name, { href }]) => loadRegion(name, href, pending.signal))) : []
     const fresh = await Promise.all(views.filter((view) => view.html !== opened.get(view.name).html).map(wakeRegion))
@@ -881,14 +1060,20 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       describe()
     }
     if (!canIntercept(next.querySelector('[data-page]'), local(location.pathname))) keepRegions(next)
-    const cleanup = await activate(next, url, state)
+    // A page that runs whole in the browser draws the same thing for the same address.
+    const whole = back?.page.dataset.page && back.url === bare(url) && ['page', 'params', 'identity', 'locale'].every((name) => back.page.dataset[name] === page.dataset[name])
+    if (whole) {
+      back.page.dataset.visit = visit
+      page.replaceWith(back.page)
+    }
+    const cleanup = whole ? back.release : await activate(next, url, state)
+    if (whole) back.release = undefined
     if (seq !== version) {
       cleanup?.()
       return
     }
-    const page = next.querySelector('[data-page]')
     const from = pop === 'replace' ? undefined : pop ? history.state?.from : location.href
-    if (from && canIntercept(page, local(new URL(from).pathname))) {
+    if (from && canIntercept(whole ? back.page : page, local(new URL(from).pathname))) {
       intercept(next, doc, url, cleanup, pop, from)
       if (submitted) focusInvalid(overlay.dialog)
       return
@@ -899,13 +1084,17 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       layouts.forEach(([, release]) => release())
       return
     }
+    const hide = __TX_ACTIVITY__ && !same && !refresh ? park(outlets(next)[0]) : undefined
+    if (hide && (submitted || provided)) parked.get(pathOf(shown)).old = true
     if (!pop) {
       history.replaceState({ ...regionState(), y: scrollY }, '')
-      history.pushState({ y: still ? scrollY : 0 }, '', url)
-    } else if (pop === 'replace') history.replaceState({ ...history.state, ...(!again && { page: undefined, regions: undefined }), y: scrollY }, '', url)
+      history.pushState({ y: still ? scrollY : 0, visit }, '', url)
+    } else if (pop === 'replace') history.replaceState({ ...history.state, visit, ...(!again && { page: undefined, regions: undefined }), y: scrollY }, '', url)
     if (!again) shown = bare(url)
     const refocus = pop === 'replace' || still ? keepField() : undefined
-    dispose?.()
+    if (!hide) dispose?.()
+    complete = false
+    pageLife = whole ? back.life : cleanup
     const releases = [cleanup]
     // Once mounted, the stream belongs to the page. A modal may open above it.
     const controller = pending
@@ -914,27 +1103,26 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       controller.abort()
       releases.splice(0).forEach((release) => release?.())
     }
-    for (const [el, old] of moving) {
-      const stop = live.get(old)
-      // An island inside another one that moved is already in place.
-      if (next.contains(el)) el.replaceWith(old)
-      releases.push(() => {
-        if ([...moving.values()].includes(old)) return
-        live.delete(old)
-        stop?.()
-      })
-    }
+    settle(next, releases, layouts)
+    const awake = [...moving.values()]
     moving.clear()
+    if (back) carry(back.fields, next)
+    const change = () => {
+      hide?.()
+      swap(next)
+    }
     if (__TX_TRANSITIONS__ && !refresh && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const update = () => swap(next)
+      const update = change
       // The CSS chooses the animation with :active-view-transition-type(name).
       const transition = document.startViewTransition(types?.length && window.ViewTransitionTypeSet ? { update, types } : update)
       // Another navigation or a hidden tab skips the animation, never the change.
       transition.ready.catch(() => {})
       transition.finished.catch(() => {})
       await transition.updateCallbackDone
-    } else swap(next)
+    } else change()
     sweep()
+    if (whole) pageLife.show?.()
+    for (const el of awake) live.get(el)?.show?.()
     if (!blocks) await renew(next)
     layouts.forEach(([layout, release]) => own(layout, release))
     visibleLinks()
@@ -989,18 +1177,31 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
             continue
           }
           for (const fill of template.content.querySelectorAll('[data-tx-fill]')) if (repeated(placeOf(fill.dataset.txFill), fill.innerHTML)) fill.remove()
+          if (back) pair(islandsOf(back.box), islandsOf(template.content))
           const release = await hydrateIslands(template.content, state)
           if (controller.signal.aborted) {
             release()
             return
+          }
+          const more = [release]
+          const awake = back ? [...moving.values()] : []
+          if (back) {
+            for (const [el, old] of moving) {
+              el.replaceWith(old)
+              more.push(claim(old))
+            }
+            moving.clear()
+            carry(back.fields, template.content)
           }
           const fills = template.content.querySelectorAll('[data-tx-fill]')
           const holder = fills[0] && holderOf(placeOf(fills[0].dataset.txFill))
           // A region may hold the place of another one that comes later.
           if (fills.length) fills.forEach((fill) => place(fill))
           else page.append(template.content)
-          if (holder) own(holder, release)
-          else releases.push(release)
+          for (const release of more)
+            if (holder) own(holder, release)
+            else releases.push(release)
+          for (const el of awake) live.get(el)?.show?.()
           visibleLinks()
         }
       } finally {
@@ -1009,6 +1210,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       }
       if (seq !== version) return
     }
+    complete = true
     if (kept) return performance.mark('tessurix:navigation')
     const heading = container.querySelector('h1')
     heading?.setAttribute('tabindex', '-1')
@@ -1020,6 +1222,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     performance.mark('tessurix:navigation')
   } catch {
     if (seq === version) location.assign(url)
+  } finally {
+    if (back) discard(back)
   }
 }
 async function redraw() {
@@ -1033,6 +1237,7 @@ async function redraw() {
 // In a document that already ended.
 const missing = !arriving && document.querySelector('template[data-tx-again]')
 dispose = await activate(container, new URL(location.href))
+pageLife = dispose
 for (const [layout, release] of await hydrateLayouts(container)) own(layout, release)
 if (arriving) {
   // After a navigation, what still arrives belongs to a page that already left.
@@ -1070,8 +1275,11 @@ if (arriving) {
           })
           .catch((error) => console.error('Hydration failed', error))
     }
-  }).then(visibleLinks)
-}
+  }).then(() => {
+    if (live) complete = true
+    visibleLinks()
+  })
+} else complete = true
 if (missing) void redraw()
 history.scrollRestoration = 'manual'
 document.addEventListener('click', (event) => {

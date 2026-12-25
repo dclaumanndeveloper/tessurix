@@ -1,4 +1,4 @@
-import {
+import React, {
   createContext,
   createElement,
   useCallback,
@@ -10,7 +10,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react'
-import { embed, foreign, here, isBinding, read, type Binding, type Child, type Embedded } from '../runtime.js'
+import { embed, foreign, here, isBinding, lifeNow, read, type Binding, type Child, type Embedded } from '../runtime.js'
 
 /** Accepts what the React component accepts. Where it takes a ReactNode, Tessurix elements work too. */
 type Accept<T> =
@@ -26,9 +26,15 @@ interface Place {
   index(part: Embedded): number
   /** Address of the browser now. */
   here?(): string
+  /** Changes each time the page opens, and stays the same in the history. */
+  visit?(): string
   /** False while the element is not in the page yet. */
   ready?(): boolean
 }
+// Older versions of React 19 do not have it.
+const Activity = Reflect.get(React, 'Activity') as typeof React.Activity | undefined
+/** Pages that leave keep their state. Set by the server with cacheComponents. */
+const keeping = () => !!Reflect.get(globalThis, Symbol.for('tessurix.activity'))
 export const PlaceContext = createContext<Place | undefined>(undefined)
 
 export interface Engine {
@@ -128,6 +134,7 @@ export function bridge({ toHtml, start }: Engine) {
         })
         return () => stops.forEach((stop) => stop())
       }
+      const life = lifeNow()
       const tree = () => (signals.length ? createElement(Live) : build())
       return foreign({
         inner: parts,
@@ -145,7 +152,7 @@ export function bridge({ toHtml, start }: Engine) {
           }
           // The scope and the order identify the region, so the same page has the same HTML.
           const prefix = at?.scope ? 'tx' + at.scope + '-' + at.count++ : 'tx' + Math.random().toString(36).slice(2, 10)
-          const html = toHtml(createElement(PlaceContext.Provider, { value: place }, tree()), attrs && prefix)
+          const html = toHtml(createElement(PlaceContext.Provider, { value: place }, attrs && Activity && keeping() ? createElement(Activity, { mode: 'visible', children: tree() }) : tree()), attrs && prefix)
           if (attrs) {
             attrs['data-foreign'] = prefix
             if (asked) attrs['data-at'] = text
@@ -158,6 +165,7 @@ export function bridge({ toHtml, start }: Engine) {
           const place: Place = {
             text: () => server ?? here(el),
             here: () => here(el),
+            visit: () => el.closest<HTMLElement>('[data-page]')?.dataset.visit ?? '0',
             index: (part) => parts.indexOf(part),
             ready: () => el.isConnected,
           }
@@ -167,8 +175,16 @@ export function bridge({ toHtml, start }: Engine) {
             for (const holder of el.querySelectorAll<HTMLElement>('[data-part]'))
               if (holder.closest('[data-foreign]') === el) parts[Number(holder.dataset.part)]?.adopt(holder)
           }
-          const root = start(el, createElement(PlaceContext.Provider, { value: place }, tree()), el.dataset.foreign ?? '', hydrate)
+          // The same tree as the server, whose HTML starts with the mark of <Activity>.
+          const mark = el.firstChild
+          const inside = Activity && life && (!hydrate || (mark?.nodeType === 8 && (mark as Comment).data === '&')) ? Activity : undefined
+          const node = tree()
+          const draw = (mode: 'visible' | 'hidden') =>
+            createElement(PlaceContext.Provider, { value: place }, inside ? createElement(inside, { mode, children: node }) : node)
+          const root = start(el, draw('visible'), el.dataset.foreign ?? '', hydrate)
+          const leave = inside && life?.add({ hide: () => root.render(draw('hidden')), show: () => root.render(draw('visible')) })
           return () => {
+            leave?.()
             root.unmount()
             parts.forEach((part) => part.dispose())
           }
@@ -182,6 +198,12 @@ export function bridge({ toHtml, start }: Engine) {
 const moved = (notify: () => void) => {
   document.addEventListener('tessurix:navigated', notify)
   return () => document.removeEventListener('tessurix:navigated', notify)
+}
+/** The visit to the page around the component. */
+export function useVisit(): string {
+  const place = useContext(PlaceContext)
+  const now = () => place?.visit?.() ?? '0'
+  return useSyncExternalStore(moved, now, now)
 }
 /** Path, query and params of the page, the same on the server and in the first render.
  * Then the parts of the address below the layout, and the ones of its regions. */

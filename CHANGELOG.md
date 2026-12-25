@@ -2,6 +2,9 @@
 
 ## Não publicado
 
+- Com `cacheComponents`, as três últimas páginas continuam vivas ao sair delas: componentes, campos, `<details>` e rolagem voltam como estavam. Voltar e avançar não pedem nada ao servidor. Os efeitos param na saída e rodam de novo na volta, em Tessurix e em React.
+- Mudar só a consulta do endereço, como `?pagina=2`, mantém o estado dos componentes da página.
+- `useRouter().bfcacheId` em `@tessurix/react/navigation`.
 - Os metadados que demoram, ou que dependem da requisição, não seguram mais a página: o título e as tags chegam depois dela. Robôs que só leem o `<head>` continuam recebendo tudo junto, e `htmlLimitedBots` troca a lista deles.
 - `redirect()` dentro de `Defer` agora leva ao novo endereço, em vez de mostrar uma falha.
 - `privateCache()`: dados de um só visitante, lidos uma vez por requisição. Com `cacheComponents`, o navegador guarda o `Defer` que os usa pelo tempo de `stale`.

@@ -8,10 +8,10 @@ export const Link = /* @__PURE__ */ makeLink(h)
 import { h as dom, mount as domMount, focusSnapshot } from '../dist/runtime.js'
 import { eachAttribute, activateAttributes, svgTags, withBase } from '../dist/runtime.js'
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
-import { effect as domEffect, superviseView, keepContext, read } from '../dist/runtime.js'
+import { effect as domEffect, superviseView, keepContext, living, read } from '../dist/runtime.js'
 import { signal as createSignal, computed as derive, here as whereabouts } from '../dist/runtime.js'
 export { sendGAEvent, sendGTMEvent, mapAddress, videoAddress, basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, imageParts, lateImage, getImageProps, loadScript, imageSizes, pageUrl, here } from '../dist/runtime.js'
-export { computed, batch, untrack, createContext, defineAction, navigate, prefetch, isBinding, read } from '../dist/runtime.js'
+export { computed, batch, untrack, createContext, defineAction, navigate, prefetch, isBinding, lifeNow, read } from '../dist/runtime.js'
 
 let collecting
 export function capture(signals, mount) {
@@ -218,9 +218,10 @@ export function effect(run) {
   if (typeof document === 'undefined') return () => {}
   if (!declared) return domEffect(run)
   let stop
+  const start = keepContext(() => domEffect(run))
   declared.push(() => {
     if (stop) return
-    stop = domEffect(run)
+    stop = start()
     return stop
   })
   return () => {
@@ -239,9 +240,11 @@ function hydrateItems(root, { tree, effects: declared }) {
   visitItems(root, normalize([tree]), effects)
   return activate(effects, declared)
 }
+/** The function that releases a part also hides it and shows it again. */
+const withLife = (dispose, { hide, show }) => Object.assign(dispose, { hide, show })
 /** A shared page may return one element, a fragment or text. */
 export function hydratePage(root, view) {
-  return hydrateItems(root, starting(root, () => collect(view)))
+  return living((life) => withLife(hydrateItems(root, starting(root, () => collect(view))), life))
 }
 function visit(el, node, effects) {
   if (el?.localName !== node.tag) throw Error('Hydration mismatch: ' + node.tag)
@@ -931,8 +934,10 @@ export function hydrateIsland(root, View) {
     node.template = [...root.children].find((el) => el.localName === 'template' && el.dataset.slot === name)
     return [name, node]
   })
-  const { tree, effects } = starting(root, () =>
-    collect(() => rooted(View({ ...JSON.parse(root.dataset.props), ...Object.fromEntries(slots) }))),
-  )
-  return hydrate(root.firstElementChild, tree, effects)
+  return living((life) => {
+    const { tree, effects } = starting(root, () =>
+      collect(() => rooted(View({ ...JSON.parse(root.dataset.props), ...Object.fromEntries(slots) }))),
+    )
+    return withLife(hydrate(root.firstElementChild, tree, effects), life)
+  })
 }

@@ -222,6 +222,7 @@ export function effect(run: () => void | (() => void)): () => void {
   const links: Links = new Map()
   let clean: void | Job
   let stopped = false
+  let hidden = false
   const release = () => {
     const last = clean
     clean = undefined
@@ -229,13 +230,13 @@ export function effect(run: () => void | (() => void)): () => void {
   }
   const start = () => {
     guarded(handler, () => {
-      if (stopped || (deps && unchanged(deps))) return
+      if (stopped || hidden || (deps && unchanged(deps))) return
       release()
       const next = new Map<Source, unknown>()
       try {
         clean = track(next, run)
       } finally {
-        if (stopped) release()
+        if (stopped || hidden) release()
         else {
           relink(links, next, stale)
           deps = next
@@ -247,12 +248,28 @@ export function effect(run: () => void | (() => void)): () => void {
     flush()
   }
   const stale = () => void queue.add(start)
-  const stop = () => {
-    if (stopped) return
-    stopped = true
+  const quiet = () => {
     queue.delete(start)
     relink(links, new Map(), stale)
     release()
+  }
+  // A page that leaves with its state: the effect is cleaned up, and runs again when the page returns.
+  const leave = life.use()?.add({
+    hide() {
+      hidden = true
+      quiet()
+      deps = undefined
+    },
+    show() {
+      hidden = false
+      start()
+    },
+  })
+  const stop = () => {
+    if (stopped) return
+    stopped = true
+    leave?.()
+    quiet()
   }
   if (scope) {
     scope.cleanups.add(stop)
@@ -278,6 +295,36 @@ export function createContext<T>(fallback: T) {
     use: (): T => (context?.has(id) ? (context.get(id) as T) : fallback),
     provide: <R>(value: T, view: () => R): R => within(new Map(context).set(id, value), view),
   }
+}
+interface Activity {
+  hide(): void
+  show(): void
+}
+/** What a part of the page does while it is out of the document, with its state. */
+interface Life extends Activity {
+  add(part: Activity): () => void
+}
+const life = createContext<Life | undefined>(undefined)
+/** The life of the part of the page that is being built. */
+export const lifeNow = (): Life | undefined => life.use()
+/** Runs with a life of its own. */
+export function living<T>(run: (own: Life) => T): T {
+  const parts = new Set<Activity>()
+  let away = false
+  const change = (name: keyof Activity) => {
+    if (away === (name === 'hide')) return
+    away = !away
+    for (const part of [...parts]) part[name]()
+  }
+  const own: Life = {
+    add(part) {
+      parts.add(part)
+      return () => void parts.delete(part)
+    },
+    hide: () => change('hide'),
+    show: () => change('show'),
+  }
+  return life.provide(own, () => run(own))
 }
 /** Views created later, such as list rows, still see the context of the place that declared them. */
 export function keepContext<A extends unknown[], R>(view: (...args: A) => R): (...args: A) => R {

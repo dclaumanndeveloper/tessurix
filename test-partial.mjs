@@ -98,6 +98,22 @@ await put('src/pages/titulo/index.server.tsx', `${rt('cookies, notFound, redirec
 await put('src/pages/titulo/saida.server.tsx', `${rt('Defer, cookies, redirect')}export const metadata={title:'Saída'}\nexport default ()=><section><h1 id="saida">Saída</h1><Defer fallback={<i>.</i>}>{()=>{if(cookies().get('nome')!=='fica')redirect('/minha/outra');return <p id="ficou">ficou</p>}}</Defer></section>\n`)
 await put('src/pages/titulo/lento.server.tsx', `${rt('cookies')}export const generateMetadata=async()=>{await new Promise(r=>setTimeout(r,300));return {title:'Lento'}}
   export default ()=><h1 id="lento">{cookies().get('nome')??'ninguém'}</h1>\n`)
+// Pages that are left keep their state.
+await put('src/pages/viva/_layout.server.tsx', `${rt('Link, type Child')}export default ({children}:{children?:Child})=><main><nav><Link id="v-a" href="/viva">a</Link><Link id="v-q" href="/viva?q=1">q</Link>{['b','c','d','e'].map(x=><Link id={'v-'+x} href={'/viva/'+x}>{x}</Link>)}</nav>{children}</main>\n`)
+await put('src/pages/viva/[letra].server.tsx', `export const generateStaticParams=()=>['b','c','d','e'].map(letra=>({letra}))\nexport default ({params}:{params:{letra:string}})=><h1 id={'pagina-'+params.letra}>{params.letra}</h1>\n`)
+await put('src/pages/viva/nativa.client.tsx', `${rt('signal, effect')}const log=(text:string)=>{((window as unknown as {log?:string[]}).log??=[]).push(text)}
+  export default function Nativa({nome}:{nome:string}){const n=signal(0)
+  effect(()=>{const agora=n.get();log(nome+' liga '+agora);return ()=>log(nome+' desliga '+agora)})
+  return <div><button id={nome} onClick={()=>n.set(n.get()+1)}>{n.bind(String)}</button></div>}\n`)
+await put('src/pages/viva/reage.client.tsx', `/** @jsxRuntime automatic */\n/** @jsxImportSource react */
+  import {reactComponent} from '@tessurix/react'\nimport {useRouter} from '@tessurix/react/navigation'\nimport {useEffect,useState} from 'react'
+  const log=(text:string)=>{((window as unknown as {log?:string[]}).log??=[]).push(text)}
+  function Conta({id}:{id:string}){const [n,set]=useState(0);useEffect(()=>{log(id+' liga');return ()=>log(id+' desliga')},[]);return <button id={id} onClick={()=>set(n+1)}>{n}</button>}
+  export default reactComponent(function Reage(){const {bfcacheId}=useRouter();return <div><Conta id="reage"/><Conta key={bfcacheId} id="visita"/></div>})\n`)
+await put('src/pages/viva/index.server.tsx', `${rt('Defer, cookies')}import Nativa from './nativa.client.js'\nimport Reage from './reage.client.js'\nimport {count} from '../../count.js'
+  export default ()=><section><h1 id="pagina-a">a</h1><Nativa nome="nativa"/><Reage/><input id="campo" name="campo"/><details id="mais"><summary>Mais</summary>texto</details>
+    <div id="caixa" style="height:50px;overflow:auto"><div style="height:500px">alto</div></div>
+    <Defer fallback={<i>.</i>}>{()=><div id="viva-regiao"><b>{cookies().get('nome')??''} {count('viva')}</b><Nativa nome="tardia"/><textarea name="nota"></textarea></div>}</Defer></section>\n`)
 await put('src/pages/fora/privada.server.tsx', `${rt('privateCache')}const x=privateCache(async()=>1)\n  export default async()=><h1>{await x()}</h1>\n`)
 await put('src/pages/inteira.server.tsx', `${rt('Defer')}export default ()=><h1>Inteira <Defer>{async()=><b>mesmo</b>}</Defer></h1>\n`)
 await put('src/pages/cofre.server.tsx', `export default ()=><h1>segredo</h1>\n`)
@@ -117,7 +133,7 @@ try {
   assert.match(out, /\/fora\/relogio não tem parte estática: um valor que muda/)
   assert.match(out, /\/fora\/privada não tem parte estática: privateCache\(\) fora de <Defer>/)
   assert.match(out, /\/fora\/solta não tem parte estática/)
-  assert.doesNotMatch(out, /\/(motivos|app|app\/lenta|app\/ajustes|inteira|mudou|painel|minha|titulo|titulo\/saida) não tem/)
+  assert.doesNotMatch(out, /\/(motivos|app|app\/lenta|app\/ajustes|inteira|mudou|painel|minha|viva|titulo|titulo\/saida) não tem/)
   await serve('start', async (base, log) => {
     const get = async (path, headers = {}) => {
       const started = performance.now()
@@ -325,6 +341,72 @@ try {
         assert.deepEqual(errors, [])
       }
       await visit('Bia')
+      {
+        const asked = []
+        page.on('request', (request) => new URL(request.url()).pathname === '/viva' && asked.push(request.url()))
+        await page.goto(base + '/viva')
+        await page.waitForSelector('#tardia')
+        for (const id of ['#nativa', '#reage', '#visita', '#tardia']) await press(id)
+        await page.fill('#campo', 'escrito')
+        await page.fill('textarea', 'anotado')
+        await page.click('summary')
+        await page.evaluate(() => { document.getElementById('caixa').scrollTop = 120 })
+        await page.waitForTimeout(100)
+        const read = () => page.evaluate(() => [...['nativa', 'reage', 'visita', 'tardia'].map((id) => document.getElementById(id).textContent), document.getElementById('campo').value, document.querySelector('textarea').value, document.getElementById('mais').open])
+        const region = () => page.evaluate(() => document.querySelector('#viva-regiao b').textContent)
+        const log = () => page.evaluate(() => window.log.splice(0))
+        const go = async (letter) => {
+          await page.click('#v-' + letter)
+          await page.waitForSelector('#pagina-' + letter)
+        }
+        const all = ['1', '1', '1', '1', 'escrito', 'anotado', true]
+        assert.deepEqual(await read(), all)
+        await log()
+        const before = await region()
+        await go('b')
+        // The page leaves the document, and its effects stop.
+        assert.equal(await page.locator('#nativa').count(), 0)
+        assert.deepEqual((await log()).sort(), ['nativa desliga 1', 'reage desliga', 'tardia desliga 1', 'visita desliga'])
+        asked.length = 0
+        await page.goBack()
+        await page.waitForSelector('#pagina-a')
+        assert.deepEqual(await read(), all)
+        assert.equal(await region(), before)
+        assert.equal(await page.evaluate(() => document.getElementById('caixa').scrollTop), 120)
+        assert.deepEqual((await log()).sort(), ['nativa liga 1', 'reage liga', 'tardia liga 1', 'visita liga'])
+        // Nothing was asked to the server.
+        assert.deepEqual(asked, [])
+        await press('#nativa')
+        await page.goForward()
+        await page.waitForSelector('#pagina-b')
+        // A link brings new data to the same state. bfcacheId starts its component again.
+        await log()
+        await go('a')
+        await page.waitForSelector('#tardia')
+        assert.equal(asked.length, 1)
+        assert.deepEqual(await read(), ['2', '1', '0', '1', 'escrito', 'anotado', true])
+        assert.notEqual(await region(), before)
+        assert.deepEqual((await log()).filter((text) => !text.startsWith('visita')).sort(), ['nativa liga 2', 'reage liga', 'tardia liga 1'])
+        // Another query is the same page.
+        await page.click('#v-q')
+        await page.waitForURL(base + '/viva?q=1')
+        await page.waitForSelector('#tardia')
+        assert.deepEqual((await read()).slice(0, 3), ['2', '1', '0'])
+        await go('b')
+        // After a change of the data the server answers again, and the state stays.
+        await page.evaluate(() => document.dispatchEvent(new Event('tessurix:changed')))
+        asked.length = 0
+        await page.goBack()
+        await page.waitForSelector('#tardia')
+        assert.equal(asked.length, 1)
+        assert.deepEqual((await read()).slice(0, 2), ['2', '1'])
+        // Only the last three pages stay.
+        for (const [letters, state] of [[['b', 'c', 'd', 'a'], ['2', '1']], [['b', 'c', 'd', 'e', 'a'], ['0', '0']]]) {
+          for (const letter of letters) await go(letter)
+          await page.waitForSelector('#tardia')
+          assert.deepEqual((await read()).slice(0, 2), state)
+        }
+      }
       await page.goto(base + '/minha')
       await page.waitForSelector('#vivo')
       await page.waitForSelector('#curto')
@@ -346,12 +428,12 @@ try {
       await sleep(1100)
       await page.click('#ir-a')
       const second = await show()
-      // The same data, and the island starts again.
-      assert.equal(second.um, first.um.replace(/1$/, '0'))
+      // The same data, and the island keeps its state.
+      assert.equal(second.um, first.um)
       assert.notEqual(second.vivo, first.vivo)
       assert.notEqual(second.curto, first.curto)
       await press('#somar')
-      assert.equal((await show()).um, first.um)
+      assert.equal((await show()).um, first.um.replace(/1$/, '2'))
       await leave()
       await page.evaluate(() => document.dispatchEvent(new Event('tessurix:changed')))
       await page.click('#ir-a')
