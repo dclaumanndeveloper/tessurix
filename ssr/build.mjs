@@ -45,6 +45,7 @@ const styled = once(tailwind, 'close')
 styled.catch(() => {})
 const bundle = await bundler(process.env.TESSURIX_BUILD_CACHE)
 let site = {}
+let settings = {}
 const mdx = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.mdx?.md === true ? /\.mdx?$/ : /\.mdx$/
 let remote = 'undefined'
 let transitions = false
@@ -615,6 +616,8 @@ for (const [path, source] of sources) {
   if (config) {
     const { page } = await import('../.tessurix/' + route.id + '.mjs')
     site = page.site ?? {}
+    settings = page
+    if (page.cacheComponents !== undefined && typeof page.cacheComponents !== 'boolean') throw Error('cacheComponents needs true or false')
     setBase(page.basePath)
     setSlash(page.trailingSlash)
     setAssets(page.assetPrefix)
@@ -650,7 +653,7 @@ for (const [path, source] of sources) {
     if (Object.keys(own).length) functions[id] = own
   }
   if (kind === 'page') {
-    await generateStatic(route, site, closed)
+    await generateStatic(route, site, closed, settings)
     for (const hash of Object.values(route.og ?? {}).flatMap((images) => Object.values(images)))
       drawings['/_tessurix/og/' + hash + '.png'] = { type: 'image/png', hash }
   }

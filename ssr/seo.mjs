@@ -180,7 +180,7 @@ export async function metadata(route, props) {
   if (!m.alternates?.languages && segments.includes(':locale'))
     for (const lang of site.locales ?? []) {
       const path = pathname(segments, { ...props.params, locale: lang })
-      if (!route.entries || route.entries.some((x) => x.path === path))
+      if (!(route.entries ?? route.shells) || (route.entries ?? route.shells).some((x) => x.path === path))
         tags.push(
           '<link data-tx-head rel="alternate" hreflang="' +
             e(lang) +
@@ -246,7 +246,7 @@ export function resources(config, pages, files) {
       /noindex/i.test(robotsText(joined([site.metadata, ...(r.heads ?? []).map((head) => head.metadata), r.page.metadata]).robots) ?? '')
     )
       continue
-    for (const path of r.entries?.map((x) => x.path) ??
+    for (const path of (r.entries ?? (r.segments.some((x) => x.startsWith(':')) ? r.shells : undefined))?.map((x) => x.path) ??
       (r.segments.some((x) => x.startsWith(':')) ? [] : [pathname(r.segments, {})]))
       if (!denied.some((p) => path === p || path.startsWith(p === '/' ? p : p + '/'))) paths.add(path)
   }

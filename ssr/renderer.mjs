@@ -75,7 +75,10 @@ function finish(node) {
     node.pending = true
   return node
 }
-/** Await the async components of a tree. With regions, each Defer is left for later and added to the list. */
+/**
+ * Await the async components of a tree. With regions, each Defer is left for later and added to the list.
+ * With 'holes', each one stays in the tree, and render() lists them in at.holes by the order of the HTML.
+ */
 export async function settle(value, regions) {
   const node = await value
   if (Array.isArray(node)) return Promise.all(node.map((item) => settle(item, regions)))
@@ -85,8 +88,13 @@ export async function settle(value, regions) {
 }
 async function arrive(node, regions) {
   if (node.defer) {
-    const { view, fallback } = node.defer
-    if (!regions) {
+    const { fallback } = node.defer
+    // The region may have a text, a list or nothing.
+    const view = async () => finish({ [marker]: true, fragment: true, items: normalize([await node.defer.view()]) })
+    if (regions === 'holes') {
+      node.hole = view
+      node.items = normalize([await settle(fallback)])
+    } else if (!regions) {
       node.items = normalize([await settle(view())])
       node.fragment = true
     } else {
@@ -133,10 +141,11 @@ export function h(tag, props, ...children) {
   return finish({ [marker]: true, tag, attrs, items })
 }
 /** changes: parts that follow the address by themselves, so they do not identify the layout. */
-export async function frame(Layout, props, at, regions = []) {
+export async function frame(Layout, props, at, regions = [], marks) {
   const changes = []
   const places = Object.fromEntries(regions.filter((name) => !(name in props)).map((name) => [name, { [marker]: true, region: name }]))
-  const view = () => settle(Layout({ ...props, ...places, children: outlet }))
+  const more = { ...places, children: outlet }
+  const view = () => settle(Layout(props[Symbol.for('tessurix.join')]?.(more) ?? { ...props, ...more }), marks)
   const tree = await (at && globalThis[rendering] ? globalThis[rendering].run(at, view) : view())
   const html = render(tree, at && { ...at, changes })
   for (const name of regions)
@@ -167,6 +176,12 @@ export function render(node, at) {
   if (!node?.[marker]) throw Error('Expected a TSX element')
   if (node.slot) return renderSlot(node)
   if (node.raw !== undefined) return node.raw
+  if (node.hole) {
+    const { holes, key } = globalThis[place]
+    let i = holes.findIndex((hole) => hole.node === node)
+    if (i < 0) i = holes.push({ node, view: node.hole, fallback: render({ ...node, hole: undefined, fragment: true }) }) - 1
+    return '<!--tx-hole:' + key + '.' + i + '-->'
+  }
   if (node.fragment) return renderItems(node.items)
   const { tag, attrs, items } = node
   // It may add attributes, so it runs before them.
@@ -401,7 +416,7 @@ export function dynamic(load, { ssr = true, loading } = {}) {
   }
 }
 /** A redirect or notFound() is an answer, not a failure. */
-const control = (error) => error?.txRedirect || error?.txNotFound || error?.txDenied
+const control = (error) => error?.txDynamic || error?.txRedirect || error?.txNotFound || error?.txDenied
 export function errorBoundary(view, fallback) {
   const build = keepContext(view)
   const recover = keepContext(fallback)
@@ -613,10 +628,36 @@ function checkTaint(value) {
   if (message) throw Error(message)
 }
 const current = () => globalThis[Symbol.for('tessurix.request')]?.get()
+/** cacheComponents: leaves the view that is being drawn out of the part shared by the visitors. */
+function postpone(name) {
+  current().region.dynamic ??= name
+  throw Object.assign(Error(name + ' needs a request'), { txDynamic: name })
+}
+/** For the libraries that read the address by themselves. */
+export function asksRequest(name) {
+  if (typeof document === 'undefined' && current()?.region) postpone(name)
+}
+// use() of React reads a promise with this shape at once.
+const arrived = () => Object.assign(Promise.resolve(), { status: 'fulfilled', value: undefined })
+/** What comes after it runs on each request, never in the part that cacheComponents prepares. */
+export function io() {
+  const region = typeof document === 'undefined' && current()?.region
+  if (!region) return arrived()
+  region.dynamic ??= 'io()'
+  return new Promise(() => {})
+}
+/** The same as io(), but only while a request is answered. */
+export function connection() {
+  serverOnly('connection()')
+  if (current()?.region) return io()
+  visitor('connection()')
+  return arrived()
+}
 function visitor(name) {
   serverOnly(name)
   const request = current()
   if (request?.req) return request
+  if (request?.region) postpone(name)
   throw Error(
     name +
       (request?.place === 'cache'
@@ -640,7 +681,8 @@ export const userAgent = (source = headers()) => parseAgent((source.headers ?? s
 export function after(task) {
   serverOnly('after()')
   const request = current()
-  if (request) return request.after(task)
+  if (request?.region) postpone('after()')
+  if (request?.after) return request.after(task)
   if (typeof task !== 'function') throw Error('after() needs a function')
   setImmediate(async () => {
     try {
@@ -748,7 +790,11 @@ const fromPlace = (pick) => {
   return derive(() => pick(JSON.parse(text.get())))
 }
 export const usePathname = () => fromPlace(([path]) => path)
-export const useSearchParams = () => fromPlace(([, search]) => new URLSearchParams(search))
+export const useSearchParams = () => {
+  asksRequest('useSearchParams()')
+  return searchOf()
+}
+const searchOf = () => fromPlace(([, search]) => new URLSearchParams(search))
 export const useParams = () => fromPlace(([, , params]) => params)
 const segmentsOf = ([, , , segments, regions], name) => (name === undefined ? segments : (regions[name] ?? []))
 export const useSelectedLayoutSegments = (name) => fromPlace((at) => segmentsOf(at, name))

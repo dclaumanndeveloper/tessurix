@@ -474,6 +474,51 @@ export const assetPrefix = 'https://cdn.exemplo.com'
 
 Com `assetPrefix` em `_routes.server.ts`, os scripts, as fontes geradas e o CSS passam a vir desse endereço. Configure a CDN para buscar no aplicativo o que ela não tiver, mantendo o caminho. Os endereços mudam com o conteúdo, então ela pode guardar tudo por um ano. A origem entra sozinha na CSP. Arquivos de `public/` e imagens continuam no aplicativo, e `tessurix dev` ignora a opção.
 
+## Parte estática descoberta no build
+
+Com `cacheComponents`, o build separa em cada página o que é igual para todos do que depende da requisição. O servidor envia a primeira parte na hora, e cada região chega quando fica pronta.
+
+```ts
+// src/pages/_routes.server.ts
+export const cacheComponents = true
+```
+
+```tsx
+import { h, cache, cookies, Defer } from '@tessurix/runtime'
+
+const Produtos = cache(async () => <Lista itens={await db.produtos()} />, { key: 'produtos', life: 'hours', tags: ['produtos'] })
+
+export default function Loja() {
+  return (
+    <main>
+      <h1>Loja</h1>
+      <Produtos />
+      <Defer fallback={<p>Carregando a conta</p>}>{() => <Conta nome={cookies().get('nome')} />}</Defer>
+    </main>
+  )
+}
+```
+
+O título, os produtos e o texto de espera ficam prontos no build. `Conta` roda em cada acesso. Não é preciso exportar `prerender` nem `staticShell`.
+
+**O que fica fora da parte estática:** `cookies()`, `headers()`, `connection()`, `after()`, `user`, `query`, `locals`, `useSearchParams()`, `fetch` sem cache, `cache()` que vale menos de cinco minutos e toda leitura de banco ou arquivo sem `cache()`. Um valor que muda a cada vez, como `Date.now()` ou `Math.random()`, também fica fora. Para um banco que responde sem promessas, chame `await io()` antes da leitura.
+
+Coloque essas leituras em um `Defer`, ou use `_loading.server.tsx`. Um `Defer` que não depende da requisição entra na parte estática, sem mostrar o texto de espera. Se a leitura ficar fora de um `Defer`, a página continua funcionando, inteira em cada acesso, e o build mostra o motivo:
+
+```
+[tessurix] /conta não tem parte estática: cookies() fora de <Defer>
+```
+
+- Uma propriedade lida na assinatura conta como leitura. Troque `({ user }) =>` por `(props) =>` e leia `props.user` dentro do `Defer`. `query`, `locals` e `cookies` só contam quando são usados.
+- Em `[id]`, `generateStaticParams` escolhe os endereços preparados no build. Os outros são preparados depois da primeira visita.
+- `revalidateTag`, `revalidatePath` e o prazo de `cache()` renovam a parte estática.
+- O código fora dos `Defer` roda de novo quando a página tem regiões, para chegar até elas. Mantenha-o sem efeitos.
+- Nos layouts, cada `Defer` é atualizado sozinho na navegação. O resto do layout continua na tela, com o estado dos componentes.
+- Se a parte estática mudar sem que uma tag avise, o navegador pede a página de novo, completa.
+- Sem JavaScript, o visitante vê a parte estática e os textos de espera.
+- `prerender`, `revalidate`, `cdn`, `stream`, `identity` e `staticShell` continuam valendo na página que os exporta.
+- Metadados que leem a requisição e um `nonce` lido no layout deixam a página inteira dinâmica.
+
 ## Cache em outro armazenamento
 
 O cache fica na memória, ou no Redis de `TESSURIX_REDIS_URL`. Para usar outro serviço, exporte `cacheHandler` em `_routes.server.ts`:

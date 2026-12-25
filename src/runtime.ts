@@ -1912,6 +1912,19 @@ export function permanentRedirect(_path: string): never {
 export function headers(): Headers {
   throw Error('headers() only works in .server files')
 }
+/**
+ * With cacheComponents, what comes after `await io()` runs on each request. Use it before a clock, a random number
+ * or a database without promises. Inside cache(), in the browser and without cacheComponents it does nothing.
+ */
+export function io(): Promise<void> {
+  return Object.assign(Promise.resolve(), { status: 'fulfilled', value: undefined })
+}
+/** The same as io(), but it needs a request, so it fails inside cache(). */
+export async function connection(): Promise<void> {
+  throw Error('connection() only works in .server files')
+}
+/** @internal For the libraries that read the address by themselves. */
+export function asksRequest(_name: string): void {}
 /** Cookies of the request. Set them before the answer starts, in a handler, action or page. */
 export function cookies(): ServerCookies {
   throw Error('cookies() only works in .server files')

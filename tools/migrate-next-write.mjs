@@ -290,6 +290,10 @@ export function convertNext(root) {
         if (known.length < values.length) report(node, 'cache', 'Só revalidatePath e revalidateTag são convertidos. Para guardar dados use cache() de @tessurix/runtime.')
         return known.length ? [`import { ${known.map(text).join(', ')} } from '@tessurix/react/actions-server'`] : []
       }
+      if (spec === 'next/cache' && server && values.length && values.every((el) => /^(io|unstable_noStore)$/.test((el.propertyName ?? el.name).text))) {
+        for (const el of values) runtime.add(el.name.text === 'io' ? 'io' : 'io as ' + el.name.text)
+        return []
+      }
       if (spec === 'next/cache') {
         report(node, 'cache', 'Troque unstable_cache por cache() de @tessurix/runtime. Em handlers, revalidatePath e revalidateTag estão no contexto.')
         return [`import ${node.importClause.getText()} from '${spec}'`]
@@ -297,8 +301,8 @@ export function convertNext(root) {
       if (/^next\/font\//.test(spec)) return []
       if (spec === 'mdx/types') return [`type ${specText('', named.map((el) => el.name.text)).replace(/[{} ]/g, '')} = Record<string, unknown>`]
       if (spec === 'next/server') {
-        const other = named.filter((el) => !['NextRequest', 'NextResponse', 'after', 'userAgent', 'ImageResponse'].includes(el.name.text))
-        for (const el of values) if (['after', 'userAgent', 'ImageResponse'].includes(el.name.text)) runtime.add(text(el))
+        const other = named.filter((el) => !['NextRequest', 'NextResponse', 'after', 'connection', 'userAgent', 'ImageResponse'].includes(el.name.text))
+        for (const el of values) if (['after', 'connection', 'userAgent', 'ImageResponse'].includes(el.name.text)) runtime.add(text(el))
         if (other.length) report(node, 'servidor', other.map((el) => el.name.text).join(', ') + ' de "next/server" sem equivalente direto.')
         return []
       }
@@ -439,6 +443,10 @@ export function convertNext(root) {
       walk(file.source, (node) => {
         if (ts.isExpressionStatement(node) && ts.isStringLiteral(node.expression) && node.expression.text === 'use server' && !ts.isSourceFile(node.parent))
           report(node, 'ação', 'Ação declarada dentro do componente. Use defineAction e Form na página, ou um handler com um formulário comum.')
+        if (ts.isExpressionStatement(node) && ts.isStringLiteral(node.expression) && /^use cache(: (private|remote))?$/.test(node.expression.text)) {
+          const mine = node.expression.text === 'use cache: private'
+          report(node, 'cache', mine ? '"use cache: private": leia os dados em um Defer, sem cache(). Para guardar a página no navegador, use staleTimes.' : '"' + node.expression.text + '" não guarda nada aqui. Envolva a função em cache(), com key, life e tags.')
+        }
         if (ts.isJsxFragment(node)) fragment = true
         if (ts.isTypeReferenceNode(node)) typeName(node)
         if (ts.isJsxElement(node)) element(node, node.openingElement, node)
@@ -1032,6 +1040,7 @@ function nextRules(base, general) {
     if (name === 'cacheMaxMemorySize' || name === 'expireTime') return add(name, number(initializer))
     if (name === 'productionBrowserSourceMaps') return initializer.kind === K.TrueKeyword ? add('browserSourceMaps', true) : true
     if (name === 'skipTrailingSlashRedirect') return initializer.kind === K.TrueKeyword ? add(name, true) : true
+    if (name === 'cacheComponents') return initializer.kind === K.TrueKeyword ? add(name, true) : true
     if (name === 'viewTransition') return initializer.kind === K.TrueKeyword ? add('viewTransitions', true) : true
     if (name === 'allowedOrigins') {
       const list = literal(initializer)

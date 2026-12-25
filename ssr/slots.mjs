@@ -48,6 +48,8 @@ export function slotView(from, options, [Fallback, around] = [], tools) {
   }
   return { pick }
 }
+/** The properties of a shared part are only read by the views. */
+export const withProps = (props, more) => props[Symbol.for('tessurix.join')]?.(more) ?? { ...props, ...more }
 export function nested(View, levels = [], { errorBoundary, Defer } = {}) {
   if (!levels.length) return View
   return (props) =>
@@ -57,7 +59,7 @@ export function nested(View, levels = [], { errorBoundary, Defer } = {}) {
         const error = levels.slice(0, i + 1).findLast((level) => level.error)?.error
         const safe = error && (loading || levels[i].error) ? () => errorBoundary(inner, () => error(props)) : inner
         const view = loading ? () => Defer({ fallback: loading(props), children: safe }) : safe
-        return layout ? () => layout({ ...props, children: view() }) : view
+        return layout ? () => layout(withProps(props, { children: view() })) : view
       },
       () => View(props),
     )()

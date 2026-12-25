@@ -57,7 +57,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `revalidateTag` com perfil | `revalidateTag` | Completo: `'max'`, os nomes de `life` ou `{ expire }` |
 | `cacheLife` | `life`, ou `revalidate` e `stale` em segundos | Completo: perfis próprios em `cacheLife` |
 | `refresh` | Uma ação sem resultado traz a página de novo | Pronto |
-| `connection`, `unstable_noStore` | Páginas são dinâmicas por padrão | Não se aplica |
+| `connection`, `unstable_noStore` | `connection` e `io` | Pronto |
 | `userAgent` | `userAgent` | Pronto |
 | `fetch` com opções de cache | As mesmas opções: `cache`, `next.revalidate` e `next.tags` | Pronto |
 | `NextRequest`, `NextResponse` | `Request` e `Response` da Web | Pronto |
@@ -65,7 +65,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `experimental_taintObjectReference`, `experimental_taintUniqueValue` | `taintObjectReference`, `taintUniqueValue` | Pronto |
 | `use cache: private` | A leitura feita na própria página, sem `cache()` | Parcial: não fica guardada no navegador, exceto com `staleTimes` |
 | `use cache: remote` | `cache()` com Redis ou `cacheHandler` | Pronto |
-| `cacheComponents`, `io` | `staticShell` e `Defer` | Parcial: você escolhe a parte pública, em vez de o build descobri-la |
+| `cacheComponents`, `io` | Os mesmos nomes, com `Defer` no lugar de `Suspense` | Parcial: o build descobre a parte estática. Metadados que dependem da requisição deixam a página dinâmica, e a página anterior não continua montada como com `<Activity>` |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
 
 ## Componentes e navegação
@@ -149,3 +149,20 @@ Node 24.24.0, Intel(R) Xeon(R) Processor @ 2.30GHz com 4 núcleos, Next.js 16.5.
 | handler com `after()` | 16 | 2,12 | 10,95 | 4,20 | 19,24 |
 
 As duas aplicações são mínimas e rodam em loopback. A menor vantagem é na reescrita para outro servidor, em que os dois esperam a mesma resposta, e ela pode mudar em outra máquina. As demais medições estão em [DESEMPENHO.md](DESEMPENHO.md).
+
+### Página com parte estática e região do visitante
+
+`pnpm bench:partial` monta a mesma página nos dois frameworks: 200 itens em cache e uma região que lê um cookie e espera 20 ms. O Next.js usa `cacheComponents`. Tempos em ms, e "lista" é o tempo até os itens chegarem.
+
+Node 24.24.0, Intel(R) Xeon(R) Processor @ 2.10GHz com 4 núcleos, Next.js 16.5.3, 8 rodadas.
+
+| Servidor | Paralelas | Lista p50 | Lista p95 | Fim p50 | Páginas/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tessurix | 1 | 0,79 | 1,23 | 21,08 | 47 |
+| Tessurix sem `cacheComponents` | 1 | 0,82 | 1,08 | 21,07 | 47 |
+| Next.js | 1 | 1,67 | 2,32 | 25,65 | 38 |
+| Tessurix | 32 | 1,02 | 3,84 | 21,14 | 1464 |
+| Tessurix sem `cacheComponents` | 32 | 1,18 | 4,50 | 21,05 | 1473 |
+| Next.js | 32 | 30,30 | 262,47 | 241,29 | 124 |
+
+Nesta página, `cacheComponents` quase não muda o tempo do Tessurix, porque os itens já estavam em cache e o `Defer` já enviava o resto depois. Com 32 conexões e espera de 20 ms, o máximo possível é 1600 páginas/s.

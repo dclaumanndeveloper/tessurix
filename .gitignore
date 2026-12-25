@@ -24,3 +24,4 @@ bench-next/.next/
 /baseline-isr-http/
 *.tsbuildinfo
 bench-next/parity/.next/
+bench-next/partial/.next/

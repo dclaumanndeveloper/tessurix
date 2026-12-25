@@ -24,7 +24,8 @@ import { withoutVisitor } from './request.mjs'
 import { escape } from './renderer.mjs'
 import { fillVersions, setAssets, setBase, setSlash, versions, withAssets, withVersion } from './base.mjs'
 import { fonts, loadFonts } from './fonts.mjs'
-import { selected } from './slots.mjs'
+import { selected, withProps } from './slots.mjs'
+import { anonymous, digest, drawShell, fillHoles, holeMark, holeView, pack, withData } from './shell.mjs'
 
 // Used by the build. loadRoutes() installs the store of the server.
 installCache(dataCache())
@@ -59,28 +60,71 @@ function at({ path = '/', query, params }, scope, below = [[], {}]) {
     scope += createHash('sha256').update(path).digest('hex').slice(0, 6)
   return { scope, text: JSON.stringify([path, search, params ?? {}, ...below]) }
 }
-async function documentParts(route, props, meta = {}) {
-  const { page, wrappers, layouts, serverOnly } = route
-  const parts = selected(route.tree ?? [], props.params ?? {})
-  const regions = Object.fromEntries(slots(route, props).map(([name, { from, segments, missed }]) => [name, [from, segments, missed ? 1 : 0]]))
-  // What useSelectedLayoutSegments() reads in each layout.
-  const below = (folder) => [
-    parts.slice(folder ? folder.split('/').length : 0),
-    Object.fromEntries(Object.entries(regions).filter(([, [from]]) => from === folder).map(([name, [, segments]]) => [name, segments])),
-  ]
-  const frames = await Promise.all(
-    wrappers.map((Layout, i) => {
-      const folder = layouts[i].split('/').slice(0, -1).join('/')
-      const own = Object.keys(regions).filter((name) => regions[name][0] === folder)
-      return route.frame(Layout, props, at(props, 'l' + i, below(folder)), own)
-    }),
+const outletMark = '<!--outlet-->'
+/** The layouts of a page. draw() gives the HTML with the places of its Defer regions, and value: the parts that follow the address. */
+function layoutParts(route, props, here = props) {
+  const regions = regionsOf(route, here)
+  const parts = selected(route.tree ?? [], here.params ?? {})
+  return route.wrappers.map((Layout, i) => {
+    const folder = route.layouts[i].split('/').slice(0, -1).join('/')
+    // What useSelectedLayoutSegments() reads in each layout.
+    const below = [
+      parts.slice(folder ? folder.split('/').length : 0),
+      Object.fromEntries(Object.entries(regions).filter(([, [from]]) => from === folder).map(([name, [, segments]]) => [name, segments])),
+    ]
+    const own = Object.keys(regions).filter((name) => regions[name][0] === folder)
+    const scope = at(here, 'l' + i, below)
+    const key = 'l' + i
+    return {
+      key,
+      whole: () => route.frame(Layout, props, scope, own),
+      async draw() {
+        const holes = []
+        const [before, after, value] = await route.frame(Layout, props, { ...scope, holes, key }, own, 'holes')
+        return { html: before + outletMark + after, value, holes: holesOf(route, props, key, holes, here) }
+      },
+    }
+  })
+}
+const regionsOf = (route, props) => Object.fromEntries(slots(route, props).map(([name, { from, segments, missed }]) => [name, [from, segments, missed ? 1 : 0]]))
+const holesOf = (route, props, key, holes, here) =>
+  holes.map(({ view, fallback }, i) => ({ key: key + '.' + i, view, fallback, draw: () => drawPart(route, props, key + '.' + i, view, 'r' + (key + '-' + i).replaceAll('.', '-'), here) }))
+/** A view as HTML, with the places of its Defer regions. */
+async function drawPart(route, props, key, view, scope, here = props) {
+  const holes = []
+  const place = at(here, scope)
+  const tree = await globalThis[Symbol.for('tessurix.rendering')].run(place, async () => route.settle(await view(), 'holes'))
+  return { html: tree == null || tree === false ? '' : route.render(tree, { ...place, holes, key }), holes: holesOf(route, props, key, holes, here) }
+}
+/**
+ * With cacheComponents, the key of a layout does not have what its regions show, and each region can change alone.
+ * regions: receives the ones that arrive later. Without it, they are part of the HTML.
+ */
+const partialFrame = (route, props, regions) => async ({ draw }) => {
+  const { html, value, holes } = await draw()
+  const ready = new Map(
+    await Promise.all(
+      holes.map(async ({ key, view, fallback }) => {
+        if (!regions) return [key, holeView(key, route.render(await route.settle(await view()), at(props, 'r' + key.replaceAll('.', '-'))), false)]
+        regions.push({ view, key })
+        return [key, holeView(key, fallback)]
+      }),
+    ),
   )
+  return [...html.split(outletMark), value, (part) => fillHoles(part, (key) => ready.get(key))]
+}
+/** frames: the layouts, when they are already drawn. */
+async function documentParts(route, props, meta = {}, regions, frames) {
+  const { page, layouts, serverOnly } = route
+  const parts = selected(route.tree ?? [], props.params ?? {})
+  const places = regionsOf(route, props)
+  frames ??= await Promise.all(layoutParts(route, props).map(route.partial ? partialFrame(route, props, regions) : ({ whole }) => whole()))
   const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="' + withVersion('/style.css') + '">'
   const script = serverOnly ? '' : withAssets('/_tessurix/' + route.asset + '.js')
   const preload = script ? '<link rel="modulepreload" href="' + script + '">' : ''
   let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"><head><meta charset="utf-8"><meta name="viewport" content="${escape(meta.viewport ?? viewportText())}"><title>${escape(meta.title ?? page.title ?? 'Tessurix')}</title>${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${preload}${boot()}</script></head><body><div id="tessurix">`
   let tail = '</div></body></html>'
-  frames.forEach(([before, after, changes], i) => {
+  frames.forEach(([before, after, changes, fill = (part) => part], i) => {
     // The browser keeps a layout, and the state inside it, while its HTML is the same.
     // The nonce changes on each response, so it is not part of the key.
     // A part that follows the address, such as the current link of a menu, updates itself.
@@ -96,8 +140,8 @@ async function documentParts(route, props, meta = {}) {
       // A template starts again on each address.
       .update(/(^|\/)_template\./.test(layouts[i]) ? '\0' + props.path : '')
       .digest('base64url')
-    head += `<div data-layout="${escape(layouts[i])}" data-key="${key.slice(0, 16)}">` + before + '<div data-outlet>'
-    tail = '</div>' + after + '</div>' + tail
+    head += `<div data-layout="${escape(layouts[i])}" data-key="${key.slice(0, 16)}">` + fill(before) + '<div data-outlet>'
+    tail = '</div>' + fill(after) + '</div>' + tail
   })
   const identity = page.identity
     ? ' data-identity="' +
@@ -116,7 +160,7 @@ async function documentParts(route, props, meta = {}) {
     '" data-params="' +
     escape(JSON.stringify(props.params)) +
     (parts.length ? '" data-segments="' + escape(JSON.stringify(parts)) : '') +
-    (Object.keys(regions).length ? '" data-regions="' + escape(JSON.stringify(regions)) : '') +
+    (Object.keys(places).length ? '" data-regions="' + escape(JSON.stringify(places)) : '') +
     '">'
   return [head, '</div>' + tail]
 }
@@ -135,7 +179,7 @@ function auxiliary(route, props, regions) {
   return slots(route, props).map(([name, { View, params }]) => [
     name,
     Promise.resolve()
-      .then(() => View({ ...props, params: { ...props.params, ...params } }))
+      .then(() => View(withProps(props, { params: { ...props.params, ...params } })))
       // A region may have nothing to show.
       .then((tree) => (tree == null || tree === false ? undefined : route.settle(tree, regions))),
   ])
@@ -151,7 +195,7 @@ async function output(route, props, regions, frame) {
   const loading = regions && route.serverOnly && route.boundaries?.loading
   const later = loading && regions.push({ view: () => route.page.default(props) }) - 1
   const jobs = await Promise.allSettled([
-    frame ?? metadata(route, props).then((meta) => documentParts(route, props, meta)),
+    frame ?? metadata(route, props).then((meta) => documentParts(route, props, meta, regions)),
     (async () =>
       loading ? route.settle(await loading(props)) : route.serverOnly ? route.settle(await route.page.default(props), regions) : route.hydrated(() => route.page.default(props)))(),
     ...regional.map(([, p]) => p),
@@ -159,19 +203,110 @@ async function output(route, props, regions, frame) {
   // A redirect in the layout must win over an error in the page it protects.
   const failed = jobs.find((job) => job.status === 'rejected')
   if (failed) throw failed.reason
-  let [[head, tail], tree, ...views] = jobs.map((job) => job.value)
+  const [[head, tail], tree, ...views] = jobs.map((job) => job.value)
   let body = route.render(tree, at(props, loading ? 'w' : 'p'))
   if (loading) body = '<div class="contents" data-tx-defer="' + later + '" aria-busy="true"><div role="status">' + body + '</div></div>'
-  views.forEach((view, i) => {
-    const [name] = regional[i]
-    const inside = view === undefined ? '' : route.render(view, at(props, 's' + i))
+  const whole = arrange([head, body, tail], views.map((view, i) => [regional[i][0], view === undefined ? '' : route.render(view, at(props, 's' + i))]))
+  return regions?.length ? [streamed(whole[0]), whole[1], whole[2]] : whole.join('')
+}
+/** Puts each region where its layout asks for it. */
+function arrange([head, body, tail], views) {
+  for (const [name, inside] of views) {
     const placed = '<div class="contents" data-region="' + name + '">' + inside + '</div>'
     // Only the HTML of the layouts has these marks. A region that no layout places goes after the page.
     if (head.includes(regionMark(name))) head = head.replace(regionMark(name), () => placed)
     else if (tail.includes(regionMark(name))) tail = tail.replace(regionMark(name), () => placed)
     else body += '<div data-parallel="' + name + '">' + inside + '</div>'
-  })
-  return regions?.length ? [streamed(head), body, tail] : head + body + tail
+  }
+  return [head, body, tail]
+}
+/** cacheComponents: the parts of a page. here: the address without what belongs to the visitor. */
+function pageParts(route, props, here) {
+  const { page, boundaries } = route
+  const loading = boundaries.loading
+  return [
+    {
+      key: 'exists',
+      async draw() {
+        if (page.exists && !(await page.exists(props))) throw Object.assign(Error('not found'), { txNotFound: true })
+        return { html: '' }
+      },
+    },
+    {
+      key: 'head',
+      async draw() {
+        const value = await metadata(route, props)
+        return { html: JSON.stringify(value), value }
+      },
+    },
+    ...layoutParts(route, props, here),
+    {
+      key: 'p',
+      async draw() {
+        if (!loading) return drawPart(route, props, 'p', () => page.default(props), 'p', here)
+        const fallback = '<div role="status">' + (await drawPart(route, props, 'w', () => loading(props), 'w', here)).html + '</div>'
+        return { html: holeMark('p.0'), holes: holesOf(route, props, 'p', [{ view: () => page.default(props), fallback }], here) }
+      },
+    },
+    ...slots(route, here).map(([name, { View, params }], i) => ({
+      key: 's-' + name,
+      draw: () => drawPart(route, props, 's-' + name, () => View(withProps(props, { params: { ...here.params, ...params } })), 's' + i, here),
+    })),
+  ]
+}
+/** The shared part of a page, as the text that is stored: one line about it, then the HTML. */
+async function shellOf(route, params, path) {
+  const here = { ...publicProps(params, path), locale: language(route.site, params) }
+  const { why, failed, values, parts, holes, shapes, data, fill, tags, life } = await drawShell(() => pageParts(route, anonymous(here, route.nonce), here))
+  // A failure may pass, such as a database that was away.
+  if (why) return { text: 'null\n', why, tags: [], life: failed ? 60 : undefined }
+  const frames = route.wrappers.map((_, i) => [...parts['l' + i].split(outletMark), values['l' + i], fill])
+  const [head, tail] = await documentParts(route, here, values.head, undefined, frames)
+  const views = slots(route, here).map(([name]) => [name, fill(parts['s-' + name])])
+  const whole = arrange([head, fill(parts.p), tail], views)
+  if (holes.length) whole[0] = streamed(whole[0])
+  return { text: JSON.stringify({ holes, shapes, data: pack(data), v8: process.versions.v8 }) + '\n' + whole.join(''), holes, tags: [...new Set(tags)], life }
+}
+/** Sends the shared part at once, and then what each region shows to this visitor. */
+function resumed(route, props, here, { holes, shapes, data, v8 }, html, miss) {
+  return {
+    cache: 'PARTIAL',
+    progressive: !route.page.interceptFrom,
+    async *chunks(progressive = false) {
+      const regions = []
+      // The format of the data belongs to the version of Node.js that wrote it.
+      const stored = v8 === process.versions.v8 ? data : {}
+      // Only the views with regions run again. When one of them has another text, the shared part is old.
+      const follow = async ({ key, draw }) => {
+        const { html, holes: found } = await draw()
+        if (digest(html) !== shapes[key]) throw Error('The shared part changed')
+        await Promise.all(
+          found.map((hole) => {
+            if (holes.includes(hole.key)) return regions.push({ view: () => withData(stored, hole.view), key: hole.key })
+            return Object.hasOwn(shapes, hole.key) && follow(hole)
+          }),
+        )
+      }
+      const jobs = new Map(
+        pageParts(route, props, here)
+          .filter(({ key }) => Object.hasOwn(shapes, key))
+          .map((part) => [part.key, withData(stored, () => follow(part)).then(() => ({ name: part.key, html: '' }))]),
+      )
+      for (const job of jobs.values()) job.catch(() => {})
+      const parts = arrivals(route, props, jobs, regions)
+      const first = parts.next()
+      first.catch(() => {})
+      yield progressive ? html : html.slice(0, -closing.length) + '<template data-tx-shell></template>'
+      try {
+        for (let part = await first; !part.done; part = await parts.next()) if (part.value) yield part.value
+      } catch {
+        // The browser asks for the page again, and it comes without the shared part.
+        miss()
+        yield '<template data-tx-again></template>'
+      }
+      if (!progressive) yield closing
+    },
+  }
 }
 // The page becomes interactive before the last region arrives.
 const boot = () => '<script type="module" src="' + withVersion('/_tessurix/navigation.js') + '">'
@@ -190,12 +325,11 @@ async function* arrivals(route, props, jobs, regions) {
   let next = 0
   const start = () => {
     for (; next < regions.length; next++) {
-      const id = next
-      const { view } = regions[id]
+      const { view, key: id = next } = regions[next]
       const job = Promise.resolve()
         .then(view)
         .then((tree) => route.settle(tree, regions))
-        .then((tree) => route.render(tree, at(props, 'r' + id)))
+        .then((tree) => route.render(tree, at(props, 'r' + String(id).replaceAll('.', '-'))))
         .catch((error) => fallbackView(route, props, error))
       jobs.set(
         'region ' + id,
@@ -251,9 +385,17 @@ async function draw(route, { kind, view }, props, { id, size = kind.endsWith('ic
   props.locale = language(route.site, props.params)
   return imageOf(view({ ...props, id }), route, size)
 }
-export async function generateStatic(route, site, closed = () => false) {
+/** cacheComponents: pages that say nothing about how they are stored. */
+const canShare = ({ page, serverOnly }) =>
+  serverOnly && !page.stream && !page.identity && page.staticShell === undefined && !page.prerender && page.revalidate === undefined && page.cdn === undefined
+/** The nonce of the policy is different on each request. */
+const usesNonce = (config) => !!config.csp?.['script-src']?.includes("'nonce'")
+/** config: what _routes.server.ts exports. */
+export async function generateStatic(route, site, closed = () => false, config = {}) {
   const mod = await load(route)
   mod.site = site
+  mod.partial = config.cacheComponents === true
+  mod.nonce = usesNonce(config)
   const { page } = mod
   for (const { metadata } of [...(mod.heads ?? []), page]) {
     const extra = unknownMetadata(metadata)
@@ -291,7 +433,31 @@ export async function generateStatic(route, site, closed = () => false) {
     route.shell = mod.render(await mod.settle(await page.staticShell()))
     return
   }
-  if (!page.prerender && page.revalidate === undefined && !page.generateStaticParams) return
+  let complete = false
+  if (config.cacheComponents && canShare(mod)) {
+    const many = route.segments.some((s) => s.startsWith(':'))
+    const list = many ? ((await page.generateStaticParams?.()) ?? []) : [{}]
+    const shells = []
+    for (const given of list) {
+      const path = pathname(route.segments, given)
+      if (shells.some((item) => item.path === path)) throw Error('Duplicate static params ' + path)
+      const params = many ? match(route.segments, path) : {}
+      if (many) await drawn(path, params)
+      const { text, why, holes, tags, life } = await shellOf(mod, params, path)
+      if (why) console.warn('[tessurix] ' + path + ' não tem parte estática: ' + why + ' fora de <Defer>')
+      // The whole page is the same for everyone.
+      complete = !many && holes?.length === 0 && !closed(path)
+      if (complete) break
+      const file = route.id + '-' + shells.length + '.shell'
+      await writeFile('.tessurix/' + file, text)
+      shells.push({ path, file, ...(tags.length && { tags }), ...(life && { life }) })
+    }
+    if (!complete) {
+      route.shells = shells
+      return
+    }
+  }
+  if (!complete && !page.prerender && page.revalidate === undefined && !page.generateStaticParams) return
   if (!route.serverOnly || page.stream || page.identity || page.exists)
     throw Error('Static pages must be public and server-only')
   if (page.revalidate !== undefined && (!Number.isSafeInteger(page.revalidate) || page.revalidate < 1))
@@ -376,16 +542,16 @@ export async function loadRoutes(redis, waitUntil) {
   for (const route of routes) {
     if (!route.serverOnly)
       scripts.set('/_tessurix/' + route.asset + '.js', await readFile('.tessurix/' + route.id + '.js'))
-    if (route.dynamic || route.static) {
+    if (route.dynamic || route.static || route.shells) {
       // Tags and shortest interval of the cached data that each page used in the build.
       route.used = new Map(
-        (route.entries ?? [{ path: pathname(route.segments, {}), tags: route.tags, life: route.life }]).map(({ path, tags, life }) => [
+        (route.entries ?? route.shells ?? [{ path: pathname(route.segments, {}), tags: route.tags, life: route.life }]).map(({ path, tags, life }) => [
           path,
           Object.assign(new Set(tags), { life }),
         ]),
       )
       route.files = new Map(
-        (route.entries ?? [{ path: pathname(route.segments, {}), file: route.id + '.html' }]).map(
+        (route.entries ?? route.shells ?? [{ path: pathname(route.segments, {}), file: route.id + '.html' }]).map(
           (item) => [item.path, item.file],
         ),
       )
@@ -436,6 +602,9 @@ export async function loadRoutes(redis, waitUntil) {
   for (const r of pages) {
     r.site = config.site
     r.open = (path) => !closed(path)
+    // The layouts of every page then agree about what stays in the browser.
+    r.partial = config.cacheComponents === true
+    r.nonce = usesNonce(config)
     if (r.page.cdn !== undefined) {
       const age = r.page.cdn
       if (
@@ -601,7 +770,13 @@ export async function loadRoutes(redis, waitUntil) {
     const seen = used(route, path)
     const produce = async () => {
       const found = new Set()
-      const html = await recordTags(found, () => shared(route, params, path))
+      const html = await recordTags(found, async () => {
+        if (!route.shells) return shared(route, params, path)
+        const { text, tags, life } = await withoutVisitor('page', () => shellOf(route, params, path))
+        tags.forEach((tag) => found.add(tag))
+        if (life) found.life = life
+        return text
+      })
       if (found.life) seen.life = found.life
       const extra = [...found].filter((tag) => !seen.has(tag))
       extra.forEach((tag) => seen.add(tag))
@@ -631,11 +806,11 @@ export async function loadRoutes(redis, waitUntil) {
       tags,
       epoch,
       begun,
-      indirect: route.dynamic || tags.length > 0 || seen.size > 0 || !ttl,
+      indirect: route.dynamic || !!route.shells || tags.length > 0 || seen.size > 0 || !ttl,
     }
-    if (route.dynamic && cache.size >= 512) {
+    if ((route.dynamic || route.shells) && cache.size >= 512) {
       for (const [k, v] of cache)
-        if (v.route.dynamic) {
+        if (v.route.dynamic || v.route.shells) {
           cache.delete(k)
           break
         }
@@ -651,7 +826,7 @@ export async function loadRoutes(redis, waitUntil) {
     }
   async function serveStatic(route, params) {
     const path = pathname(route.segments, params)
-    if (!route.files.has(path) && (!route.page.revalidate || route.page.dynamicParams === false)) return
+    if (!route.shells && !route.files.has(path) && (!route.page.revalidate || route.page.dynamicParams === false)) return
     let entry = cache.get(path)
     let epoch = '',
       hard = '',
@@ -710,6 +885,52 @@ export async function loadRoutes(redis, waitUntil) {
       entry = await job
     }
     return entry.get()
+  }
+  // Pages whose shared part keeps changing are drawn on each request.
+  const missed = new Map()
+  const parsed = new Map()
+  let warming = false
+  /** cacheComponents: the answer that starts with the shared part, when this address has one. */
+  async function partial(route, props, params, asked, context) {
+    let path
+    try {
+      path = pathname(route.segments, params)
+    } catch {
+      // A value that is never stored, such as one with a slash.
+      return
+    }
+    if (context.fresh || canonicalPath(context.path ?? asked) !== canonicalPath(path) || missed.get(path) >= 3) return
+    if (!cache.has(path) && !route.files.has(path)) {
+      // This visitor does not wait for it. One at a time, so many new addresses do not take the server.
+      if (!warming) {
+        warming = true
+        const job = serveStatic(route, params)
+          .catch((error) => console.error('The shared part of ' + path + ' failed', error))
+          .finally(() => {
+            warming = false
+          })
+        waitUntil?.(job)
+      }
+      return
+    }
+    const { body, cache: state } = await serveStatic(route, params)
+    // Read once, and kept while the text is the same.
+    let known = parsed.get(path)
+    if (known?.body !== body) {
+      const end = body.indexOf('\n')
+      known = { body, found: JSON.parse(body.slice(0, end)), html: body.slice(end + 1) }
+      if (parsed.size >= 512) parsed.delete(parsed.keys().next().value)
+      parsed.set(path, known)
+    }
+    const { found, html } = known
+    if (!found) return
+    if (!found.holes.length) return { body: html, cache: state }
+    return resumed(route, props, { ...publicProps(params, path), locale: props.locale }, found, html, () => {
+      if (missed.size >= 1024) missed.delete(missed.keys().next().value)
+      missed.set(path, (missed.get(path) ?? 0) + 1)
+      route.files.delete(path)
+      cache.delete(path)
+    })
   }
   async function boundary(route, props, name, status) {
     const view = route.boundaries[name]
@@ -871,10 +1092,16 @@ export async function loadRoutes(redis, waitUntil) {
       const props = { locale, params, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
       locate(at(props, 'p'))
       try {
-        if (route.files && !live) {
+        if (route.files && !route.shells && !live) {
           const result = await serveStatic(route, params)
           if (result) return { status: 200, ...result }
           return await boundary(route, props, 'not-found', 404)
+        }
+        if (route.shells && route.page.dynamicParams === false && !route.shells.some((item) => item.path === canonicalPath(path)))
+          return await boundary(route, props, 'not-found', 404)
+        if (route.shells && !live) {
+          const result = await partial(route, props, params, path, context)
+          if (result) return { status: 200, ...result }
         }
         if (route.page.exists && !(await route.page.exists(props)))
           return boundary(route, props, 'not-found', 404)
