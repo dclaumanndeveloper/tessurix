@@ -250,7 +250,7 @@ export function createApp({
         const early = ['shell', 'full'].includes(req.headers['x-tessurix-prefetch']) && req.method === 'GET' ? req.headers['x-tessurix-prefetch'] : undefined
         const nothing = () => res.writeHead(204, { 'Cache-Control': 'no-store' }).end()
         if (req.headers['x-tessurix-prefetch'] && !early && (!share || req.method !== 'GET')) return res.writeHead(204).end()
-        if (early && (!router || external || redirects.has(original) || Object.hasOwn(api, path) || router.api?.(path) || router.assets?.get(path) || /^\/(_|(login|conta|style\.css)$)/.test(path)))
+        if (early && (!router || external || ctx.external || redirects.has(original) || Object.hasOwn(api, path) || router.api?.(path) || router.assets?.get(path) || /^\/(_|(login|conta|style\.css)$)/.test(path)))
           return nothing()
         /** The browser already has this content. */
         const unchanged = (tag) =>
@@ -280,11 +280,15 @@ export function createApp({
         }
         // Vercel answers /_vercel/image itself. Here it keeps the same build working outside Vercel.
         if (router?.image && ['/_tessurix/image', '/_vercel/image'].includes(path)) {
-          const { type, body } = await router.image(query, req.headers.accept)
+          const { type, body, age } = await router.image(query, req.headers.accept, 'http://127.0.0.1:' + req.socket.localPort)
           res.appendHeader('Vary', 'Accept')
-          return cached(type, body, router.image.maxAge, undefined, router.image.maxAge)
+          // Opened alone, an image from outside runs nothing with the address of this site.
+          res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+          if (type === 'image/svg+xml') res.setHeader('Content-Disposition', 'attachment; filename="image.svg"')
+          return cached(type, body, age, undefined, age)
         }
-        if (external) return forward(external, req, res)
+        const outside = ctx.external ?? external
+        if (outside) return forward(outside, req, res)
         if (redirects.has(original))
           return res.writeHead(307, { Location: redirects.get(original) }).end()
         if (path.startsWith('/_actions/'))

@@ -262,6 +262,11 @@ const adapter = (client, owner, notes) => ({
       })
   },
 })
+// src/image-loader.ts writes the address of every image of the site.
+const loaderFile = ['ts', 'js'].map((end) => 'src/image-loader.' + end).find((file) => existsSync(file))
+if (loaderFile)
+  await writeFile('.tessurix/image-loader.mjs', `import loader from ${JSON.stringify('../' + loaderFile)}\nif (typeof loader !== 'function') throw Error('${loaderFile} needs a function as its default export')\nglobalThis[Symbol.for('tessurix.loader')] = loader\n`)
+const inject = loaderFile && { inject: ['./.tessurix/image-loader.mjs'] }
 const defines = (client, track) => ({
   __TX_IMAGES__: JSON.stringify(JSON.stringify(images)),
   __TX_CAPTURE__: String(track),
@@ -602,6 +607,7 @@ for (const [path, source] of sources) {
       ...(client && footer),
       ...(client ? {} : { mainFields }),
       stdin: { contents: contents + hot, resolveDir: '.' },
+      ...inject,
       plugins: [adapter(client, undefined, notes)],
     }
     const result = await bundle((client ? 'client:' : 'server:') + path, options, notes, unchanged())
@@ -650,7 +656,7 @@ for (const [path, source] of sources) {
     strict = page.reactStrictMode !== false
     vercel = vercelOptions(page)
     maps = page.browserSourceMaps === true && !process.env.TESSURIX_DEV_ID
-    const { allow, maxAge, qualities, formats, widths, unoptimized } = imageSettings(page.images)
+    const { allow, maxAge, qualities, formats, widths, unoptimized, allowSVG } = imageSettings(page.images)
     images = await buildAssets(unoptimized ? false : page.images?.widths && widths, page.images?.qualities)
     // No file of public/ has this name.
     if (page.images?.qualities && !unoptimized) images[''] = qualities
@@ -662,8 +668,8 @@ for (const [path, source] of sources) {
     if (extra) throw Error('Unknown metadata key: ' + extra)
     const path = process.env.TESSURIX_TARGET === 'vercel' ? '/_vercel/image' : '/_tessurix/image'
     if (formats.includes('image/avif')) await buildAvif(page.images?.qualities)
-    if (allow.length || (page.images?.widths && !unoptimized)) remote = JSON.stringify(JSON.stringify({ allow, widths, path, qualities }))
-    await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge, qualities, formats }))
+    if (allow.length || (page.images?.widths && !unoptimized)) remote = JSON.stringify(JSON.stringify({ allow: allow.map(({ whole }) => whole), widths, path, qualities, svg: allowSVG }))
+    await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge, qualities, formats, allowSVG }))
   }
   if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher)
   // The module runs in the build only when it has something to say.

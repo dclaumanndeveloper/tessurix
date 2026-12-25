@@ -19,7 +19,7 @@ const files = {
   'next.config.ts': `import path from 'node:path'
 import type { NextConfig } from 'next'
 const config: NextConfig = {
-  images: { remotePatterns: [] },
+  images: { remotePatterns: [new URL('https://fotos.example/loja/**'), { protocol: 'https', hostname: '**.cdn.example' }], domains: ['antigo.example'], deviceSizes: [640, 1200], imageSizes: [64], minimumCacheTTL: 60 * 60, dangerouslyAllowSVG: true, loaderFile: './x.js' },
   cacheMaxMemorySize: 10 * 1024 * 1024,
   expireTime: 3600,
   htmlLimitedBots: /MeuRobo|Outro/i,
@@ -320,8 +320,9 @@ assert.match(report, /"use cache" não guarda nada aqui/)
   const rules = await read('src/pages/_routes.server.ts')
   assert.match(rules, /export const crossOrigin = 'anonymous'\n/)
   assert.match(rules, /export const generateEtags = false\n/)
+  assert(rules.includes("export const images = { remote: ['https://fotos.example/loja/**', 'https://**.cdn.example/', 'https://antigo.example/'], maxAge: 3600, allowSVG: true, widths: [64, 640, 1200] }\n"), rules)
   assert.doesNotMatch(rules, /reactStrictMode/)
-  for (const text of ['typescript.tsconfigPath', 'instrumentationInject: importe']) assert.ok(report.includes(text), text)
+  for (const text of ['typescript.tsconfigPath', 'instrumentationInject: importe', 'images.loaderFile']) assert.ok(report.includes(text), text)
 }
 assert(settings.includes("export const devIndicators = { position: 'top-right' }\n"))
 assert.match(settings, /csp = \{ 'script-src': \['https:\/\/www\.googletagmanager\.com'\].*'frame-src': \['https:\/\/www\.youtube-nocookie\.com'\]/)

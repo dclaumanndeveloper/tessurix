@@ -303,6 +303,7 @@ async function launch(id, previous) {
       PORT: '0',
       TESSURIX_ORIGIN: devOrigin,
       TESSURIX_USERS_DIR: resolve('.tessurix/users'),
+      TESSURIX_IMAGES_DIR: process.env.TESSURIX_IMAGES_DIR || resolve('.tessurix/resized'),
       TESSURIX_PREVIOUS: previous ? dir(previous) : '',
       TESSURIX_DEV: '1',
       TESSURIX_HMR_CACHE: join(base, 'fetches'),
@@ -413,6 +414,7 @@ async function main() {
   }
   if (cmd === 'start') {
     process.env.TESSURIX_USERS_DIR = resolve('.tessurix/users')
+    process.env.TESSURIX_IMAGES_DIR ||= resolve('.tessurix/resized')
     if (old.previous) process.env.TESSURIX_PREVIOUS = dir(old.previous)
     process.chdir(dir(old.id))
     const { server, bindShutdown } = await import(pathToFileURL(join(dir(old.id), 'server.mjs')))

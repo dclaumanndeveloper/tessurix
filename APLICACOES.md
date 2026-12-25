@@ -75,7 +75,8 @@ export default async function middleware(request: Request, ctx: MiddlewareContex
 ```
 
 - Roda antes de páginas, handlers e ações dos caminhos do `matcher`. Sem `matcher`, vale para todos. Arquivos públicos e o JavaScript da página não passam por ele.
-- Retornar uma `Response` encerra a requisição. `rewrite('/outra')` responde com outra página sem mudar o endereço, e `headers` entra na resposta final.
+- Retornar uma `Response` encerra a requisição. `rewrite('/outra')` responde com outra página sem mudar o endereço, e `headers` entra na resposta final. `rewrite('https://…')` responde com outro servidor, que precisa estar em `redirectOrigins`.
+- O que o middleware muda em `request.headers` é o que páginas, handlers e o outro servidor leem.
 - `locals` chega a páginas, layouts, handlers e ações. Declare os campos com `declare module '@tessurix/runtime' { interface Locals { conta?: string } }`.
 - Páginas desses caminhos não são guardadas pela CDN.
 
@@ -411,7 +412,24 @@ Exporte em `src/pages/_routes.server.ts`:
 export const images = { remote: ['https://cdn.exemplo.com/fotos/'], maxBytes: 5_000_000, maxAge: 86400 }
 ```
 
-`Image` com um endereço dessa lista recebe versões em WebP de 320 a 1920 pixels. O servidor recusa outros endereços, redirecionamentos, SVG, arquivos acima de `maxBytes` (padrão de 10 MiB) e imagens acima de 40 megapixels. As versões ficam em memória, com limite de 64 MiB por processo.
+`Image` com um endereço dessa lista recebe versões em WebP de 320 a 1920 pixels. O servidor recusa outros endereços, SVG, arquivos acima de `maxBytes` (padrão de 10 MiB) e imagens acima de 40 megapixels.
+
+- Um endereço sem `*` vale para tudo o que começa com ele. `https://**.exemplo.com/fotos/**` usa `**` para qualquer quantidade de partes, e `*` para uma só. Um `?v=1` no fim exige essa busca.
+- `local: ['/api/foto/**']` redimensiona imagens feitas por um handler do próprio site. O servidor as pede sem os cookies do visitante.
+- `maxAge` é o tempo mínimo em cache. Se a origem informar mais em `Cache-Control`, vale o dela. Depois do prazo, o visitante recebe a versão antiga enquanto a nova é feita.
+- `maxRedirects` (padrão 3) limita os redirecionamentos da origem. Nenhum pode levar a um endereço da rede interna.
+- `allowLocalIP: true` permite origens da rede interna, como um servidor de arquivos ao lado. `localhost` ou um IP escrito em `remote` já é aceito.
+- `allowSVG: true` entrega SVG da origem como está, sem deixar que ele rode scripts. Sem isso, `Image` aponta direto para a origem.
+- As versões ficam em memória, com limite de 64 MiB por processo, e em `.tessurix/resized`, com limite de `maxDiskBytes` (padrão de 512 MiB; `0` desliga). `TESSURIX_IMAGES_DIR` escolhe outra pasta. No pacote de `--standalone`, defina essa variável para guardar em disco.
+
+Para usar um serviço de imagens no site inteiro, exporte a função em `src/image-loader.ts`:
+
+```ts
+import type { ImageLoader } from '@tessurix/runtime'
+
+const loader: ImageLoader = ({ src, width, quality }) => `https://imagens.exemplo.com${src}?w=${width}&q=${quality ?? 75}`
+export default loader
+```
 
 ## Textos em MDX
 
@@ -447,12 +465,17 @@ import { googleFont, localFont } from '@tessurix/runtime'
 export const site = {
   fonts: [
     googleFont({ family: 'Inter', weight: '100..900', variable: '--fonte-texto' }),
-    localFont({ family: 'Titulo', src: '/fonts/titulo.woff2', weight: 700 }),
+    localFont({
+      family: 'Titulo',
+      src: [{ path: '/fonts/titulo.woff2' }, { path: '/fonts/titulo-negrito.woff2', weight: 700 }],
+    }),
   ],
 }
 ```
 
 O build baixa as fontes do Google e o site as entrega: o navegador do visitante não fala com o Google. A primeira carga traz só os `subsets` pedidos, por padrão `latin`; as outras partes chegam quando o texto precisa. Fontes variáveis usam uma faixa em `weight`, e as demais, um número ou uma lista.
+
+`fallback: ['Arial', 'system-ui']` escolhe as fontes de reserva, e `declarations: { 'ascent-override': '90%' }` acrescenta descritores ao `@font-face` de uma fonte local.
 
 Cada família ganha uma reserva com as mesmas medidas, chamada `Inter Fallback`, para o texto não se mover quando a fonte chega. A `variable` já inclui as duas: use `font-family: var(--fonte-texto), sans-serif`. Sem ela, escreva `font-family: 'Inter', 'Inter Fallback', sans-serif`. Em fontes com serifa, informe `fallback: 'Times New Roman'`.
 

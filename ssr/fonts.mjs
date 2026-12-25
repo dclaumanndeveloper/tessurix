@@ -204,13 +204,19 @@ export async function prepareFonts(list = []) {
   const preload = []
   const variables = []
   const adjusted = new Set()
-  for (const font of list) {
+  // One family with several files is one call.
+  const each = list.flatMap((font) => (Array.isArray(font.src) ? font.src.map(({ path, ...own }, i) => ({ ...font, ...own, src: path, variable: i ? undefined : font.variable })) : [font]))
+  for (const font of each) {
     const { family, variable, display = 'swap' } = font
-    const system = font.fallback === true ? undefined : font.fallback
+    const others = Array.isArray(font.fallback) ? font.fallback : []
+    const system = Array.isArray(font.fallback) ? others.find((item) => Object.hasOwn(systems, item)) : font.fallback === true ? undefined : font.fallback
+    const extra = Object.entries(font.declarations ?? {})
     if (
       !name.test(family) ||
       !/^(auto|block|swap|fallback|optional)$/.test(display) ||
       !(variable === undefined || /^--[\w-]+$/.test(variable)) ||
+      !others.every((item) => typeof item === 'string' && name.test(item)) ||
+      !extra.every(([key, value]) => /^(ascent-override|descent-override|line-gap-override|size-adjust|unicode-range|font-stretch|font-feature-settings|font-variation-settings|font-variant)$/.test(key) && /^[\w\s%.,+?"'-]+$/.test(value)) ||
       !(system === undefined || system === false || Object.hasOwn(systems, system))
     )
       throw Error('Invalid font: ' + family)
@@ -280,15 +286,17 @@ export async function prepareFonts(list = []) {
       )
         throw Error('Invalid local font')
       css.push(
-        '@font-face{font-family:"' + family + '";src:url("' + withBase(src) + '");font-weight:' + weight + ';font-style:' + style + ';font-display:' + display + '}',
+        '@font-face{font-family:"' + family + '";src:url("' + withBase(src) + '");font-weight:' + weight + ';font-style:' + style + ';font-display:' + display + extra.map(([key, value]) => ';' + key + ':' + value).join('') + '}',
       )
       if (font.preload !== false) preload.push(src)
       if (style === 'normal') adjust(await readFile('.tessurix/' + assets[src].hash + '.asset'))
     }
-    if (variable) variables.push([variable, family])
+    if (variable) variables.push([variable, family, others])
   }
-  for (const [variable, family] of variables)
-    css.push(':root{' + variable + ':"' + family + '"' + (adjusted.has(family) ? ',"' + family + ' Fallback"' : '') + '}')
+  // The names that the browser knows go without quotes.
+  const named = (item) => (/^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z-]+|math|emoji)$/.test(item) ? item : '"' + item + '"')
+  for (const [variable, family, others] of variables)
+    css.push(':root{' + variable + ':"' + family + '"' + (adjusted.has(family) ? ',"' + family + ' Fallback"' : '') + others.map((item) => ',' + named(item)).join('') + '}')
   ready = { css: css.join('\n'), preload }
   await writeFile('.tessurix/fonts.json', JSON.stringify(ready))
   await writeFile('.tessurix/assets.json', JSON.stringify(assets))

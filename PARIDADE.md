@@ -16,11 +16,11 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `page`, `layout`, `loading`, `error`, `not-found` | `index` e demais páginas, `_layout`, `_loading`, `_error`, `_not-found` | Pronto |
 | `forbidden`, `unauthorized` | `_forbidden`, `_unauthorized` | Pronto |
 | `route` | `route.server.ts` ou `api/*.server.ts` | Pronto |
-| `middleware`, `proxy` | `_middleware.server.ts` | Pronto |
+| `middleware`, `proxy` | `_middleware.server.ts`. Muda os cabeçalhos da requisição e responde com outra página ou outro servidor | Pronto |
 | Rotas dinâmicas, opcionais e grupos | `[id]`, `[...resto]`, `[[...resto]]`, `(grupo)` | Pronto |
-| Rotas paralelas | `_slot-nome.server.tsx`, ou a pasta `_slot-nome/` com páginas | Completo: o layout escolhe o lugar de cada região, que aceita layout, erro e carregamento próprios |
-| `default` | `_default.server.tsx` | Sim |
-| Rotas interceptadas | `(.)`, `(..)`, `(..)(..)` e `(...)` em `_slot-nome/` ou na pasta da página. `interceptFrom` abre um diálogo pronto | Completo |
+| Rotas paralelas | `_slot-nome.server.tsx`, ou a pasta `_slot-nome/` com páginas | Pronto: o layout escolhe o lugar de cada região, que aceita layout, erro e carregamento próprios |
+| `default` | `_default.server.tsx` | Pronto |
+| Rotas interceptadas | `(.)`, `(..)`, `(..)(..)` e `(...)` em `_slot-nome/` ou na pasta da página. `interceptFrom` abre um diálogo pronto | Pronto |
 | `template` | `_template` | Pronto |
 | `global-error` | `_error` na raiz, mostrado sem o layout que falhou | Pronto |
 | `instrumentation` | `_instrumentation.server.ts` | Pronto |
@@ -33,15 +33,15 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 
 | Next.js | Tessurix | Situação |
 | --- | --- | --- |
-| `metadata`, `generateMetadata` | O mesmo nome, em páginas e layouts | Completo: `site.origin` no lugar de `metadataBase` |
+| `metadata`, `generateMetadata` | O mesmo nome, em páginas e layouts | Pronto: `site.origin` no lugar de `metadataBase` |
 | Metadados enviados depois da página, `htmlLimitedBots` | O mesmo comportamento e o mesmo nome | Pronto |
-| `viewport`, `generateViewport` | `viewport`, `themeColor` e `colorScheme` em `metadata` e `generateMetadata` | Completo |
+| `viewport`, `generateViewport` | `viewport`, `themeColor` e `colorScheme` em `metadata` e `generateMetadata` | Pronto |
 | `manifest` | `site.manifest` | Pronto |
 | `robots`, `sitemap` | Gerados, com `site.disallow` e `sitemap()`, inclusive imagens e idiomas | Pronto |
 | `generateSitemaps` | Divisão automática acima de 50 mil endereços | Pronto |
-| `opengraph-image`, `twitter-image`, `ImageResponse` | `_opengraph-image.server.tsx`, `_twitter-image.server.tsx`, `ImageResponse`, ou `openGraphImage` na página | Completo: HTML com CSS em `style`. O atributo experimental `tw` não existe |
-| `generateImageMetadata` | O mesmo nome, na página ou no ícone | Sim |
-| `icon`, `apple-icon` | `icons` em `metadata`, `_icon.server.tsx`, `_apple-icon.server.tsx` | Completo: HTML ou SVG, no build ou por página |
+| `opengraph-image`, `twitter-image`, `ImageResponse` | `_opengraph-image.server.tsx`, `_twitter-image.server.tsx`, `ImageResponse`, ou `openGraphImage` na página | Pronto: HTML com CSS em `style`. O atributo experimental `tw` não existe |
+| `generateImageMetadata` | O mesmo nome, na página ou no ícone | Pronto |
+| `icon`, `apple-icon` | `icons` em `metadata`, `_icon.server.tsx`, `_apple-icon.server.tsx` | Pronto: HTML ou SVG, no build ou por página |
 
 ## Funções do servidor
 
@@ -55,8 +55,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `generateStaticParams` | `generateStaticParams` | Pronto |
 | `use cache`, `unstable_cache` | `cache()` | Pronto |
 | `cacheTag`, `revalidatePath`, `updateTag` | `tags`, `revalidatePath`, `revalidateTag` | Pronto |
-| `revalidateTag` com perfil | `revalidateTag` | Completo: `'max'`, os nomes de `life` ou `{ expire }` |
-| `cacheLife` | `life`, ou `revalidate` e `stale` em segundos | Completo: perfis próprios em `cacheLife` |
+| `revalidateTag` com perfil | `revalidateTag` | Pronto: `'max'`, os nomes de `life` ou `{ expire }` |
+| `cacheLife` | `life`, ou `revalidate` e `stale` em segundos | Pronto: perfis próprios em `cacheLife` |
 | `refresh` | Uma ação sem resultado traz a página de novo | Pronto |
 | `connection`, `unstable_noStore` | `connection` e `io` | Pronto |
 | `userAgent` | `userAgent` | Pronto |
@@ -81,9 +81,9 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `Link` | `Link`, com `replace`, `prefetch`, `scroll`, `onNavigate` e `transitionTypes` | Pronto |
 | `Image` | `Image` | Pronto |
 | `getImageProps` | `getImageProps` | Pronto |
-| `Form` | `Form`, com ação ou caminho | Completo, sem `prefetch`: a página depende do que foi digitado |
+| `Form` | `Form`, com ação ou caminho | Pronto, sem `prefetch`: a página depende do que foi digitado |
 | `Script` | `Script`, e `loadScript()` no lugar de `onLoad` | Pronto |
-| `next/font/local` | `localFont` | Pronto |
+| `next/font/local` | `localFont`, com vários arquivos, `fallback` e `declarations` | Pronto |
 | `next/font/google` | `googleFont` | Pronto |
 | `usePathname`, `useSearchParams`, `useParams`, `useRouter` | Os mesmos nomes, como sinais, e `navigate()`. Em React, `@tessurix/react/navigation` | Pronto |
 | `useOffline` | `useOffline`, como sinal, e `data-offline`. Em React, `@tessurix/react/navigation` | Pronto |
@@ -107,13 +107,16 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `output: 'standalone'` | `tessurix build --standalone` | Pronto |
 | `trailingSlash` | `trailingSlash` | Pronto |
 | `basePath` | `basePath`, e `basePath: false` nas regras | Pronto |
-| `assetPrefix` | `assetPrefix` | Sim |
-| `images` | `remote`, `maxBytes`, `maxAge`, `qualities`, `formats`, `widths` | Completo para larguras, formatos e origens |
+| `assetPrefix` | `assetPrefix` | Pronto |
+| `images` | `remote` com `*` e `**`, `maxBytes`, `maxAge`, `maxRedirects`, `maxDiskBytes`, `qualities`, `formats`, `widths`, `allowSVG` e `allowLocalIP` | Pronto: os redirecionamentos também são conferidos |
+| `images.loaderFile` | `src/image-loader.ts` | Pronto |
+| `images.contentSecurityPolicy`, `contentDispositionType` | Valores fixos e mais restritos que os do Next.js | Não se aplica |
+| `images.path`, `disableStaticImages` | A CDN recebe o mesmo endereço do servidor | Não se aplica |
 | `compress` | `compress` | Pronto |
 | `experimental.inlineCss` | `inlineCss`, ligado por padrão | Pronto |
 | `env`, `NEXT_PUBLIC_` | `PUBLIC_` | Pronto |
 | `typedRoutes` | `typedRoutes` | Pronto |
-| `sassOptions` | `tessurix.sass` no `package.json` | Sim |
+| `sassOptions` | `tessurix.sass` no `package.json` | Pronto |
 | Tailwind e CSS Modules | Tailwind 4 e CSS Modules | Pronto |
 | `cacheHandlers` | Memória, Redis ou `cacheHandler` | Pronto |
 | `adapterPath` | `tessurix build --adapter`, com contrato próprio | Pronto |
@@ -123,7 +126,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `cacheMaxMemorySize`, `expireTime`, `skipTrailingSlashRedirect` | Os mesmos nomes | Pronto |
 | `productionBrowserSourceMaps` | `browserSourceMaps` | Pronto |
 | `images.unoptimized` | `images.unoptimized` | Pronto |
-| `images.localPatterns`, `dangerouslyAllowSVG` | Só arquivos de `public/` são redimensionados. SVG segue como está | Não se aplica |
+| `images.localPatterns` | `images.local`, para imagens feitas por um handler. As de `public/` são redimensionadas no build | Pronto |
 | `logging` | `logging` | Pronto |
 | `allowedDevOrigins` | `tessurix.devHosts` no `package.json` | Pronto |
 | `next dev --experimental-https` | `tessurix dev --https`, ou `--https-key` e `--https-cert` | Pronto |
@@ -152,7 +155,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `agentFeedback`, `agentUpgrade` | Relatos e avisos de versão do próprio Next.js, sem telemetria aqui | Não se aplica |
 | `serverComponentsHmrCache` | O mesmo nome | Pronto |
 | `exposeTestingApiInProductionBuild`, `instant()` do Playwright | `exposeTestingApi` e `instant()` em `@tessurix/runtime/playwright` | Pronto |
-| `goRoutes`, `route.go`, `proxy.go` | Use `rewrites` para um servidor em Go | Falta |
+| `goRoutes`, `route.go`, `proxy.go` | Experimento em outra linguagem. `rewrites` leva a um servidor em Go | Não se aplica |
+| `next/experimental/image-optimizer-transform` | Peça para quem hospeda o Next.js. Aqui, use `sharp` direto | Não se aplica |
 | `reactCompiler` |  | Falta |
 | `webpack`, `turbopack*` |  | Não se aplica |
 

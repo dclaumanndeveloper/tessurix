@@ -1148,7 +1148,7 @@ export async function loadRoutes(redis, waitUntil) {
     middleware,
     instrumentation,
     drawing,
-    image: settings.allow.length ? remoteImages(settings) : undefined,
+    image: settings.allow.length ? remoteImages(settings, process.env.TESSURIX_IMAGES_DIR) : undefined,
     /** The part that shows an address inside another page. Without an answer, the browser opens the whole page. */
     region: (options) => oneRender(() => showRegion(options)),
     /** The page that receives a form, with the action chosen by the form. */

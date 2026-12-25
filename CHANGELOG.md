@@ -6,6 +6,9 @@
 - `partialPrefetching` prepara todos os links visíveis. `<Link prefetch="full">` e `prefetch(caminho, { full: true })` trazem também os dados do visitante. `navigation()` deixa uma região para depois do clique.
 - Quando a página recebe dados novos, os componentes React recebem as propriedades e os filhos novos sem perder o estado. Com outra `key`, começam de novo. Uma região `Defer` mostra os dados anteriores até os novos chegarem.
 - Páginas iguais para todos têm `ETag`: ao reabrir uma, o navegador só confirma se ela mudou. `generateEtags = false` desliga.
+- `images.remote` aceita `*` e `**`, e segue redirecionamentos sem sair para a rede interna. `images.local`, `allowSVG`, `src/image-loader.ts` e versões guardadas em disco.
+- O middleware muda os cabeçalhos da requisição e pode responder com outro servidor.
+- `localFont` aceita vários arquivos, uma lista em `fallback` e `declarations`.
 - `instant()` em `@tessurix/runtime/playwright`: o teste vê o que aparece antes de os dados chegarem.
 - Em desenvolvimento, salvar um arquivo redesenha a página com as respostas que `fetch` já tinha. `serverComponentsHmrCache = false` desliga.
 - `crossOrigin`, `reactStrictMode` (ligado em desenvolvimento), `tessurix.typescript` e `tessurix.hashSalt`.

@@ -952,7 +952,7 @@ ${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = tru
   const next = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
   if (next) {
     const text = readFileSync(join(base, next), 'utf8')
-    for (const [name, to] of Object.entries({ images: 'images.remote', ...(/ (redirects|rewrites|headers) = /.test(rules.text) ? {} : { redirects: 'redirects', rewrites: 'rewrites', headers: 'headers' }), i18n: 'site.locales', ...(rules.base ? {} : { basePath: 'basePath' }) }))
+    for (const [name, to] of Object.entries({ ...(rules.options ? {} : { images: 'images.remote' }), ...(/ (redirects|rewrites|headers) = /.test(rules.text) ? {} : { redirects: 'redirects', rewrites: 'rewrites', headers: 'headers' }), i18n: 'site.locales', ...(rules.base ? {} : { basePath: 'basePath' }) }))
       if (new RegExp('\\b' + name + '\\b').test(text)) general(next, 'configuração', name + ': use ' + to + ' em _routes.server.ts.')
     const output = /\boutput:\s*['"](export|standalone)['"]/.exec(text)?.[1]
     if (output) general(next, 'configuração', 'output: use tessurix build --' + output + '.')
@@ -1071,6 +1071,43 @@ function nextRules(base, general) {
       const value = literal(initializer)
       return add(name, typeof value === 'string' ? quote(value) : undefined)
     }
+    if (name === 'images' && top && ts.isObjectLiteralExpression(initializer)) {
+      const parts = []
+      const widths = []
+      const say = (key, text) => general(file, 'configuração', 'images.' + key + ': ' + text)
+      /** An object of remotePatterns or localPatterns, or new URL(). */
+      const pattern = (item) => {
+        if (ts.isNewExpression(item) && item.expression.getText() === 'URL' && item.arguments?.length === 1) return literal(item.arguments[0])
+        if (!ts.isObjectLiteralExpression(item)) return
+        const own = Object.fromEntries(item.properties.map((prop) => [prop.name?.getText(), ts.isPropertyAssignment(prop) ? literal(prop.initializer) : undefined]))
+        if (Object.values(own).includes(undefined)) return
+        const { protocol = 'https', hostname, port, pathname = '/', search } = own
+        return (hostname ? protocol.replace(':', '') + '://' + hostname + (port ? ':' + port : '') : '') + pathname + (search ?? '')
+      }
+      for (const prop of initializer.properties) {
+        const key = prop.name?.getText()
+        const value = ts.isPropertyAssignment(prop) ? prop.initializer : undefined
+        const plain = value && (literal(value) ?? number(value))
+        const list = value && ts.isArrayLiteralExpression(value) ? value.elements : undefined
+        const same = { minimumCacheTTL: 'maxAge', maximumRedirects: 'maxRedirects', maximumResponseBody: 'maxBytes', maximumDiskCacheSize: 'maxDiskBytes', dangerouslyAllowSVG: 'allowSVG', dangerouslyAllowLocalIP: 'allowLocalIP', unoptimized: 'unoptimized', formats: 'formats' }[key]
+        if (key === 'remotePatterns' || key === 'domains') {
+          const found = list?.map((item) => (key === 'domains' ? (literal(item) ? 'https://' + literal(item) + '/' : undefined) : pattern(item)))
+          if (!found || found.includes(undefined)) say(key, 'escreva os endereços em images.remote, em _routes.server.ts.')
+          else if (found.length) parts.push(['remote', found])
+        } else if (key === 'localPatterns') say(key, 'arquivos de public/ não precisam dela. Para imagens feitas por um handler, use images.local.')
+        else if (key === 'loaderFile') say(key, 'escreva a função em src/image-loader.ts, como exportação padrão.')
+        else if (key === 'loader') continue
+        else if (same && plain !== undefined) parts.push([same, plain])
+        else if (['deviceSizes', 'imageSizes', 'qualities'].includes(key) && list?.length && list.every((item) => number(item) !== undefined)) {
+          if (key === 'qualities') parts.push([key, list.map(number)])
+          else widths.push(...list.map(number))
+        } else say(key, 'confira images em _routes.server.ts.')
+      }
+      if (widths.length) parts.push(['widths', [...new Set(widths)].sort((a, b) => a - b)])
+      const merged = {}
+      for (const [key, value] of parts) merged[key] = key === 'remote' ? [...(merged.remote ?? []), ...value] : value
+      return parts.length ? add(name, '{ ' + Object.entries(merged).map(([key, value]) => key + ': ' + json(value)).join(', ') + ' }') : true
+    }
     // The other value of these options is the default of both.
     for (const [option, plain] of [['generateEtags', true], ['reactStrictMode', true], ['compress', true]])
       if (name === option && top) return literal(initializer) === plain ? true : add(name, literal(initializer))
@@ -1141,7 +1178,6 @@ function nextRules(base, general) {
       }
       return parts.length ? add(name, '{ ' + parts.join(', ') + ' }') : true
     }
-    if (name === 'unoptimized' && initializer.kind === K.TrueKeyword) return add('images', '{ unoptimized: true }')
   }
   visit(source, (node) => {
     if (!(ts.isMethodDeclaration(node) || ts.isPropertyAssignment(node)) || !ts.isIdentifier(node.name)) return
