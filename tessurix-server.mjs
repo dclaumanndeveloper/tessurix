@@ -218,6 +218,8 @@ export function createApp({
     }
     const request = {
       req,
+      // For @tessurix/runtime/node.
+      res,
       // For @tessurix/runtime/auth, which writes addresses and cookies.
       origin: (process.env.TESSURIX_DEV && req.headers['x-tessurix-origin']) || (origin ?? 'http://127.0.0.1:' + req.socket.localPort),
       get sent() {
@@ -399,9 +401,12 @@ export function createApp({
         if (style) return cached('text/css; charset=utf-8', style, 0, undefined, kept)
         const route =
           posted ?? (await routes?.resolve(path, query, ctx.user, session.ssoEnabled, res, context))
-        if (res.destroyed) return
+        // The page may answer by itself, with nodeContext().
+        if (res.destroyed || res.writableEnded) return
+        if (route?.status === 200 && res.statusCode !== 200) route.status = res.statusCode
         if (early && (!route || route.redirect || route.status !== 200)) return nothing()
-        if (route?.redirect) return res.writeHead(route.permanent ? 308 : 303, { Location: route.redirect }).end()
+        // The page may choose another status, with nodeContext().
+        if (route?.redirect) return res.writeHead([301, 302, 307, 308].includes(res.statusCode) ? res.statusCode : route.permanent ? 308 : 303, { Location: route.redirect }).end()
         if (route?.cache) res.setHeader('X-Tessurix-Cache', route.cache)
         const edition = route?.status === 200 ? (route.edition ?? router?.editionOf?.(route)) : undefined
         if (edition) res.setHeader('X-Tessurix-Edition', edition)

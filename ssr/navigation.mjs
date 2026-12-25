@@ -835,8 +835,12 @@ async function hydrateAll(islands, saved) {
   }
   try {
     const parts = []
+    const waits = []
     for (const el of islands) {
-      if (moving.has(el)) continue
+      if (moving.has(el)) {
+        waits.push(live.get(moving.get(el)).prepare?.(JSON.parse(el.dataset.props)))
+        continue
+      }
       const id = el.dataset.island
       if (!/^[a-f0-9]{24}$/.test(id)) throw Error('Invalid client boundary')
       const mode = el.dataset.hydrate
@@ -844,8 +848,12 @@ async function hydrateAll(islands, saved) {
       const load = () => import(assets + '/_tessurix/' + id + '.js')
       let task
       const start = () =>
-        (task ??= load().then((mod) => {
-          if (active) hold(el, __TX_DEV__ ? mountDev(mod, el, undefined, saved) : mod.start(el))
+        (task ??= load().then(async (mod) => {
+          await mod.prepare?.(JSON.parse(el.dataset.props))
+          if (!active) return
+          const stop = __TX_DEV__ ? mountDev(mod, el, undefined, saved) : mod.start(el)
+          if (mod.prepare) stop.prepare = mod.prepare
+          hold(el, stop)
         }))
       const wake = () => start().catch((err) => console.error('Hydration failed', err))
       stops.push(holdClicks(el, wake, lazy))
@@ -853,6 +861,7 @@ async function hydrateAll(islands, saved) {
       if (!lazy) load().catch(() => {})
       parts.push({ el, mode, lazy, start, wake })
     }
+    await Promise.all(waits)
     for (const { el, mode, lazy, start, wake } of parts) {
       if (!lazy) {
         await start()
@@ -1073,7 +1082,41 @@ function keepField() {
 /** pop: the address is already in the history. 'replace' puts it in place of the current one.
  * still: keeps the scroll and the focus.
  * submitted: the page is the answer to a form. It replaces the current one and keeps the scroll. */
-async function navigate(url, pop = false, provided, refresh = false, submitted = false, still = false, types) {
+async function navigate(url, ...rest) {
+  const refresh = rest[2]
+  if (refresh) return openPage(url, ...rest)
+  if (running) tellRoute('error', running, { cancelled: true })
+  const mine = (running = url)
+  tellRoute('start', url)
+  try {
+    return await openPage(url, ...rest)
+  } finally {
+    if (running === mine) running = undefined
+  }
+}
+/** The page that the browser is opening. */
+let running
+/** For what follows the navigation from outside, such as the router of @tessurix/react. */
+function tellRoute(phase, url, more) {
+  document.dispatchEvent(new CustomEvent('tessurix:route', { detail: { phase, url, ...more } }))
+}
+/** Changes only the address. The page stays, and its components see the new query. */
+function relabel(url, replace, still) {
+  version++
+  pending?.abort()
+  tellRoute('start', url, { shallow: true })
+  tellRoute('history', url, { shallow: true })
+  const { visit } = current().dataset
+  if (replace) history.replaceState({ ...history.state, y: scrollY }, '', url)
+  else {
+    history.replaceState({ ...regionState(), y: scrollY }, '')
+    history.pushState({ y: still ? scrollY : 0, visit }, '', url)
+  }
+  shown = bare(url)
+  document.dispatchEvent(new CustomEvent('tessurix:navigated', { detail: { url, shallow: true } }))
+  if (!still) scrollTo(0, 0)
+}
+async function openPage(url, pop = false, provided, refresh = false, submitted = false, still = false, types) {
   if (!refresh) {
     const type = submitted ? 'submit' : pop === true ? 'traverse' : pop === 'replace' ? 'replace' : 'push'
     try {
@@ -1169,6 +1212,12 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     else if (back) pair(islandsOf(back.box), islandsOf(outlets(next)[1]))
     else moving.clear()
     const page = next.querySelector('[data-page]')
+    const origin = pop === 'replace' ? undefined : pop ? history.state?.from : location.href
+    const above = origin && canIntercept(page, local(new URL(origin).pathname))
+    if (!refresh && !same && !back && !above) {
+      const [old, fresh] = outlets(next).map((root) => islandsOf(root).filter((el) => 'persist' in el.dataset))
+      pair(old, fresh)
+    }
     // useRouter().bfcacheId: another one for each visit, and the same one in the history.
     const visit = same ? (current().dataset.visit ?? '0') : pop === true ? (history.state?.visit ?? '0') : Math.random().toString(36).slice(2, 10)
     page.dataset.visit = visit
@@ -1203,8 +1252,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       cleanup?.()
       return
     }
-    const from = pop === 'replace' ? undefined : pop ? history.state?.from : location.href
-    if (from && canIntercept(whole ? back.page : page, local(new URL(from).pathname))) {
+    const from = above && origin
+    if (from) {
       intercept(next, doc, url, cleanup, pop, from)
       if (submitted) focusInvalid(overlay.dialog)
       return
@@ -1215,8 +1264,10 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       layouts.forEach(([, release]) => release())
       return
     }
-    const hide = __TX_ACTIVITY__ && !same && !refresh ? park(outlets(next)[0]) : undefined
+    // A page without its island could not return.
+    const hide = __TX_ACTIVITY__ && !same && !refresh && !moving.size ? park(outlets(next)[0]) : undefined
     if (hide && (submitted || provided)) parked.get(pathOf(shown)).old = true
+    if (pop !== true) tellRoute('history', url)
     if (!pop) {
       history.replaceState({ ...regionState(), y: scrollY }, '')
       history.pushState({ y: still ? scrollY : 0, visit }, '', url)
@@ -1361,8 +1412,10 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     else if ((!blocks || pop) && !still) scrollTo(0, pop ? (history.state?.y ?? 0) : 0)
     if (url.hash) document.getElementById(decodeURIComponent(url.hash.slice(1)))?.scrollIntoView()
     performance.mark('tessurix:navigation')
-  } catch {
-    if (seq === version) location.assign(url)
+  } catch (error) {
+    if (seq !== version) return
+    tellRoute('error', url, { cancelled: false, error })
+    location.assign(url)
   } finally {
     if (back) discard(back)
   }
@@ -1449,15 +1502,20 @@ document.addEventListener('click', (event) => {
   // For the style of the link that was followed: a[data-pending].
   document.querySelectorAll('a[data-pending]').forEach((el) => el.removeAttribute('data-pending'))
   link.setAttribute('data-pending', '')
+  if (link.hasAttribute('data-shallow') && pathOf(url) === pathOf(location)) {
+    link.removeAttribute('data-pending')
+    return relabel(url, link.hasAttribute('data-replace'), link.dataset.scroll === 'false')
+  }
   const start = version
   navigate(url, link.hasAttribute('data-replace') && 'replace', undefined, false, false, link.dataset.scroll === 'false', link.dataset.transition?.split(' ')).finally(() => {
     if (version <= start + 1) link.removeAttribute('data-pending')
   })
 })
 document.addEventListener('tessurix:navigate', (event) => {
-  const { url, replace, scroll, types } = event.detail
+  const { url, replace, scroll, types, shallow } = event.detail
   if (foreign(url)) return
   event.preventDefault()
+  if (shallow) return relabel(url, replace, scroll === false)
   navigate(url, replace && 'replace', undefined, false, false, scroll === false, types)
 })
 document.addEventListener('tessurix:prefetch', ({ detail: { url, kind, ended } }) => !foreign(url) && prepare(url, depths[kind], ended))
@@ -1554,7 +1612,11 @@ document.addEventListener('submit', async (event) => {
     form.removeAttribute('aria-busy')
   }
 })
-window.addEventListener('popstate', () => navigate(new URL(location.href), true))
+window.addEventListener('popstate', () => {
+  const url = new URL(location.href)
+  // Who listens may take care of it.
+  if (document.dispatchEvent(new CustomEvent('tessurix:pop', { detail: { url }, cancelable: true }))) navigate(url, true)
+})
 window.addEventListener('pagehide', (event) => {
   if (!event.persisted) {
     version++

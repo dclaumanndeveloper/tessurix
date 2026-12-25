@@ -7,6 +7,8 @@ export const reactComponent = bridge({
   start(el, node, identifierPrefix, hydrate) {
     // The CSS of useServerInsertedHTML() is not part of the components. In the head, their library finds it.
     for (const style of el.querySelectorAll(':scope > style[data-tx-style]')) document.head.append(style)
+    // The server wrote it for the head, where Head puts it again.
+    for (const list of el.querySelectorAll(':scope > template[data-tx-heads]')) list.remove()
     const root = hydrate ? hydrateRoot(el, node, { identifierPrefix }) : createRoot(el, { identifierPrefix })
     if (!hydrate) root.render(node)
     // The effects are cleaned up while the elements are still in the page.
