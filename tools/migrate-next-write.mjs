@@ -245,6 +245,8 @@ export function convertNext(root) {
         const parts = values.filter((el) => el.name.text === 'getImageProps').map(text)
         if (parts.length && views) parts.forEach((part) => runtime.add(part))
         else if (parts.length) lines.push(`import { ${parts.join(', ')} } from '@tessurix/react/image'`)
+        const status = values.filter((el) => (el.propertyName ?? el.name).text === 'useLinkStatus').map(text)
+        if (status.length) lines.push(`import { ${status.join(', ')} } from '@tessurix/react/link'`)
         if (!clause.name) return lines
         const as = clause.name?.text ?? name
         local[name.toLowerCase()] = as
@@ -669,7 +671,7 @@ export function convertNext(root) {
           if (['prefetch', 'ensureStatic', 'instant'].includes(name) && ['page', 'layout'].includes(kind)) continue
           if (settings.has(name)) {
             edit.remove(s)
-            if (name === 'dynamic' && /force-static|error/.test(value) && kind === 'page') edit.add(s.getStart(), s.getStart(), 'export const prerender = true\n')
+            if (name === 'dynamic' && /force-static|error/.test(value) && ['page', 'route'].includes(kind)) edit.add(s.getStart(), s.getStart(), 'export const prerender = true\n')
           } else if (name === 'viewport') {
             const object = objectOf(d.initializer)
             // With metadata, the fields go into it. The ones of the first layout go to site.metadata.
@@ -799,11 +801,13 @@ import { createElement } from 'react'
 import View from '${link(view, outOf(file, 'browser'))}'
 
 // A causa fica no registro do servidor e não chega ao navegador.
-export default reactComponent(() =>
-  createElement(View, { error: new Error('Falha ao carregar a página'), reset: () => location.reload() }),
-)
+export default reactComponent(({ errorId }: { errorId: string }) => {
+  const again = () => location.reload()
+  const props = { error: Object.assign(new Error('Falha ao carregar a página'), { digest: errorId }), reset: again, retry: again }
+  return createElement(View, props)
+})
 `)
-      output.set(out, `import { h } from '@tessurix/runtime'\nimport ErrorView from '${link(out, view)}'\n\nexport default function ErrorPage() {\n  return <ErrorView />\n}\n`)
+      output.set(out, `import { h, type ErrorProps } from '@tessurix/runtime'\nimport ErrorView from '${link(out, view)}'\n\nexport default function ErrorPage({ errorId }: ErrorProps) {\n  return <ErrorView errorId={errorId} />\n}\n`)
       continue
     }
     const view = link(out, island(file, 'default'))
@@ -891,12 +895,12 @@ export const POST = actionHandler(actions, {
   const csp = googleSources(google)
   const embedded = !!(project.dependencies['@tailwindcss/forms'] || [...styles].some((path) => /url\(\s*['"]?data:image/.test(readFileSync(path, 'utf8'))))
   if (embedded) (csp['img-src'] ??= []).push('data:')
-  const icon = project.other.find((o) => /^(favicon\.ico|icon\.\w+)$/.test(o.inside))
+  const icon = project.other.find((o) => /^favicon\.ico$/.test(o.inside))
   for (const { path, name, inside } of project.other) {
-    if (/\.(ico|png|jpe?g|svg|webp)$/.test(name) && !inside.includes('/')) copies.set('public/' + basename(path), path)
-    else general(name, 'metadados', /robots|sitemap/.test(name) ? 'robots.txt e sitemap.xml são gerados. Use site.disallow e sitemap() em _routes.server.ts.' : /\d\.[jt]sx?$/.test(name) ? 'Junte os arquivos numerados em um só, com generateImageMetadata.' : 'Arquivo de metadados sem conversão.')
+    if (/^((opengraph-image|twitter-image|apple-icon|icon)\d*\.(ico|png|jpe?g|gif|svg)|(opengraph|twitter)-image\d*\.alt\.txt)$/.test(basename(path))) copies.set(folder(inside.split('/').slice(0, -1)) + '/_' + basename(path), path)
+    else if (/\.(ico|png|jpe?g|svg|webp)$/.test(name) && !inside.includes('/')) copies.set('public/' + basename(path), path)
+    else general(name, 'metadados', /robots|sitemap/.test(name) ? 'robots.txt e sitemap.xml são gerados. Use site.robots, com o mesmo formato, e sitemap() em _routes.server.ts.' : /\d\.[jt]sx?$/.test(name) ? 'Junte os arquivos numerados em um só, com generateImageMetadata.' : 'Arquivo de metadados sem conversão.')
   }
-  const image = project.other.find((o) => /^opengraph-image\.(png|jpe?g)$/.test(o.inside))
   if (icon) site.icons.icon ??= '/' + icon.inside
   const extras = []
   if (Object.keys(site.icons).length && !(meta && isProp(meta.object, 'icons'))) extras.push(`  icons: ${JSON.stringify(site.icons)},`)
@@ -904,7 +908,6 @@ export const POST = actionHandler(actions, {
   if (screen) extras.push(...viewportLines(rootLayout, screen).map((line) => `  ${line},`))
   if (site.themeColor && !(screen && isProp(screen, 'themeColor'))) extras.push(`  themeColor: ${quote(site.themeColor)},`)
   if (site.other) extras.push(`  other: ${JSON.stringify(site.other)},`)
-  if (image && !(meta && isProp(meta.object, 'openGraph'))) extras.push(`  openGraph: { image: '/${image.inside}' },`)
   const metaBlock = metaText.slice(0, -1) + extras.map((line) => line + '\n').join('') + '}'
   const rules = nextRules(base, general)
   const fontNames = ['googleFont', 'localFont'].filter((name) => webfonts.some((line) => line.startsWith(name)))
@@ -948,7 +951,7 @@ ${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = tru
 
   for (const name of ['middleware', 'proxy'])
     for (const path of [name, 'src/' + name].flatMap((p) => [p + '.ts', p + '.js'])) if (existsSync(join(base, path)))
-      general(path, 'middleware', 'Reescreva em src/pages/_middleware.server.ts. O matcher usa os mesmos padrões das pastas, como /painel/[[...resto]].')
+      general(path, 'middleware', 'Reescreva em src/pages/_middleware.server.ts. O matcher aceita os mesmos padrões e condições do Next.js, em export const matcher.')
   const next = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
   if (next) {
     const text = readFileSync(join(base, next), 'utf8')
@@ -1070,6 +1073,11 @@ function nextRules(base, general) {
     if (name === 'crossOrigin' && top) {
       const value = literal(initializer)
       return add(name, typeof value === 'string' ? quote(value) : undefined)
+    }
+    if (name === 'sri' && !top) {
+      const chosen = objectOf(initializer)?.properties.find((prop) => prop.name?.getText() === 'algorithm')?.initializer
+      const algorithm = chosen && literal(chosen)
+      return add(name, /^sha(256|384|512)$/.test(algorithm) ? `{ algorithm: '${algorithm}' }` : undefined)
     }
     if (name === 'images' && top && ts.isObjectLiteralExpression(initializer)) {
       const parts = []

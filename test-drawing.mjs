@@ -160,6 +160,34 @@ assert.equal((await pixels(box('width:100%;height:100%;background:red'))).size, 
   assert.ok(cut.right <= 100 && cut.right > 70, JSON.stringify(cut))
 }
 {
+  // Emojis: a picture for each one, in the line of the text. The address has the code of the file.
+  const asked = []
+  const picture = (color) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="' + color + '"/></svg>')
+  const emoji = (code, text) => asked.push(code + ' ' + text) && picture(code === '1f389' ? 'blue' : 'lime')
+  const { data, info } = await pixels(box('display:flex;width:100%;height:100%;background:white;font-size:40px;line-height:1', 'a\u{1F389} (\u2764\uFE0F) 1\uFE0F\u20E3\u{1F468}\u200D\u{1F4BB} ©'), { width: 400, height: 60, emoji })
+  assert.deepEqual(asked.sort(), ['1f389 \u{1F389}', '1f468-200d-1f4bb \u{1F468}\u200D\u{1F4BB}', '2764 \u2764\uFE0F', '31-fe0f-20e3 1\uFE0F\u20E3'])
+  const area = (test) => {
+    const xs = [], ys = []
+    for (let i = 0; i < data.length; i += 4) if (test(data[i], data[i + 1], data[i + 2])) xs.push((i / 4) % info.width), ys.push(Math.floor(i / 4 / info.width))
+    return { w: Math.max(...xs) - Math.min(...xs) + 1, h: Math.max(...ys) - Math.min(...ys) + 1, count: xs.length }
+  }
+  const one = area((r, g, b) => b > 200 && r < 60 && g < 60)
+  assert.ok(Math.abs(one.w - 40) <= 1 && Math.abs(one.h - 40) <= 1, JSON.stringify(one))
+  assert.ok(Math.abs(area((r, g, b) => g > 200 && r < 60 && b < 60).count - 4800) < 250)
+  // Without the picture, the text goes on with the font. A wrong name is refused.
+  const { warn, error } = console
+  const warned = []
+  console.warn = (text) => warned.push(text)
+  console.error = () => {}
+  assert.equal((await new ImageResponse(box('', 'oi \u{1F600}'), { ...small, emoji: () => 'data:text/plain,x' }).arrayBuffer()).byteLength > 0, true)
+  assert.match(warned.join(), /No picture for the emoji \u{1F600}/u)
+  await assert.rejects(new ImageResponse(box('', 'oi'), { ...small, emoji: 'outro' }).arrayBuffer(), /emoji accepts twemoji/)
+  Object.assign(console, { warn, error })
+  // debug draws the boxes.
+  const lined = await pixels(box('display:flex;width:100%;height:100%;background:white', box('width:20px;height:20px;margin:10px')), { width: 60, height: 40, debug: true })
+  assert.ok(lined.data[(10 * 60 + 20) * 4 + 1] < 200 && lined.data[(20 * 60 + 20) * 4 + 1] > 250)
+}
+{
   // On a system without fonts, the letters come from the package. A missing letter is a box, and all boxes have the same width.
   const folder = await mkdtemp(join(tmpdir(), 'tessurix-letras-'))
   await writeFile(join(folder, 'fonts.conf'), '<?xml version="1.0"?><fontconfig><cachedir>' + folder + '</cachedir></fontconfig>')

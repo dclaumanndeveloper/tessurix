@@ -162,8 +162,11 @@ try {
   assert.match(out, /\/fora\/relogio não tem parte estática: um valor que muda/)
   assert.match(out, /\/fora\/privada não tem parte estática: privateCache\(\) fora de <Defer>/)
   assert.match(out, /\/fora\/solta não tem parte estática/)
+  assert.match(out, /^ƒ \/fora\/cookie$/m)
+  assert.match(out, /^◐ \/motivos$/m)
+  assert.match(out, /^○ \/inteira$/m)
   // instant = false
-  assert.doesNotMatch(out, /\/antes\/solta/)
+  assert.doesNotMatch(out, /\/antes\/solta não/)
   assert.doesNotMatch(out, /\/(motivos|app|app\/lenta|app\/ajustes|inteira|mudou|painel|minha|viva|antes|titulo|titulo\/saida) não tem/)
   await serve('start', async (base, log) => {
     const get = async (path, headers = {}) => {
@@ -600,7 +603,10 @@ try {
         })
         await page.waitForSelector('#quem')
         // A page without a static part does not appear, and the check of the test fails.
-        await assert.rejects(instant(page, () => page.goto('/antes/solta', { timeout: 700 })), /Timeout/)
+        // The navigation that gave up may still arrive, so it stays in its own tab.
+        const other = await context.newPage()
+        await assert.rejects(instant(other, () => other.goto('/antes/solta', { timeout: 700 }), { baseURL: base }), /Timeout/)
+        await other.close()
         await page.goto('/antes/solta')
         assert.equal(await page.textContent('#solta'), 'Ana')
         assert.equal((await fetch(base + '/_tessurix/instant?hold=x', { method: 'POST' })).status, 400)
@@ -619,6 +625,19 @@ try {
     assert.match(page, /Dev/, log())
     assert.match(page, /preço/)
     assert.equal((await fetch(base + '/app/produto/7')).status, 200)
+    const at = (path) => fetch(base + '/_tessurix/dev?path=' + path).then((r) => r.json()).then(({ route }) => [route.kind, route.why])
+    assert.deepEqual(await at('/fora/cookie'), ['dynamic', 'cookies()'])
+    assert.deepEqual(await at('/antes/solta'), ['dynamic', undefined])
+    assert.deepEqual(await at('/app'), ['partial', undefined])
+    // The indicator says which page keeps the visitor waiting, and what does it.
+    const browser = await launchBrowser()
+    const view = await browser.newPage()
+    const said = []
+    view.on('console', (message) => message.type() === 'info' && said.push(message.text()))
+    await view.goto(base + '/fora/cookie')
+    await view.locator('tessurix-dev[data-waits]').waitFor()
+    assert.deepEqual(said.filter((text) => text.startsWith('[tessurix]')), ['[tessurix] /fora/cookie não mostra nada antes dos dados: cookies() fora de <Defer>. Se é o esperado, exporte instant = false na página.'])
+    await browser.close()
     assert.doesNotMatch(log(), /failed|Error/)
   })
   // The function of Vercel carries the shared parts.

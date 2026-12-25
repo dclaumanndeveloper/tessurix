@@ -28,9 +28,8 @@ for (const route of manifest) {
     for (const name of ['redirects', 'rewrites', 'headers'])
       if (page[name]) console.warn('Configure ' + name + ' na hospedagem: arquivos estáticos não têm essas regras.')
   } else if (route.kind === 'api') {
-    if (page.prerender === true && typeof page.GET === 'function' && !open)
-      files.set(address, address.slice(1))
-    else problems.push(address + ': um handler só é exportado com GET, endereço fixo e prerender = true')
+    if (route.entries) for (const { path } of route.entries) files.set(path, decodeURIComponent(path.slice(1)))
+    if (!route.entries?.length) problems.push(address + ': um handler só é exportado com GET e prerender = true ou generateStaticParams')
   } else {
     if (page.actions) problems.push(address + ': ações precisam de um servidor')
     if (route.static || route.entries) for (const path of route.entries?.map((entry) => entry.path) ?? [pathname(route.segments, {})]) pages.set(path, route)

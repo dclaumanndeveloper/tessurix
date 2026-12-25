@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { SourceMap } from 'node:module'
 import { mkdir, rm, cp, writeFile, readFile, rename, mkdtemp, lstat, realpath } from 'node:fs/promises'
-import { existsSync, readFileSync, watch } from 'node:fs'
+import { existsSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs'
 import { resolve, join, basename, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { fork, spawn } from 'node:child_process'
@@ -10,6 +10,19 @@ import { createServer as createSecureServer } from 'node:https'
 import { networkInterfaces } from 'node:os'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
+import { copyOutput, note } from './dev-log.mjs'
+import { answerTools } from './dev-tools.mjs'
+import { environmentFiles, loadEnvironment } from './environment.mjs'
+import { kindOf, waitOf } from './project-tools.mjs'
+// The folder of the project may come right after the command: tessurix build apps/site.
+if (['dev', 'build', 'start', 'info', 'typegen', 'analyze', 'upgrade', 'requests'].includes(process.argv[2]) && process.argv[3] && process.argv[3][0] !== '-') {
+  const [folder] = process.argv.splice(3, 1)
+  if (!existsSync(join(resolve(folder), 'package.json'))) {
+    console.error('Não há um projeto em ' + folder)
+    process.exit(1)
+  }
+  process.chdir(folder)
+}
 const root = process.cwd(),
   repo = fileURLToPath(new URL('../', import.meta.url))
 const local = existsSync(join(repo, 'compiler/Cargo.toml')) && root === resolve(repo)
@@ -24,6 +37,7 @@ function releases() {
   return resolve(name)
 }
 const base = releases(),
+  devLog = join(base, 'dev.log'),
   current = join(base, 'current.json')
 const cmd = process.argv[2]
 // Set by main(), which runs before the end of this file.
@@ -56,12 +70,86 @@ if (cmd === 'migrate-next') {
   }
 } else if (cmd === 'test') {
   const { runTests } = await import('./test.mjs')
-  loadEnvironment()
+  loadEnvironment(root, 'test')
   process.exitCode = await runTests(root, base, process.argv.slice(3))
+} else if (['-v', '--version'].includes(cmd)) {
+  console.log(cliVersion())
+} else if (['info', 'typegen', 'analyze', 'upgrade', 'requests'].includes(cmd)) {
+  await tool().catch((error) => {
+    console.error(error.output || error.message)
+    process.exitCode = 1
+  })
 } else if (!['dev', 'build', 'start', 'rollback'].includes(cmd)) {
-  console.log('tessurix dev [-p porta] [-H endereço] [--https | --https-key arquivo --https-cert arquivo] | build [--export pasta] [--standalone pasta] | start [-p porta] [-H endereço] | test | rollback | migrate-next [projeto] [--write destino]')
-  if (cmd && !['help', '--help'].includes(cmd)) process.exitCode = 1
+  console.log(`tessurix <comando> [pasta do projeto] [opções]
+
+  dev           Servidor de desenvolvimento
+                  -p, --port <porta>   -H, --hostname <endereço>
+                  --https   --https-key <arquivo> --https-cert <arquivo>
+  build         Build de produção
+                  --export <pasta>   --standalone [pasta]   --adapter <arquivo>   --vercel
+                  --no-mangling   --profile
+  start         Servidor de produção
+                  -p, --port <porta>   -H, --hostname <endereço>   --keep-alive-timeout <ms>
+  rollback      Volta para o build anterior
+  test          Testes do projeto
+  analyze       JavaScript de cada página, em uma página HTML
+                  --snapshot <nome>   --json
+  typegen       Grava os tipos dos endereços, sem build
+  requests      Últimas requisições do tessurix dev
+                  -p, --port <porta>   --route <endereço>   --limit <quantidade>   --json
+  info          Versões do projeto, para relatar um problema
+  upgrade       Atualiza os pacotes @tessurix
+                  --revision <versão>   --dry-run
+  migrate-next  Converte um projeto Next.js
+                  [projeto] --write <destino>
+
+  -v, --version   -h, --help`)
+  if (cmd && !['help', '--help', '-h'].includes(cmd)) process.exitCode = 1
 } else await main()
+function cliVersion() {
+  return JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version
+}
+async function tool() {
+  const { info, upgrade, runAll, requests, requestLines } = await import('./project-tools.mjs')
+  if (cmd === 'info') return console.log(await info(root))
+  if (cmd === 'upgrade') {
+    const commands = await upgrade(root, option('--revision'))
+    if (process.argv.includes('--dry-run')) return console.log(commands.map((args) => args.join(' ')).join('\n'))
+    runAll(commands, root)
+    return console.log('Pacotes atualizados. O que mudou está em node_modules/@tessurix/cli/docs/CHANGELOG.md')
+  }
+  if (cmd === 'requests') {
+    const running = await readFile(join(base, 'dev.json'), 'utf8').then(JSON.parse, () => ({}))
+    const port = option('-p', '--port') ?? running.port ?? 4173
+    const limit = option('--limit')
+    const list = await requests('http://127.0.0.1:' + port, { route: option('--route'), limit: limit && Number(limit) })
+    return console.log(process.argv.includes('--json') ? JSON.stringify(list, null, 2) : requestLines(list) || 'Nenhuma requisição ainda')
+  }
+  if (cmd === 'typegen') {
+    const { writeRouteTypes } = await fromServer('route-types.mjs')
+    await writeRouteTypes(root, root)
+    return console.log(existsSync('src/tessurix-routes.d.ts') ? 'Tipos em src/tessurix-routes.d.ts' : 'Nada a gravar: typedRoutes não está ligado em src/pages/_routes.server.ts')
+  }
+  loadEnvironment(root, 'production')
+  const { summary, writeAnalysis } = await import('./analyze.mjs')
+  const snapshot = option('--snapshot') ?? 'ultima'
+  await mkdir(base, { recursive: true })
+  process.env.TESSURIX_ANALYZE = '1'
+  const id = await compile()
+  try {
+    const data = JSON.parse(await readFile(join(dir(id), '.tessurix/analysis.json'), 'utf8'))
+    data.version = cliVersion()
+    data.pages = data.pages.map(({ segments, ...page }) => ({ path: pattern(segments), ...page }))
+    const address = await writeAnalysis(root, snapshot, data)
+    console.log(process.argv.includes('--json') ? JSON.stringify(data, null, 2) : summary(data) + '\n\n' + address)
+  } finally {
+    // It is not a version of the site.
+    await rm(dir(id), { recursive: true, force: true })
+  }
+}
+function fromServer(name) {
+  return import(local ? '../ssr/' + name : pathToFileURL(join(root, 'node_modules/@tessurix/server/ssr', name)))
+}
 async function read() {
   try {
     return JSON.parse(await readFile(current, 'utf8'))
@@ -180,7 +268,7 @@ async function fill(stage) {
   const types = await typescriptOptions()
   for (const path of new Set(['src', 'package.json', 'tsconfig.json', types.config])) await copy(root, path)
   for (const path of ['ssr', 'tessurix-server.mjs']) await copy(source('server'), path)
-  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/mdx.mjs', 'ssr/sass.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
+  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-analysis.mjs', 'ssr/build-metadata.mjs', 'ssr/mdx.mjs', 'ssr/sass.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
   if(process.argv.includes('--vercel'))await copy(source('compiler'),'tools/package-vercel.mjs')
   if (local && existsSync('orders.txt')) await copy(root, 'orders.txt')
   if (existsSync('application.mjs')) await copy(root, 'application.mjs')
@@ -221,7 +309,7 @@ async function sourcePlaces(text, port) {
     return entry?.originalSource ? entry.originalSource.replace(/^(\.\.?\/)+/, '') + ':' + (entry.originalLine + 1) + ':' + (entry.originalColumn + 1) : all
   })
 }
-function browserLine(req, res, origin, port) {
+function browserLine(req, res, origin, port, onError) {
   let text = ''
   const done = (status) => res.writeHead(status).end()
   if (req.headers.origin !== origin) {
@@ -237,8 +325,10 @@ function browserLine(req, res, origin, port) {
       const level = ['log', 'info', 'warn', 'error'].includes(line.level) ? line.level : 'log'
       const said = await sourcePlaces(String(line.text).slice(0, 4000) + (typeof line.at === 'string' ? ' (' + line.at.slice(0, 500) + ')' : ''), port)
       // biome-ignore lint/suspicious/noControlCharactersInRegex: nothing from the page may change the terminal
-      console[level]('[navegador] ' + said.replace(/[\0-\x08\x0b-\x1f\x7f-\x9f]+/g, ' ')
-        .slice(0, 6000))
+      const shown = said.replace(/[\0-\x08\x0b-\x1f\x7f-\x9f]+/g, ' ').slice(0, 6000)
+      if (level === 'error') onError(String(line.path).slice(0, 500), shown)
+      if (line.quiet) note(devLog, '[navegador] ' + shown + '\n')
+      else console[level]('[navegador] ' + shown)
       done(204)
     } catch {
       done(400)
@@ -298,8 +388,10 @@ async function launch(id, previous) {
   const child = fork(join(cwd, 'server.mjs'), [], {
     cwd,
     windowsHide: true,
+    execArgv: [...process.execArgv, '--import', new URL('./dev-log.mjs', import.meta.url).href],
     env: {
       ...process.env,
+      TESSURIX_DEV_LOG: devLog,
       PORT: '0',
       TESSURIX_ORIGIN: devOrigin,
       TESSURIX_USERS_DIR: resolve('.tessurix/users'),
@@ -348,13 +440,8 @@ async function adapt(file, id, output) {
   })
   console.log('Adaptador ' + (adapter.name ?? file) + ' concluído')
 }
-/** .env.local wins over .env, and the variables of the process win over both. */
-function loadEnvironment() {
-  for (const file of ['.env.local', '.env'])
-    if (existsSync(file)) process.loadEnvFile(file)
-}
 async function main() {
-  loadEnvironment()
+  loadEnvironment(root, cmd === 'dev' ? 'development' : 'production')
   const port = Number(option('-p', '--port') ?? process.env.PORT ?? 4173)
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('Porta inválida')
   // In development the environment does not open the server to the network: only the option does.
@@ -381,6 +468,8 @@ async function main() {
     return publish(old.previous, old.id)
   }
   if (cmd === 'build') {
+    if (process.argv.includes('--no-mangling')) process.env.TESSURIX_NO_MANGLING = '1'
+    if (process.argv.includes('--profile')) process.env.TESSURIX_PROFILE = '1'
     const id = await compile()
     if (process.argv.includes('--vercel')) {
       // Windows runners can expose the project through an 8.3 alias in TEMP.
@@ -410,6 +499,8 @@ async function main() {
     }
     await publish(id, old.id)
     console.log('Build', id)
+    const { routeTable } = await import('./project-tools.mjs')
+    console.log(routeTable(JSON.parse(await readFile(join(dir(id), '.tessurix/routes.json'), 'utf8')), pattern))
     return
   }
   if (cmd === 'start') {
@@ -419,12 +510,20 @@ async function main() {
     process.chdir(dir(old.id))
     const { server, bindShutdown } = await import(pathToFileURL(join(dir(old.id), 'server.mjs')))
     bindShutdown()
+    const idle = option('--keep-alive-timeout', '--keepAliveTimeout')
+    if (idle !== undefined && !/^\d{1,9}$/.test(idle)) throw Error('Informe --keep-alive-timeout em milissegundos')
+    if (idle) server.keepAliveTimeout = Number(idle)
     server.listen(port, option('-H', '--hostname', '--host') || process.env.HOST || '127.0.0.1', () =>
       console.log('Tessurix', server.address().port),
     )
     return
   }
   await rm(join(base, 'fetches'), { recursive: true, force: true })
+  await writeFile(devLog, '')
+  copyOutput(devLog)
+  // What only this process knows, for /_tessurix/mcp.
+  const seen = { requests: [], server: [], browser: [], pages: new Map() }
+  const keep = (list, item, limit) => (list.push(item), list.length > limit && list.shift())
   let active = null,
     failure = '',
     types = '',
@@ -433,7 +532,6 @@ async function main() {
     busy = false,
     timer,
     css = true
-  const fromServer = (name) => import(local ? '../ssr/' + name : pathToFileURL(join(root, 'node_modules/@tessurix/server/ssr', name)))
   const [{ errorPage }, { match }] = await Promise.all([fromServer('errors.mjs'), fromServer('patterns.mjs')])
   // Loaded only by the error page. Reload when a new version or a new message is available.
   const reloader = `const read=async()=>{const r=await fetch(new URL('dev',import.meta.url),{cache:'no-store'});return r.text()}
@@ -444,7 +542,40 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
   const routeOf = (path) => {
     if (!path || !active) return
     const route = active.routes.find(({ kind, segments }) => kind === 'page' && match(segments, path))
-    return route && { path: pattern(route.segments), kind: route.static || route.dynamic ? 'static' : route.shell !== undefined || route.shells ? 'partial' : 'dynamic' }
+    return route && { path: pattern(route.segments), kind: kindOf(route), why: waitOf(route) }
+  }
+  const described = (route) => ({
+    path: pattern(route.segments),
+    file: 'src/pages/' + route.file,
+    kind: route.kind === 'api' ? 'handler' : kindOf(route),
+    browser: route.kind === 'page' ? (route.serverOnly ? 'islands' : 'page') : undefined,
+    waits: waitOf(route),
+    layouts: route.layouts.length ? route.layouts.map((file) => 'src/pages/' + file) : undefined,
+    regions: route.slots && Object.keys(route.slots),
+    prerendered: route.entries?.map(({ path }) => path),
+  })
+  const tools = {
+    version: cliVersion(),
+    errors: () => ({
+      build: failure || null,
+      types: types || null,
+      // The errors of an older version may be fixed already.
+      server: seen.server.filter((item) => item.build === active?.id).map(({ build: _, ...item }) => item),
+      browser: seen.browser.filter((item) => item.build === active?.id).map(({ build: _, ...item }) => item),
+      // Pages that show nothing before their data.
+      waits: (active?.routes ?? []).filter(waitOf).map((route) => ({ path: pattern(route.segments), why: waitOf(route) + ' fora de <Defer>' })),
+      compiling: busy,
+    }),
+    routes: () => (active?.routes ?? []).filter(({ kind }) => kind === 'page' || kind === 'api').map(described),
+    page: (path) => {
+      const [clean] = path.split(/[?#]/)
+      const route = active?.routes.find(({ kind, segments }) => (kind === 'page' || kind === 'api') && match(segments, clean))
+      return route && described(route)
+    },
+    open: () => [...seen.pages].filter(([, time]) => Date.now() - time < 3000).map(([path]) => path),
+    requests: (route) => seen.requests.filter((item) => route === undefined || item.route === route || pattern(item.route.split('/').slice(1).filter(Boolean)) === route || item.url.split('?')[0] === route).reverse(),
+    logs: async (lines) => ({ file: devLog, last: (await readFile(devLog, 'utf8')).trimEnd().split('\n').slice(-lines) }),
+    project: () => ({ root, url: devOrigin.replace(/:0$/, ':' + (proxy.address()?.port ?? 0)), version: cliVersion(), node: process.versions.node, build: active?.id ?? null, docs: local ? repo : join(repo, 'docs') }),
   }
   const answer = (req, res) => {
     // Another address of this machine, such as the one that a phone on the same network uses.
@@ -460,12 +591,16 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
         return head.call(res, status, headers)
       }
     }
-    if (req.method === 'POST' && req.url.endsWith('/_tessurix/dev')) return browserLine(req, res, own.origin, active?.port)
+    if (req.url === '/_tessurix/mcp') return answerTools(req, res, { ...tools, origins: [own.origin, 'http://localhost:' + own.port, 'https://localhost:' + own.port] })
+    if (req.method === 'POST' && req.url.endsWith('/_tessurix/dev')) return browserLine(req, res, own.origin, active?.port, (path, text) => keep(seen.browser, { path, text, build: active?.id }, 50))
     // With basePath, the pages ask for it inside the base.
     const [address, query] = req.url.split('?')
     if (address.endsWith('/_tessurix/dev')) {
+      const path = new URLSearchParams(query).get('path')
+      // An open page asks a few times each second.
+      if (path) seen.pages.delete(path), seen.pages.set(path, Date.now()), seen.pages.size > 100 && seen.pages.delete(seen.pages.keys().next().value)
       res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' })
-      return res.end(JSON.stringify({ id: active?.id ?? '', cssOnly, error: failure || undefined, types: types || undefined, busy: busy || undefined, route: routeOf(new URLSearchParams(query).get('path')) }))
+      return res.end(JSON.stringify({ id: active?.id ?? '', cssOnly, error: failure || undefined, types: types || undefined, busy: busy || undefined, route: routeOf(path) }))
     }
     if (req.url.startsWith('/_tessurix/dev.js')) {
       res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'text/javascript' })
@@ -499,6 +634,10 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
       try {
         const old = active
         const next = await launch(await compile(), old?.id)
+        next.child.on('message', ({ request, failure }) => {
+          if (request) keep(seen.requests, request, 200)
+          if (failure) keep(seen.server, { ...failure, build: next.id }, 50)
+        })
         next.routes = JSON.parse(await readFile(join(dir(next.id), '.tessurix/routes.json'), 'utf8'))
         active = next
         failure = ''
@@ -531,6 +670,17 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
   for (const path of await dataFiles()) watch(resolve(path), { recursive: true }, onChange)
   for (const path of JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.sass?.loadPaths ?? [])
     if (existsSync(path) && !/^(\.\/)?(src|node_modules)(\/|$)/.test(path)) watch(resolve(path), { recursive: true }, onChange)
+  // An editor may replace the file, so the folder is watched.
+  const settings = new Set(environmentFiles('development'))
+  watch(root, (_, name) => {
+    if (!settings.has(name)) return
+    try {
+      loadEnvironment(root, 'development')
+      onChange(_, name)
+    } catch (error) {
+      console.error(error.message)
+    }
+  })
   const checker = await checkTypes((text) => {
     if (text && text !== types) console.error(text)
     if (!text && types) console.log('Tipos corrigidos')
@@ -538,6 +688,7 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
   })
   process.on('exit', () => {
     active?.child.kill()
+    rmSync(join(base, 'dev.json'), { force: true })
     checker.kill()
   })
   dirty = true
@@ -549,6 +700,7 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
       process.exit(0)
     })
   proxy.listen(port, host, () => {
+    writeFileSync(join(base, 'dev.json'), JSON.stringify({ port: proxy.address().port, pid: process.pid }))
     console.log('Tessurix dev', proxy.address().port)
     if (trust) console.log(trust)
     if (open) for (const address of addresses()) console.log('Na rede: ' + (key ? 'https' : 'http') + '://' + (address.includes(':') ? '[' + address + ']' : address) + ':' + proxy.address().port)

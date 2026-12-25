@@ -37,13 +37,20 @@ export default function Layout({ children }: LayoutProps) {
 }`)
 await put('src/components/menu.tsx', react + `import { useState } from 'react'
 import { Link } from '@tessurix/react/link'
+import { useLinkStatus } from '@tessurix/react/link'
 import { usePathname } from '@tessurix/react/navigation'
+function Espera() {
+  const { pending } = useLinkStatus()
+  const { esperas = [] } = globalThis as { esperas?: boolean[] }
+  if (esperas.at(-1) !== pending) Object.assign(globalThis, { esperas: [...esperas, pending] })
+  return <span aria-hidden="true" data-espera={String(pending)} />
+}
 export function Menu({ titulo }: { titulo: string }) {
   const path = usePathname()
   const [aberto, abrir] = useState(false)
   return <nav aria-label={titulo}>
     <button onClick={() => abrir(!aberto)} aria-expanded={aberto}>Abrir</button>
-    {['/', '/busca'].map((href) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}>{href}</Link>)}
+    {['/', '/busca'].map((href) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}>{href}<Espera /></Link>)}
   </nav>
 }`)
 await put('src/pages/menu.client.tsx', `import { reactComponent } from '@tessurix/react'
@@ -161,6 +168,19 @@ import Busca from '${extra}busca.client.js'
 async function Dados({ q }: { q: string | null }) { if (q === 'nada') notFound(); if (q === 'sair') redirect('/sobre'); return <output>{q ?? 'vazio'}</output> }
 export default function Page({ query, params, path }: ServerProps) { return <main data-path={path}><h1>Busca</h1><Busca /><Dados q={query.get('q')} /><b>{JSON.stringify(params)}</b></main> }`
 await put('src/pages/busca/index.server.tsx', page('../'))
+await put('src/pages/api/acoes.server.ts', `import { actionHandler } from '@tessurix/react/actions-server'
+import { redirect } from '@tessurix/runtime'
+export const acoes = { troca: async (modo: 'push' | 'replace') => { redirect('/item/' + modo, modo) } }
+export const POST = actionHandler(acoes, { authorize: () => true })`)
+await put('src/components/trocar.tsx', react + `import { serverAction } from '@tessurix/react/actions'
+const troca = serverAction<(modo: string) => Promise<void>>('/api/acoes', 'troca')
+export function Trocar() { return <><button onClick={() => troca('push')}>Soma</button><button onClick={() => troca('replace')}>Substitui</button></> }`)
+await put('src/pages/trocar.client.tsx', `import { reactComponent } from '@tessurix/react'
+import { Trocar } from '../components/trocar.js'
+export default reactComponent(Trocar)`)
+await put('src/pages/trocas.server.tsx', `import { h } from '@tessurix/runtime'
+import Trocar from './trocar.client.js'
+export default function Page() { return <main><h1>Trocas</h1><Trocar /></main> }`)
 await put('src/pages/item/[id].server.tsx', page('../'))
 await put('src/pages/sobre.server.tsx', `import { h } from '@tessurix/runtime'
 export default function Page() { return <main><h1>Sobre</h1></main> }`)
@@ -253,6 +273,18 @@ try {
     const away = await fetch(url + '/busca?q=sair', { redirect: 'manual' })
     assert.equal(away.headers.get('location'), '/sobre')
 
+    {
+      const page = await browser.newPage()
+      for (const [name, mode, steps] of [['Soma', 'push', 1], ['Substitui', 'replace', 0]]) {
+        await page.goto(url + '/trocas')
+        await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+        const before = await page.evaluate(() => history.length)
+        await page.getByRole('button', { name }).click()
+        await page.waitForURL(url + '/item/' + mode)
+        assert.equal(await page.evaluate(() => history.length), before + steps, name)
+      }
+      await page.close()
+    }
     const context = await browser.newContext()
     const page = await context.newPage()
     const problems = []
@@ -290,6 +322,8 @@ try {
     assert.equal(await page.getByRole('button', { name: 'Abrir' }).getAttribute('aria-expanded'), 'true')
     assert.equal(await page.locator('nav [aria-current]').textContent(), '/busca')
     assert.equal(await page.evaluate(() => performance.getEntriesByType('navigation').length), 1)
+    await page.waitForFunction(() => !document.querySelector('[data-espera=true]'))
+    assert.deepEqual(await page.evaluate(() => globalThis.esperas.slice(0, 3)), [false, true, false], 'useLinkStatus')
     // Search while typing: the address changes in place, and the field keeps the focus and the text.
     const field = page.getByPlaceholder('Buscar')
     const before = await page.evaluate(() => history.length)

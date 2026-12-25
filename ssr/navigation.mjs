@@ -88,6 +88,7 @@ const mine = new Map()
 const forget = () => {
   kept.clear()
   mine.clear()
+  for (const { ended } of shells.values()) ended.forEach(queueMicrotask)
   shells.clear()
   // Their state stays, but the data comes again.
   for (const page of parked.values()) page.old = true
@@ -386,11 +387,12 @@ function regionsOf(url, pop) {
 }
 /** For how long what a link brought may be shown. */
 const minutes = 5 * 60000
-function store(url, full) {
+/** full: 1 also brings the data of the visitor, and 2 what waits for navigation(). ended: runs once, when the page has to be asked again. */
+function store(url, full, ended) {
   const key = bare(url)
   const old = shells.get(key)
-  if (key === bare(location) || (old && Date.now() - old.at < minutes && (old.full || !full))) return
-  const entry = { at: Date.now(), full }
+  if (key === bare(location) || (old && Date.now() - old.at < minutes && old.full >= full)) return void (ended && old && tell(key, old, ended))
+  const entry = { at: Date.now(), full, ended: [] }
   entry.page = bring(url, full).then(
     (page) => page ?? void (shells.get(key) === entry && shells.delete(key)),
     () => void (shells.get(key) === entry && shells.delete(key)),
@@ -398,12 +400,18 @@ function store(url, full) {
   shells.delete(key)
   shells.set(key, entry)
   if (shells.size > 60) shells.delete(shells.keys().next().value)
+  if (ended) tell(key, entry, ended)
+}
+/** Runs the function once: when forget() drops this page, or when its time ends. */
+function tell(key, entry, ended) {
+  if (!entry.ended.push(ended) || entry.ended.length > 1) return
+  setTimeout(() => shells.get(key) === entry && entry.ended.splice(0).forEach((run) => run()), entry.at + minutes - Date.now())
 }
 async function bring(url, full) {
   const response = await fetch(url, {
     redirect: 'error',
     priority: 'low',
-    headers: { Accept: window.TextDecoderStream ? streamType : 'text/html', 'X-Tessurix-Prefetch': full ? 'full' : 'shell' },
+    headers: { Accept: window.TextDecoderStream ? streamType : 'text/html', 'X-Tessurix-Prefetch': ['shell', 'full', 'navigation'][full] },
   })
   const type = response.headers.get('content-type')?.split(';')[0]
   if (response.status !== 200 || (type !== 'text/html' && type !== streamType)) return void response.body?.cancel()
@@ -443,11 +451,12 @@ async function* follow({ edition, html }, have, url, asked) {
 }
 const hints = new Map()
 function hint(link) {
-  if (link) prepare(new URL(link.href), link.dataset.prefetch === 'full')
+  if (link) prepare(new URL(link.href), depths[link.dataset.prefetch])
 }
-function prepare(url, full = false) {
+const depths = { full: 1, prefetch: 1, navigation: 2 }
+function prepare(url, full = 0, ended) {
   if ((__TX_ACTIVITY__ && !__TX_DEV__) || full) {
-    if (!connection.offline && !navigator.connection?.saveData && !navigator.connection?.effectiveType?.includes('2g') && url.origin === location.origin && !url.username && !url.password && !regionFor(url)) store(url, full)
+    if (!connection.offline && !navigator.connection?.saveData && !navigator.connection?.effectiveType?.includes('2g') && url.origin === location.origin && !url.username && !url.password && !regionFor(url)) store(url, full, ended)
     return
   }
   if (
@@ -510,7 +519,7 @@ const observer =
 function visibleLinks() {
   if (!observer) return
   observer.disconnect()
-  for (const link of container.querySelectorAll('a:is([data-prefetch=visible],[data-prefetch=full]' + (__TX_EAGER__ ? ',[data-prefetch=auto]' : '') + ')')) observer.observe(link)
+  for (const link of container.querySelectorAll('a:is([data-prefetch=visible],[data-prefetch=full],[data-prefetch=navigation]' + (__TX_EAGER__ ? ',[data-prefetch=auto]' : '') + ')')) observer.observe(link)
 }
 visibleLinks()
 // Islands of React that pass to the next version of the same page, with their state.
@@ -1441,7 +1450,7 @@ document.addEventListener('tessurix:navigate', (event) => {
   event.preventDefault()
   navigate(url, replace && 'replace', undefined, false, false, scroll === false, types)
 })
-document.addEventListener('tessurix:prefetch', ({ detail: { url, full } }) => !foreign(url) && prepare(url, full))
+document.addEventListener('tessurix:prefetch', ({ detail: { url, kind, ended } }) => !foreign(url) && prepare(url, depths[kind], ended))
 /** A search form opens the page of its address, with the fields in the query. */
 document.addEventListener('submit', (event) => {
   const form = event.target
@@ -1508,7 +1517,7 @@ document.addEventListener('submit', async (event) => {
         const to = new URL(next, location.href)
         if (foreign(to)) return location.assign(to)
         const same = to.pathname + to.search === location.pathname + location.search
-        return await navigate(to, same, undefined, false, true)
+        return await navigate(to, same || (res.headers.has('x-tessurix-replace') && 'replace'), undefined, false, true)
       }
       if (![200, 422].includes(code)) throw Error('Submission failed')
       return await navigate(new URL(location.href), true, res, false, true)
@@ -1546,8 +1555,9 @@ window.addEventListener('pagehide', (event) => {
 })
 performance.mark('tessurix:boot')
 
-if (__TX_DEV__ && __TX_BROWSER_LOG__) {
-  const levels = { true: ['log', 'info', 'warn', 'error'], warn: ['warn', 'error'], error: ['error'] }[__TX_BROWSER_LOG__]
+if (__TX_DEV__) {
+  // The errors always go to the server, for the tools of the agents. The terminal shows what the project asked.
+  const levels = { true: ['log', 'info', 'warn', 'error'], warn: ['warn', 'error'], error: ['error'] }[__TX_BROWSER_LOG__] ?? ['error']
   const text = (value) => {
     if (value instanceof Error) return value.stack ?? String(value)
     try {
@@ -1557,7 +1567,7 @@ if (__TX_DEV__ && __TX_BROWSER_LOG__) {
     }
   }
   const send = (level, values, at) => {
-    const body = JSON.stringify({ level, text: values.map(text).join(' ').slice(0, 4000), at })
+    const body = JSON.stringify({ level, text: values.map(text).join(' ').slice(0, 4000), at, path: location.pathname, quiet: !__TX_BROWSER_LOG__ })
     fetch(base + '/_tessurix/dev', { method: 'POST', body, keepalive: true }).catch(() => {})
   }
   for (const level of levels) {
@@ -1594,7 +1604,7 @@ if (__TX_DEV__) {
       : 'Erro de tipos. A página já mostra a edição, mas o build será recusado.\n\n' + types
     if (panel.textContent !== message) panel.textContent = message
   }
-  let mark, look
+  let mark, look, told
   /** The badge in the corner. Its closed root keeps it out of the CSS and of the tests of the project. */
   const showRoute = (route, building) => {
     if (!mark) {
@@ -1603,7 +1613,6 @@ if (__TX_DEV__) {
       mark.style.cssText = 'position:fixed;z-index:2147483646;' + y + ':12px;' + x + ':12px'
       const button = document.createElement('button')
       button.type = 'button'
-      button.title = 'Esconder até recarregar'
       button.style.cssText = 'all:unset;cursor:pointer;padding:4px 10px;border-radius:999px;font:12px/1.5 ui-sans-serif,system-ui,sans-serif;background:#1c1917;color:#fafaf9;box-shadow:0 1px 4px #0006'
       button.onclick = () => (mark.hidden = true)
       mark.attachShadow({ mode: 'closed' }).append(button)
@@ -1613,6 +1622,12 @@ if (__TX_DEV__) {
     const kind = { static: 'Estática', partial: 'Parte estática', dynamic: 'Dinâmica' }[route?.kind]
     const text = building ? 'Compilando…' : kind ? kind + ' · ' + route.path : 'Tessurix'
     if (look.textContent !== text) look.textContent = text
+    const wait = route?.why && !building ? route.path + ' não mostra nada antes dos dados: ' + route.why + ' fora de <Defer>. Se é o esperado, exporte instant = false na página.' : ''
+    look.title = wait || 'Esconder até recarregar'
+    look.style.borderLeft = wait ? '4px solid #f59e0b' : ''
+    if (wait && told !== wait) console.info('[tessurix] ' + wait)
+    told = wait || told
+    mark.toggleAttribute('data-waits', !!wait)
     mark.dataset.state = building ? 'building' : (route?.kind ?? 'unknown')
   }
   setInterval(async () => {

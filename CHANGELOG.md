@@ -2,6 +2,12 @@
 
 ## Não publicado
 
+- Handlers `GET` prontos no build, com `prerender`, `revalidate` e `generateStaticParams`.
+- `.env.development`, `.env.production`, `.env.test` e as versões `.local`, com `$NOME` dentro dos valores. `tessurix dev` percebe quando eles mudam. **Mudou:** `tessurix test` não lê mais `.env.local`, e um `$` comum em um valor precisa ser escrito `\$`.
+- `loadEnvironment()` em `@tessurix/cli/env`, para ferramentas fora dos comandos.
+- `application()` em `@tessurix/cli/server`: a aplicação dentro de um servidor seu, com WebSocket ou outro framework.
+- `sri` confere a integridade de todos os scripts.
+- `middlewareMatches` e `runMiddleware` para testar o middleware.
 - Com `cacheComponents`, um link traz a parte estática da página antes do clique, também para quem tem cookies. No clique ela aparece na hora. O servidor confirma a versão e envia só o que falta.
 - `partialPrefetching` prepara todos os links visíveis. `<Link prefetch="full">` e `prefetch(caminho, { full: true })` trazem também os dados do visitante. `navigation()` deixa uma região para depois do clique.
 - Quando a página recebe dados novos, os componentes React recebem as propriedades e os filhos novos sem perder o estado. Com outra `key`, começam de novo. Uma região `Defer` mostra os dados anteriores até os novos chegarem.
@@ -9,6 +15,9 @@
 - `images.remote` aceita `*` e `**`, e segue redirecionamentos sem sair para a rede interna. `images.local`, `allowSVG`, `src/image-loader.ts` e versões guardadas em disco.
 - O middleware muda os cabeçalhos da requisição e pode responder com outro servidor.
 - `localFont` aceita vários arquivos, uma lista em `fallback` e `declarations`.
+- `tessurix info`, `typegen`, `analyze`, `requests` e `upgrade`. `build` mostra as rotas e aceita `--no-mangling` e `--profile`. Os comandos aceitam a pasta do projeto.
+- Um agente de código lê erros, rotas e requisições de `tessurix dev` em `/_tessurix/mcp`.
+- `create-tessurix` aceita `--api`, `--react`, `--react-compiler` e `--no-linter`.
 - `tessurix.reactCompiler` liga o React Compiler nas ilhas React.
 - `instant()` em `@tessurix/runtime/playwright`: o teste vê o que aparece antes de os dados chegarem.
 - Em desenvolvimento, salvar um arquivo redesenha a página com as respostas que `fetch` já tinha. `serverComponentsHmrCache = false` desliga.
@@ -34,6 +43,17 @@
 - Pacotes com código nativo e os de `tessurix.external` funcionam no pacote da Vercel, com build em Linux x64.
 - `onLoad` e `onError` de uma imagem funcionam mesmo quando ela chega antes do código da página.
 - `attribution` em LCP, CLS e INP.
+- `cookies()` com `getAll`, `has`, `domain`, `expires`, `secure`, `priority` e `partitioned`.
+- `matcher` aceita os padrões das regras, como `/((?!api).*)`, e condições em `has` e `missing`.
+- `site.robots` com regras por robô, e vídeos no sitemap.
+- `_opengraph-image.png`, `_icon.svg` e outras imagens prontas em `src/pages`, com `.alt.txt`.
+- `ImageResponse` desenha emojis e aceita `debug`.
+- `onRequestError` recebe o endereço, os cabeçalhos e o tipo do que falhou, e também sabe das atualizações em segundo plano.
+- `prefetch()` com `kind` e `onInvalidate`, e `<Link prefetch="navigation">`.
+- `reportWebVitals` mede também as páginas abertas sem recarregar, com `navigationType`, `navigationURL`, `delta` e `entries`. `back_forward` agora se chama `back-forward`, e um valor que cresce depois chega de novo com o mesmo `id`.
+- `_error` recebe `errorId`, para encontrar a falha no registro.
+- `redirect(endereço, 'replace')` em uma ação ocupa o lugar do formulário no histórico.
+- `useLinkStatus` em `@tessurix/react/link`.
 - `tessurix migrate-next` converte essas funções e opções.
 - O build do servidor usa a versão em módulos dos pacotes, como o do navegador. Corrige pacotes como `styled-components`, que chegavam sem a exportação padrão.
 - A CSP padrão aceita um `<style>` vazio, pelo hash dele.

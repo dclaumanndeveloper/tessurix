@@ -1,3 +1,4 @@
+import { metadataImages } from './build-metadata.mjs'
 import { browserLevel, indicator } from './logging.mjs'
 import { buildAssets, buildAvif } from './assets.mjs'
 import { bundler } from './build-cache.mjs'
@@ -15,11 +16,12 @@ const sourceMaps = {}
 import { build } from 'esbuild'
 import { readdir, mkdir, writeFile, appendFile } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
-import { generateStatic, pathMatcher } from './routes.mjs'
+import { generateAnswers, generateStatic } from './routes.mjs'
 
 import { parseSegments, isGroup, canonicalPath } from './patterns.mjs'
 import { iconSize, imageList, unknownMetadata } from './seo.mjs'
-import { compileRules } from './rules.mjs'
+import { compileRules, pathMatcher } from './rules.mjs'
+import { scriptHashes } from './inline.mjs'
 import { assetPrefix, basePath, setAssets, setBase, setCrossOrigin, setSlash, trailingSlash } from './base.mjs'
 import { bySegments, intercepted, markPart, shape, slotPart } from './slots.mjs'
 import { compileSass, globalSass } from './sass.mjs'
@@ -53,7 +55,12 @@ const tailwind = spawn(
 )
 const styled = once(tailwind, 'close')
 styled.catch(() => {})
-const bundle = await bundler(process.env.TESSURIX_BUILD_CACHE)
+const analyzing = !!process.env.TESSURIX_ANALYZE
+const reuse = await bundler(process.env.TESSURIX_BUILD_CACHE)
+const bundle = (name, options, ...rest) => reuse(name, analyzing ? { ...options, metafile: true } : options, ...rest)
+const analysis = analyzing ? new (await import('./build-analysis.mjs')).Analysis() : undefined
+// Names that a person can read in the browser, with --no-mangling.
+const compact = process.env.TESSURIX_NO_MANGLING ? { minifySyntax: true, minifyWhitespace: true } : { minify: true }
 let site = {}
 let settings = {}
 const mdx = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.mdx?.md === true ? /\.mdx?$/ : /\.mdx$/
@@ -128,17 +135,19 @@ async function reactVendor() {
     if (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') return
     throw error
   }
+  // The build of React that the Profiler measures, with --profile.
+  const imported = (path) => JSON.stringify(process.env.TESSURIX_PROFILE && path === 'react-dom/client' ? 'react-dom/profiling' : path)
   const lines = modules.flatMap((path, i) => [
-    'import m' + i + ' from ' + JSON.stringify(path),
+    'import m' + i + ' from ' + imported(path),
     'export {m' + i + '}',
     ...names[i].map((name) => 'export const m' + i + '_' + name + '=m' + i + '.' + name),
   ])
   const dev = !!process.env.TESSURIX_DEV_ID
-  const { outputFiles } = await bundle('vendor', {
+  const { outputFiles, metafile } = await bundle('vendor', {
     stdin: { contents: lines.join('\n'), resolveDir: '.' },
     bundle: true,
     format: 'esm',
-    minify: true,
+    ...compact,
     write: false,
     outfile: '.tessurix/vendor.js',
     platform: 'browser',
@@ -146,6 +155,7 @@ async function reactVendor() {
   })
   const text = outputFiles[0].text + salted
   const name = 'chunk-' + createHash('sha256').update(text).digest('hex').slice(0, 24).toUpperCase() + '.js'
+  analysis?.browser(metafile, () => name, () => text)
   const from = " from './" + name + "'"
   const shims = Object.fromEntries(
     modules.map((path, i) => [
@@ -328,18 +338,20 @@ function sharedModule(path, owner) {
           mainFields,
           plugins: [adapter(false, path, notes)],
         }
-        const { outputFiles } = await bundle('shared:' + options.entryPoints[0], options, notes, unchanged(path))
+        const { outputFiles, metafile } = await bundle('shared:' + options.entryPoints[0], options, notes, unchanged(path))
         const code = outputFiles[0].contents
         const name = 'shared-' + createHash('sha256').update(code).digest('hex').slice(0, 24) + '.mjs'
         await writeFile('.tessurix/' + name, code)
+        analysis?.server(name, metafile)
         return name
       })(),
     )
   return shared.get(path)
 }
 if (!files.includes('_routes.server.ts')) await prepareFonts()
-/** Icons drawn by code, for the pages of the folder and the ones inside it. */
-const icons = {}
+/** Icons drawn by code and images as files, for the pages of the folder and the ones inside it. */
+const { lists: icons, published } = await metadataImages(files)
+Object.assign(drawings, published)
 for (const path of files) {
   const [, name] = /^_(icon|apple-icon)\.server\.tsx$/.exec(path.split('/').at(-1)) ?? []
   // With a parameter in the address, each page has its own icon.
@@ -378,7 +390,7 @@ for (const path of files) {
     // The header of a PNG starts with its size.
     list.push({ path: address, sizes: png.readUInt32BE(16) + 'x' + png.readUInt32BE(20) })
   }
-  icons[rel + ':' + folder] = list
+  icons[rel + ':' + folder] = [...(icons[rel + ':' + folder] ?? []), ...list]
 }
 /** Pages of the regions: folder of the region, name, file and address. */
 const regionPages = []
@@ -515,7 +527,7 @@ for (const [path, source] of sources) {
     throw Error('Duplicate route ' + path + ' and ' + seen.get(pattern))
   seen.set(pattern, path)
   const id = routes.length
-  const route = { kind, segments, id, serverOnly, layouts }
+  const route = { kind, segments, id, serverOnly, layouts, file: path }
   const pictures = []
   if (kind === 'page') {
     route.tree = treeOf(parts)
@@ -525,7 +537,8 @@ for (const [path, source] of sources) {
       for (let i = folders.length; i >= 0; i--) {
         const list = icons[kind + ':' + folders.slice(0, i).join('/')]
         const file = [...folders.slice(0, i), '_' + name + '.server.tsx'].join('/')
-        if (list) route.icons = { ...route.icons, [kind]: list }
+        if (list && /^(og|twitter)$/.test(kind)) route.banners = { ...route.banners, [kind]: { list, near: i === folders.length } }
+        else if (list) route.icons = { ...route.icons, [kind]: list }
         else if (files.includes(file)) pictures.push({ kind, file, near: i === folders.length })
         else continue
         break
@@ -600,7 +613,7 @@ for (const [path, source] of sources) {
       define: defines(client, track),
       ...tsconfig,
       format: 'esm',
-      minify: true,
+      ...compact,
       write: false,
       // Server bundles always map stacks to src/. Browser bundles only in development.
       ...(client
@@ -633,8 +646,10 @@ for (const [path, source] of sources) {
         const name = file.path.split(sep).at(-1)
         chunks[name] = link(file, name)
       }
+      analysis?.browser(result.metafile, (file) => (/chunk-/.test(file) ? file.split('/').at(-1) : route.asset + '.js'), (file) => result.outputFiles.find(({ path }) => path.split(sep).join('/').endsWith('/' + file)).contents)
       if (drawn.length) result.outputFiles[0] = { contents: link(result.outputFiles[0], route.asset + '.js') }
     }
+    else analysis?.server(id, result.metafile)
     await writeFile('.tessurix/' + id + (client ? '.js' : '.mjs'), result.outputFiles[0].contents)
   }
   if (config) {
@@ -657,6 +672,7 @@ for (const [path, source] of sources) {
     corner = JSON.stringify(indicator(page.devIndicators))
     for (const name of ['reactStrictMode', 'generateEtags', 'exposeTestingApi']) if (page[name] !== undefined && typeof page[name] !== 'boolean') throw Error(name + ' needs true or false')
     strict = page.reactStrictMode !== false
+    scriptHashes(page.sri)
     vercel = vercelOptions(page)
     maps = page.browserSourceMaps === true && !process.env.TESSURIX_DEV_ID
     const { allow, maxAge, qualities, formats, widths, unoptimized, allowSVG } = imageSettings(page.images)
@@ -674,7 +690,7 @@ for (const [path, source] of sources) {
     if (allow.length || (page.images?.widths && !unoptimized)) remote = JSON.stringify(JSON.stringify({ allow: allow.map(({ whole }) => whole), widths, path, qualities, svg: allowSVG }))
     await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge, qualities, formats, allowSVG }))
   }
-  if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher)
+  if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher).covers
   // The module runs in the build only when it has something to say.
   const levels = [source, ...(kind === 'page' ? [...layouts].reverse() : [])]
   if (!config && !middleware && !island && (await Promise.all(levels.map((file) => readFile(compiled(file), 'utf8')))).some((text) => /\b(maxDuration|preferredRegion)\b/.test(text))) {
@@ -683,6 +699,8 @@ for (const [path, source] of sources) {
     const own = vercelOptions({ maxDuration: nearest('maxDuration'), preferredRegion: nearest('preferredRegion') })
     if (Object.keys(own).length) functions[id] = own
   }
+  // Only these modules run in the build. The others may open a connection.
+  if (api && /\b(prerender|revalidate|generateStaticParams)\b/.test(await readFile(compiled(source), 'utf8'))) await generateAnswers(route, site, closed.protected, settings)
   if (kind === 'page') {
     await generateStatic(route, site, closed, settings)
     for (const hash of Object.values(route.og ?? {}).flatMap((images) => Object.values(images)))
@@ -703,6 +721,7 @@ const browserHooks = {
   },
 }
 const client = await build({
+  metafile: analyzing,
   define: {
     ...defines(true, false),
     __TX_DEV__: JSON.stringify(process.env.TESSURIX_DEV_ID || ''),
@@ -720,7 +739,7 @@ const client = await build({
   ...footer,
   bundle: true,
   format: 'esm',
-  minify: true,
+  ...compact,
   write: false,
 })
 const assets = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
@@ -740,6 +759,8 @@ await writeFile('.tessurix/maps.json', JSON.stringify(sourceMaps))
 await writeFile('.tessurix/draft', randomBytes(32).toString('hex'), { mode: 0o600 })
 await writeFile('.tessurix/navigation.js', client.outputFiles[0].contents)
 await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
+analysis?.browser(client.metafile, () => 'navigation.js', () => client.outputFiles[0].contents)
+if (analysis) await writeFile('.tessurix/analysis.json', JSON.stringify(analysis.report(routes, islands)))
 
 if ((await styled)[0] !== 0) throw Error('Tailwind failed')
 for (const path of await globalSass()) await appendFile('dist/style.css', '\n' + (await compileSass(path)))

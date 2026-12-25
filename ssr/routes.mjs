@@ -16,7 +16,8 @@ import { renderScheduler } from './scheduler.mjs'
 import { handlerStore, sharedPage } from './store.mjs'
 import { dataCache, installCache, recordTags, setLives, softEnd, softToken, staleWindow, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
-import { compileRules } from './rules.mjs'
+import { storedAnswer } from './http.mjs'
+import { compileRules, pathMatcher } from './rules.mjs'
 import { development } from './logging.mjs'
 import { keepAnswers } from './hmr.mjs'
 import { senders } from './origins.mjs'
@@ -413,21 +414,8 @@ function deferred(route, props, [head, body, tail], regions) {
   }
 }
 const publicProps = (params = {}, path = '/') => ({ params, path, query: new URLSearchParams(), locals: {} })
-const shared = (route, params, path) => withoutVisitor('page', () => oneRender(() => output(route, publicProps(params, path))))
+const shared = (route, params, path) => withoutVisitor('page', () => oneRender(() => (route.kind === 'api' ? storedAnswer(route, params, path) : output(route, publicProps(params, path)))))
 const covers = (paths = [], path) => paths.some((p) => path === p || path.startsWith(p + '/'))
-/** Paths that go through _middleware.server.ts. Without a matcher, every page and handler does. */
-export function pathMatcher(matcher) {
-  if (matcher === undefined) return () => true
-  if (!Array.isArray(matcher)) throw Error('matcher must be a list of paths')
-  const patterns = matcher.map((path) => {
-    if (typeof path !== 'string' || !path.startsWith('/')) throw Error('Invalid matcher: ' + path)
-    return path === '/' ? [] : parseSegments(path.slice(1).split('/'))
-  })
-  return (path) => {
-    const canonical = canonicalPath(path)
-    return patterns.some((segments) => match(segments, path) || match(segments, canonical))
-  }
-}
 async function draw(route, { kind, view }, props, { id, size = kind.endsWith('icon') ? iconSize(kind) : undefined }) {
   props.locale = language(route.site, props.params)
   return imageOf(view({ ...props, id }), route, size)
@@ -461,6 +449,29 @@ const canShare = ({ page, serverOnly }) =>
   serverOnly && !page.stream && !page.identity && page.staticShell === undefined && !page.prerender && page.revalidate === undefined && page.cdn === undefined
 /** The nonce of the policy is different on each request. */
 const usesNonce = (config) => !!config.csp?.['script-src']?.includes("'nonce'")
+/** A handler whose GET says that its answer is the same for everyone. */
+const keeps = (page) => typeof page.GET === 'function' && page.prerender !== false && (page.prerender === true || !!page.generateStaticParams || page.revalidate !== undefined)
+/** Answers of a handler that are made in the build. */
+export async function generateAnswers(route, site, closed = () => false, config = {}) {
+  const mod = await load(route)
+  const { page } = mod
+  if (!keeps(page)) return
+  if (page.revalidate !== undefined && (!Number.isSafeInteger(page.revalidate) || page.revalidate < 1)) throw Error('Invalid revalidate interval')
+  const many = route.segments.some((s) => s.startsWith(':'))
+  if (many && !page.generateStaticParams && !page.revalidate) throw Error('prerender needs generateStaticParams() in a handler with parameters')
+  Object.assign(mod, { site, origins: redirectOrigins(config.redirectOrigins) })
+  route.dynamic = true
+  route.entries = []
+  for (const given of many ? ((await page.generateStaticParams?.()) ?? []) : [{}]) {
+    const path = pathname(route.segments, given)
+    if (route.entries.some((entry) => entry.path === path)) throw Error('Duplicate static params ' + path)
+    if (closed(path)) throw Error(path + ' is in protectedPaths, so its answer cannot be stored')
+    const file = route.id + '-' + route.entries.length + '.answer'
+    const tags = new Set()
+    await writeFile('.tessurix/' + file, await recordTags(tags, () => shared(mod, match(route.segments, path), path)))
+    route.entries.push({ file, path, ...(tags.size && { tags: [...tags] }), ...(tags.life && { life: tags.life }) })
+  }
+}
 /** config: what _routes.server.ts exports. */
 export async function generateStatic(route, site, closed = () => false, config = {}) {
   const mod = await load(route)
@@ -531,7 +542,8 @@ export async function generateStatic(route, site, closed = () => false, config =
       if (complete) break
       const file = route.id + '-' + shells.length + '.shell'
       await writeFile('.tessurix/' + file, text)
-      shells.push({ path, file, ...(tags.length && { tags }), ...(life && { life }) })
+      // Nothing of the page appears before the request. known: the page says that it is right.
+      shells.push({ path, file, ...(why && { why, ...(!instant && { known: true }) }), ...(tags.length && { tags }), ...(life && { life }) })
     }
     if (!complete) {
       route.shells = shells
@@ -575,7 +587,7 @@ export async function generateStatic(route, site, closed = () => false, config =
   }
 }
 
-export function cachedPage(body, created, seconds, produce, now = Date.now, waitUntil) {
+export function cachedPage(body, created, seconds, produce, now = Date.now, waitUntil, failed = (error) => console.error('ISR regeneration failed', error)) {
   let pending,
     retryAt = 0
   const get = () => {
@@ -589,7 +601,7 @@ export function cachedPage(body, created, seconds, produce, now = Date.now, wait
         })
         .catch((error) => {
           retryAt = now() + 1000
-          console.error('ISR regeneration failed', error)
+          failed(error)
         })
         .finally(() => {
           pending = undefined
@@ -683,6 +695,7 @@ export async function loadRoutes(redis, waitUntil) {
   const bots = config.htmlLimitedBots ?? limitedBots
   if (!(bots instanceof RegExp) || bots.global || bots.sticky) throw Error('htmlLimitedBots needs a regular expression, without g and y')
   const pages = routes.filter((r) => r.kind === 'page')
+  for (const r of routes) if (r.kind === 'api') Object.assign(r, { site: config.site, origins })
   const cdn = new Map()
   const closed = (path) => covers(config.protectedPaths, canonicalPath(path))
   for (const r of pages) {
@@ -716,7 +729,8 @@ export async function loadRoutes(redis, waitUntil) {
     if (!outside && path !== '/api' && !path.startsWith('/api/')) return
     for (const route of answers) {
       const params = match(route.segments, path)
-      if (params) return route.kind === 'api' ? { page: route.page, params } : undefined
+      if (params)
+        return route.kind === 'api' ? { page: route.page, params, stored: route.files && !closed(path) ? () => serveStatic(route, params) : undefined } : undefined
     }
   }
   const file = routes.find((r) => r.kind === 'middleware')?.page
@@ -724,11 +738,12 @@ export async function loadRoutes(redis, waitUntil) {
   const matches = file && pathMatcher(file.matcher)
   const middleware = file && {
     run: file.default,
-    matches: (path) =>
+    /** Without a request: whether some request to this path goes through it. */
+    matches: (path, req, query) =>
       !path.startsWith('/_tessurix/') &&
       path !== '/style.css' &&
       (!assets.has(path) || !!api(path)) &&
-      matches(path),
+      !!(req ? matches(path, req, query) : matches.covers(path)),
   }
   const settings = imageSettings(config.images)
   const drawings = imageCache()
@@ -769,7 +784,15 @@ export async function loadRoutes(redis, waitUntil) {
   }
   const admit = renderScheduler()
   const namespace = process.env.TESSURIX_CACHE_NAMESPACE ?? 'local'
-  const data = installCache(dataCache({ redis, namespace, waitUntil, release: () => id, maxBytes: size }))
+  /** Work that no visitor waited for. onRequestError knows, and the old content stays. */
+  function lateFailure(message, error, route, path = '') {
+    console.error(message, error)
+    const name = typeof route === 'string' ? route : '/' + route.segments.join('/')
+    Promise.resolve()
+      .then(() => instrumentation?.onRequestError?.(error, { id: '', method: 'GET', route: name, path, headers: {}, type: 'render', revalidate: 'stale' }))
+      .catch(() => {})
+  }
+  const data = installCache(dataCache({ redis, namespace, waitUntil, release: () => id, maxBytes: size, failed: (key, error) => lateFailure('cache("' + key + '") refresh failed; retaining the last value', error, 'cache("' + key + '")') }))
   let id = ''
   const cache = new Map(),
     pending = new Map()
@@ -883,7 +906,7 @@ export async function loadRoutes(redis, waitUntil) {
     const get =
       redis && ttl
         ? sharedPage(redis, identity, body, stamp, ttl, produce, { waitUntil })
-        : cachedPage(body, stamp, ttl, produce, Date.now, waitUntil)
+        : cachedPage(body, stamp, ttl, produce, Date.now, waitUntil, (error) => lateFailure('ISR regeneration failed', error, route, path))
     const tags = labels(route, params)
     const entry = {
       route,
@@ -965,7 +988,7 @@ export async function loadRoutes(redis, waitUntil) {
         )
       const job = pending.get(id)
       if (entry && until < Infinity && Date.now() < until) {
-        const refresh = job.catch((error) => console.error('Page refresh failed; retaining the last version', error))
+        const refresh = job.catch((error) => lateFailure('Page refresh failed; retaining the last version', error, route, path))
         waitUntil?.(refresh)
         return entry.get()
       }
@@ -992,7 +1015,7 @@ export async function loadRoutes(redis, waitUntil) {
       if (!warming) {
         warming = true
         const job = serveStatic(route, params)
-          .catch((error) => console.error('The shared part of ' + path + ' failed', error))
+          .catch((error) => lateFailure('The shared part of ' + path + ' failed', error, route, path))
           .finally(() => {
             warming = false
           })

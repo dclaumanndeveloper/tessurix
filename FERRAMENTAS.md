@@ -35,9 +35,25 @@ pnpm exec tessurix test --test-reporter=dot
 
 - Os argumentos escolhem os arquivos por parte do caminho. Os que começam com `--` vão para o Node.
 - `renderToString` devolve o HTML que o servidor geraria e espera componentes assíncronos. Eventos e hidratação precisam de um navegador, com uma ferramenta como o Playwright.
-- O comando lê `.env` e `.env.local`, e define `NODE_ENV=test`.
+- O comando lê `.env.test.local`, `.env.test` e `.env`, e define `NODE_ENV=test`. `.env.local` fica de fora, para o resultado ser o mesmo em toda máquina.
 - `tessurix test` não verifica tipos. `tessurix build` verifica, inclusive nos arquivos de teste.
 - Importar módulos `node:` em TypeScript exige `@types/node` no projeto. `test` e `assert` de `@tessurix/runtime/testing` não exigem.
+
+### Middleware
+
+```ts
+import { assert, middlewareMatches, runMiddleware, test } from '@tessurix/runtime/testing'
+import * as middleware from './pages/_middleware.server.js'
+
+test('o painel exige sessão', async () => {
+  assert.equal(middlewareMatches(middleware, '/painel'), true)
+  assert.equal(middlewareMatches(middleware, '/sobre'), false)
+  const { redirect } = await runMiddleware(middleware, '/painel')
+  assert.equal(redirect, '/entrar')
+})
+```
+
+As duas funções aceitam `{ method, headers, cookies }`. `runMiddleware` devolve `response`, `redirect`, `rewrite`, `headers`, `locals` e `request`, com os cabeçalhos que a página receberia. Ela não consulta `redirectOrigins`.
 
 ### O que aparece antes dos dados
 
@@ -71,12 +87,14 @@ import type { RequestErrorHandler } from '@tessurix/runtime'
 export async function register() {
   // executada uma vez, quando o servidor inicia
 }
-export const onRequestError: RequestErrorHandler = async (error, { id, method, route }) => {
-  await enviarParaMonitoramento({ error, id, method, route })
+export const onRequestError: RequestErrorHandler = async (error, { id, method, route, type }) => {
+  await enviarParaMonitoramento({ error, id, method, route, type })
 }
 ```
 
-`route` é o padrão, como `/pedidos/:id`, sem os valores. O erro pode conter dados da aplicação: remova o que for privado antes de enviar. Uma falha nessa função não altera a resposta. `id` é o mesmo do cabeçalho `X-Request-Id`.
+`route` é o padrão, como `/pedidos/:id`, sem os valores. `type` diz o que rodava: `render`, `route`, `action` ou `middleware`. `path` e `headers` trazem o endereço completo e os cabeçalhos, com cookies e outros dados do visitante. `revalidate: 'stale'` marca uma página ou um `cache()` que falhou ao se atualizar sem ninguém esperando. Nesse caso `id` fica vazio.
+
+O erro pode conter dados da aplicação: remova o que for privado antes de enviar. Uma falha nessa função não altera a resposta. `id` é o mesmo do cabeçalho `X-Request-Id`.
 
 ### Navegador
 
@@ -89,7 +107,11 @@ export const reportWebVitals = (valor: WebVital) => navigator.sendBeacon('/api/m
 export const onNavigationStart: NavigationStart = (url, tipo) => console.log(tipo, url)
 ```
 
-As duas funções são opcionais. `reportWebVitals` recebe TTFB, FCP, LCP, CLS e INP uma vez por documento, com `rating`. LCP, CLS e INP chegam quando o visitante interage ou esconde a página, com o elemento responsável em `attribution`. O código de medição só entra no pacote do navegador quando a função existe.
+As duas funções são opcionais, e o código de medição só entra no pacote do navegador quando `reportWebVitals` existe. Ela recebe TTFB, FCP, LCP, CLS e INP de cada visita:
+
+- LCP, CLS e INP chegam quando o visitante interage ou esconde a página. Se ele voltar e o valor crescer, chegam de novo com o mesmo `id`. `delta` é a diferença, então some os `delta` de cada `id`.
+- Páginas abertas sem recarregar também são medidas, com `navigationType: 'soft-navigation'`, nos navegadores que oferecem essa medição. Hoje são os baseados no Chromium. `navigationURL` diz qual página foi medida.
+- `rating` classifica o valor, `attribution` aponta o elemento responsável e `entries` traz os registros do navegador.
 
 ### OpenTelemetry
 
@@ -125,7 +147,7 @@ pnpm exec tessurix dev --port 4000 --hostname 0.0.0.0
 - `--https-key chave.pem --https-cert certificado.pem` usa um certificado seu.
 - `tessurix start` aceita `--port` e `--hostname`.
 
-No canto da página, um indicador mostra se a rota é estática ou dinâmica e quando há compilação. Um clique esconde até recarregar. Em `_routes.server.ts`, `export const devIndicators = false` remove, e `{ position: 'top-right' }` muda o canto. Ele não existe em produção.
+No canto da página, um indicador mostra se a rota é estática ou dinâmica e quando há compilação. Com `cacheComponents`, uma faixa amarela marca a página que não mostra nada antes dos dados, e o console diz o que a segura. Um clique esconde até recarregar. Em `_routes.server.ts`, `export const devIndicators = false` remove, e `{ position: 'top-right' }` muda o canto. Ele não existe em produção.
 
 Os builds ficam em `.tessurix-releases`. Para outra pasta dentro do projeto, use `"tessurix": { "distDir": "build" }` no `package.json` e inclua a pasta no `.gitignore`.
 
@@ -138,6 +160,36 @@ export const logging = { requests: { ignore: [/^\/saude/] }, fetches: true, brow
 ```
 
 `requests: true` mostra todas as requisições. `fetches` mostra as chamadas feitas pelo servidor, com `(cache)` nas que não saíram dele. `browser` traz o console do navegador: `'error'`, `'warn'` ou `true` para tudo, com o arquivo e a linha em `src/`.
+
+## Agentes de código
+
+Com `tessurix dev` aberto, um agente lê os erros, as rotas e as requisições pelo Model Context Protocol, sem instalar nada. Em `.mcp.json`:
+
+```json
+{ "mcpServers": { "tessurix": { "type": "http", "url": "http://127.0.0.1:4173/_tessurix/mcp" } } }
+```
+
+| Ferramenta | O que devolve |
+| --- | --- |
+| `get_errors` | Erros do build, dos tipos, do servidor e das páginas abertas, com o arquivo e a linha em `src/` |
+| `get_routes` | Páginas e endereços de API, com o arquivo, os layouts e o tipo |
+| `get_page_metadata` | O mesmo para um endereço, ou para as páginas abertas no navegador |
+| `get_requests` | As últimas requisições, com tempo, cache e cada `fetch` feito para elas |
+| `get_logs` | O arquivo com tudo o que saiu no terminal e no console do navegador |
+| `get_project_metadata` | Pasta, versões e onde está o guia desta versão |
+
+Nada muda o projeto, e só programas deste computador recebem resposta, mesmo com `--hostname 0.0.0.0`. Em produção o endereço não existe.
+
+## Outros comandos
+
+- `tessurix requests` mostra no terminal as últimas requisições de `tessurix dev` e os `fetch` de cada uma. `--route /blog/[id]`, `--limit` e `--json` escolhem o que aparece. Com `--https`, use a ferramenta do agente.
+- `tessurix analyze` mostra quanto JavaScript cada página pode carregar e grava uma página com o conteúdo de cada arquivo. `--snapshot antes` guarda com um nome, para comparar. Não cria uma versão do site.
+- `tessurix typegen` grava os tipos de `typedRoutes` sem fazer o build. Use antes do `tsc` em um projeto recém-clonado.
+- `tessurix info` mostra as versões, para um relato de problema. Não inclui caminhos nem variáveis.
+- `tessurix upgrade` põe todos os pacotes `@tessurix` na versão mais nova do mesmo canal. `--revision` escolhe outra, e `--dry-run` só mostra os comandos.
+- Todos aceitam a pasta do projeto: `tessurix build apps/site`.
+- `tessurix build --no-mangling` mantém os nomes no código do navegador, e `--profile` usa a versão do React que o `Profiler` mede. Os dois deixam o site mais pesado.
+- `tessurix start --keep-alive-timeout 65000` mantém as conexões por mais tempo que o balanceador à frente dele, em milissegundos.
 
 ## Opções do build
 

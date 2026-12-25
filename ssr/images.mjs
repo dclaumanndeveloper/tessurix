@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { withBase } from './base.mjs'
-import { drawing } from './drawing.mjs'
+import { drawing, emojis } from './drawing.mjs'
 import { fontInfo } from './fonts.mjs'
 import { sfnt } from './sfnt.mjs'
 import { escape } from './renderer.mjs'
@@ -198,8 +198,49 @@ export async function imageOf(value, { render, settle }, size) {
   const element = await settle(found)
   return element?.tag === 'svg' ? renderPng(render(element)) : drawPng(element, size, render)
 }
+const cdn = 'https://cdn.jsdelivr.net/npm/'
+const upper = (base) => (code) => cdn + base + code.toUpperCase().split('-').map((part) => part.padStart(4, '0')).join('-') + '.svg'
+/** The same sets of next/og. A function gives the address of any other, such as one in public/. */
+const emojiSets = {
+  twemoji: (code) => cdn + '@twemoji/svg@15.0.0/' + code + '.svg',
+  openmoji: upper('openmoji@17.0.0/color/svg/'),
+  blobmoji: upper('@svgmoji/blob@2.0.0/svg/'),
+  noto: upper('@svgmoji/noto@2.0.0/svg/'),
+}
+const emojiFiles = new Map()
+/** The pictures of the emojis of an element. When one does not arrive, the font of the system draws it. */
+async function emojiPictures(element, set) {
+  if (set === false) return new Map()
+  const source = typeof set === 'function' ? set : Object.hasOwn(emojiSets, set) ? emojiSets[set] : undefined
+  if (!source) throw Error('emoji accepts ' + Object.keys(emojiSets).join(', ') + ', a function or false')
+  const wanted = new Set()
+  const read = (item) => {
+    if (typeof item === 'string') for (const [i, part] of item.split(emojis).entries()) i % 2 && wanted.add(part)
+    if (Array.isArray(item)) item.forEach(read)
+    else if (item?.items && item.tag !== 'svg') read(item.items)
+  }
+  read(element)
+  const found = new Map()
+  await Promise.all([...wanted].map(async (text) => {
+    // The files leave out the selector of a lone symbol. Only the first set does it in the keys, such as 1️⃣.
+    const plain = text.includes('\u200d') || (set !== 'twemoji' && text.includes('\u20e3')) ? text : text.replaceAll('\ufe0f', '')
+    const address = String(source([...plain].map((letter) => letter.codePointAt(0).toString(16)).join('-'), text))
+    if (!emojiFiles.has(address)) {
+      if (emojiFiles.size > 500) emojiFiles.clear()
+      const limit = new Promise((_, reject) => setTimeout(() => reject(Error('timeout')), 5000).unref())
+      emojiFiles.set(address, Promise.race([picture(address), limit]).catch((error) => {
+        console.warn('[tessurix] No picture for the emoji ' + text + ' in ' + address + ': ' + (error.cause?.message ?? error.message))
+        // Another image tries again later.
+        setTimeout(() => emojiFiles.delete(address), 60000).unref()
+      }))
+    }
+    const file = await emojiFiles.get(address)
+    if (file) found.set(text, { address, file })
+  }))
+  return found
+}
 /** PNG of an element with HTML and CSS. render writes the <svg> elements inside it. */
-export async function drawPng(element, { width = 1200, height = 630, fonts = [], placed } = {}, render) {
+export async function drawPng(element, { width = 1200, height = 630, fonts = [], emoji = 'twemoji', debug = false, placed } = {}, render) {
   const size = { width, height }
   for (const value of Object.values(size)) if (!Number.isInteger(value) || value < 1 || value > 8192) throw Error('Invalid size of an image')
   const given = await Promise.all(fonts.map(async ({ name, data, weight, style }) => ({ ...(await fontFile(data)), name, asked: weight, slant: style === 'italic' })))
@@ -225,7 +266,18 @@ export async function drawPng(element, { width = 1200, height = 630, fonts = [],
     }
     return chosen.get(key)
   }
-  const svg = await drawing(element, size, { face, metrics: face, measure: (text, font) => measured(text, face(font)), load: picture, render, placed })
+  const drawn = await emojiPictures(element, emoji)
+  const known = new Map([...drawn.values()].map(({ address, file }) => [address, file]))
+  const svg = await drawing(element, size, {
+    face,
+    metrics: face,
+    measure: (text, font) => measured(text, face(font)),
+    load: (address) => known.get(address) ?? picture(address),
+    emoji: drawn.size ? (text) => drawn.get(text)?.address : undefined,
+    render,
+    placed,
+    debug,
+  })
   return renderPng(svg)
 }
 // ImageResponse is in the bundle of each page, and asks for the drawing here.

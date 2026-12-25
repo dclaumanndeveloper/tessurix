@@ -24,10 +24,10 @@ export function serverAction<F extends Run>(url: string, name: string): RemoteAc
     if (!response.ok) throw Error('A ação ' + name + ' falhou: ' + response.status)
     // The pages that were already open may have changed.
     document.dispatchEvent(new Event('tessurix:changed'))
-    const result = (await response.json()) as { redirect?: string; refresh?: boolean; value?: Awaited<ReturnType<F>> }
+    const result = (await response.json()) as { redirect?: string; replace?: boolean; refresh?: boolean; value?: Awaited<ReturnType<F>> }
     if (result.redirect !== undefined || result.refresh) {
       const arrived = new Promise((done) => document.addEventListener('tessurix:navigated', done, { once: true }))
-      navigate(result.redirect)
+      navigate(result.redirect, { replace: result.replace === true })
       await arrived
       // useActionState passes the previous state before the form. Without an answer, the state stays.
       if (result.value === undefined && args.length > 1) return args.at(-2)

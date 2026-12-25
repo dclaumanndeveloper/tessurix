@@ -1,6 +1,6 @@
 // redirects, rewrites and headers of _routes.server.ts, with the patterns of next.config.js.
 import { basePath } from './base.mjs'
-import { canonicalPath, destination } from './patterns.mjs'
+import { canonicalPath, destination, match, parseSegments } from './patterns.mjs'
 
 const exact = (text) => text.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')
 /** /blog/:slug, /docs/:path*, /post/:id(\\d+), /old-:rest? and /(.*) */
@@ -154,7 +154,7 @@ function compileDestination(text, names) {
     },
   }
 }
-function compileRule(rule, keys) {
+export function compileRule(rule, keys) {
   const extra = Object.keys(rule).find((key) => !['source', 'has', 'missing', ...keys].includes(key))
   if (extra) throw Error('Unsupported key in a rule: ' + extra)
   const { start, test, names } = compileSource(rule.source)
@@ -182,6 +182,25 @@ function compileRule(rule, keys) {
       return missing.some((item) => item.read(req, query)) ? undefined : params
     },
   }
+}
+/**
+ * Paths that go through _middleware.server.ts. Without a matcher, every page and handler does.
+ * Each item has the form of the folders, such as /painel/[[...resto]], the one of the rules, such as /painel/:resto*,
+ * or is { source, has, missing }.
+ */
+export function pathMatcher(matcher) {
+  if (matcher === undefined) return Object.assign(() => true, { covers: () => true })
+  const patterns = [matcher].flat().map((item) => {
+    if (typeof item === 'object' || /[:(]/.test(item)) return compileRule(typeof item === 'object' ? item : { source: item }, [])
+    if (typeof item !== 'string' || !item.startsWith('/')) throw Error('Invalid matcher: ' + item)
+    const segments = item === '/' ? [] : parseSegments(item.slice(1).split('/'))
+    const covers = (path) => !!(match(segments, path) || match(segments, canonicalPath(path)))
+    return { covers, match: covers }
+  })
+  return Object.assign((path, req, query) => patterns.some((item) => item.match(path, req, query)), {
+    /** Some request to this path goes through it. */
+    covers: (path) => patterns.some((item) => item.covers(path)),
+  })
 }
 /** An address of this application, or undefined for //host and other forms that leave it. */
 const inside = (href) => {

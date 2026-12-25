@@ -59,9 +59,29 @@ export const headers: HeaderRule[] = [
 - O domínio do destino é fixo. `locale` não é aceito. Uma regra errada interrompe o build.
 - Objetos como `{ '/antigo': '/novo' }` continuam funcionando.
 
+## Handlers prontos no build
+
+A resposta de `GET` pode ser feita uma vez e enviada a todos:
+
+```ts
+import type { RouteContext } from '@tessurix/runtime'
+
+export const revalidate = 3600
+export const generateStaticParams = () => [{ id: '1' }, { id: '2' }]
+
+export async function GET(_: Request, { params }: RouteContext) {
+  return Response.json(await buscarProduto(params.id))
+}
+```
+
+- `prerender = true` faz a resposta no build. `revalidate` a refaz depois desse número de segundos, e `revalidatePath` e `revalidateTag` a qualquer momento.
+- `generateStaticParams` escolhe os endereços feitos no build. Os outros respondem a cada requisição ou, com `revalidate`, ficam guardados depois da primeira. `dynamicParams = false` responde 404.
+- `Request` chega sem cabeçalhos e sem consulta. Usar `cookies` interrompe o build, porque a resposta é a mesma para todos.
+- `POST` e os demais métodos continuam respondendo a cada requisição.
+
 ## Site estático
 
-`tessurix build --export pasta` grava o site em arquivos, para qualquer hospedagem estática. A pasta padrão é `out`. `/a/b` vira `a/b.html`, e `_not-found` vira `404.html`. Páginas dinâmicas precisam de `generateStaticParams`, e páginas `.server.tsx`, de `prerender = true`. Um handler `GET` com endereço fixo e `prerender = true` também vira arquivo. O comando lista o que precisa de um servidor, como ações e middleware, e não substitui uma pasta que ele não criou. A CSP vai no HTML, sem `frame-ancestors`, que só funciona em cabeçalho.
+`tessurix build --export pasta` grava o site em arquivos, para qualquer hospedagem estática. A pasta padrão é `out`. `/a/b` vira `a/b.html`, e `_not-found` vira `404.html`. Páginas dinâmicas precisam de `generateStaticParams`, e páginas `.server.tsx`, de `prerender = true`. Um handler `GET` com `prerender = true` ou `generateStaticParams` também vira arquivo. O comando lista o que precisa de um servidor, como ações e middleware, e não substitui uma pasta que ele não criou. A CSP vai no HTML, sem `frame-ancestors`, que só funciona em cabeçalho.
 
 ## Layouts
 

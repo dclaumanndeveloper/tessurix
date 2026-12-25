@@ -74,6 +74,7 @@ export default async function middleware(request: Request, ctx: MiddlewareContex
 }
 ```
 
+- Cada item do `matcher` segue as pastas, como `/painel/[[...resto]]`, ou as regras de redirecionamento, como `/painel/:resto*` e `/((?!api|entrar).*)`. Para exigir um cabeçalho, cookie ou parâmetro, use `{ source, has, missing }`, com o tipo `Matcher`.
 - Roda antes de páginas, handlers e ações dos caminhos do `matcher`. Sem `matcher`, vale para todos. Arquivos públicos e o JavaScript da página não passam por ele.
 - Retornar uma `Response` encerra a requisição. `rewrite('/outra')` responde com outra página sem mudar o endereço, e `headers` entra na resposta final. `rewrite('https://…')` responde com outro servidor, que precisa estar em `redirectOrigins`.
 - O que o middleware muda em `request.headers` é o que páginas, handlers e o outro servidor leem.
@@ -91,9 +92,29 @@ export const idioma = () => headers().get('accept-language')
 export const noCelular = () => userAgent().device.type === 'mobile'
 ```
 
+`cookies()` tem `get`, `getAll`, `has`, `set` e `delete`. `get` devolve o texto do cookie:
+
+```ts
+cookies().set('tema', 'escuro', { maxAge: 31536000, httpOnly: false })
+cookies().set({ name: 'sessao', value: codigo, domain: 'site.example', sameSite: 'strict', priority: 'high' })
+cookies().delete('sessao', { domain: 'site.example' })
+```
+
+Sem opções, o cookie vale para o site inteiro, com `HttpOnly`, `SameSite=Lax` e, em HTTPS, `Secure`. `expires`, `secure` e `partitioned` também são aceitos. `SameSite=None` e `partitioned` exigem HTTPS.
+
 Páginas estáticas, páginas com `revalidate` e funções em `cache()` são iguais para todos os visitantes. Nelas, as três causam um erro em vez de guardar os dados de uma pessoa para as outras. O visitante pode alterar o `User-Agent`: não o use para segurança.
 
-`permanentRedirect()` responde com 308. `redirect()` continua temporário.
+`permanentRedirect()` responde com 308. `redirect()` continua temporário. Em uma ação, `redirect('/projetos', 'replace')` tira o formulário do histórico: voltar não o abre de novo.
+
+`_error.server.tsx` recebe `errorId`, com o tipo `ErrorProps`. É o mesmo código do registro do servidor, de `onRequestError` e do cabeçalho `X-Request-Id`:
+
+```tsx
+import { h, type ErrorProps } from '@tessurix/runtime'
+
+export default function Erro({ errorId }: ErrorProps) {
+  return <main><h1>Algo deu errado</h1><p>Informe o código {errorId} ao suporte.</p><a href="">Tentar de novo</a></main>
+}
+```
 
 ### Acesso negado
 
@@ -181,7 +202,24 @@ Isso abre `/busca?q=…`, e a página lê `query`. `action=""` usa a página atu
 
 ## Variáveis de ambiente
 
-`tessurix` lê `.env.local` e depois `.env`. Variáveis já definidas no processo prevalecem. No código do navegador só existem nomes com o prefixo `PUBLIC_`, escritos por extenso como `process.env.PUBLIC_NOME`, com o valor do momento do build. Qualquer outro nome interrompe o build. Reinicie `tessurix dev` depois de editar esses arquivos.
+`tessurix` lê estes arquivos na raiz do projeto. O primeiro que define um nome vence, e as variáveis já definidas no processo vencem todos:
+
+1. `.env.development.local`, `.env.production.local` ou `.env.test.local`
+2. `.env.local`, que os testes não leem
+3. `.env.development`, `.env.production` ou `.env.test`
+4. `.env`
+
+`tessurix dev` usa `development`, `tessurix test` usa `test`, e `build` e `start` usam `production`. Um valor pode usar outro com `$NOME`, `${NOME}` ou `${NOME:-padrão}`. Escreva `\$` para um cifrão comum.
+
+Ferramentas que rodam fora dos comandos, como a do banco de dados, leem os mesmos arquivos:
+
+```ts
+import { loadEnvironment } from '@tessurix/cli/env'
+
+loadEnvironment()
+```
+
+No código do navegador só existem nomes com o prefixo `PUBLIC_`, escritos por extenso como `process.env.PUBLIC_NOME`, com o valor do momento do build. Qualquer outro nome interrompe o build. `tessurix dev` percebe quando esses arquivos mudam.
 
 ## Scripts e CSP
 
@@ -196,6 +234,14 @@ export const csp = { 'script-src': ["'nonce'", 'https://metricas.exemplo.com'] }
 
 `nonce` chega nas propriedades de páginas e layouts e muda a cada resposta. Páginas estáticas não têm nonce e aceitam somente `src`. `Script` existe apenas em `.server.tsx`. Ao navegar para uma página com script embutido ou ainda não carregado, o documento é carregado por inteiro.
 
+### Integridade dos scripts
+
+```ts
+export const sri = { algorithm: 'sha384' }
+```
+
+O build calcula o hash de cada script, e o navegador recusa um arquivo que mudou no caminho, como em uma CDN. Vale também para os scripts das próximas páginas e para os que outros scripts importam. Aceita `sha256`, `sha384` e `sha512`. Navegadores que não conhecem `integrity` em mapas de importação carregam os scripts sem essa conferência.
+
 ## Metadados
 
 O tipo `Metadata` aceita todas as chaves do Next.js, mais `canonical`, `dir`, `themeColor`, `colorScheme`, `viewport` e `jsonLd`. Uma chave desconhecida em `metadata` interrompe o build. Em `generateMetadata` ela gera um aviso.
@@ -208,7 +254,8 @@ O tipo `Metadata` aceita todas as chaves do Next.js, mais `canonical`, `dir`, `t
 - Endereços relativos usam `site.origin`, no lugar de `metadataBase`. `./` parte do endereço da página.
 - `openGraph.title` de um layout vale mais que o `title` da página. Para trocar, defina `openGraph.title` na página.
 - `viewport` recebe `width`, `height`, `initialScale`, `minimumScale`, `maximumScale`, `userScalable`, `viewportFit` e `interactiveWidget`. Os campos da página completam os do site, e o padrão é `width=device-width,initial-scale=1`. `themeColor` aceita uma cor ou uma lista de `{ color, media }`.
-- `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`. Cada item aceita `images` e `alternates` por idioma. Acima de 50 mil endereços, `/sitemap.xml` vira um índice de `/sitemap/1.xml` e seguintes.
+- `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`. Cada item aceita `images`, `alternates` por idioma e `videos`, com os nomes do formato do Google: `title`, `thumbnail_loc`, `description`, `duration` e os demais. Acima de 50 mil endereços, `/sitemap.xml` vira um índice de `/sitemap/1.xml` e seguintes.
+- `site.robots` em `_routes.server.ts` acrescenta regras por robô ao `/robots.txt`: `{ rules: [{ userAgent: 'Googlebot', allow: '/', disallow: '/busca', crawlDelay: 5, other: { 'Request-Rate': '10/1m' } }], sitemap, host }`. Os caminhos privados e `site.disallow` entram nas regras de todos os robôs.
 - `site.manifest` em `_routes.server.ts` cria `/manifest.webmanifest` e o endereço dele em todas as páginas.
 
 ### Imagens e ícones
@@ -231,12 +278,15 @@ export default async function Imagem({ params }: ServerProps) {
 }
 ```
 
+- Um arquivo pronto usa o mesmo nome: `_opengraph-image.png`, `_twitter-image.jpg`, `_icon.svg`, `_icon.ico` ou `_apple-icon.png`. O texto alternativo vai em `_opengraph-image.alt.txt`. Vários ícones levam um número, como `_icon1.png` e `_icon2.png`. O limite é 8 MB para Open Graph e 5 MB para Twitter.
 - A função recebe as propriedades da página. Ela pode devolver uma `ImageResponse`, HTML ou um `<svg>`.
 - `_twitter-image.server.tsx`, `_icon.server.tsx` e `_apple-icon.server.tsx` seguem as mesmas regras. Sem `size`, os ícones têm 32 e 180 pixels de lado. Um ícone dentro de uma pasta com parâmetro, como `[slug]`, é desenhado para cada página.
 - `export function openGraphImage(props)` faz o mesmo para uma só página, no arquivo dela.
 - `export function generateImageMetadata(props)` devolve `[{ id, alt, size }]` quando há mais de uma imagem. O desenho roda uma vez para cada item e recebe `id`.
 - `ImageResponse` também funciona em handlers. Para escrever HTML em um handler, use o nome `route.server.tsx`.
 - O CSS vai em `style`: blocos, flexbox, posição, margens, bordas, sombras, gradientes, transformações e texto. `display: grid`, `calc()` e gradientes cônicos interrompem o desenho com uma mensagem.
+- Emojis viram desenhos do Twemoji, baixados de `cdn.jsdelivr.net` quando a imagem é feita. `emoji: 'openmoji'`, `'blobmoji'` ou `'noto'` troca o conjunto. `emoji: (codigo) => '/emoji/' + codigo + '.svg'` usa arquivos de `public/`, e `emoji: false` usa a fonte do sistema. Se o desenho não chegar em 5 segundos, a fonte do sistema entra no lugar.
+- `debug: true` mostra o contorno de cada caixa.
 - `fonts` recebe `[{ name, data, weight, style }]`, em TTF, OTF, WOFF ou WOFF2. As fontes de `public/fonts` já são conhecidas pelo nome da família. Sem nenhuma, o texto usa Inter, que acompanha o pacote só no peso normal.
 - Em páginas estáticas o PNG sai no build. Nas demais, sob demanda, com o prazo de `revalidate`. Páginas protegidas não têm imagem.
 
@@ -564,9 +614,12 @@ export const partialPrefetching = true
 | `intent` | Prepara quando o visitante aponta para o link |
 | `visible` | Prepara quando o link aparece na tela |
 | `full` | Como `visible`, e traz também as regiões com `privateCache()` |
+| `navigation` | Como `full`, e traz também o que espera por `navigation()` |
 | `none` | Não prepara |
 
 Uma página sem parte estática só é preparada com `full`. Nesse caso ela vem inteira e vale por 5 minutos.
+
+`prefetch('/pagina', { kind, onInvalidate })` faz o mesmo no código do navegador, com `kind` igual a `'shell'`, `'full'` ou `'navigation'`. `onInvalidate` roda uma vez, quando o que chegou envelhece e vale preparar de novo.
 
 Use `navigation()` para deixar uma região cara fora do `full`:
 
@@ -583,7 +636,7 @@ Cada página ou layout pode exportar:
 
 - `prefetch = 'force-disabled'`: nenhum link prepara a página.
 - `ensureStatic = 'navigation'`: o build falha se alguma parte depender da requisição. `'prefetch'` limita `full` à parte estática. `false` proíbe os dois.
-- `instant = false`: o build não avisa que a página não tem parte estática.
+- `instant = false`: o build e o indicador de desenvolvimento não avisam que a página não tem parte estática.
 
 Nada é preparado em desenvolvimento, sem conexão ou com economia de dados.
 
@@ -678,6 +731,27 @@ CMD ["node", "server.mjs"]
 ```
 
 Faça o build no mesmo sistema do contêiner quando houver pacotes nativos, como `sharp`. O arquivo `.env` não é copiado: configure `TESSURIX_ORIGIN` e as demais variáveis no servidor.
+
+## Servidor próprio
+
+Para usar WebSocket ou outro framework na mesma porta, coloque a aplicação dentro do seu servidor:
+
+```ts
+import { createServer } from 'node:http'
+import { application } from '@tessurix/cli/server'
+
+const dev = process.argv.includes('--dev')
+const app = await application({ dev, origin: 'http://127.0.0.1:3000' })
+const server = createServer((req, res) => app.handle(req, res))
+server.listen(3000, '127.0.0.1')
+```
+
+- Sem `dev`, ele usa o último `tessurix build`. Com `dev`, compila e recarrega como `tessurix dev`.
+- `origin` é o endereço que os visitantes usam. `TESSURIX_ORIGIN` vence essa opção.
+- Escreva cabeçalhos seus antes de chamar `app.handle`.
+- Sem `dev`, a pasta atual do processo passa a ser a do build. Para ler arquivos seus, use `import.meta.dirname`.
+- Ao encerrar, feche o seu servidor e espere `app.close()`.
+- `--standalone` e a Vercel não usam esse arquivo.
 
 ## Vercel
 

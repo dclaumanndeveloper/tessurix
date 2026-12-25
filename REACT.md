@@ -54,7 +54,7 @@ Só passam por ele os arquivos do projeto escritos para React. `{ "compilationMo
 | Import | Conteúdo |
 |---|---|
 | `@tessurix/react/navigation` | `useRouter`, `usePathname`, `useSearchParams`, `useParams`, `useOffline`, `useServerInsertedHTML` |
-| `@tessurix/react/link` | `Link`, com navegação sem recarregar |
+| `@tessurix/react/link` | `Link`, com navegação sem recarregar, e `useLinkStatus` |
 | `@tessurix/react/form` | `Form` de busca, com navegação sem recarregar |
 | `@tessurix/react/dynamic` | `dynamic`, com `ssr` e `loading`, para código carregado depois |
 | `@tessurix/react/image` | `Image` e `getImageProps`, com os tamanhos gerados pelo Tessurix |
