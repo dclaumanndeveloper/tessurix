@@ -10,7 +10,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react'
-import { embed, foreign, isBinding, read, type Binding, type Child, type Embedded, withoutBase } from '../runtime.js'
+import { embed, foreign, here, isBinding, read, type Binding, type Child, type Embedded } from '../runtime.js'
 
 /** Accepts what the React component accepts. Where it takes a ReactNode, Tessurix elements work too. */
 type Accept<T> =
@@ -179,21 +179,6 @@ export function bridge({ toHtml, start }: Engine) {
   return reactComponent
 }
 
-function here(el?: HTMLElement) {
-  const { params = '{}', segments = '[]', regions = '{}' } =
-    document.querySelector<HTMLElement>('#tessurix [data-page]')?.dataset ?? {}
-  // Only a component of a layout has parts of the address below it.
-  const layout = el?.closest<HTMLElement>('[data-layout],[data-region],[data-page],dialog')?.dataset.layout
-  const folders = layout?.split('/').slice(0, -1)
-  const own = Object.entries(JSON.parse(regions) as Record<string, [string, string[]]>).filter(([, [from]]) => from === folders?.join('/'))
-  return JSON.stringify([
-    withoutBase(location.pathname),
-    location.search.slice(1),
-    JSON.parse(params),
-    folders ? JSON.parse(segments).slice(folders.length) : [],
-    Object.fromEntries(own.map(([name, [, parts]]) => [name, parts])),
-  ])
-}
 const moved = (notify: () => void) => {
   document.addEventListener('tessurix:navigated', notify)
   return () => document.removeEventListener('tessurix:navigated', notify)

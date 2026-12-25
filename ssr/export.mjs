@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { dirname, join, resolve, sep } from 'node:path'
 import { createApplication } from '../application.mjs'
 import { pathname } from './patterns.mjs'
-import { basePath } from './base.mjs'
+import { basePath, trailingSlash } from './base.mjs'
 
 const target = resolve(process.argv[2])
 const mark = join(target, '.tessurix-export')
@@ -70,7 +70,10 @@ const document = ({ body, policy }) =>
     )
 try {
   for (const path of pages.keys())
-    await put(path === '/' ? 'index.html' : decodeURIComponent(path.slice(1)) + '.html', document(await read(path)))
+    await put(
+      path === '/' ? 'index.html' : decodeURIComponent(path.slice(1)) + (trailingSlash() ? '/index.html' : '.html'),
+      document(await read(trailingSlash() && path !== '/' ? path + '/' : path)),
+    )
   const missing = await fetch(base + '/tessurix-pagina-inexistente')
   if (missing.status === 404)
     await put(

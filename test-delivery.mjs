@@ -101,7 +101,8 @@ try {
     // A static page follows the data that it read, without declaring its tags.
     const total = async () => /id="total">(\d+)/.exec(await (await fetch(base + '/loja')).text())[1]
     assert.equal(await total(), '5')
-    assert.equal((await fetch(base + '/loja')).headers.get('x-tessurix-cache'), 'SSG')
+    // The data lasts 600 seconds, so the page does too.
+    assert.equal((await fetch(base + '/loja')).headers.get('x-tessurix-cache'), 'HIT')
     await fetch(base + '/api/estoque', { method: 'POST', body: '8' })
     assert.equal(await total(), '8')
 

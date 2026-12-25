@@ -461,6 +461,10 @@ export type Attrs = Partial<Record<SvgAttribute, Text>> & {
   onClick?: (event: MouseEvent) => void
 }
 declare global {
+  /** Options of fetch on the server, as in Next.js. */
+  interface RequestInit {
+    next?: { revalidate?: number | false | undefined; tags?: string[] | undefined } | undefined
+  }
   namespace JSX {
     type Element = HTMLElement
     /** Async components are awaited on the server, in .server.tsx pages and layouts. */
@@ -621,7 +625,7 @@ export function eachAttribute(
     if (value == null) continue
     if (kind === 'url') {
       const url = safeUrl(tag, value)
-      if (url !== undefined) emit(name, withBase(url), 'text')
+      if (url !== undefined) emit(name, (name === 'href' || name === 'action' || name === 'formaction' ? pageUrl : withBase)(url), 'text')
     } else if (kind === 'flag' || (kind && typeof value !== 'object' && typeof value !== 'function'))
       emit(name, value, kind)
   }
@@ -1115,9 +1119,39 @@ export const basePath: string = /* @__PURE__ */ (() => (typeof __TX_BASE__ === '
 export function withBase(url: string) {
   return basePath && /^\/(?![\\/]|_vercel\/)/.test(url) ? basePath + url.replace(/^\/(?=[?#]|$)/, '') : url
 }
+declare const __TX_SLASH__: boolean
+/** withBase() for an address that opens a page: with trailingSlash it ends with a slash. */
+export function pageUrl(url: string) {
+  const full = withBase(url)
+  if (typeof __TX_SLASH__ === 'undefined' || !__TX_SLASH__ || !/^\/(?![\\/])/.test(url)) return full
+  const at = full.search(/[?#]|$/)
+  const own = url.replace(/[?#].*$/s, '')
+  // Files and what the server answers by itself.
+  return full[at - 1] === '/' || /^\/(_tessurix|_actions|_vercel|api|auth|\.well-known)(\/|$)|\.[^/]*$/.test(own)
+    ? full
+    : full.slice(0, at) + '/' + full.slice(at)
+}
 /** Path of the page, from the address of the browser. */
-export const withoutBase = (path: string) =>
-  basePath && (path + '/').startsWith(basePath + '/') ? path.slice(basePath.length) || '/' : path
+export function withoutBase(path: string) {
+  const own = basePath && (path + '/').startsWith(basePath + '/') ? path.slice(basePath.length) || '/' : path
+  return typeof __TX_SLASH__ !== 'undefined' && __TX_SLASH__ && own.length > 1 ? own.replace(/\/$/, '') : own
+}
+/** Address, parameters and segments of the page that is in the document, for a component inside el. */
+export function here(el?: Element) {
+  const { params = '{}', segments = '[]', regions = '{}' } =
+    document.querySelector<HTMLElement>('#tessurix [data-page]')?.dataset ?? {}
+  // Only a component of a layout has parts of the address below it.
+  const layout = el?.closest<HTMLElement>('[data-layout],[data-region],[data-page],dialog')?.dataset.layout
+  const folders = layout?.split('/').slice(0, -1)
+  const own = Object.entries(JSON.parse(regions) as Record<string, [string, string[]]>).filter(([, [from]]) => from === folders?.join('/'))
+  return JSON.stringify([
+    withoutBase(location.pathname),
+    location.search.slice(1),
+    JSON.parse(params),
+    folders ? JSON.parse(segments).slice(folders.length) : [],
+    Object.fromEntries(own.map(([name, [, parts]]) => [name, parts])),
+  ])
+}
 declare const __TX_REMOTE__: string
 let imageWidths: Record<string, number[]> | undefined
 export function createTranslator<K extends string>(
@@ -1134,10 +1168,12 @@ export function createTranslator<K extends string>(
     )
   }
 }
-export function imageSet(src: string) {
+const nearest = (list: number[], quality: number) => list.reduce((best, q) => (Math.abs(q - quality) < Math.abs(best - quality) ? q : best))
+export function imageSet(src: string, quality?: number) {
   if (typeof __TX_IMAGES__ === 'undefined' || !/^\/[\w./-]+$/.test(src)) return ''
   const widths = (imageWidths ??= JSON.parse(__TX_IMAGES__) as Record<string, number[]>)
-  return widths[src]?.map((w) => '/_tessurix/img/' + w + src + '.webp ' + w + 'w').join(', ') ?? ''
+  const own = quality !== undefined && widths[''] ? 'q' + nearest(widths['']!, quality) : ''
+  return widths[src]?.map((w) => '/_tessurix/img/' + w + own + src + '.webp ' + w + 'w').join(', ') ?? ''
 }
 /** Resized versions of an image whose origin is listed in images.remote (_routes.server.ts). */
 export function remoteSet(src: string, width: number, quality?: number) {
@@ -1150,8 +1186,7 @@ export function remoteSet(src: string, width: number, quality?: number) {
   }
   const url = new URL(src).href
   if (!allow.some((prefix) => url.startsWith(prefix))) return
-  const q = quality ?? qualities[0]
-  if (!qualities.includes(q!)) throw Error('Add ' + q + ' to images.qualities (_routes.server.ts)')
+  const q = quality === undefined ? qualities[0] : nearest(qualities, quality)
   const list = fitting(widths, width)
   const at = (w: number) => path + '?url=' + encodeURIComponent(url) + '&w=' + w + '&q=' + q
   return { src: at(list.at(-1)!), set: list.map((w) => at(w) + ' ' + w + 'w').join(', ') }
@@ -1212,7 +1247,7 @@ export function makeImage(create: typeof h) {
     alt: string
     width?: number
     height?: number
-    /** For remote images. One of images.qualities. */
+    /** The closest one of images.qualities is used. */
     quality?: number
     /** Writes the address of each size, for an image service. Its origin goes in csp['img-src']. */
     loader?: ImageLoader
@@ -1232,7 +1267,7 @@ export function makeImage(create: typeof h) {
       class: cls,
       style: style.map((pair) => pair.join(':')).join(';') || undefined,
       'data-blur': look.placeholder && imageSet(src) ? '' : undefined,
-      responsiveSet: remote?.set ?? imageSet(src),
+      responsiveSet: remote?.set ?? imageSet(src, quality),
       loading: priority ? 'eager' : 'lazy',
       decoding: 'async',
       fetchpriority: priority ? 'high' : 'auto',
@@ -1250,26 +1285,51 @@ export function makeLink(create: typeof h) {
   return function Link({
     href,
     prefetch = 'intent',
+    scroll = true,
     children,
     ...rest
-  }: Omit<Attrs, 'href'> & { href: Route; prefetch?: 'intent' | 'visible' | 'none'; children?: Child }) {
-    return create('a', { ...rest, href, 'data-prefetch': prefetch }, children)
+  }: Omit<Attrs, 'href'> & {
+    href: Route
+    prefetch?: 'intent' | 'visible' | 'none'
+    /** false keeps the scroll and the focus where they are. */
+    scroll?: boolean
+    children?: Child
+  }) {
+    return create('a', { ...rest, href, 'data-prefetch': prefetch, 'data-scroll': scroll ? undefined : 'false' }, children)
   }
 }
 type FormProps<A> = Omit<Attrs, 'action' | 'method' | 'enctype'> & {
-  /** Name of an action exported by this page. */
-  action: keyof A & string
+  /** Name of an action exported by this page. A path, such as /busca, opens it with the fields in the query. '' is the current page. */
+  action: (keyof A & string) | `/${string}` | ''
   /** false sends the form with a full page load. */
   enhance?: boolean
+  /** With a path: takes the place of the current page in the history. */
+  replace?: boolean
+  /** With a path: false keeps the scroll and the focus where they are. */
+  scroll?: boolean
   children?: Child
 }
 export function makeForm(create: typeof h) {
   return function Form<A = Record<string, unknown>>({
     action,
     enhance = true,
+    replace = false,
+    scroll = true,
     children,
     ...rest
   }: FormProps<A>) {
+    if (action === '' || action.startsWith('/'))
+      return create(
+        'form',
+        {
+          ...rest,
+          action: action || undefined,
+          'data-navigate': enhance ? '' : undefined,
+          'data-replace': replace ? '' : undefined,
+          'data-scroll': scroll ? undefined : 'false',
+        },
+        children,
+      )
     if (!/^[\w-]+$/.test(action)) throw Error('Invalid action name: ' + action)
     return create(
       'form',
@@ -1401,6 +1461,8 @@ export type RuleCondition =
   | { type: 'header' | 'cookie' | 'query'; key: string; value?: string }
   | { type: 'host'; value: string }
 interface Rule {
+  /** false compares the whole address, without basePath, and does not add it to the destination. */
+  basePath?: false
   /** /blog/:slug, /docs/:path*, /post/:id(\\d+) */
   source: string
   has?: readonly RuleCondition[]
@@ -1448,10 +1510,30 @@ export function userAgent(_request?: Request | Headers): UserAgent {
 export function redirect(_path: Route): never {
   throw Error('redirect() only works in .server files. In the browser, use navigate()')
 }
+/** Path of the page, inside a component. It changes on each navigation. */
+export function usePathname(): Readable<string> {
+  throw Error('usePathname() needs the Tessurix build')
+}
+/** Query of the page, only for reading. Stored pages start without it. */
+export function useSearchParams(): Readable<URLSearchParams> {
+  throw Error('useSearchParams() needs the Tessurix build')
+}
+/** Dynamic segments of the page. */
+export function useParams<T extends Record<string, string | string[] | undefined> = RouteParams>(): Readable<T> {
+  throw Error('useParams() needs the Tessurix build')
+}
+/** In a component of a layout: the active parts of the address below it, with the groups. region: name of a _slot. */
+export function useSelectedLayoutSegments(_region?: string): Readable<string[]> {
+  throw Error('useSelectedLayoutSegments() needs the Tessurix build')
+}
+/** The first of those parts, or null. */
+export function useSelectedLayoutSegment(_region?: string): Readable<string | null> {
+  throw Error('useSelectedLayoutSegment() needs the Tessurix build')
+}
 /** Opens a page from browser code. Without a path, it loads the current page again. */
-export function navigate(path?: Route, options: { replace?: boolean } = {}): void {
-  const url = new URL(path === undefined ? location.href : withBase(path), location.href)
-  const detail = { url, replace: options.replace || path === undefined }
+export function navigate(path?: Route, options: { replace?: boolean; scroll?: boolean } = {}): void {
+  const url = new URL(path === undefined ? location.href : pageUrl(path), location.href)
+  const detail = { url, replace: options.replace || path === undefined, scroll: options.scroll !== false }
   // Without the navigation script, the browser opens the address.
   if (!document.dispatchEvent(new CustomEvent('tessurix:navigate', { detail, cancelable: true }))) return
   if (detail.replace) location.replace(url)

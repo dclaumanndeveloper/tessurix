@@ -151,6 +151,21 @@ export default function Novo({ action }: ServerProps) {
 - O limite padrão é de 1 MiB para a requisição inteira, mantida em memória. Acima dele a resposta é 413. Envie arquivos grandes direto ao armazenamento.
 - A origem da requisição é conferida. Outras falhas disparam `tessurix:form-error`, com `detail.status`.
 
+### Busca
+
+Com um caminho em `action`, `Form` abre a página com os campos na consulta, sem recarregar o documento:
+
+```tsx
+<Form action="/busca">
+  <input name="q" />
+  <button>Buscar</button>
+</Form>
+```
+
+Isso abre `/busca?q=…`, e a página lê `query`. `action=""` usa a página atual. `replace` troca a entrada do histórico, e `scroll={false}` mantém a rolagem e o foco. O formulário tem `data-pending` enquanto a página chega. Um botão com `formAction` escolhe outro endereço, e `formMethod` ou `formTarget` devolvem o envio ao navegador. Sem JavaScript, funciona como um formulário comum.
+
+`scroll={false}` também existe em `Link` e em `navigate()`. Em componentes React, use `Form` de `@tessurix/react/form`.
+
 ## Variáveis de ambiente
 
 `tessurix` lê `.env.local` e depois `.env`. Variáveis já definidas no processo prevalecem. No código do navegador só existem nomes com o prefixo `PUBLIC_`, escritos por extenso como `process.env.PUBLIC_NOME`, com o valor do momento do build. Qualquer outro nome interrompe o build. Reinicie `tessurix dev` depois de editar esses arquivos.
@@ -214,7 +229,7 @@ export default function Painel({ children, equipe }: LayoutProps & { equipe: HTM
 
 Coloque cada região uma só vez. A que o layout não usa aparece depois da página, em `<div data-parallel="equipe">`. Com a região no layout, o início da página espera por ela; `_loading` na região envia o restante antes.
 
-Em componentes React de um layout, `useSelectedLayoutSegment()` de `@tessurix/react/navigation` devolve a parte ativa do endereço abaixo dele, e `useSelectedLayoutSegments('equipe')` devolve as partes ativas de uma região.
+Em componentes de um layout, `useSelectedLayoutSegment()` devolve a parte ativa do endereço abaixo dele, e `useSelectedLayoutSegments('equipe')` devolve as partes ativas de uma região. Importe de `@tessurix/runtime`, que devolve sinais, ou de `@tessurix/react/navigation` em componentes React.
 
 ## Rotas interceptadas
 
@@ -253,7 +268,7 @@ Instale o compilador com `pnpm add -D sass`. `src/style.scss` entra depois de `s
 - `fill` ocupa o elemento pai, que precisa de uma posição, como `relative`, e dispensa `width` e `height`. `fit="contain"` mostra a imagem inteira.
 - `placeholder="blur"` mostra uma cópia pequena das imagens de `public/` até a original chegar.
 - `images.formats: ['image/avif', 'image/webp']` em `_routes.server.ts` acrescenta AVIF, enviado só a quem aceita. O build fica mais lento, e por isso o padrão é WebP.
-- `quality` vale para imagens remotas e aceita os valores de `images.qualities`. O padrão é `[75]`.
+- `quality` usa o valor mais próximo de `images.qualities`. O padrão é `[75]`. Em imagens de `public/`, exporte `images.qualities`: o build grava cada tamanho em cada qualidade da lista, então uma lista longa deixa o build maior. Sem a lista, `quality` não altera essas imagens.
 - `images.widths: [320, 640, 1280]` troca as larguras geradas para imagens de `public/` e remotas.
 - `loader` escreve o endereço de cada largura em um serviço próprio: `<Image loader={({ src, width, quality }) => …} />`. A origem precisa estar em `csp['img-src']`.
 
@@ -263,10 +278,23 @@ Instale o compilador com `pnpm add -D sass`. `src/style.scss` entra depois de `s
 
 ## Navegação
 
+`usePathname()`, `useSearchParams()`, `useParams()`, `useSelectedLayoutSegment()` e `useSelectedLayoutSegments()` devolvem sinais que seguem o endereço:
+
+```tsx
+import { h, usePathname } from '@tessurix/runtime'
+
+export default function Menu() {
+  const caminho = usePathname()
+  return <a href="/produtos" class={caminho.bind((c) => (c === '/produtos' ? 'ativo' : ''))}>Produtos</a>
+}
+```
+
+Chame-os no corpo do componente. Em um `.client.tsx` dentro do layout, o menu muda a cada navegação e mantém seu estado. O servidor já envia o valor certo. Uma página guardada não conhece a consulta: ela chega vazia e muda quando o componente inicia. Em componentes do servidor o valor é o do momento da resposta. No lugar de `useRouter()`, use `navigate()`.
+
 - `_template.server.tsx` funciona como um layout, mas começa de novo a cada endereço.
 - O link que está sendo aberto recebe `data-pending`. Use `a[data-pending]` no CSS para mostrar o andamento.
 - `export const viewTransitions = true` em `_routes.server.ts` anima a troca de página nos navegadores compatíveis. Personalize com `::view-transition-old` e `::view-transition-new`. Quem prefere menos movimento não vê a animação.
-- `/pagina/` redireciona com 308 para `/pagina`.
+- `/pagina/` redireciona com 308 para `/pagina`. Com `export const trailingSlash = true` em `_routes.server.ts` é o contrário: links, redirecionamentos, sitemap e canonical terminam com barra. Continue escrevendo os endereços sem ela, e `path` também chega sem ela. Arquivos, `/api/` e `.well-known` não mudam. `--export` grava `pagina/index.html`.
 
 ## CSS Modules
 

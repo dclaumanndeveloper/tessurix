@@ -6,7 +6,10 @@ import { match } from './patterns.mjs'
 const base = __TX_BASE__
 const assets = __TX_ASSETS__ + base
 /** Path inside the app, or undefined for another app of the same domain. */
-const local = (path) => (!base ? path : (path + '/').startsWith(base + '/') ? path.slice(base.length) || '/' : undefined)
+const local = (path) => {
+  const own = !base ? path : (path + '/').startsWith(base + '/') ? path.slice(base.length) || '/' : undefined
+  return __TX_SLASH__ && own?.length > 1 ? own.replace(/\/$/, '') : own
+}
 /** Addresses that only the server answers. */
 const foreign = (url) => url.origin !== location.origin || /^\/(api|auth)\/|^$/.test(local(url.pathname) ?? '')
 if (hooks.reportWebVitals) vitals(hooks.reportWebVitals)
@@ -562,8 +565,9 @@ function keepField() {
   }
 }
 /** pop: the address is already in the history. 'replace' puts it in place of the current one.
+ * still: keeps the scroll and the focus.
  * submitted: the page is the answer to a form. It replaces the current one and keeps the scroll. */
-async function navigate(url, pop = false, provided, refresh = false, submitted = false) {
+async function navigate(url, pop = false, provided, refresh = false, submitted = false, still = false) {
   if (!refresh) {
     const type = submitted ? 'submit' : pop === true ? 'traverse' : pop === 'replace' ? 'replace' : 'push'
     try {
@@ -661,10 +665,10 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     }
     if (!pop) {
       history.replaceState({ ...regionState(), y: scrollY }, '')
-      history.pushState({ y: 0 }, '', url)
+      history.pushState({ y: still ? scrollY : 0 }, '', url)
     } else if (pop === 'replace') history.replaceState({ ...history.state, ...(!again && { page: undefined, regions: undefined }), y: scrollY }, '', url)
     if (!again) shown = bare(url)
-    const refocus = pop === 'replace' ? keepField() : undefined
+    const refocus = pop === 'replace' || still ? keepField() : undefined
     dispose?.()
     const releases = [cleanup]
     // Once mounted, the stream belongs to the page. A modal may open above it.
@@ -720,7 +724,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     }
     if (blocks) {
       page.setAttribute('aria-busy', 'true')
-      if (!submitted || !pop) scrollTo(0, 0)
+      if ((!submitted || !pop) && !still) scrollTo(0, 0)
       try {
         for await (const html of blocks) {
           if (controller.signal.aborted) return
@@ -758,7 +762,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     if (submitted && focusInvalid(container)) return
     if (!blocks || !page.contains(document.activeElement)) heading?.focus({ preventScroll: true })
     if (submitted && pop) scrollTo(0, top)
-    else if (!blocks || pop) scrollTo(0, pop ? (history.state?.y ?? 0) : 0)
+    else if ((!blocks || pop) && !still) scrollTo(0, pop ? (history.state?.y ?? 0) : 0)
     if (url.hash) document.getElementById(decodeURIComponent(url.hash.slice(1)))?.scrollIntoView()
     performance.mark('tessurix:navigation')
   } catch {
@@ -824,15 +828,31 @@ document.addEventListener('click', (event) => {
   document.querySelectorAll('a[data-pending]').forEach((el) => el.removeAttribute('data-pending'))
   link.setAttribute('data-pending', '')
   const start = version
-  navigate(url, link.hasAttribute('data-replace') && 'replace').finally(() => {
+  navigate(url, link.hasAttribute('data-replace') && 'replace', undefined, false, false, link.dataset.scroll === 'false').finally(() => {
     if (version <= start + 1) link.removeAttribute('data-pending')
   })
 })
 document.addEventListener('tessurix:navigate', (event) => {
-  const { url, replace } = event.detail
+  const { url, replace, scroll } = event.detail
   if (foreign(url)) return
   event.preventDefault()
-  navigate(url, replace && 'replace')
+  navigate(url, replace && 'replace', undefined, false, false, scroll === false)
+})
+/** A search form opens the page of its address, with the fields in the query. */
+document.addEventListener('submit', (event) => {
+  const form = event.target
+  const button = event.submitter
+  if (event.defaultPrevented || !(form instanceof HTMLFormElement) || !form.hasAttribute('data-navigate')) return
+  const own = (name) => button?.getAttribute('form' + name) ?? form.getAttribute(name)
+  if ((own('method') ?? 'get').toLowerCase() !== 'get' || own('target')) return
+  const url = new URL(own('action') || location.href, location.href)
+  // The browser also sends only the name of a file.
+  url.search = new URLSearchParams([...new FormData(form, button)].map(([name, value]) => [name, typeof value === 'string' ? value : value.name]))
+  url.hash = ''
+  if (foreign(url)) return
+  event.preventDefault()
+  form.setAttribute('data-pending', '')
+  navigate(url, form.hasAttribute('data-replace') && 'replace', undefined, false, false, form.dataset.scroll === 'false').finally(() => form.removeAttribute('data-pending'))
 })
 document.addEventListener('submit', async (event) => {
   const form = event.target

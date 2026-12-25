@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { Worker } from 'node:worker_threads'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 import sharp from 'sharp'
@@ -84,7 +85,9 @@ for (const [ua, expected] of [
 }
 
 const rt = (names) => `import {${names}} from '@tessurix/runtime'\n`
-const { app, put, build, serve, remove } = await installedApp('paridade')
+const { app, put, build, serve, remove } = await installedApp('paridade', {
+  '@tessurix/react': 'latest', react: '^19', 'react-dom': '^19', '@types/react': '^19', '@types/react-dom': '^19', sass: '^2.3.0',
+})
 const seen = []
 const legacy = createServer(async (req, res) => {
   let body = ''
@@ -98,6 +101,15 @@ legacy.listen(0, '127.0.0.1')
 await once(legacy, 'listening')
 const old = 'http://127.0.0.1:' + legacy.address().port
 
+// Another service: it counts the requests of each address. A thread answers while the build blocks this one.
+const service = new Worker(
+  `const {createServer}=require('node:http'),{parentPort}=require('node:worker_threads'),counts={}
+  createServer(async(req,res)=>{const n=counts[req.url]=(counts[req.url]??0)+1;let body='';for await(const part of req)body+=part
+    if(req.url==='/lenta')await new Promise((ok)=>setTimeout(ok,200))
+    res.writeHead(req.url==='/erro'?503:200,{'x-n':n}).end(req.method+' '+n+' '+body)}).listen(0,'127.0.0.1',function(){parentPort.postMessage(this.address().port)})`,
+  { eval: true },
+)
+const source = 'http://127.0.0.1:' + (await once(service, 'message'))[0]
 const pages = {
   '_routes.server.ts': `import type {Redirect,Rewrites,HeaderRule} from '@tessurix/runtime'
     export const redirects:Redirect[]=[
@@ -121,6 +133,13 @@ const pages = {
     `export default function Artigo({params,query}:ServerProps<{slug:string}>){return <main><h1>{params.slug}</h1><p>{query.toString()}</p></main>}\n`,
   'preco.server.tsx': rt('h') + `import {preco} from '../lib/preco.server.js'\nexport const prerender=true\nexport default async function P(){return <b>preço {await preco()}</b>}\n`,
   'api/preco.server.ts': rt('type RouteContext') + `export const GET=async(r:Request,c:RouteContext)=>{const p=new URL(r.url).searchParams.get('perfil');await c.revalidateTag('preco',p==='zero'?{expire:0}:p??undefined);return new Response('ok')}\n`,
+  'iguais.server.tsx': rt('h,Defer') + `const ler=async()=>(await fetch('${source}/iguais')).text()\nasync function Um(){return <b>{await ler()}</b>}\nexport default async function P(){return <main><Um/><Um/><i>{await ler()}</i><Defer fallback={<p>…</p>}>{async()=><u>{await ler()}</u>}</Defer></main>}\n`,
+  'marcada.server.tsx': rt('h') + `export const prerender=true\nexport default async function P(){return <b>{await (await fetch('${source}/marcada',{next:{tags:['marcada']}})).text()}</b>}\n`,
+  'prazo.server.tsx': rt('h') + `export const prerender=true\nexport default async function P(){return <b>{await (await fetch('${source}/prazo',{next:{revalidate:1}})).text()}</b>}\n`,
+  'prazo/[id].server.tsx': rt('h') + `export const revalidate=3600\nexport const generateStaticParams=()=>[{id:'a'}]\nexport default async function P({params}:{params:{id:string}}){return <b>{await (await fetch('${source}/prazo/'+params.id,{next:{revalidate:1}})).text()}</b>}\n`,
+  'api/marcada.server.ts': rt('type RouteContext') + `export const GET=async(r:Request,c:RouteContext)=>{await c.revalidateTag(new URL(r.url).searchParams.get('t')!);return new Response('ok')}\n`,
+  'api/origem.server.ts': `export async function POST(r:Request){const {url,init={},form,signal}=await r.json();if(form){init.body=new FormData();for(const [k,v] of form)init.body.append(k,v)}
+    try{const a=await fetch('${source}'+url,{...init,...(signal&&{signal:AbortSignal.timeout(signal)})});return Response.json([a.status,await a.text(),a.headers.get('x-n')])}catch(e){return Response.json([0,(e as Error).name+': '+(e as Error).message])}}\n`,
   'tela.server.tsx': rt('h,type Metadata') + `export const metadata:Metadata={viewport:{initialScale:undefined,maximumScale:2,userScalable:false}}\nexport default function T(){return <h1>Tela</h1>}\n`,
   'api/vida.server.ts': rt('cache') + `let n=0\nconst ler=cache(async()=>++n,{key:'vida',life:'instante'})\nconst erro=cache(async()=>1,{key:'erro',life:'nenhuma'})\nexport const GET=async()=>Response.json([await ler(),await erro().catch((e:Error)=>e.message)])\n`,
   '_not-found.server.tsx': rt('h') + `export default function N(){return <h1>Nada</h1>}\n`,
@@ -194,6 +213,59 @@ await serve('start', async (base, log) => {
   await get('/api/preco?perfil=zero')
   assert.notEqual(await price(), third)
   assert.equal((await get('/api/preco?perfil=nenhum')).status, 500)
+  // The cache options of fetch.
+  const ask = async (url, init, extra) =>
+    JSON.parse(await (await fetch(base + '/api/origem', { method: 'POST', headers: { origin: base }, body: JSON.stringify({ url, init, ...extra }) })).text())
+  const kept = { cache: 'force-cache' }
+  assert.deepEqual(await ask('/a'), [200, 'GET 1 ', '1'])
+  assert.deepEqual(await ask('/a', { cache: 'no-store' }), [200, 'GET 2 ', '2'])
+  assert.deepEqual(await ask('/a', kept), [200, 'GET 3 ', '3'])
+  assert.deepEqual(await ask('/a', kept), [200, 'GET 3 ', '3'])
+  assert.deepEqual(await ask('/a', { next: { revalidate: false } }), [200, 'GET 3 ', '3'])
+  assert.deepEqual(await ask('/a', { next: { revalidate: 0 } }), [200, 'GET 4 ', '4'])
+  // Method, headers and body separate the answers. The trace of the visit does not.
+  assert.equal((await ask('/a', { ...kept, headers: { authorization: 'x' } }))[1], 'GET 5 ')
+  assert.equal((await ask('/a', { ...kept, headers: { traceparent: 'x' } }))[1], 'GET 3 ')
+  for (const body of ['um', 'dois', 'um']) assert.match((await ask('/post', { ...kept, method: 'POST', body }))[1], body === 'um' ? /^POST 1 um$/ : /^POST 2 dois$/)
+  for (const [field, n] of [['x', 1], ['y', 2], ['x', 1]]) assert.match((await ask('/form', { ...kept, method: 'POST' }, { form: [['campo', field]] }))[1], new RegExp('^POST ' + n + ' [\\s\\S]*campo'))
+  // Only a 200 is stored. Tags discard it, and tags alone store nothing.
+  assert.deepEqual((await ask('/erro', kept)).slice(0, 2), [503, 'GET 1 '])
+  assert.deepEqual((await ask('/erro', kept)).slice(0, 2), [503, 'GET 2 '])
+  const tagged = { ...kept, next: { tags: ['origem'] } }
+  assert.equal((await ask('/t', tagged))[1], 'GET 1 ')
+  await get('/api/marcada?t=origem')
+  assert.equal((await ask('/t', tagged))[1], 'GET 2 ')
+  assert.equal((await ask('/t', { next: { tags: ['origem'] } }))[1], 'GET 3 ')
+  // The old answer is sent while the new one arrives.
+  const short = { next: { revalidate: 1 } }
+  assert.equal((await ask('/r', short))[1], 'GET 1 ')
+  await new Promise((done) => setTimeout(done, 1100))
+  assert.equal((await ask('/r', short))[1], 'GET 1 ')
+  for (let i = 0; i < 40 && (await ask('/r', short))[1] === 'GET 1 '; i++) await new Promise((done) => setTimeout(done, 25))
+  assert.equal((await ask('/r', short))[1], 'GET 2 ')
+  // Options that disagree are ignored, and wrong ones say so.
+  assert.equal((await ask('/c', { cache: 'no-store', next: { revalidate: 9 } }))[1], 'GET 1 ')
+  assert.equal((await ask('/c', { cache: 'no-store', next: { revalidate: 9 } }))[1], 'GET 2 ')
+  assert.match(log(), /\/c\) has cache: 'no-store' and revalidate: 9/)
+  assert.match((await ask('/c', { next: { revalidate: 'x' } }))[1], /Invalid next.revalidate/)
+  assert.match((await ask('/c', { next: { tags: [''] } }))[1], /Invalid next.tags/)
+  // Who gives up does not cancel the request of the others.
+  assert.match((await ask('/lenta', kept, { signal: 50 }))[1], /TimeoutError/)
+  assert.equal((await ask('/lenta', kept))[1], 'GET 1 ')
+  // One render makes the same request once, and the next render makes it again.
+  for (const n of [1, 2]) assert.equal((await text('/iguais')).match(new RegExp('GET ' + n + ' ', 'g')).length, 4)
+  const marked = async () => /GET \d+/.exec(await text('/marcada'))[0]
+  const kind = await marked()
+  assert.equal(await marked(), kind)
+  await get('/api/marcada?t=marcada')
+  assert.notEqual(await marked(), kind)
+  // Data with a shorter interval shortens the one of the page, built or produced on request.
+  for (const path of ['/prazo', '/prazo/a', '/prazo/b']) {
+    const number = async () => /GET (\d+)/.exec(await text(path))[1]
+    const first = await number()
+    for (let i = 0; i < 80 && (await number()) === first; i++) await sleep(50)
+    assert.notEqual(await number(), first, path)
+  }
   // Redirects and headers.
   let res = await get('/velho/a/b?x=1')
   assert.equal(res.status, 308)
@@ -374,12 +446,19 @@ for (const [path, text] of Object.entries({
   'lista/_template.server.tsx': rt('h,type LayoutProps') + `import Campo from '../campo.client.js'\nexport default function T({children}:LayoutProps){return <section><Campo/>{children}</section>}\n`,
   'lista/[id].server.tsx': rt('h,Script,type ServerProps') + `export default function I({params}:ServerProps<{id:string}>){return <main><h1>Item {params.id}</h1><Script src="/preguicoso.js" strategy="lazyOnload" id="p"/></main>}\n`,
   'campo.client.tsx': rt('h,loadScript') + `export default function Campo(){return <p><input aria-label="Campo"/><button onClick={async()=>{await Promise.all([loadScript('/sob.js'),loadScript('/sob.js')]);document.title='sob '+Reflect.get(globalThis,'sob')}}>Carregar</button></p>}\n`,
+  'busca.server.tsx': rt('h,Form,Link,type ServerProps') + `import BuscaReact from './buscareact.client.js'
+    export default function B({query}:ServerProps){return <main style="height:3000px"><h1>Busca {query.toString()}</h1><div style="height:300px"></div>
+    <Form action="/busca" id="rolar"><input name="q"/><input name="action" value="campo" type="hidden"/><button name="modo" value="lento">Ir</button></Form>
+    <Form action="" id="parada" scroll={false} replace><input name="p"/><button>Ficar</button></Form>
+    <Link href="/busca?l=1" scroll={false}>Parado</Link><BuscaReact/></main>}\n`,
   'index.server.tsx': rt('h,Image,Script') + `export default function I(){return <main><h1>Início</h1><Script src="/cedo.js" strategy="afterInteractive"/>
     <div style="position:relative;width:200px;height:100px"><Image fill src="/foto.jpg" alt="Foto" placeholder="blur" priority/></div>
     <Image src="http://127.0.0.1:9/f/a.jpg" alt="" width={10} height={10} quality={40}/>
     <Image src="fotos/b.jpg" alt="" width={90} height={10} quality={40} loader={({src,width,quality})=>'https://img.example/w_'+width+',q_'+quality+'/'+src}/></main>}\n`,
 }))
   await put('src/pages/' + path, text)
+await put('src/pages/buscareact.client.tsx', rt('h') + `import {reactComponent} from '@tessurix/react'\nimport {Busca} from '../buscareact.js'\nconst View=reactComponent(Busca)\nexport default function R(){return <View/>}\n`)
+await put('src/buscareact.tsx', `/** @jsxRuntime automatic */\n/** @jsxImportSource react */\nimport Form from '@tessurix/react/form'\nexport function Busca(){return <Form action="/busca" id="react"><input name="r"/><button>React</button></Form>}\n`)
 for (const name of ['cedo', 'preguicoso', 'sob']) await put('public/' + name + '.js', `globalThis.${name}=(globalThis.${name}??0)+1\n`)
 result = build()
 assert.equal(result.status, 0, result.stdout + result.stderr)
@@ -447,6 +526,33 @@ await serve('start', async (base) => {
     const names = events.filter((e) => e.name).map((e) => e.name)
     for (const name of ['TTFB', 'FCP', 'LCP', 'CLS']) assert.equal(names.filter((n) => n === name).length, 1, name + ' ' + names)
     assert(events.filter((e) => e.name).every((e) => e.value >= 0 && e.rating))
+    // Search forms open the page of the address without a new document.
+    await page.goto(base + '/busca')
+    await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+    const title = (text) => page.waitForFunction((text) => document.querySelector('h1').textContent.replace(/\s+$/, '') === text, text)
+    const state = () => page.evaluate(() => [location.search, scrollY, history.length - globalThis.inicio, !document.querySelector('[data-pending]')])
+    await page.evaluate(() => { globalThis.inicio = history.length; scrollTo(0, 200) })
+    await page.fill('#rolar [name=q]', 'a b&c')
+    await page.evaluate(() => document.querySelector('#rolar button').click())
+    await title('Busca q=a+b%26c&action=campo&modo=lento')
+    await page.waitForFunction(() => scrollY === 0 && !document.querySelector('[data-pending]'))
+    assert.deepEqual(await state(), ['?q=a+b%26c&action=campo&modo=lento', 0, 1, true])
+    await page.evaluate(() => scrollTo(0, 150))
+    await page.focus('#parada input')
+    await page.keyboard.type('x')
+    await page.keyboard.press('Enter')
+    await title('Busca p=x')
+    await page.waitForFunction(() => !document.querySelector('[data-pending]'))
+    assert.deepEqual(await state(), ['?p=x', 150, 1, true])
+    assert.deepEqual(await page.evaluate(() => [document.activeElement.name, document.activeElement.value]), ['p', 'x'])
+    await page.evaluate(() => document.querySelector('main a').click())
+    await title('Busca l=1')
+    assert.deepEqual((await state()).slice(0, 3), ['?l=1', 150, 2])
+    await page.fill('#react input', 'r')
+    await page.click('#react button')
+    await title('Busca r=r')
+    assert.equal((await state())[2], 3)
+    assert(await page.evaluate(() => globalThis.inicio > 0), 'one document')
     // A click made before the code arrives counts once, also on an icon.
     const early = await browser.newPage()
     await early.route(/_tessurix\/[a-f0-9]{24}\.js/, async (route) => {
@@ -472,5 +578,6 @@ await serve('start', async (base) => {
     await browser.close()
   }
 })
+await service.terminate()
 await remove()
 console.log('OK parity: redirects, rewrites, headers, after, drafts, 401 and 403, manifest and static export')

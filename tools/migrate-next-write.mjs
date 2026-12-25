@@ -157,7 +157,7 @@ export function convertNext(root) {
     const extra = [] // lines after the imports
     const heads = []
     const wrapped = new Map()
-    const local = { link: undefined, image: undefined, suspense: undefined, fragment: undefined }
+    const local = { link: undefined, image: undefined, suspense: undefined, fragment: undefined, form: undefined }
     const packages = new Set() // names of components that came from packages
     const report = (node, kind, text) => note(file, node, kind, text)
 
@@ -238,8 +238,8 @@ export function convertNext(root) {
         if (keep.length) runtime.add('type Metadata')
         return []
       }
-      if (spec === 'next/link' || spec === 'next/image') {
-        const name = spec === 'next/link' ? 'Link' : 'Image'
+      if (['next/link', 'next/image', 'next/form'].includes(spec)) {
+        const name = { 'next/link': 'Link', 'next/image': 'Image', 'next/form': 'Form' }[spec]
         const as = clause.name?.text ?? name
         local[name.toLowerCase()] = as
         const id = as === name ? name : name + ' as ' + as
@@ -438,7 +438,7 @@ export function convertNext(root) {
           if (whole) edit.replace(whole.closingElement.tagName, name)
           return
         }
-        const known = tag === local.link || tag === local.image
+        const known = tag === local.link || tag === local.image || tag === local.form
         for (const prop of opening.attributes.properties) {
           if (ts.isJsxSpreadAttribute(prop)) continue
           const name = prop.name.getText()
@@ -446,14 +446,16 @@ export function convertNext(root) {
           if (name === 'suppressHydrationWarning') { edit.remove(prop); continue }
           if (known) {
             if (name === 'className') edit.replace(prop.name, 'class')
-            if (tag === local.image && !['src', 'alt', 'width', 'height', 'priority', 'sizes', 'className', 'fill'].includes(name)) {
+            if (tag === local.image && !['src', 'alt', 'width', 'height', 'priority', 'sizes', 'className', 'fill', 'quality'].includes(name)) {
               if (name === 'placeholder' && /blur/.test(prop.getText())) continue
               edit.remove(prop)
             }
             if (tag === local.link && name === 'prefetch') edit.replace(prop, /false/.test(prop.getText()) ? 'prefetch="none"' : 'prefetch="visible"')
             if (tag === local.link && name === 'replace') edit.replace(prop, 'data-replace')
-            if (tag === local.link && /^(scroll|passHref|legacyBehavior|as|shallow|onNavigate)$/.test(name)) {
-              if (name === 'scroll') report(prop, 'navegação', 'Link não tem scroll={false}.')
+            if (tag === local.form && name === 'action' && prop.initializer && ts.isJsxExpression(prop.initializer) && !ts.isStringLiteralLike(prop.initializer.expression))
+              report(prop, 'ação', 'Form do servidor com uma ação. Use defineAction e o nome dela em action, ou mova o formulário para um arquivo "use client".')
+            if (tag === local.form && name === 'prefetch') edit.remove(prop)
+            if (tag === local.link && /^(passHref|legacyBehavior|as|shallow|onNavigate)$/.test(name)) {
               edit.remove(prop)
             }
             if (tag === local.link && name === 'href' && prop.initializer && ts.isJsxExpression(prop.initializer) && objectOf(prop.initializer.expression))
@@ -804,8 +806,8 @@ export default reactComponent(() =>
     let code = text
     for (const { start, end, line, spec, target, file } of imports.toReversed()) {
       let next = line
-      if (spec === 'next/link' || spec === 'next/image') {
-        const id = spec === 'next/link' ? 'Link' : 'Image'
+      if (['next/link', 'next/image', 'next/form'].includes(spec)) {
+        const id = { 'next/link': 'Link', 'next/image': 'Image', 'next/form': 'Form' }[spec]
         const as = /^import\s+(\w+)/.exec(line)?.[1] ?? id
         next = `import { ${as === id ? id : id + ' as ' + as} } from '@tessurix/runtime'`
       } else if (file?.client) {
@@ -1011,6 +1013,10 @@ function nextRules(base, general) {
       }
       return
     }
+    if (name === 'trailingSlash' && ts.isPropertyAssignment(node)) {
+      if (node.initializer.kind === K.TrueKeyword) text += 'export const trailingSlash = true\n'
+      return
+    }
     if (name === 'assetPrefix' && ts.isPropertyAssignment(node)) {
       if (ts.isStringLiteralLike(node.initializer) && /^https?:/.test(node.initializer.text)) text += 'export const assetPrefix = ' + quote(node.initializer.text.replace(/\/$/, '')) + '\n'
       else general(file, 'configuração', 'assetPrefix: exporte o endereço completo em _routes.server.ts.')
@@ -1041,7 +1047,7 @@ function nextRules(base, general) {
     if (missing) return void general(file, 'configuração', name + ' usa outros valores do arquivo. Copie a função para _routes.server.ts: a sintaxe é a mesma.')
     const body = run.body.getText()
     text += 'export const ' + name + ' = async () => ' + body + '\n'
-    general(file, 'conferir', name + ' foi copiado para _routes.server.ts. basePath: false, locale e destinos com partes variáveis no domínio não são aceitos.')
+    general(file, 'conferir', name + ' foi copiado para _routes.server.ts. locale e destinos com partes variáveis no domínio não são aceitos.')
   })
   return { text, base: prefix, sass }
 }

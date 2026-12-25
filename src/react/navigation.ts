@@ -21,8 +21,8 @@ export function useSelectedLayoutSegments(region?: string): string[] {
 /** The first of those parts, or null. */
 export const useSelectedLayoutSegment = (region?: string): string | null => useSelectedLayoutSegments(region)[0] ?? null
 const router = {
-  push: (href: Route, _options?: { scroll?: boolean }) => navigate(href),
-  replace: (href: Route, _options?: { scroll?: boolean }) => navigate(href, { replace: true }),
+  push: (href: Route, options?: { scroll?: boolean }) => navigate(href, options),
+  replace: (href: Route, options?: { scroll?: boolean }) => navigate(href, { ...options, replace: true }),
   /** Loads the data of the current page again. */
   refresh: () => navigate(),
   back: () => history.back(),

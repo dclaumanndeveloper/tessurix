@@ -59,7 +59,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `refresh` | Uma ação sem resultado traz a página de novo | Pronto |
 | `connection`, `unstable_noStore` | Páginas são dinâmicas por padrão | Não se aplica |
 | `userAgent` | `userAgent` | Pronto |
-| `fetch` com opções de cache | `cache()` em volta do `fetch` | Parcial |
+| `fetch` com opções de cache | As mesmas opções: `cache`, `next.revalidate` e `next.tags` | Pronto |
 | `NextRequest`, `NextResponse` | `Request` e `Response` da Web | Pronto |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
 
@@ -68,14 +68,14 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Next.js | Tessurix | Situação |
 | --- | --- | --- |
 | `Link` | `Link` | Pronto |
-| `Image` | `Image` | Parcial: `quality` só em imagens remotas ou com `loader` |
-| `Form` | `Form` | Parcial: envia ações, sem navegação de busca no cliente |
+| `Image` | `Image` | Pronto |
+| `Form` | `Form`, com ação ou caminho | Completo, sem `prefetch`: a página depende do que foi digitado |
 | `Script` | `Script`, e `loadScript()` no lugar de `onLoad` | Pronto |
 | `next/font/local` | `localFont` | Pronto |
 | `next/font/google` | `googleFont` | Pronto |
-| `usePathname`, `useSearchParams`, `useParams`, `useRouter` | `@tessurix/react/navigation` | Parcial: só em componentes React |
+| `usePathname`, `useSearchParams`, `useParams`, `useRouter` | Os mesmos nomes, como sinais, e `navigate()`. Em React, `@tessurix/react/navigation` | Pronto |
 | `useLinkStatus` | Atributo `data-pending` no link | Pronto |
-| `useSelectedLayoutSegment`, `useSelectedLayoutSegments` | `@tessurix/react/navigation` | Parcial: só em componentes React |
+| `useSelectedLayoutSegment`, `useSelectedLayoutSegments` | Os mesmos nomes, como sinais. Em React, `@tessurix/react/navigation` | Pronto |
 | `useReportWebVitals` | `reportWebVitals` em `_instrumentation.client.ts` | Pronto |
 | `next/dynamic` | O código já é dividido por página | Parcial: sem carregamento sob demanda dentro da página |
 | `Suspense` com streaming | `Defer` | Pronto |
@@ -88,8 +88,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `redirects`, `rewrites`, `headers` | Os mesmos nomes em `_routes.server.ts` | Pronto |
 | `output: 'export'` | `tessurix build --export` | Pronto |
 | `output: 'standalone'` | `tessurix build --standalone` | Pronto |
-| `trailingSlash` | `/pagina/` leva a `/pagina` | Parcial: sem a opção de manter a barra |
-| `basePath` | `basePath` | Parcial: regras não aceitam `basePath: false` |
+| `trailingSlash` | `trailingSlash` | Pronto |
+| `basePath` | `basePath`, e `basePath: false` nas regras | Pronto |
 | `assetPrefix` | `assetPrefix` | Sim |
 | `images` | `remote`, `maxBytes`, `maxAge`, `qualities`, `formats`, `widths` | Completo para larguras, formatos e origens |
 | `compress` | `compress` | Pronto |

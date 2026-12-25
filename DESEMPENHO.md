@@ -34,7 +34,22 @@ export const cacheLife = { blog: { revalidate: 900, stale: 86400 } }
 
 ### Páginas estáticas e ISR
 
-Uma página guardada herda as tags dos dados que leu: `revalidateTag('produtos')` atualiza os dados e as páginas que os usam, sem repetir as tags em `tags`. O prazo da página continua sendo o dela. Valem as tags encontradas no build e em cada nova geração.
+Uma página guardada herda as tags dos dados que leu: `revalidateTag('produtos')` atualiza os dados e as páginas que os usam, sem repetir as tags em `tags`. O prazo da página é o menor entre o `revalidate` dela e o dos dados que leu. Valem as tags encontradas no build e em cada nova geração.
+
+### `fetch`
+
+No servidor, `fetch` aceita as opções de cache do Next.js e usa o mesmo cache:
+
+```ts
+await fetch(url, { cache: 'force-cache' })
+await fetch(url, { next: { revalidate: 60, tags: ['produtos'] } })
+```
+
+- Sem opções, a resposta não é guardada entre visitas. `revalidate: false` guarda sem prazo, e `0` ou `cache: 'no-store'` não guarda.
+- Endereço, método, cabeçalhos e corpo separam as respostas. Um cabeçalho `authorization` diferente nunca recebe a resposta de outro. Só o status 200 é guardado.
+- Depois do prazo, a resposta antiga é enviada por até 30 dias enquanto a nova é buscada. `revalidateTag` e o modo de rascunho funcionam como em `cache()`.
+- Opções que se contradizem, como `no-store` com `revalidate: 60`, são ignoradas com um aviso no terminal.
+- Dentro da mesma página, `GET` iguais viram uma só requisição, também entre layout, componentes e `Defer`. Passe um `signal` para repetir a requisição. Isso não acontece em handlers e ações.
 
 ### Componentes
 

@@ -2,6 +2,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomUUID } from 'node:crypto'
 import { deserialize, serialize } from 'node:v8'
+import { alone } from './fetch.mjs'
 import { requests, withoutVisitor } from './request.mjs'
 
 const digest = (text) => createHash('sha256').update(text).digest('hex')
@@ -48,9 +49,13 @@ const reader = new AsyncLocalStorage()
 export const tagKey = (namespace, type, value) =>
   'tessurix:invalid:' + digest(JSON.stringify([namespace, type, value]))
 
-/** Runs a page that will be stored. tags receives the tags of the cached data it used. */
+/** Runs a page that will be stored. tags receives the tags of the cached data it used, and in life its shortest interval. */
 export function recordTags(tags, run) {
-  return reader.run({ add: (found) => found.forEach((tag) => tags.add(tag)) }, run)
+  const add = (found, _, life = Infinity) => {
+    found.forEach((tag) => tags.add(tag))
+    if (life < (tags.life ?? Infinity)) tags.life = life
+  }
+  return reader.run({ add }, run)
 }
 
 /** The same arguments always give the same text. Values without a stable form are refused. */
@@ -184,7 +189,7 @@ export function dataCache({
         if (entry) inner.push(entry)
       },
     }
-    const payload = serialize(await withoutVisitor('cache', () => reader.run(parent, run)))
+    const payload = serialize(await withoutVisitor('cache', () => alone(() => reader.run(parent, run))))
     for (const entry of inner)
       entry.tags.forEach((tag, i) => known.has(tag) || known.set(tag, [entry.tokens?.[i], entry.softs?.[i]]))
     const list = [...found]
@@ -243,6 +248,8 @@ export function dataCache({
     return { revalidate, stale, ...options }
   }
   const cache = {
+    /** Tags of something that is not stored, for the page or function around it. */
+    note: (tags) => reader.getStore()?.add(tags),
     async read(options, args, run) {
       // A draft is read again on each request and never reaches the other visitors.
       if (requests.get()?.draft.isEnabled) return deserialize(serialize(await run()))
@@ -275,7 +282,7 @@ export function dataCache({
         waitUntil?.(job)
       }
       if (!entry) entry = await (redis && redis.status !== 'ready' ? bypass(id, settings, run) : share(id, settings, run))
-      parent?.add(entry.tags, entry)
+      parent?.add(entry.tags, entry, settings.revalidate / 1000)
       return deserialize(entry.payload)
     },
     /** until: the old result may be sent until then, while a new one is produced. */

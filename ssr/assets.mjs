@@ -28,8 +28,8 @@ const types = {
   webmanifest: 'application/manifest+json',
   json: 'application/json',
 }
-/** chosen: images.widths of _routes.server.ts, in order. */
-export async function buildAssets(chosen = [320, 640, 1280, 1920, 2560]) {
+/** chosen: images.widths of _routes.server.ts, in order. qualities: the ones of the project, each with its own files. */
+export async function buildAssets(chosen = [320, 640, 1280, 1920, 2560], qualities = []) {
   const files = {}
   async function put(path, type, data) {
     const hash = createHash('sha256').update(data).digest('hex')
@@ -59,12 +59,12 @@ export async function buildAssets(chosen = [320, 640, 1280, 1920, 2560]) {
         const max = orientation >= 5 ? height : width
         const widths = chosen.slice(0, -1).filter((w) => w < max)
         widths.push(Math.min(max, chosen.at(-1)))
-        for (const w of widths)
-          await put(
-            '/_tessurix/img/' + w + path + '.webp',
-            'image/webp',
-            await img.clone().resize(w).webp({ quality: 80 }).toBuffer(),
-          )
+        for (const w of widths) {
+          const sized = img.clone().resize(w)
+          await put('/_tessurix/img/' + w + path + '.webp', 'image/webp', await sized.clone().webp({ quality: 80 }).toBuffer())
+          for (const quality of qualities)
+            await put('/_tessurix/img/' + w + 'q' + quality + path + '.webp', 'image/webp', await sized.clone().webp({ quality }).toBuffer())
+        }
         // Shown behind the image while it arrives.
         await put('/_tessurix/img/blur' + path + '.webp', 'image/webp', await img.clone().resize(16).webp({ quality: 40 }).toBuffer())
         files[path].widths = widths
@@ -85,16 +85,17 @@ export async function buildAssets(chosen = [320, 640, 1280, 1920, 2560]) {
   )
 }
 /** The same sizes in AVIF. The address does not change: the server chooses by what the browser accepts. */
-export async function buildAvif() {
+export async function buildAvif(qualities = []) {
   const files = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
   const { default: sharp } = await import('sharp')
   for (const [path, { hash, widths }] of Object.entries(files)) {
     if (!widths) continue
     const image = sharp(await readFile('.tessurix/' + hash + '.asset'), { limitInputPixels: 40000000 }).rotate()
-    for (const w of widths) {
-      const data = await image.clone().resize(w).avif({ quality: 60, effort: 3 }).toBuffer()
+    for (const [w, suffix, quality] of widths.flatMap((w) => [[w, '', 80], ...qualities.map((q) => [w, 'q' + q, q])])) {
+      // AVIF looks the same with a lower number.
+      const data = await image.clone().resize(w).avif({ quality: Math.max(1, quality - 20), effort: 3 }).toBuffer()
       const own = createHash('sha256').update(data).digest('hex')
-      const name = '/_tessurix/img/' + w + path
+      const name = '/_tessurix/img/' + w + suffix + path
       // Some small images are smaller in WebP.
       const webp = await readFile('.tessurix/' + files[name + '.webp'].hash + '.asset')
       if (data.length >= webp.length) continue

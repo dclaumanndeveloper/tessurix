@@ -1,4 +1,5 @@
 // redirects, rewrites and headers of _routes.server.ts, with the patterns of next.config.js.
+import { basePath } from './base.mjs'
 import { canonicalPath, destination } from './patterns.mjs'
 
 const exact = (text) => text.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')
@@ -194,10 +195,18 @@ const list = async (value) => {
 }
 // Written by the server itself, or unsafe in answers shared by a CDN.
 const refused = /^(set-cookie|connection|transfer-encoding|content-length|content-encoding|keep-alive|upgrade|x-request-id)$/i
-/** Objects such as {'/old': '/new'} keep their first meaning and are read by the server. */
-export async function compileRules(config = {}) {
-  const [redirects, rewrites, headers] = await Promise.all(
-    [config.redirects, config.rewrites, config.headers].map(list),
+/** outside: only the rules with basePath: false, which compare the whole address.
+ * Objects such as {'/old': '/new'} keep their first meaning and are read by the server. */
+export async function compileRules(config = {}, outside = false) {
+  const own = (rules) =>
+    Array.isArray(rules)
+      ? rules.filter((rule) => (rule.basePath === false && !!basePath()) === outside).map(({ basePath, ...rule }) => {
+          if (basePath !== undefined && basePath !== false) throw Error('basePath in a rule only accepts false (' + rule.source + ')')
+          return rule
+        })
+      : rules
+  const [redirects, rewrites, headers] = (await Promise.all([config.redirects, config.rewrites, config.headers].map(list))).map((rules) =>
+    Array.isArray(rules) ? own(rules) : Object.fromEntries(Object.entries(rules).map(([key, value]) => [key, own(value)])),
   )
   const moves = (Array.isArray(redirects) ? redirects : []).map((rule) => {
     const base = compileRule(rule, ['destination', 'permanent', 'statusCode'])
@@ -208,7 +217,9 @@ export async function compileRules(config = {}) {
   })
   const rewrite = (rule) => {
     const base = compileRule(rule, ['destination'])
-    return { ...base, target: compileDestination(rule.destination, base.names) }
+    const target = compileDestination(rule.destination, base.names)
+    if (outside && !target.origin) throw Error('A rewrite with basePath: false needs another server: ' + rule.source)
+    return { ...base, target }
   }
   const staged = Array.isArray(rewrites)
     ? { afterFiles: rewrites }
