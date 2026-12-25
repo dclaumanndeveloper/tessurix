@@ -61,19 +61,30 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `userAgent` | `userAgent` | Pronto |
 | `fetch` com opções de cache | As mesmas opções: `cache`, `next.revalidate` e `next.tags` | Pronto |
 | `NextRequest`, `NextResponse` | `Request` e `Response` da Web | Pronto |
+| `unstable_rethrow` | O mesmo nome | Pronto |
+| `experimental_taintObjectReference`, `experimental_taintUniqueValue` | `taintObjectReference`, `taintUniqueValue` | Pronto |
+| `use cache: private` | A leitura feita na própria página, sem `cache()` | Parcial: não fica guardada no navegador, exceto com `staleTimes` |
+| `use cache: remote` | `cache()` com Redis ou `cacheHandler` | Pronto |
+| `cacheComponents`, `io` | `staticShell` e `Defer` | Parcial: você escolhe a parte pública, em vez de o build descobri-la |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
 
 ## Componentes e navegação
 
 | Next.js | Tessurix | Situação |
 | --- | --- | --- |
-| `Link` | `Link` | Pronto |
+| `Link` | `Link`, com `replace`, `prefetch`, `scroll`, `onNavigate` e `transitionTypes` | Pronto |
 | `Image` | `Image` | Pronto |
+| `getImageProps` | `getImageProps` | Pronto |
 | `Form` | `Form`, com ação ou caminho | Completo, sem `prefetch`: a página depende do que foi digitado |
 | `Script` | `Script`, e `loadScript()` no lugar de `onLoad` | Pronto |
 | `next/font/local` | `localFont` | Pronto |
 | `next/font/google` | `googleFont` | Pronto |
 | `usePathname`, `useSearchParams`, `useParams`, `useRouter` | Os mesmos nomes, como sinais, e `navigate()`. Em React, `@tessurix/react/navigation` | Pronto |
+| `useOffline` | `useOffline`, como sinal, e `data-offline`. Em React, `@tessurix/react/navigation` | Pronto |
+| `router.prefetch` | `prefetch()` | Pronto |
+| `catchError` | `errorBoundary`. Em React, `catchError` em `@tessurix/react/error` | Pronto |
+| `useServerInsertedHTML` | O mesmo nome em `@tessurix/react/navigation` | Pronto: um registro por ilha |
+| `@next/third-parties` | `Script` com o código do serviço | Parcial: sem componentes prontos |
 | `useLinkStatus` | Atributo `data-pending` no link | Pronto |
 | `useSelectedLayoutSegment`, `useSelectedLayoutSegments` | Os mesmos nomes, como sinais. Em React, `@tessurix/react/navigation` | Pronto |
 | `useReportWebVitals` | `reportWebVitals` em `_instrumentation.client.ts` | Pronto |
@@ -100,7 +111,23 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Tailwind e CSS Modules | Tailwind 4 e CSS Modules | Pronto |
 | `cacheHandlers` | Memória, Redis ou `cacheHandler` | Pronto |
 | `adapterPath` | `tessurix build --adapter`, com contrato próprio | Pronto |
-| `webpack`, `turbopack*`, `reactCompiler` | | Não se aplica |
+| `experimental.staleTimes` | `staleTimes` | Pronto: desligado por padrão |
+| `serverActions.allowedOrigins` | `allowedOrigins` | Pronto |
+| `serverActions.bodySizeLimit` | `maxBytes` em cada ação | Pronto |
+| `cacheMaxMemorySize`, `expireTime`, `skipTrailingSlashRedirect` | Os mesmos nomes | Pronto |
+| `productionBrowserSourceMaps` | `browserSourceMaps` | Pronto |
+| `images.unoptimized` | `images.unoptimized` | Pronto |
+| `images.localPatterns`, `dangerouslyAllowSVG` | Só arquivos de `public/` são redimensionados. SVG segue como está | Não se aplica |
+| `logging` | `logging` | Pronto |
+| `allowedDevOrigins` | `tessurix.devHosts` no `package.json` | Pronto |
+| `next dev --experimental-https` | `--https-key` e `--https-cert` | Parcial: o certificado não é criado |
+| `maxDuration`, `preferredRegion` | Os mesmos nomes, na Vercel | Parcial: valem para a função inteira, não por rota |
+| `serverExternalPackages` | `tessurix.external` no `package.json`. Pacotes com código nativo entram sozinhos | Pronto: para a Vercel, o build precisa rodar em Linux x64 |
+| `transpilePackages`, `optimizePackageImports` | Todo pacote passa pelo build, só com o que é usado | Não se aplica |
+| `deploymentId`, `generateBuildId` | Arquivos com hash no nome, e `TESSURIX_PREVIOUS` para manter os da versão anterior | Pronto |
+| `poweredByHeader` | O cabeçalho nunca é enviado | Não se aplica |
+| `distDir`, `devIndicators` |  | Falta |
+| `webpack`, `turbopack*`, `reactCompiler` |  | Não se aplica |
 
 ## Desempenho das funções desta etapa
 

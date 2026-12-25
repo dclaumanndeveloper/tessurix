@@ -1,3 +1,4 @@
+import { browserLevel } from './logging.mjs'
 import { buildAssets, buildAvif } from './assets.mjs'
 import { bundler } from './build-cache.mjs'
 import { spawn } from 'node:child_process'
@@ -7,7 +8,10 @@ import { dirname } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+// The browser already uses the version of a package written as modules. The server uses the same one.
+const mainFields = ['module', 'main']
 const chunks = {}
+const sourceMaps = {}
 import { build } from 'esbuild'
 import { readdir, mkdir, writeFile, appendFile } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
@@ -44,6 +48,10 @@ let site = {}
 const mdx = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.mdx?.md === true ? /\.mdx?$/ : /\.mdx$/
 let remote = 'undefined'
 let transitions = false
+let stale = 'null'
+let maps = false
+let browserLog = 'false'
+let vercel = {}
 const environment = await publicVariables()
 const modules = await cssModules()
 const sassNames = Object.entries(modules.names).filter(([path]) => /\.s[ac]ss$/.test(path))
@@ -61,6 +69,22 @@ function pageModule(page, text, segments) {
   return `import * as source from '${page}'
        const own=(name)=>Reflect.get(source,name)
        const page={prerender:${fixed}&&!own('stream')&&!own('identity')&&!own('exists')&&!own('staticShell')&&!own('actions'),...source}`
+}
+/** maxDuration and preferredRegion of the only function that answers on Vercel. */
+function vercelOptions({ maxDuration, preferredRegion }) {
+  if (maxDuration !== undefined && (!Number.isSafeInteger(maxDuration) || maxDuration < 1)) throw Error('maxDuration needs seconds')
+  const regions = preferredRegion === undefined ? undefined : [preferredRegion].flat()
+  if (regions && (!regions.length || regions.some((name) => typeof name !== 'string' || !/^[a-z]{3}\d$/.test(name))))
+    throw Error("preferredRegion needs regions such as 'gru1'")
+  return { ...(maxDuration && { maxDuration }), ...(regions && { regions }) }
+}
+/** For how many seconds the browser reuses the pages that it already opened: [dynamic, static]. */
+function staleTimes(value) {
+  if (value === undefined) return null
+  const { dynamic = 0, static: fixed = 300, ...rest } = value ?? {}
+  if (Object.keys(rest).length || [dynamic, fixed].some((n) => !Number.isFinite(n) || n < 0))
+    throw Error('staleTimes needs seconds, such as { dynamic: 0, static: 300 }')
+  return [dynamic, fixed]
 }
 const files = (await readdir('src/pages', { recursive: true }))
   .map((f) => f.split(sep).join('/'))
@@ -277,6 +301,7 @@ function sharedModule(path, owner) {
           outfile: '.tessurix/shared.mjs',
           banner,
           platform: 'node',
+          mainFields,
           plugins: [adapter(false, path, notes)],
         }
         const { outputFiles } = await bundle('shared:' + options.entryPoints[0], options, notes, unchanged(path))
@@ -553,21 +578,34 @@ for (const [path, source] of sources) {
       write: false,
       // Server bundles always map stacks to src/. Browser bundles only in development.
       ...(client
-        ? { sourcemap: track && 'inline' }
+        ? { sourcemap: track ? 'inline' : maps && 'external', sourcesContent: true }
         : { sourcemap: 'inline', sourcesContent: false, banner, outfile: '.tessurix/' + id + '.mjs' }),
       platform: client ? 'browser' : 'node',
+      ...(client ? {} : { mainFields }),
       stdin: { contents: contents + hot, resolveDir: '.' },
       plugins: [adapter(client, undefined, notes)],
     }
     const result = await bundle((client ? 'client:' : 'server:') + path, options, notes, unchanged())
     if (client) {
+      // The map has the name of its file, which is known only now.
+      const drawn = result.outputFiles.filter((file) => file.path.endsWith('.map'))
+      result.outputFiles = result.outputFiles.filter((file) => !drawn.includes(file))
+      const link = (file, name) => {
+        const map = drawn.find(({ path }) => path === file.path + '.map')
+        if (map) sourceMaps[name + '.map'] = map.text
+        return map ? file.text + '//# sourceMappingURL=' + name + '.map\n' : file.text
+      }
       route.asset = createHash('sha256')
         .update(result.outputFiles[0].contents)
         .digest('hex')
         .slice(0, 24)
       if (island) islands.set(resolve(page), route.asset)
       if (vendor && result.outputFiles.some((file) => file.text.includes(vendor.name))) chunks[vendor.name] = vendor.text
-      for (const file of result.outputFiles.slice(1)) chunks[file.path.split(sep).at(-1)] = file.text
+      for (const file of result.outputFiles.slice(1)) {
+        const name = file.path.split(sep).at(-1)
+        chunks[name] = link(file, name)
+      }
+      if (drawn.length) result.outputFiles[0] = { contents: link(result.outputFiles[0], route.asset + '.js') }
     }
     await writeFile('.tessurix/' + id + (client ? '.js' : '.mjs'), result.outputFiles[0].contents)
   }
@@ -579,10 +617,14 @@ for (const [path, source] of sources) {
     setAssets(page.assetPrefix)
     setLives(page.cacheLife)
     transitions = page.viewTransitions === true
-    const { allow, maxAge, qualities, formats, widths } = imageSettings(page.images)
-    images = await buildAssets(page.images?.widths && widths, page.images?.qualities)
+    stale = JSON.stringify(staleTimes(page.staleTimes))
+    browserLog = JSON.stringify(browserLevel(page.logging))
+    vercel = vercelOptions(page)
+    maps = page.browserSourceMaps === true && !process.env.TESSURIX_DEV_ID
+    const { allow, maxAge, qualities, formats, widths, unoptimized } = imageSettings(page.images)
+    images = await buildAssets(unoptimized ? false : page.images?.widths && widths, page.images?.qualities)
     // No file of public/ has this name.
-    if (page.images?.qualities) images[''] = qualities
+    if (page.images?.qualities && !unoptimized) images[''] = qualities
     await prepareFonts(site.fonts)
     // Reports a wrong rule here instead of when the server starts.
     await compileRules(page)
@@ -591,7 +633,7 @@ for (const [path, source] of sources) {
     if (extra) throw Error('Unknown metadata key: ' + extra)
     const path = process.env.TESSURIX_TARGET === 'vercel' ? '/_vercel/image' : '/_tessurix/image'
     if (formats.includes('image/avif')) await buildAvif(page.images?.qualities)
-    if (allow.length || page.images?.widths) remote = JSON.stringify(JSON.stringify({ allow, widths, path, qualities }))
+    if (allow.length || (page.images?.widths && !unoptimized)) remote = JSON.stringify(JSON.stringify({ allow, widths, path, qualities }))
     await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge, qualities, formats }))
   }
   if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher)
@@ -619,6 +661,8 @@ const client = await build({
     ...defines(true, false),
     __TX_DEV__: JSON.stringify(process.env.TESSURIX_DEV_ID || ''),
     __TX_TRANSITIONS__: String(transitions),
+    __TX_STALE__: stale,
+    __TX_BROWSER_LOG__: browserLog,
   },
   logOverride: { 'import-is-undefined': 'silent' },
   plugins: [browserHooks, adapter(true)],
@@ -633,11 +677,14 @@ await writeFile('.tessurix/assets.json', JSON.stringify({ ...assets, ...drawings
 if (!files.includes('_routes.server.ts'))
   await writeFile('.tessurix/images.json', JSON.stringify({ ...imageSettings(), maxBytes: undefined, maxAge: undefined }))
 await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promise.all(shared.values()))]))
-if (externals.size && process.env.TESSURIX_TARGET === 'vercel')
-  throw Error('Pacotes com código nativo não funcionam no build da Vercel: ' + [...externals].join(', '))
+// They are copied to the function, and have to be the ones of its system.
+if (externals.size && process.env.TESSURIX_TARGET === 'vercel' && !(process.platform === 'linux' && process.arch === 'x64'))
+  throw Error('Pacotes com código nativo precisam do build em Linux x64, como o da Vercel: ' + [...externals].join(', '))
+await writeFile('.tessurix/vercel.json', JSON.stringify(vercel))
 await writeFile('.tessurix/externals.json', JSON.stringify([...externals]))
 await writeFile('.tessurix/base.json', JSON.stringify([basePath(), assetPrefix(), trailingSlash()]))
 await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
+await writeFile('.tessurix/maps.json', JSON.stringify(sourceMaps))
 // Signs the cookie of draftMode(). A new build ends the drafts that were open.
 await writeFile('.tessurix/draft', randomBytes(32).toString('hex'), { mode: 0o600 })
 await writeFile('.tessurix/navigation.js', client.outputFiles[0].contents)

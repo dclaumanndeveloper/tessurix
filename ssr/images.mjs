@@ -13,10 +13,11 @@ const standard = [320, 640, 960, 1280, 1920]
 const formats = new Set(['png', 'jpeg', 'webp', 'heif', 'gif'])
 
 /** Validated `images` of _routes.server.ts. Each entry is an origin, with an optional path prefix. */
-export function imageSettings({ remote = [], maxBytes = 10 * 1024 * 1024, maxAge = 86400, qualities = [75], formats = ['image/webp'], widths = standard, ...rest } = {}) {
+export function imageSettings({ remote = [], maxBytes = 10 * 1024 * 1024, maxAge = 86400, qualities = [75], formats = ['image/webp'], widths = standard, unoptimized = false, ...rest } = {}) {
   if (Object.keys(rest).length) throw Error('Unknown images option: ' + Object.keys(rest)[0])
   for (const [name, value] of Object.entries({ maxBytes, maxAge }))
     if (!Number.isSafeInteger(value) || value < 1) throw Error('Invalid images.' + name)
+  if (typeof unoptimized !== 'boolean') throw Error('images.unoptimized must be true or false')
   if (!Array.isArray(remote)) throw Error('images.remote must be a list')
   const allow = remote.map((entry) => {
     const url = typeof entry === 'string' && URL.canParse(entry) ? new URL(entry) : null
@@ -39,7 +40,7 @@ export function imageSettings({ remote = [], maxBytes = 10 * 1024 * 1024, maxAge
     throw Error('images.formats accepts image/avif and image/webp')
   if (!Array.isArray(widths) || !widths.length || widths.length > 25 || widths.some((w) => !Number.isSafeInteger(w) || w < 16 || w > 3840))
     throw Error('images.widths needs 1 to 25 widths, from 16 to 3840')
-  return { allow, maxBytes, maxAge, qualities, formats, widths: [...new Set(widths)].sort((a, b) => a - b) }
+  return { allow: unoptimized ? [] : allow, unoptimized, maxBytes, maxAge, qualities, formats, widths: [...new Set(widths)].sort((a, b) => a - b) }
 }
 
 const packaged = fileURLToPath(new URL('./inter.woff2', import.meta.url))

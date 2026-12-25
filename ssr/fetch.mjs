@@ -134,11 +134,35 @@ function sameKey(input, init) {
   if (Object.values(rest).some((value) => value !== null && ['object', 'function'].includes(typeof value))) return
   return JSON.stringify([method, request?.url ?? String(input), [...new Headers(headers ?? request?.headers)], rest, next])
 }
+// Set by the development server, with `logging.fetches`.
+const log = Symbol.for('tessurix.fetches')
+/** Prints the requests of the server when they end. stored() marks the ones that really left. */
+async function logged(run, input, init) {
+  const started = performance.now()
+  const left = { fetch: false }
+  const method = init?.method ?? input?.method ?? 'GET'
+  const url = input instanceof Request ? input.url : String(input)
+  const line = (result) => console.log('  fetch ' + method + ' ' + clean(url) + ' ' + result + ' em ' + Math.round(performance.now() - started) + ' ms' + (left.fetch ? '' : ' (cache)'))
+  try {
+    const response = await run(left)
+    line(response.status)
+    return response
+  } catch (error) {
+    line('falhou')
+    throw error
+  }
+}
+// biome-ignore lint/suspicious/noControlCharactersInRegex: nothing in an address may change the terminal
+const clean = (text) => text.replace(/[\0-\x1f\x7f-\x9f]+/g, ' ').slice(0, 500)
 /** Replaces the fetch of the server once. Without options and outside a render, it is the original one. */
 export function installFetch() {
   const original = globalThis.fetch
   if (original[mark]) return
   const extended = function fetch(input, init) {
+    if (!globalThis[log]) return direct(original, input, init)
+    return logged((left) => direct((...args) => ((left.fetch = true), original(...args)), input, init), input, init)
+  }
+  const direct = (original, input, init) => {
     const memory = made.getStore()?.requests
     if (!memory && !init?.next && init?.cache !== 'force-cache') return original(input, init)
     return answer(original, memory, input, init ?? {})

@@ -313,6 +313,9 @@ Instale o compilador com `pnpm add -D sass`. `src/style.scss` entra depois de `s
 - `images.formats: ['image/avif', 'image/webp']` em `_routes.server.ts` acrescenta AVIF, enviado só a quem aceita. O build fica mais lento, e por isso o padrão é WebP.
 - `quality` usa o valor mais próximo de `images.qualities`. O padrão é `[75]`. Em imagens de `public/`, exporte `images.qualities`: o build grava cada tamanho em cada qualidade da lista, então uma lista longa deixa o build maior. Sem a lista, `quality` não altera essas imagens.
 - `images.widths: [320, 640, 1280]` troca as larguras geradas para imagens de `public/` e remotas.
+- `unoptimized` envia o arquivo original. `export const images = { unoptimized: true }` faz isso no site inteiro.
+- `blurDataURL` ou `placeholder="data:image/…"` usa uma prévia sua. A origem `data:` precisa estar em `csp['img-src']`.
+- `getImageProps()` devolve os atributos em `props`, para usar em `<picture>` ou em um elemento próprio. Os outros atributos de `<img>`, como `decoding`, `id` e `title`, também são aceitos em `Image`.
 - `loader` escreve o endereço de cada largura em um serviço próprio: `<Image loader={({ src, width, quality }) => …} />`. A origem precisa estar em `csp['img-src']`.
 
 ## Scripts por etapa
@@ -337,11 +340,35 @@ Chame-os no corpo do componente. Em um `.client.tsx` dentro do layout, o menu mu
 - `_template.server.tsx` funciona como um layout, mas começa de novo a cada endereço.
 - O link que está sendo aberto recebe `data-pending`. Use `a[data-pending]` no CSS para mostrar o andamento.
 - `export const viewTransitions = true` em `_routes.server.ts` anima a troca de página nos navegadores compatíveis. Personalize com `::view-transition-old` e `::view-transition-new`. Quem prefere menos movimento não vê a animação.
+- `replace` em `Link` troca o endereço atual no histórico. `transitionTypes={['avancar']}` dá nomes à transição, usados no CSS com `:active-view-transition-type(avancar)`.
+- `onNavigate` em `Link` roda antes de uma navegação sem recarregar, em componentes do navegador. `event.detail.url` é o destino, e `event.preventDefault()` cancela. Não roda em uma nova aba.
+- `prefetch('/caminho')` prepara uma página antes do clique.
+- `export const staleTimes = { dynamic: 30, static: 300 }` em `_routes.server.ts` guarda no navegador as páginas visitadas ou preparadas, por esse tempo em segundos. Sem essa opção cada visita consulta o servidor. Enviar um formulário ou uma ação descarta tudo o que foi guardado.
+- `export const skipTrailingSlashRedirect = true` responde `/pagina` e `/pagina/` sem redirecionar.
 - `/pagina/` redireciona com 308 para `/pagina`. Com `export const trailingSlash = true` em `_routes.server.ts` é o contrário: links, redirecionamentos, sitemap e canonical terminam com barra. Continue escrevendo os endereços sem ela, e `path` também chega sem ela. Arquivos, `/api/` e `.well-known` não mudam. `--export` grava `pagina/index.html`.
+
+### Sem conexão
+
+Quando a rede cai, a página aberta continua na tela. A navegação ou o formulário que estava em andamento espera e segue quando a conexão volta, sem perder o que foi digitado. `useOffline()` devolve um sinal, e `<html>` recebe `data-offline` para o CSS. Abrir ou recarregar o site sem rede ainda depende de um service worker seu, em `public/`.
 
 ## CSS Modules
 
 `import estilos from './cartao.module.css'` devolve os nomes das classes. Endereços em `url()` devem começar com `/` e apontar para `public/`. Todos os módulos entram em `/style.css`. `@apply` do Tailwind não funciona neles.
+
+## Dados que não podem ir ao navegador
+
+`taintObjectReference(mensagem, objeto)` e `taintUniqueValue(mensagem, dono, valor)` fazem a página falhar se o objeto ou o texto for passado a um componente do navegador. `process.env` é sempre recusado. A proteção cobre o próprio objeto e o valor inteiro: uma cópia ou um pedaço dele passa. Escolha os campos enviados e use estas funções como segunda barreira.
+
+## Outras opções do servidor
+
+Exporte em `src/pages/_routes.server.ts`:
+
+| Opção | Efeito |
+|---|---|
+| `allowedOrigins = ['https://proxy.exemplo.com']` | Aceita formulários, ações e handlers enviados por outra origem sua. `https://*.exemplo.com` aceita subdomínios |
+| `cacheMaxMemorySize = 50_000_000` | Limite, em bytes, dos dados guardados em memória. `0` não guarda |
+| `expireTime = 86400` | Por quantos segundos uma CDN pode usar uma página antiga enquanto busca a nova. Desconta o tempo de `cdn` |
+| `browserSourceMaps = true` | Publica os mapas do código do navegador. Quem visita o site consegue ler o código original |
 
 ## Imagens remotas
 
@@ -460,5 +487,9 @@ CMD ["node", "server.mjs"]
 Faça o build no mesmo sistema do contêiner quando houver pacotes nativos, como `sharp`. O arquivo `.env` não é copiado: configure `TESSURIX_ORIGIN` e as demais variáveis no servidor.
 
 ## Vercel
+
+`_routes.server.ts` aceita `maxDuration`, em segundos, e `preferredRegion`, como `'gru1'` ou uma lista. Os dois valem para a função inteira, e não por rota.
+
+Pacotes com código nativo vão junto com a função quando o build roda em Linux x64. Se um pacote não funcionar dentro do pacote do servidor, liste-o no `package.json`: `"tessurix": { "external": ["nome-do-pacote"] }`. Isso vale também fora da Vercel.
 
 As imagens remotas usam o serviço da plataforma, que tem cobrança própria. Imagens desenhadas sob demanda precisam que o build rode em Linux x64, como o da Vercel. Em outro sistema, o empacotamento lista as páginas que ficam sem imagem. O corpo de uma requisição é limitado pela plataforma, independentemente de `maxBytes`.

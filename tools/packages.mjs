@@ -94,14 +94,14 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
   if (name === 'react') {
     spec.peerDependencies = { '@tessurix/runtime': version, react: '^19.0.0', 'react-dom': '^19.0.0' }
     spec.sideEffects = false
-    for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'form', 'image', 'dynamic', 'actions', 'actions-server'])
+    for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'form', 'image', 'dynamic', 'error', 'actions', 'actions-server'])
       for (const path of ['src/react/' + slug + '.ts', 'dist/react/' + slug + '.js'])
         await put(path, (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime'))
     const types = './src/react/browser.ts'
     spec.exports = {
       '.': { types, browser: './dist/react/browser.js', default: './dist/react/server.js' },
       ...Object.fromEntries(
-        ['navigation', 'link', 'form', 'image', 'dynamic', 'actions', 'actions-server'].map((slug) => [
+        ['navigation', 'link', 'form', 'image', 'dynamic', 'error', 'actions', 'actions-server'].map((slug) => [
           './' + slug,
           { types: './src/react/' + slug + '.ts', default: './dist/react/' + slug + '.js' },
         ]),

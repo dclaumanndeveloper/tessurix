@@ -1,3 +1,4 @@
+import { fromSite } from './origins.mjs'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { destination } from './patterns.mjs'
@@ -57,11 +58,10 @@ export async function endpoint(ctx, entry, origin, router) {
     res.writeHead(method === 'OPTIONS' ? 204 : 405).end()
     return
   }
-  const expected = origin ?? 'http://127.0.0.1:' + req.socket.localPort
   if (
     !['GET', 'HEAD', 'OPTIONS'].includes(method) &&
     req.headers.origin &&
-    req.headers.origin !== expected
+    !fromSite(req, origin, router)
   )
     return send('text/plain', 'Forbidden', 403)
   const abort = new AbortController()
@@ -73,7 +73,7 @@ export async function endpoint(ctx, entry, origin, router) {
     init.body = Readable.toWeb(req)
     init.duplex = 'half'
   }
-  const url = new URL(expected)
+  const url = new URL(origin ?? 'http://127.0.0.1:' + req.socket.localPort)
   url.pathname = ctx.path
   url.search = ctx.query ?? ''
   const request = new Request(url, init)

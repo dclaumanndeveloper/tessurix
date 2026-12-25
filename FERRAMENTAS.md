@@ -67,7 +67,7 @@ export const reportWebVitals = (valor: WebVital) => navigator.sendBeacon('/api/m
 export const onNavigationStart: NavigationStart = (url, tipo) => console.log(tipo, url)
 ```
 
-As duas funções são opcionais. `reportWebVitals` recebe TTFB, FCP, LCP, CLS e INP uma vez por documento, com `rating`. LCP, CLS e INP chegam quando o visitante interage ou esconde a página. O código de medição só entra no pacote do navegador quando a função existe.
+As duas funções são opcionais. `reportWebVitals` recebe TTFB, FCP, LCP, CLS e INP uma vez por documento, com `rating`. LCP, CLS e INP chegam quando o visitante interage ou esconde a página, com o elemento responsável em `attribution`. O código de medição só entra no pacote do navegador quando a função existe.
 
 ### OpenTelemetry
 
@@ -90,3 +90,22 @@ export function register() {
 - Bibliotecas que alteram outros módulos ao carregar, como as instrumentações automáticas, precisam começar antes do servidor. Use `NODE_OPTIONS="--import ./telemetria.mjs"`.
 
 O contrato foi conferido com `@opentelemetry/sdk-trace` 3.2. O teste automático usa um simulador, para o repositório não depender do SDK.
+
+## Servidor de desenvolvimento
+
+```bash
+pnpm exec tessurix dev --port 4000 --hostname 0.0.0.0
+```
+
+- Com `--hostname 0.0.0.0`, o terminal mostra o endereço para abrir o site no celular, na mesma rede. Só use isso em uma rede de confiança.
+- Para outros nomes, como os de um túnel, liste-os no `package.json`: `"tessurix": { "devHosts": ["*.tunel.exemplo.com"] }`.
+- `--https-key chave.pem --https-cert certificado.pem` abre com HTTPS. O certificado não é criado pelo Tessurix.
+- `tessurix start` aceita `--port` e `--hostname`.
+
+O que aparece no terminal é escolhido em `_routes.server.ts`, e vale só no desenvolvimento:
+
+```ts
+export const logging = { requests: { ignore: [/^\/saude/] }, fetches: true, browser: 'warn' }
+```
+
+`requests: true` mostra todas as requisições. `fetches` mostra as chamadas feitas pelo servidor, com `(cache)` nas que não saíram dele. `browser` traz o console do navegador: `'error'`, `'warn'` ou `true` para tudo, com o arquivo e a linha em `src/`.

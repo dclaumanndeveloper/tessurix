@@ -1,10 +1,13 @@
 #!/usr/bin/env node
+import { SourceMap } from 'node:module'
 import { mkdir, rm, cp, writeFile, readFile, rename, mkdtemp, lstat, realpath } from 'node:fs/promises'
 import { existsSync, watch } from 'node:fs'
 import { resolve, join, basename, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { fork, spawn } from 'node:child_process'
 import { createServer, request } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
+import { networkInterfaces } from 'node:os'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 const root = process.cwd(),
@@ -13,6 +16,17 @@ const local = existsSync(join(repo, 'compiler/Cargo.toml')) && root === resolve(
 const base = resolve('.tessurix-releases'),
   current = join(base, 'current.json')
 const cmd = process.argv[2]
+// Set by main(), which runs before the end of this file.
+let devOrigin,
+  devHosts = []
+/** Value of an option of dev and start: -p 3000 or --port 3000. */
+function option(...names) {
+  const at = process.argv.findIndex((text, i) => i > 2 && names.includes(text))
+  if (at < 0) return
+  const value = process.argv[at + 1]
+  if (!value || value.startsWith('-')) throw Error('Informe um valor para ' + names.at(-1))
+  return value
+}
 if (cmd === 'migrate-next') {
   const [from = '.', ...options] = process.argv.slice(3)
   const write = options.indexOf('--write')
@@ -35,7 +49,7 @@ if (cmd === 'migrate-next') {
   loadEnvironment()
   process.exitCode = await runTests(root, base, process.argv.slice(3))
 } else if (!['dev', 'build', 'start', 'rollback'].includes(cmd)) {
-  console.log('tessurix dev | build [--export pasta] [--standalone pasta] | start | test | rollback | migrate-next [projeto] [--write destino]')
+  console.log('tessurix dev [-p porta] [-H endereço] [--https-key arquivo --https-cert arquivo] | build [--export pasta] [--standalone pasta] | start [-p porta] [-H endereço] | test | rollback | migrate-next [projeto] [--write destino]')
   if (cmd && !['help', '--help'].includes(cmd)) process.exitCode = 1
 } else await main()
 async function read() {
@@ -153,6 +167,56 @@ async function fill(stage) {
   })
   return id
 }
+/** The console of the browser, with logging.browser. Only the pages of this server may write here. */
+/** Addresses of the generated code, written as the ones of src/. */
+async function sourcePlaces(text, port) {
+  const maps = new Map()
+  const read = async (path) => {
+    const code = await (await fetch('http://127.0.0.1:' + port + path)).text()
+    const [, data] = /sourceMappingURL=data:application\/json;base64,([\w+/=]+)\s*$/.exec(code) ?? []
+    return data && new SourceMap(JSON.parse(Buffer.from(data, 'base64').toString()))
+  }
+  const place = /https?:\/\/[^\s/()]+(\/[^\s():?]*_tessurix\/[\w-]+\.js):(\d+):(\d+)/g
+  for (const [, path] of [...text.matchAll(place)].slice(0, 50)) if (!maps.has(path)) maps.set(path, await read(path).catch(() => undefined))
+  return text.replace(place, (all, path, line, column) => {
+    const entry = maps.get(path)?.findEntry(line - 1, column - 1)
+    return entry?.originalSource ? entry.originalSource.replace(/^(\.\.?\/)+/, '') + ':' + (entry.originalLine + 1) + ':' + (entry.originalColumn + 1) : all
+  })
+}
+function browserLine(req, res, origin, port) {
+  let text = ''
+  const done = (status) => res.writeHead(status).end()
+  if (req.headers.origin !== origin) {
+    req.resume()
+    return done(403)
+  }
+  req.setEncoding('utf8').on('data', (data) => {
+    if (text.length < 65536) text += data
+  })
+  req.on('end', async () => {
+    try {
+      const line = JSON.parse(text)
+      const level = ['log', 'info', 'warn', 'error'].includes(line.level) ? line.level : 'log'
+      const said = await sourcePlaces(String(line.text).slice(0, 4000) + (typeof line.at === 'string' ? ' (' + line.at.slice(0, 500) + ')' : ''), port)
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: nothing from the page may change the terminal
+      console[level]('[navegador] ' + said.replace(/[\0-\x08\x0b-\x1f\x7f-\x9f]+/g, ' ')
+        .slice(0, 6000))
+      done(204)
+    } catch {
+      done(400)
+    }
+  })
+}
+function addresses() {
+  return Object.values(networkInterfaces()).flat().filter((item) => item && !item.internal && !item.address.startsWith('fe80')).map((item) => item.address)
+}
+/** Names of this machine, and the ones of "tessurix": { "devHosts": ["*.tunel.example"] }. */
+function known(asked) {
+  if (!URL.canParse('http://' + asked)) return false
+  const name = new URL('http://' + asked).hostname.replace(/^\[|\]$/g, '')
+  if (['localhost', '127.0.0.1', '::1'].includes(name) || addresses().includes(name)) return true
+  return devHosts.some((item) => (item.startsWith('*.') ? name.endsWith(item.slice(1)) : name === item))
+}
 /** Checks the types on each change. report() receives the messages, or an empty text. */
 async function checkTypes(report) {
   const file = join(base, 'tsconfig.json')
@@ -198,7 +262,7 @@ async function launch(id, previous) {
     env: {
       ...process.env,
       PORT: '0',
-      TESSURIX_ORIGIN: process.env.TESSURIX_ORIGIN || 'http://127.0.0.1:' + (process.env.PORT ?? 4173),
+      TESSURIX_ORIGIN: devOrigin,
       TESSURIX_USERS_DIR: resolve('.tessurix/users'),
       TESSURIX_PREVIOUS: previous ? dir(previous) : '',
       TESSURIX_DEV: '1',
@@ -248,6 +312,15 @@ function loadEnvironment() {
 }
 async function main() {
   loadEnvironment()
+  const port = Number(option('-p', '--port') ?? process.env.PORT ?? 4173)
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('Porta inválida')
+  // In development the environment does not open the server to the network: only the option does.
+  const host = option('-H', '--hostname', '--host') ?? '127.0.0.1'
+  const open = !['127.0.0.1', 'localhost', '::1'].includes(host)
+  const [key, cert] = [option('--https-key'), option('--https-cert')]
+  if (!key !== !cert) throw Error('Informe --https-key e --https-cert')
+  devOrigin = process.env.TESSURIX_ORIGIN || (key ? 'https' : 'http') + '://127.0.0.1:' + port
+  if (cmd === 'dev') devHosts = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.devHosts ?? []
   await mkdir(base, { recursive: true })
   if ((await lstat(base)).isSymbolicLink()) throw Error('Diretório de releases inválido')
   const old = await read()
@@ -293,7 +366,7 @@ async function main() {
     process.chdir(dir(old.id))
     const { server, bindShutdown } = await import(pathToFileURL(join(dir(old.id), 'server.mjs')))
     bindShutdown()
-    server.listen(Number(process.env.PORT ?? 4173), process.env.HOST || '127.0.0.1', () =>
+    server.listen(port, option('-H', '--hostname', '--host') || process.env.HOST || '127.0.0.1', () =>
       console.log('Tessurix', server.address().port),
     )
     return
@@ -314,7 +387,21 @@ async function main() {
 const version=new URL(import.meta.url).searchParams.get('v')
 let first
 setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSON.parse(now).id!==version)location.reload()}catch{}},600)`
-  const proxy = createServer((req, res) => {
+  const answer = (req, res) => {
+    // Another address of this machine, such as the one that a phone on the same network uses.
+    const own = new URL(devOrigin)
+    const asked = req.headers.host
+    if (asked && asked !== own.host && known(asked)) {
+      const from = (key ? 'https://' : 'http://') + asked
+      req.headers.host = own.host
+      if (req.headers.origin === from) req.headers.origin = own.origin
+      const head = res.writeHead
+      res.writeHead = (status, headers) => {
+        if (headers?.location?.startsWith(own.origin + '/')) headers = { ...headers, location: from + headers.location.slice(own.origin.length) }
+        return head.call(res, status, headers)
+      }
+    }
+    if (req.method === 'POST' && req.url.endsWith('/_tessurix/dev')) return browserLine(req, res, own.origin, active?.port)
     // With basePath, the pages ask for it inside the base.
     if (req.url.endsWith('/_tessurix/dev')) {
       res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' })
@@ -340,7 +427,8 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
       res.end()
     })
     req.pipe(upstream)
-  })
+  }
+  const proxy = key ? createSecureServer({ key: await readFile(key), cert: await readFile(cert) }, answer) : createServer(answer)
   async function refresh() {
     if (busy) return
     busy = true
@@ -398,7 +486,8 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
       watcher.close()
       process.exit(0)
     })
-  proxy.listen(Number(process.env.PORT ?? 4173), '127.0.0.1', () =>
-    console.log('Tessurix dev', proxy.address().port),
-  )
+  proxy.listen(port, host, () => {
+    console.log('Tessurix dev', proxy.address().port)
+    if (open) for (const address of addresses()) console.log('Na rede: ' + (key ? 'https' : 'http') + '://' + (address.includes(':') ? '[' + address + ']' : address) + ':' + proxy.address().port)
+  })
 }

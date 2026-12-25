@@ -4,6 +4,7 @@ import { vitals } from './vitals.mjs'
 import { snapshot, mountDev } from './hot.mjs'
 import { match } from './patterns.mjs'
 const base = __TX_BASE__
+const streamType = 'application/x-tessurix-stream'
 const assets = __TX_ASSETS__ + base
 /** Path inside the app, or undefined for another app of the same domain. */
 const local = (path) => {
@@ -13,6 +14,95 @@ const local = (path) => {
 /** Addresses that only the server answers. */
 const foreign = (url) => url.origin !== location.origin || /^\/(api|auth)\/|^$/.test(local(url.pathname) ?? '')
 if (hooks.reportWebVitals) vitals(hooks.reportWebVitals)
+/** Read by useOffline(). The attribute lets the CSS of the page react without any code. */
+const connection = (globalThis[Symbol.for('tessurix.connection')] = { offline: false, online })
+function setOffline(value) {
+  if (connection.offline === value) return
+  connection.offline = value
+  document.documentElement.toggleAttribute('data-offline', value)
+  document.dispatchEvent(new CustomEvent('tessurix:connection'))
+}
+const lost = () => navigator.onLine === false
+/** Any answer proves that the server is there, even a 404 of a static hosting. */
+const reachable = () =>
+  !lost() &&
+  fetch(base + '/_tessurix/live', { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(5000) }).then(
+    () => true,
+    () => false,
+  )
+const pause = (ms, signal) =>
+  new Promise((resolve, reject) => {
+    const done = () => {
+      clearTimeout(timer)
+      removeEventListener('online', done)
+      signal?.removeEventListener('abort', done)
+      if (signal?.aborted) reject(signal.reason)
+      else resolve()
+    }
+    const timer = setTimeout(done, ms)
+    addEventListener('online', done)
+    signal?.addEventListener('abort', done)
+  })
+let watching
+/** One check for everyone that waits. It ends when the server answers again. */
+const connected = () =>
+  (watching ??= (async () => {
+    setOffline(true)
+    for (let wait = 1000; !(await reachable()); wait = Math.min(wait * 2, 15000)) await pause(wait)
+    setOffline(false)
+    watching = undefined
+  })())
+async function online(signal) {
+  const stop = new AbortController()
+  const gone = new Promise((_, reject) => {
+    if (signal?.aborted) reject(signal.reason)
+    signal?.addEventListener('abort', () => reject(signal.reason), { signal: stop.signal })
+  })
+  try {
+    await Promise.race([connected(), gone])
+  } finally {
+    stop.abort()
+  }
+}
+/** A page asked without a connection arrives when it returns, instead of the error page of the browser. */
+async function ask(url, options) {
+  for (;;)
+    try {
+      return await fetch(url, options)
+    } catch (error) {
+      if (options.signal?.aborted || (await reachable())) throw error
+      await online(options.signal)
+    }
+}
+addEventListener('offline', () => void connected())
+if (lost()) void connected()
+/** staleTimes: pages that were already open, by address, with the time each one arrived. */
+const kept = new Map()
+const lives = __TX_STALE__
+document.addEventListener('tessurix:changed', () => kept.clear())
+/** The copy is complete only when the whole answer arrived. */
+function keep(url, response) {
+  if (!lives) return response
+  const type = response.headers.get('content-type') ?? ''
+  const fixed = !!response.headers.get('cache-control')?.includes('public') || /^(SSG|HIT|STALE)$/.test(response.headers.get('x-tessurix-cache'))
+  response
+    .clone()
+    .text()
+    .then((text) => {
+      if (type.startsWith(streamType) && !text.endsWith('null\n')) return
+      kept.delete(url)
+      kept.set(url, { text, type, fixed, at: Date.now() })
+      if (kept.size > 30) kept.delete(kept.keys().next().value)
+    })
+    .catch(() => {})
+  return response
+}
+/** Back and forward show what was there. The other navigations respect the time. */
+function recall(url, pop) {
+  const page = kept.get(url)
+  if (!page || (pop !== true && Date.now() - page.at >= lives[page.fixed ? 1 : 0] * 1000)) return
+  return new Response(page.text, { headers: { 'content-type': page.type } })
+}
 // A page with deferred regions starts while the document is still arriving.
 const arriving = !!document.querySelector('script[data-tx-stream]')
 /** Calls check now and after each change of the document, until it returns true or the document ends. */
@@ -94,7 +184,7 @@ function regionFor(url) {
 async function loadRegion(name, href, signal) {
   const url = new URL(href)
   const search = new URLSearchParams({ name, path: local(url.pathname), from: local(new URL(shown).pathname), search: url.search.slice(1) })
-  const response = await fetch(base + '/_tessurix/region?' + search, { signal, redirect: 'error' })
+  const response = await ask(base + '/_tessurix/region?' + search, { signal, redirect: 'error' })
   if (!response.ok) throw Error('No region')
   const html = await response.text()
   const doc = new DOMParser().parseFromString(html, 'text/html')
@@ -186,14 +276,16 @@ function regionsOf(url, pop) {
 }
 const hints = new Map()
 function hint(link) {
+  if (link) prepare(new URL(link.href))
+}
+function prepare(url) {
   if (
-    !link ||
+    connection.offline ||
     navigator.connection?.saveData ||
     navigator.connection?.effectiveType?.includes('2g') ||
     document.cookie
   )
     return
-  const url = new URL(link.href)
   if (
     url.username ||
     url.password ||
@@ -222,7 +314,7 @@ function hint(link) {
       if (!seconds) return
       return {
         expires: performance.now() + seconds * 1000,
-        response: new Response(await r.text(), { headers: r.headers }),
+        response: new Response(await keep(url.href, r).text(), { headers: r.headers }),
       }
     })
     .catch(() => undefined)
@@ -309,7 +401,24 @@ function keepRegions(next) {
   }
   page.dataset.regions = JSON.stringify(after)
 }
-const hydrateIslands = (root, saved) => hydrateAll(root.querySelectorAll('[data-island]'), saved)
+const hydrateIslands = (root, saved) => {
+  adoptStyles(root)
+  return hydrateAll(root.querySelectorAll('[data-island]'), saved)
+}
+const adopted = new Set()
+/** The CSS of useServerInsertedHTML(). The policy of the first page does not know the CSS of the next ones. */
+function adoptStyles(root) {
+  for (const style of root.querySelectorAll('style[data-tx-style]')) {
+    if (style.sheet?.cssRules.length) continue
+    const css = style.textContent
+    style.remove()
+    if (adopted.has(css)) continue
+    adopted.add(css)
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(css)
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
+  }
+}
 /** Keeps a click that arrives before the code of a region, and repeats it when the code runs or fails. */
 function holdClicks(el, wake, links) {
   let settled = false
@@ -510,7 +619,6 @@ function swap(next) {
   old.replaceChildren(...fresh.childNodes)
 }
 // One JSON string per complete HTML fragment. Network reads may split UTF-8 or join frames.
-const streamType = 'application/x-tessurix-stream'
 async function* fragments(body) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
@@ -567,7 +675,7 @@ function keepField() {
 /** pop: the address is already in the history. 'replace' puts it in place of the current one.
  * still: keeps the scroll and the focus.
  * submitted: the page is the answer to a form. It replaces the current one and keeps the scroll. */
-async function navigate(url, pop = false, provided, refresh = false, submitted = false, still = false) {
+async function navigate(url, pop = false, provided, refresh = false, submitted = false, still = false, types) {
   if (!refresh) {
     const type = submitted ? 'submit' : pop === true ? 'traverse' : pop === 'replace' ? 'replace' : 'push'
     try {
@@ -589,6 +697,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       return
     }
   }
+  // A form or a new version of the page may have changed the others too.
+  if (provided || submitted || refresh || (pop === 'replace' && bare(url) === bare(location))) kept.clear()
   // The same address again: the page under the regions, and each region, get new data.
   const again = !provided && !submitted && opened.size > 0 && (refresh || (pop === 'replace' && bare(url) === bare(location)))
   if (!provided && !submitted && !again && !refresh) {
@@ -604,16 +714,21 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
   try {
     const hintResponse = !again && !provided && !submitted && !document.cookie ? hints.get(url.href) : undefined
     hints.clear()
-    const saved = await hintResponse
+    const memory = lives && !again && !provided && !submitted && !refresh ? recall(bare(url), pop) : undefined
+    const saved = memory ? undefined : await hintResponse
     if (seq !== version) return
     const response =
       provided ??
+      memory ??
       (saved?.expires > performance.now() ? saved.response : undefined) ??
-      (await fetch(again ? shown : url, {
-        signal: pending.signal,
-        redirect: 'error',
-        headers: { Accept: window.TextDecoderStream ? streamType : 'text/html' },
-      }))
+      keep(
+        again ? shown : bare(url),
+        await ask(again ? shown : url, {
+          signal: pending.signal,
+          redirect: 'error',
+          headers: { Accept: window.TextDecoderStream ? streamType : 'text/html' },
+        }),
+      )
     const type = response.headers.get('content-type')?.split(';')[0]
     if (!(response.ok || (submitted && response.status === 422)) || (type !== 'text/html' && type !== streamType)) throw Error()
     const blocks = type === streamType ? fragments(response.body) : null
@@ -690,7 +805,9 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     }
     moving.clear()
     if (__TX_TRANSITIONS__ && !refresh && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const transition = document.startViewTransition(() => swap(next))
+      const update = () => swap(next)
+      // The CSS chooses the animation with :active-view-transition-type(name).
+      const transition = document.startViewTransition(types?.length && window.ViewTransitionTypeSet ? { update, types } : update)
       // Another navigation or a hidden tab skips the animation, never the change.
       transition.ready.catch(() => {})
       transition.finished.catch(() => {})
@@ -824,20 +941,23 @@ document.addEventListener('click', (event) => {
   )
     return
   event.preventDefault()
+  // onNavigate of Link, which may keep the visitor in the page.
+  if (!link.dispatchEvent(new CustomEvent('navigate', { detail: { url }, cancelable: true }))) return
   // For the style of the link that was followed: a[data-pending].
   document.querySelectorAll('a[data-pending]').forEach((el) => el.removeAttribute('data-pending'))
   link.setAttribute('data-pending', '')
   const start = version
-  navigate(url, link.hasAttribute('data-replace') && 'replace', undefined, false, false, link.dataset.scroll === 'false').finally(() => {
+  navigate(url, link.hasAttribute('data-replace') && 'replace', undefined, false, false, link.dataset.scroll === 'false', link.dataset.transition?.split(' ')).finally(() => {
     if (version <= start + 1) link.removeAttribute('data-pending')
   })
 })
 document.addEventListener('tessurix:navigate', (event) => {
-  const { url, replace, scroll } = event.detail
+  const { url, replace, scroll, types } = event.detail
   if (foreign(url)) return
   event.preventDefault()
-  navigate(url, replace && 'replace', undefined, false, false, scroll === false)
+  navigate(url, replace && 'replace', undefined, false, false, scroll === false, types)
 })
+document.addEventListener('tessurix:prefetch', ({ detail: url }) => !foreign(url) && prepare(url))
 /** A search form opens the page of its address, with the fields in the query. */
 document.addEventListener('submit', (event) => {
   const form = event.target
@@ -877,6 +997,13 @@ document.addEventListener('submit', async (event) => {
   if (status) status.textContent = 'Enviando…'
   let code
   try {
+    // It waits before sending. After that nobody knows if the server received it, so it is not repeated.
+    if (connection.offline || lost()) {
+      if (status) status.textContent = 'Sem conexão. O envio continua quando ela voltar.'
+      await online()
+      if (!form.isConnected || version !== start) return
+      if (status) status.textContent = 'Enviando…'
+    }
     if (page) {
       const target = new URL(location.href)
       target.hash = ''
@@ -935,6 +1062,32 @@ window.addEventListener('pagehide', (event) => {
 })
 performance.mark('tessurix:boot')
 
+if (__TX_DEV__ && __TX_BROWSER_LOG__) {
+  const levels = { true: ['log', 'info', 'warn', 'error'], warn: ['warn', 'error'], error: ['error'] }[__TX_BROWSER_LOG__]
+  const text = (value) => {
+    if (value instanceof Error) return value.stack ?? String(value)
+    try {
+      return typeof value === 'object' ? JSON.stringify(value) : String(value)
+    } catch {
+      return String(value)
+    }
+  }
+  const send = (level, values, at) => {
+    const body = JSON.stringify({ level, text: values.map(text).join(' ').slice(0, 4000), at })
+    fetch(base + '/_tessurix/dev', { method: 'POST', body, keepalive: true }).catch(() => {})
+  }
+  for (const level of levels) {
+    const original = console[level]
+    console[level] = (...values) => {
+      original.apply(console, values)
+      // The line of the caller, after this one. Its place in src/ is found by the server.
+      const [at] = Error().stack?.match(/https?:\/\/\S+:\d+:\d+/g)?.slice(1) ?? []
+      send(level, values, at)
+    }
+  }
+  addEventListener('error', (event) => send('error', [event.error ?? event.message]))
+  addEventListener('unhandledrejection', (event) => send('error', [event.reason]))
+}
 if (__TX_DEV__) {
   let version = __TX_DEV__,
     busy = false,

@@ -20,7 +20,7 @@ export const csp = {
 }
 ```
 
-Sem essa liberação a página responde normalmente e o navegador bloqueia o recurso, com o motivo no console. O atributo `style` é permitido por padrão. Para bloqueá-lo, use `'style-src-attr': ["'none'"]`. Folhas de estilo embutidas no HTML continuam bloqueadas. Para scripts, veja `Script` em [APLICACOES.md](APLICACOES.md).
+Sem essa liberação a página responde normalmente e o navegador bloqueia o recurso, com o motivo no console. O atributo `style` é permitido por padrão. Para bloqueá-lo, use `'style-src-attr': ["'none'"]`. Folhas de estilo embutidas no HTML continuam bloqueadas, exceto a vazia, que bibliotecas de CSS preenchem por código. Para scripts, veja `Script` em [APLICACOES.md](APLICACOES.md).
 
 ## Redirecionamentos
 

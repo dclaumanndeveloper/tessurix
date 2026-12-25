@@ -17,6 +17,8 @@ import { handlerStore, sharedPage } from './store.mjs'
 import { dataCache, installCache, recordTags, setLives, softEnd, softToken, staleWindow, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { compileRules } from './rules.mjs'
+import { development } from './logging.mjs'
+import { senders } from './origins.mjs'
 import { installFetch, locate, oneRender } from './fetch.mjs'
 import { withoutVisitor } from './request.mjs'
 import { escape } from './renderer.mjs'
@@ -368,6 +370,9 @@ export async function loadRoutes(redis, waitUntil) {
   const scripts = new Map([['/_tessurix/navigation.js', await readFile('.tessurix/navigation.js')]])
   for (const [name, body] of Object.entries(JSON.parse(await readFile('.tessurix/chunks.json', 'utf8'))))
     scripts.set('/_tessurix/' + name, Buffer.from(body))
+  // browserSourceMaps
+  for (const [name, body] of Object.entries(JSON.parse(await readFile('.tessurix/maps.json', 'utf8').catch(() => '{}'))))
+    scripts.set('/_tessurix/' + name, Buffer.from(body))
   for (const route of routes) {
     if (!route.serverOnly)
       scripts.set('/_tessurix/' + route.asset + '.js', await readFile('.tessurix/' + route.id + '.js'))
@@ -410,6 +415,10 @@ export async function loadRoutes(redis, waitUntil) {
   setSlash(config.trailingSlash)
   setAssets(config.assetPrefix)
   setLives(config.cacheLife)
+  const size = config.cacheMaxMemorySize ?? 64 * 1024 * 1024
+  if (!Number.isSafeInteger(size) || size < 0) throw Error('cacheMaxMemorySize needs bytes, or 0 to keep nothing in memory')
+  const expire = config.expireTime
+  if (expire !== undefined && (!Number.isSafeInteger(expire) || expire < 1)) throw Error('expireTime needs seconds')
   // Redis, when there is one, still keeps the sessions.
   if (config.cacheHandler && process.env.TESSURIX_CACHE_HANDLER !== '0') redis = handlerStore(config.cacheHandler)
   await loadFonts()
@@ -504,7 +513,7 @@ export async function loadRoutes(redis, waitUntil) {
   }
   const admit = renderScheduler()
   const namespace = process.env.TESSURIX_CACHE_NAMESPACE ?? 'local'
-  const data = installCache(dataCache({ redis, namespace, waitUntil, release: () => id }))
+  const data = installCache(dataCache({ redis, namespace, waitUntil, release: () => id, maxBytes: size }))
   let id = ''
   const cache = new Map(),
     pending = new Map()
@@ -798,6 +807,9 @@ export async function loadRoutes(redis, waitUntil) {
     cdn,
     config,
     origins,
+    senders: senders(config.allowedOrigins),
+    expire,
+    logging: development(config.logging),
     revalidatePath,
     revalidateTag,
     api,

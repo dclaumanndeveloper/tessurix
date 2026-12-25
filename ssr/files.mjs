@@ -22,6 +22,7 @@ export async function serverFiles(project = true) {
     '.tessurix/base.json',
     '.tessurix/fonts.json',
     '.tessurix/chunks.json',
+    '.tessurix/maps.json',
     '.tessurix/draft',
     ...(await json('shared')).map((name) => {
       if (!/^shared-[a-f0-9]{24}\.mjs$/.test(name)) throw Error('Invalid shared module')

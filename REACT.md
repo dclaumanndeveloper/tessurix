@@ -39,13 +39,30 @@ Em uma página `.server.tsx`, `reactComponent` fora de um arquivo `.client.tsx` 
 
 | Import | Conteúdo |
 |---|---|
-| `@tessurix/react/navigation` | `useRouter`, `usePathname`, `useSearchParams`, `useParams` |
+| `@tessurix/react/navigation` | `useRouter`, `usePathname`, `useSearchParams`, `useParams`, `useOffline`, `useServerInsertedHTML` |
 | `@tessurix/react/link` | `Link`, com navegação sem recarregar |
 | `@tessurix/react/form` | `Form` de busca, com navegação sem recarregar |
 | `@tessurix/react/dynamic` | `dynamic`, com `ssr` e `loading`, para código carregado depois |
-| `@tessurix/react/image` | `Image`, com os tamanhos gerados pelo Tessurix |
+| `@tessurix/react/image` | `Image` e `getImageProps`, com os tamanhos gerados pelo Tessurix |
+| `@tessurix/react/error` | `catchError`, para tratar um erro dentro do componente |
 
 Os nomes lembram o Next.js para facilitar a conversão, mas os contratos são os do Tessurix.
+
+### Erros dentro do componente
+
+```tsx
+import { catchError, type ErrorInfo } from '@tessurix/react/error'
+
+const Limite = catchError(({ titulo }: { titulo: string }, { reset }: ErrorInfo) => (
+  <p>{titulo} <button onClick={reset}>Tentar de novo</button></p>
+))
+```
+
+`<Limite titulo="Não foi possível abrir o gráfico"><Grafico /></Limite>` mostra o aviso no lugar do gráfico. `retry` também busca os dados da página outra vez.
+
+### CSS em JavaScript
+
+Bibliotecas como `styled-components` funcionam com `useServerInsertedHTML`, com o mesmo registro usado no Next.js. O CSS chega com o HTML do servidor. A CSP aceita só esse CSS, por hash, sem `'unsafe-inline'`. Envolva cada ilha no registro, porque cada uma é uma raiz React.
 
 ## Ações do servidor
 

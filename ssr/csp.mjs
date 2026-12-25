@@ -1,7 +1,8 @@
 const base = {
   'default-src': ["'none'"],
   'script-src': ["'self'"],
-  'style-src': ["'self'"],
+  // The hash is the one of an empty <style>. Libraries fill it with insertRule(), as any script of the site could.
+  'style-src': ["'self'", "'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='"],
   // Only style="..." attributes. Inline <style> stays blocked.
   'style-src-attr': ["'unsafe-inline'"],
   'connect-src': ["'self'"],

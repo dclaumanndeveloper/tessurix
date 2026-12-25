@@ -3,7 +3,7 @@ import { describe } from './errors.mjs'
 
 export const version = '0.6.0-alpha.6'
 const bounds = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 15000, Infinity]
-export function operations({ router, store, logger, timeoutMs = 30000, maxActive = 1024 }) {
+export function operations({ router, store, logger, requests, timeoutMs = 30000, maxActive = 1024 }) {
   if (
     !Number.isSafeInteger(timeoutMs) ||
     timeoutMs < 1 ||
@@ -91,6 +91,7 @@ export function operations({ router, store, logger, timeoutMs = 30000, maxActive
       if (status === 499) record('aborted')
       else if (status >= 500) record('server')
       const ms = performance.now() - started
+      requests?.(req.method, req.url, status, ms)
       const cache = res.getHeader('X-Tessurix-Cache')
       const event = {
         event: 'http',
