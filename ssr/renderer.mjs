@@ -693,6 +693,34 @@ export function headers() {
 }
 /** The same cookies that pages receive in their props, for any function of the server. */
 export const cookies = () => visitor('cookies()').cookies()
+/** The request that is being answered, for what changes stored pages and data. */
+function changes(name) {
+  serverOnly(name)
+  const request = current()
+  if (!request?.router) throw Error(name + (request?.place === 'cache' ? ' does not work inside cache()' : ' only works while a request is answered'))
+  return request
+}
+/** The answer waits for it, even without await. */
+function during(request, job) {
+  request.work.push(job)
+  job.catch(() => {})
+  return job
+}
+export function revalidatePath(path, type) {
+  const request = changes('revalidatePath()')
+  return during(request, request.router.revalidatePath(path, type))
+}
+export function revalidateTag(tag, profile) {
+  const request = changes('revalidateTag()')
+  return during(request, request.router.revalidateTag(tag, profile))
+}
+export function updateTag(tag) {
+  const request = changes('updateTag()')
+  return during(request, request.router.revalidateTag(tag))
+}
+export function refresh() {
+  changes('refresh()').refresh = true
+}
 export const userAgent = (source = headers()) => parseAgent((source.headers ?? source).get('user-agent'))
 /** Runs a task when the answer ends. In the build, it runs right after the page. */
 export function after(task) {

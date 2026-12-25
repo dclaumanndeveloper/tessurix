@@ -10,7 +10,12 @@ export const requests = globalThis[slot]
 /** Runs what is stored for every visitor. The headers of whoever started it do not belong there. */
 export function withoutVisitor(place, run) {
   const request = requests.get()
-  return request ? requests.run({ after: request.after, draft: request.draft, place }, run) : run()
+  return request ? requests.run({ after: request.after, draft: request.draft, fresh: request.fresh, place }, run) : run()
+}
+/** Waits for what revalidatePath(), revalidateTag() and updateTag() started in this request. */
+export async function revalidated() {
+  const work = requests.get()?.work
+  while (work?.length) await Promise.all(work.splice(0))
 }
 /** cacheComponents: this view needs a request, so it is not in the shared part. The mark stays even if a catch hides the error. */
 export function postpone(name) {

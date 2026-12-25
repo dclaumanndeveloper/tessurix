@@ -8,7 +8,7 @@ import Redis from 'ioredis'
 import {setTimeout as delay} from 'node:timers/promises'
 
 const entry=process.argv[2]
-if(!['test-phase5.mjs','server.mjs','bench-next/run.mjs','bench-next/latency.mjs','test-infra.mjs','test-cache.mjs','test-partial.mjs','bench-next/load.mjs','tools/profile-isr.mjs'].includes(entry)) throw Error('Unknown command')
+if(!['test-phase5.mjs','server.mjs','bench-next/run.mjs','bench-next/latency.mjs','test-infra.mjs','test-cache.mjs','test-partial.mjs','test-server-api.mjs','bench-next/load.mjs','tools/profile-isr.mjs'].includes(entry)) throw Error('Unknown command')
 const password=randomBytes(32).toString('hex')
 const docker=(...args)=>execFileSync('docker',args,{windowsHide:true,encoding:'utf8',
   env:{...process.env,TESSURIX_TEMP:password}}).trim()

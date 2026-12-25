@@ -1,4 +1,5 @@
 import { fromSite, toSite } from './origins.mjs'
+import { revalidated } from './request.mjs'
 import { destination } from './patterns.mjs'
 const megabyte = 1024 * 1024
 const secret = /pass|senha|secret|token|cvv|cvc/i
@@ -73,6 +74,7 @@ export async function submit(ctx, form, { origin, router, context, query, ssoEna
       if (typeof value === 'string' && !secret.test(key)) state.values[key] = value
     const input = await action.parse(data, invalid)
     const result = await action.run(input, actionContext)
+    await revalidated()
     // Post, redirect, get: reloading the page does not send the form again.
     if (result === undefined) return go(ctx.original + (search.size ? '?' + search : ''))
     state.ok = true
@@ -80,6 +82,8 @@ export async function submit(ctx, form, { origin, router, context, query, ssoEna
     state.values = {}
     return await page(200)
   } catch (error) {
+    // redirect() stops the action after what it changed.
+    await revalidated()
     if (error?.txRedirect) return go(destination(error.txRedirect, router.origins), error.txReplace)
     if (error?.txNotFound || error?.txDenied) return fail(error.txDenied ?? 404)
     const errors = fieldErrors(error)

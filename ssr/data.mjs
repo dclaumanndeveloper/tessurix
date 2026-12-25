@@ -88,13 +88,16 @@ export const tagKey = (namespace, type, value) =>
 /** Changes before each invalidation. It tells whether one happened while a function was still finding its tags. */
 export const pulseKey = (namespace) => tagKey(namespace, 'pulse', '')
 
-/** Runs a page that will be stored. tags receives the tags of the cached data it used, and in life its shortest interval. */
-export function recordTags(tags, run) {
+/**
+ * Runs a page that will be stored. tags receives the tags of the cached data it used, and in life its shortest interval.
+ * since() is when revalidatePath() last named the page: it does not use data that was read before.
+ */
+export function recordTags(tags, run, since = reader.getStore()?.since) {
   const add = (found, _, life = Infinity) => {
     found.forEach((tag) => tags.add(tag))
     if (life < (tags.life ?? Infinity)) tags.life = life
   }
-  return reader.run({ add }, run)
+  return reader.run({ add, since }, run)
 }
 
 /** The same arguments always give the same text. Values without a stable form are refused. */
@@ -185,9 +188,9 @@ export function dataCache({
     )
 
   /** exact: a stored page is being built, so this process asks Redis again instead of trusting its copy. */
-  async function lookup(id, exact, fresh) {
+  async function lookup(id, exact, fresh, since) {
     let entry = entries.get(id)
-    if (entry && !current(entry)) {
+    if (entry && (!current(entry) || entry.begun <= since)) {
       remove(id)
       entry = undefined
     }
@@ -215,14 +218,15 @@ export function dataCache({
     if (!saved) return
     entry = { ...deserialize(saved), clock: started }
     const found = await tokens(entry.tags)
-    if (!matches(entry, found)) return
+    if (!matches(entry, found) || entry.begun <= since) return
     entry.until = ending(entry, found)
     entry.checked = start
     keep(id, entry)
     return entry
   }
-  async function produce(id, { revalidate, stale, tags, inherits }, run) {
+  async function produce(id, { revalidate, stale, tags, inherits }, run, since) {
     const started = clock
+    const begun = now()
     const found = new Set(tags)
     // Read the tokens first. An invalidation that happens meanwhile leaves this result old.
     const known = new Map()
@@ -236,6 +240,7 @@ export function dataCache({
     const parent = {
       cached: true,
       life: undefined,
+      since: () => since,
       add(names, entry, _, period) {
         names.forEach((tag) => found.add(tag))
         if (entry) inner.push(entry)
@@ -260,6 +265,7 @@ export function dataCache({
       life,
       payload,
       created: now(),
+      begun,
       checked: now(),
       clock: started,
       tags: list,
@@ -269,12 +275,12 @@ export function dataCache({
     if (unsure || !current(entry)) return entry
     if (redis) {
       const end = life ? life.revalidate + life.stale : revalidate + stale
-      const { payload, created, tags, tokens, softs } = entry
+      const { payload, created, begun, tags, tokens, softs } = entry
       if (payload.length <= maxBytes / 8)
         await redis
           .set(
             'tessurix:data:' + id,
-            serialize({ payload, created, tags, tokens, softs, life }),
+            serialize({ payload, created, begun, tags, tokens, softs, life }),
             'PX',
             Math.min(end, month * 1000),
           )
@@ -284,12 +290,12 @@ export function dataCache({
     return entry
   }
   // Concurrent readers wait for the same execution, unless a tag was invalidated after it started.
-  function share(id, options, run) {
+  function share(id, options, run, since = 0) {
     const active = running.get(id)
-    if (active && options.tags.every((tag) => (invalidated.get(tag) ?? 0) <= active.clock) && active.clock >= floor)
+    if (active && options.tags.every((tag) => (invalidated.get(tag) ?? 0) <= active.clock) && active.clock >= floor && active.begun > since)
       return active.promise
-    const job = { clock }
-    job.promise = produce(id, options, run).finally(() => {
+    const job = { clock, begun: now() }
+    job.promise = produce(id, options, run, since).finally(() => {
       if (running.get(id) === job) running.delete(id)
     })
     running.set(id, job)
@@ -311,13 +317,13 @@ export function dataCache({
     const named = period(life, 'cache()')
     return { revalidate: revalidate === undefined ? named.revalidate : given.revalidate, stale: stale === undefined ? named.stale : given.stale }
   }
-  async function obtain(id, key, settings, run, parent) {
+  async function obtain(id, key, settings, run, parent, since) {
     let entry
     if (redis && redis.status !== 'ready') {
       // Without Redis nobody can tell whether a copy is still valid.
       entries.clear()
       bytes = 0
-    } else entry = await lookup(id, !!parent, settings.revalidate).catch(() => undefined)
+    } else entry = await lookup(id, !!parent, settings.revalidate, since).catch(() => undefined)
     const age = entry ? now() - entry.created : Infinity
     const end = entry ? until(entry) : Infinity
     const life = entry?.life ?? settings
@@ -329,7 +335,7 @@ export function dataCache({
       )
       waitUntil?.(job)
     }
-    if (!entry) entry = await (redis && redis.status !== 'ready' ? bypass(id, settings, run) : share(id, settings, run))
+    if (!entry) entry = await (redis && redis.status !== 'ready' ? bypass(id, settings, run) : share(id, settings, run, since))
     return entry
   }
   const cache = {
@@ -365,7 +371,9 @@ export function dataCache({
       if (same) return deserialize(Buffer.from(same, 'base64'))
       let entry = shell?.ready.get(name)
       if (!entry) {
-        const job = obtain(id, key, settings, run, parent)
+        let since = (parent?.since ?? requests.get()?.fresh)?.()
+        if (since instanceof Promise) since = await since
+        const job = obtain(id, key, settings, run, parent, since)
         shell?.pending.add(job)
         try {
           entry = await job

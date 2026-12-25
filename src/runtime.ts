@@ -1052,7 +1052,8 @@ export interface RouteContext<P = RouteParams> {
   cookies: ServerCookies
   locals: Locals
   redirect(path: string, status?: 301 | 302 | 303 | 307 | 308): Response
-  revalidatePath(path: string): Promise<void>
+  /** type: the path is the one of the file, such as '/blog/[slug]', and every page of it is made again. */
+  revalidatePath(path: string, type?: 'page' | 'layout'): Promise<void>
   /** profile: the old content is still sent for that time, such as 'max' or { expire: 60 }, while the new one is made. */
   revalidateTag(tag: string, profile?: string | { expire?: number }): Promise<void>
 }
@@ -1074,7 +1075,8 @@ export interface ActionContext<P = RouteParams>
   locals: Locals
   user: string | null
   requestId: string
-  revalidatePath(path: string): Promise<void>
+  /** type: the path is the one of the file, such as '/blog/[slug]', and every page of it is made again. */
+  revalidatePath(path: string, type?: 'page' | 'layout'): Promise<void>
   /** profile: the old content is still sent for that time, such as 'max' or { expire: 60 }, while the new one is made. */
   revalidateTag(tag: string, profile?: string | { expire?: number }): Promise<void>
   /** Reject after a rule that needs data, such as an address already in use. */
@@ -1120,7 +1122,7 @@ export interface MiddlewareContext {
   headers: Headers
   locals: Locals
   redirect(path: string, status?: 301 | 302 | 303 | 307 | 308): Response
-  /** Answer with another page of the application, or with another server of redirectOrigins, keeping the address. */
+  /** Answer with another page of the application, or with another server of redirectOrigins, keeping the address. A query in it replaces the one of the visitor. */
   rewrite(path: string): void
 }
 export interface Viewport {
@@ -2015,6 +2017,26 @@ export function cacheTag(..._tags: string[]): void {
  */
 export function cacheLife(_life: NonNullable<CacheOptions<[]>['life']> | { revalidate?: number; stale?: number }): void {
   throw Error('cacheLife() only works in .server files')
+}
+/**
+ * Makes a stored page again, with new data: revalidatePath('/blog/1').
+ * With a type, the path is the one of the file, and every page of it is made again: revalidatePath('/blog/[slug]', 'page').
+ * 'layout' includes the pages below it. It works in handlers, actions and in the functions they call.
+ */
+export function revalidatePath(_path: string, _type?: 'page' | 'layout'): Promise<void> {
+  throw Error('revalidatePath() only works in .server files')
+}
+/** Discards what has the tag. With a profile, such as 'max' or { expire: 60 }, the old content is still sent while the new one is made. */
+export function revalidateTag(_tag: string, _profile?: string | { expire?: number }): Promise<void> {
+  throw Error('revalidateTag() only works in .server files')
+}
+/** Discards what has the tag, so the next read of this same action already sees the change. */
+export function updateTag(_tag: string): Promise<void> {
+  throw Error('updateTag() only works in .server files')
+}
+/** The page that sent the action is read again when it ends. Nothing stored is discarded. */
+export function refresh(): void {
+  throw Error('refresh() only works in .server files')
 }
 export interface PrivateCacheOptions {
   /** Seconds in which the browser shows the region again without asking the server. Default: 300. Infinity leaves the time to the others. */

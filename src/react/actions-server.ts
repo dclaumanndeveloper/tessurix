@@ -16,13 +16,26 @@ function current(name: string) {
   return call
 }
 /** The page and the data are refreshed before the answer of the action. */
-export function revalidatePath(path: string): void {
+export function revalidatePath(path: string, type?: 'page' | 'layout'): void {
   const { work, context } = current('revalidatePath')
-  work.push(context.revalidatePath(path))
+  work.push(context.revalidatePath(path, type))
 }
 export function revalidateTag(tag: string, profile?: string | { expire?: number }): void {
   const { work, context } = current('revalidateTag')
   work.push(context.revalidateTag(tag, profile))
+}
+/** The next read of this same action already sees the change. */
+export const updateTag = (tag: string): void => revalidateTag(tag)
+/** The page is read again when the action ends. Nothing stored is discarded. */
+export function refresh(): void {
+  current('refresh').work.push(Promise.resolve())
+}
+/** Functions of @tessurix/runtime that the action called, such as revalidateTag(). */
+async function outside(): Promise<boolean> {
+  const request = (globalThis as { [key: symbol]: { get(): { work?: Promise<void>[]; refresh?: boolean } | undefined } | undefined })[Symbol.for('tessurix.request')]?.get()
+  const jobs = request?.work?.splice(0) ?? []
+  await Promise.all(jobs)
+  return jobs.length > 0 || request?.refresh === true
 }
 /** User, cookies and values of the middleware, inside an action. */
 export const actionContext = (): Context => current('actionContext').context
@@ -70,9 +83,10 @@ export function actionHandler(actions: object, { authorize, maxBytes = 1024 * 10
     try {
       const value = await calls().run({ context, work }, () => run(...args))
       await Promise.all(work)
-      return Response.json({ value, refresh: work.length > 0 })
+      return Response.json({ value, refresh: (await outside()) || work.length > 0 })
     } catch (error) {
       await Promise.all(work)
+      await outside()
       const { txRedirect, txReplace, txNotFound, txDenied } = (error ?? {}) as {
         txRedirect?: string
         txReplace?: boolean

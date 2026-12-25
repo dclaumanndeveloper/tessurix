@@ -1,4 +1,5 @@
 import { fromSite, toSite } from './origins.mjs'
+import { revalidated } from './request.mjs'
 import { localPath } from './patterns.mjs'
 export async function dispatch(req, res, actions, name, origin, router, locals) {
   const fail = (code) => res.writeHead(code).end()
@@ -36,6 +37,7 @@ export async function dispatch(req, res, actions, name, origin, router, locals) 
     revalidatePath: router?.revalidatePath,
     revalidateTag: router?.revalidateTag,
   })
+  await revalidated()
   if (form) return res.writeHead(303, { Location: target }).end()
   const payload = JSON.stringify(result)
   res.writeHead(res.statusCode, { 'Content-Type': 'application/json; charset=utf-8' }).end(payload)

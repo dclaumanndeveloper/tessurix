@@ -38,13 +38,16 @@ export function fileMiddleware(router, origin, guard) {
       rewrite(path) {
         // Another server needs to be in redirectOrigins, so an address of the visitor never chooses it.
         const outside = /^https?:/i.test(path) ? new URL(destination(path, router.origins)) : undefined
-        target = outside ? undefined : localPath(path)
+        const [local, search] = path.split(/\?(.*)/s)
+        target = outside ? undefined : localPath(local)
+        // Without a query, the one of the visitor stays.
+        if (!outside && search !== undefined) ctx.query = search
         ctx.external = outside
       },
     })
     ctx.trace.type = 'render'
     copyHeaders(headers, res, router)
-    if (response !== undefined) return writeResponse(response, req, res, router, ctx.zip)
+    if (response !== undefined) return writeResponse(response, req, res, router, ctx.zip, url.origin)
     // What it changed in request.headers is what the page, the handler or the other server reads.
     for (const [name, value] of request.headers) if (before.get(name) !== value && !fixed.has(name)) req.headers[name] = value
     for (const [name] of before) if (!request.headers.has(name) && !fixed.has(name)) delete req.headers[name]
