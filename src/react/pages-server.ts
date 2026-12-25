@@ -1,8 +1,9 @@
 import type { ComponentType } from 'react'
 import { nodeContext, type NodeRequest, type QueryValues } from '../node.js'
-import { getLocales, h, localeAt, permanentRedirect, type ErrorProps, type ServerProps } from '../runtime.js'
-import { registry, type PageState } from './pages.js'
-import { routerOf, type Query } from './router.js'
+import { getLocales, h, localeAt, localeOf, permanentRedirect, withoutLocale, type ErrorProps, type ServerProps } from '../runtime.js'
+import { App as BaseApp, registry, type AppProps, type PageState } from './pages.js'
+import { match } from './address.js'
+import { routerOf, type PagesRouter, type Query } from './router.js'
 
 // biome-ignore lint/suspicious/noExplicitAny: each page has its own props.
 type Any = any
@@ -14,10 +15,12 @@ interface Common {
   locales?: string[]
   defaultLocale?: string
 }
-export interface StaticContext extends Common {
+export interface StaticContext<Q = Any> extends Common {
+  params?: Q
   revalidateReason: 'build' | 'stale' | 'on-demand'
 }
-export interface ServerSideContext extends Common {
+export interface ServerSideContext<Q = Any> extends Common {
+  params?: Q
   req: NodeRequest
   res: import('node:http').ServerResponse
   query: QueryValues
@@ -32,15 +35,27 @@ export interface InitialContext extends Common {
   err?: (Error & { statusCode?: number }) | null
 }
 export type Destination = { destination: string; basePath?: false } & ({ permanent: boolean } | { statusCode: 301 | 302 | 303 | 307 | 308 })
-export type PropsResult<P> = { props: P | Promise<P> } | { redirect: Destination } | { notFound: true }
-export type StaticResult<P> = PropsResult<P> & { revalidate?: number | boolean }
-export type GetStaticProps<P extends object = Any, Q extends QueryValues = Any> = (context: StaticContext & { params?: Q }) => Promise<StaticResult<P>> | StaticResult<P>
-export type GetServerSideProps<P extends object = Any, Q extends QueryValues = Any> = (context: ServerSideContext & { params?: Q }) => Promise<PropsResult<P>>
+export type PropsResult<P = Any> = { props: P | Promise<P> } | { redirect: Destination } | { notFound: true }
+export type StaticResult<P = Any> = PropsResult<P> & { revalidate?: number | boolean }
+// D: the data of the draft mode, which here has no data.
+export type GetStaticProps<P extends object = Any, Q extends QueryValues = Any, _D = unknown> = (context: StaticContext<Q>) => Promise<StaticResult<P>> | StaticResult<P>
+export type GetServerSideProps<P extends object = Any, Q extends QueryValues = Any, _D = unknown> = (context: ServerSideContext<Q>) => Promise<PropsResult<P>>
 export interface StaticPaths<Q extends QueryValues = Any> {
   paths: (string | { params: Q; locale?: string })[]
   fallback: boolean | 'blocking'
 }
 export type GetStaticPaths<Q extends QueryValues = Any> = (context: { locales?: string[]; defaultLocale?: string }) => Promise<StaticPaths<Q>> | StaticPaths<Q>
+export type StaticPathsContext = { locales?: string[]; defaultLocale?: string }
+export interface AppContext {
+  Component: PageComponent<Any, Any>
+  AppTree: ComponentType<Any>
+  ctx: InitialContext
+  router: PagesRouter
+}
+export interface AppInitialProps<P = Any> {
+  pageProps: P
+}
+export type AppType<P = object> = ComponentType<P & AppProps<Any>> & { getInitialProps?: (context: AppContext) => P | Promise<P> }
 type PropsOf<F> = F extends (...args: never[]) => infer R ? (Extract<Awaited<R>, { props: unknown }> extends { props: infer P } ? Awaited<P> : never) : never
 export type InferGetStaticPropsType<F> = PropsOf<F>
 export type InferGetServerSidePropsType<F> = PropsOf<F>
@@ -65,7 +80,9 @@ export interface PageOptions {
 export function servePage({ page, Pages, Page, App, getStaticProps, getServerSideProps, status }: PageOptions): (props: ServerProps | ErrorProps) => Promise<HTMLElement> {
   registry.set(page, Page)
   const own = (Page as Initial).getInitialProps
-  const whole = (App as Initial | undefined)?.getInitialProps
+  const mine = (App as Initial | undefined)?.getInitialProps
+  // The one of the base class only repeats what is done here.
+  const whole = mine === BaseApp.getInitialProps ? undefined : mine
   return async (given) => {
     const locales = [...getLocales()]
     const { params: all, path } = given
@@ -78,28 +95,28 @@ export function servePage({ page, Pages, Page, App, getStaticProps, getServerSid
     const about: Common = {
       ...(page.includes('[') && { params }),
       ...(given.draft && { draftMode: true, preview: true }),
-      ...(locale !== undefined && { locale, locales, defaultLocale: locales[0]! }),
+      ...(locale !== undefined && { locale, locales, defaultLocale: localeOf('/') }),
     }
     const live = !!getServerSideProps || ((!!own || !!whole) && !getStaticProps)
     let result: StaticResult<object> = { props: {} }
     let app: object | undefined
     if (getStaticProps) result = await getStaticProps({ ...about, revalidateReason: 'stale' })
-    if (live) {
-      const { req, res } = nodeContext()
-      const search = String(given.query)
-      const { query, asPath } = routerOf({ page, path, search, hash: '', params: params as Query, ready: true, preview: !!given.draft })
+    if (live || whole) {
+      // A stored page has no request, and a page for a status may be one.
+      const { req, res } = live && !status ? nodeContext() : { req: undefined, res: undefined }
+      const { query, asPath } = routerOf({ page, path, search: live ? String(given.query) : '', hash: '', params: params as Query, ready: true, preview: !!given.draft })
       if (getServerSideProps) result = await getServerSideProps({ ...about, req, res, query, resolvedUrl: asPath } as ServerSideContext)
       if (own || whole) {
         const err = status === 500 ? Object.assign(Error('Internal Server Error'), { statusCode: 500 }) : null
-        if (status) res.statusCode = status
-        const context = { ...about, pathname: page, query, asPath, req, res, err }
-        const load = async (View: Initial, ctx: unknown) => (await View.getInitialProps?.(ctx)) ?? {}
-        const { pageProps, ...rest } = whole ? await whole({ Component: Page, ctx: context, router: { pathname: page, query, asPath, route: page }, AppTree: () => null }) : { pageProps: await load(Page as Initial, context) }
+        const context = { ...about, pathname: page, query, asPath, err, ...(req && { req }), ...(res ? { res } : status && { res: { statusCode: status } }) }
+        const { pageProps, ...rest } = whole
+          ? await whole({ Component: Page, ctx: context, router: { pathname: page, route: page, query, asPath }, AppTree: () => null })
+          : { pageProps: (await own?.(context)) ?? {} }
         app = rest
-        if ('props' in result) result = { props: { ...pageProps, ...(await result.props) } }
+        if ('props' in result) result = { ...result, props: { ...pageProps, ...(await result.props) } }
       }
       // It already answered, with a file for example.
-      if (res.writableEnded || res.headersSent) return h('div', {})
+      if (res?.writableEnded || res?.headersSent) return h('div', {})
     }
     if ('notFound' in result && result.notFound) return given.notFound()
     if ('redirect' in result) {
@@ -112,13 +129,16 @@ export function servePage({ page, Pages, Page, App, getStaticProps, getServerSid
     return h(Pages as never, { page, props: { pageProps, ...(app && { app }) }, ...(live && { live }), ...(given.draft && { preview: true }) } as never)
   }
 }
-/** Parameters of the pages that getStaticPaths() asks for in the build. */
-export async function pathsOf(page: string, getStaticPaths: GetStaticPaths): Promise<Record<string, string | string[]>[]> {
+/** Parameters of the pages that getStaticPaths() asks for in the build. param: the folder with the language. */
+export async function pathsOf(page: string, getStaticPaths: GetStaticPaths, param = 'locale'): Promise<Record<string, string | string[]>[]> {
   const locales = [...getLocales()]
-  const { paths } = await getStaticPaths(locales.length ? { locales, defaultLocale: locales[0]! } : {})
+  const start = localeOf('/')
+  const { paths } = await getStaticPaths(locales.length ? { locales, defaultLocale: start } : {})
   return paths.map((item) => {
-    if (typeof item !== 'string') return item.params as Record<string, string | string[]>
-    const found = routerOf({ page, path: item, search: '', hash: '', params: {}, ready: false, preview: false }).query
-    return Object.fromEntries(Object.entries(found).filter(([, value]) => value !== undefined)) as Record<string, string | string[]>
+    const path = typeof item === 'string' ? item.replace(/[?#].*$/s, '') : ''
+    const params = typeof item === 'string' ? match(page, withoutLocale(path)) : (item.params as Query)
+    if (!params) throw Error('getStaticPaths() of ' + page + ' gave the address of another page: ' + path)
+    const known = Object.entries(params).filter((entry): entry is [string, string | string[]] => entry[1] !== undefined && (entry[1] as unknown) !== false && entry[1] !== null)
+    return { ...Object.fromEntries(known), ...(locales.length && { [param]: typeof item === 'string' ? localeOf(path) : (item.locale ?? start) }) }
   })
 }

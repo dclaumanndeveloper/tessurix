@@ -4,6 +4,7 @@ import { authClient, authImports, authRules, authTypes, optionsImport, readAuth 
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
 import { cacheImports, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, periodOf, richServer, serverRules } from './next-rules.mjs'
+import { pagesImports } from './next-pages.mjs'
 import { placeOf, readProject, slash, ts, walk } from './next-source.mjs'
 
 const K = ts.SyntaxKind
@@ -40,7 +41,7 @@ const objectOf = (node) => {
 
 export function convertNext(root) {
   const project = readProject(root)
-  const { base, app, files, routes, texts } = project
+  const { base, app, files, routes, texts, pages } = project
   const webfonts = []
   const known = fontData(base)
   const auth = readAuth(project)
@@ -61,8 +62,14 @@ export function convertNext(root) {
   }
   /** Components of @next/third-parties/google in use. */
   const google = new Set()
+  /** Origins of the scripts of other sites. */
+  const scripts = new Set()
   const general = (file, kind, text) => review.push({ file, line: 0, kind, text })
 
+  /** Parts of pages/ that only bring data. */
+  const separated = new Set()
+  /** Pages whose props have the type of the function that brings the data. */
+  const borrowed = new Map()
   // ---------------------------------------------------------------- places
   const needsServer = (file) =>
     !file.tsx && file.server && !file.browser &&
@@ -248,11 +255,21 @@ export function convertNext(root) {
         return [`const ${clause.name?.text ?? 'imagem'} = '/${basename(target)}'`]
       }
       // Packages
+      const older = pagesImports(spec, clause, named)
+      if (older && spec !== 'next') return older.lines
+      if (spec === 'next/script' && clause.name) {
+        for (const src of scriptSources(file, clause.name.text)) scripts.add(src)
+        const as = clause.name.text === 'Script' ? 'Script' : 'Script as ' + clause.name.text
+        if (!views) return [`import { ${as} } from '@tessurix/react/script'`]
+        runtime.add(as)
+        return []
+      }
       if (spec === 'next') {
         const same = new Set(['Metadata', 'ResolvingMetadata'])
-        for (const { name } of named) if (same.has(name.text)) runtime.add('type ' + name.text)
-        if (named.some((el) => !same.has(el.name.text))) report(node, 'tipo', 'Tipos de "next" sem equivalente direto.')
-        return []
+        for (const { name } of older.rest) if (same.has(name.text)) runtime.add('type ' + name.text)
+        lines.push(...older.lines)
+        if (older.rest.some((el) => !same.has(el.name.text))) report(node, 'tipo', 'Tipos de "next" sem equivalente direto.')
+        return lines
       }
       if (['next/link', 'next/image', 'next/form'].includes(spec)) {
         const name = { 'next/link': 'Link', 'next/image': 'Image', 'next/form': 'Form' }[spec]
@@ -786,7 +803,8 @@ export function convertNext(root) {
       }
     }
   }
-  const folder = (parts) => ['src/pages', ...parts.map((part) => part.replace(/^@/, '_slot-'))].join('/')
+  // Each router has its own root layout, so each one has its own group.
+  const folder = (parts, group = '(app)') => ['src/pages', ...(project.mixed ? [group] : []), ...parts.map((part) => part.replace(/^@/, '_slot-'))].join('/')
   /** Folders with parallel routes, where default.tsx has a meaning. */
   const parallel = new Set(routes.flatMap(({ parts }) => parts.flatMap((part, i) => (part.startsWith('@') ? [parts.slice(0, i).join('/')] : []))))
   for (const route of routes) {
@@ -810,8 +828,12 @@ export function convertNext(root) {
       note(file, undefined, 'layout', 'Um layout com "use client" não recebe as regiões, que aparecem depois da página. Coloque-as em um layout do servidor.')
     usedFiles.add(file)
     if (kind === 'route') {
-      const out = folder(parts) + '/route.server.ts' + (file.tsx ? 'x' : '')
-      output.set(out, transform(file, 'server', out, pageRules(route)))
+      const out = (route.pages ? 'src/pages/' + parts.join('/') : folder(parts)) + '/route.server.ts' + (file.tsx ? 'x' : '')
+      const rules = pageRules(route)
+      output.set(out, transform(file, 'server', out, (tools) => {
+        rules(tools)
+        if (route.node) tools.heads.push(`import { nodeHandlers } from '@tessurix/runtime/node'`)
+      }))
       continue
     }
     const out = folder(parts) + '/' + (kind === 'page' ? 'index' : '_' + kind) + '.server.tsx'
@@ -842,6 +864,119 @@ export default reactComponent(({ errorId }: { errorId: string }) => {
     if (kind === 'page' && /\bparams\b|searchParams/.test(file.text)) note(file, undefined, 'rota', 'Página do cliente que lê params ou searchParams das propriedades. Use useParams() e useSearchParams().')
   }
 
+  function writePages() {
+    const { special, languages, document: around, views } = pages
+    for (const [file, line, kind, text] of pages.review) review.push({ file, line, kind, text })
+    const whole = [...pages.pages]
+    const app = special._app
+    const lang = languages && ['locale', 'lang', 'idioma'].find((name) => !whole.some(({ route }) => route.includes('[' + name + ']')))
+    const place = (parts) => folder([...(lang ? ['[' + lang + ']'] : []), ...parts], '(pages)')
+    const client = 'src/pages/react/pages.client.tsx'
+    const isDynamic = !!app?.initial
+    const code = (from, page) => link(from, outOf(page.file, 'browser'))
+    const map = whole.map((page) => [page.address, `() => import('${code(client, page)}')`])
+
+    // ---- the pages for errors, which Next.js always has
+    const taken = (kind) => routes.some((route) => route.kind === kind && !route.parts.length)
+    for (const [name, kind, status, skip] of [['404', 'not-found', 404, taken('not-found')], ['500', 'error', 500, taken('error')]]) {
+      const page = special[name] ?? special._error
+      const address = special[name] ? '/' + name : '/_error'
+      if (skip && project.mixed) continue
+      if (page?.data) note(page.data, undefined, 'rota', 'Os dados de ' + page.name + ' não são convertidos. Leia-os em src/pages/_' + kind + '.server.tsx.')
+      if (page?.data) separated.add(page.data)
+      const out = folder([], '(pages)') + '/_' + kind + '.server.tsx'
+      if (!map.some(([key]) => key === address)) map.push([address, page ? `() => import('${code(client, page)}')` : `async () => ({ default: (await import('@tessurix/react/error')).StatusPage })`])
+      output.set(out, `import { servePage } from '@tessurix/react/pages-server'
+${page ? `import Page from '${code(out, page)}'` : `import { StatusPage as Page } from '@tessurix/react/error'`}
+import Pages from '${link(out, client)}'
+${isDynamic ? `import App from '${code(out, app)}'\n` : ''}
+export default servePage({ page: '${address}', Pages, Page, ${isDynamic ? 'App, ' : ''}status: ${status} })
+`)
+    }
+
+    // ---- what _document has around every page
+    const head = around?.head ?? []
+    const common = views + '/_document.tsx'
+    for (const [line, kind, text] of around?.review ?? []) review.push({ file: around.name, line, kind, text })
+    if (head.length)
+      output.set(common, `/** @jsxRuntime automatic */
+/** @jsxImportSource react */
+import { Head } from '@tessurix/react/head'
+
+/** O que todas as páginas têm no <head>. */
+export const Common = () => (
+  <Head>
+${head.map((text) => '    ' + text.replace(/^<Script\b/, '<script').replace(/<\/Script>$/, '</script>').replace(/\sstrategy=("[^"]*"|\{[^}]*\})/, '')).join('\n')}
+  </Head>
+)
+`)
+    if (around?.look || around?.around.length) {
+      const beside = (after) => around.around.filter(([place]) => place === after).map(([, text]) => '\n      ' + text).join('')
+      output.set(folder([], '(pages)') + '/_layout.server.tsx', `import { h, type LayoutProps } from '@tessurix/runtime'
+
+export default function Layout({ children }: LayoutProps) {
+  return (
+    <div${around.look ? ` class=${JSON.stringify(around.look)}` : ''} style="display:flow-root;min-height:100vh">${beside(false)}
+      {children}${beside(true)}
+    </div>
+  )
+}
+`)
+    }
+    output.set(client, `import { reactComponent } from '@tessurix/react'
+import { pagesApp } from '@tessurix/react/pages'
+${app ? `import App from '${code(client, app)}'\n` : ''}${head.length ? `import { Common } from '${link(client, common)}'\n` : ''}
+// Uma só aplicação de React para todas as páginas, como em pages/. O navegador carrega o código de cada uma quando ela abre.
+const app = pagesApp({
+${app ? '  App,\n' : ''}${head.length ? '  Common,\n' : ''}  pages: {
+${map.map(([address, load]) => `    ${quote(address)}: ${load},\n`).join('')}  },
+})
+
+export const persist = true
+export const prepare = app.prepare
+export default reactComponent(app.Pages)
+`)
+
+    // ---- each page
+    for (const page of whole) {
+      const { address, parts, file, data, names } = page
+      const out = place(parts) + '/index.server.tsx'
+      const lines = []
+      const say = (kind, text) => note(file, undefined, kind, text)
+      const dynamic = address.includes('[')
+      if (names.has('getStaticProps')) {
+        lines.push('export const prerender = true')
+        if (page.times.length) lines.push('export const revalidate = ' + Math.min(...page.times))
+        if (page.unknown || new Set(page.times).size > 1) say('cache', 'revalidate de getStaticProps muda com o resultado. ' + out + ' usa um só valor: confira.')
+      } else if (!names.has('getServerSideProps') && !dynamic && !page.initial && !isDynamic) lines.push('export const prerender = true')
+      if (names.has('getStaticPaths')) {
+        lines.push(`export const generateStaticParams = () => pathsOf('${address}', getStaticPaths${lang && lang !== 'locale' ? `, '${lang}'` : ''})`)
+        if (page.fallback === 'false') lines.push('export const dynamicParams = false')
+        else if (!/^(true|'blocking')$/.test(page.fallback ?? '')) say('rota', 'fallback de getStaticPaths não é um valor escrito. Exporte dynamicParams = false para responder 404 aos outros endereços.')
+      }
+      if (page.config?.maxDuration) lines.push('export const maxDuration = ' + page.config.maxDuration)
+      if (page.config?.amp) say('rota', 'AMP não existe no Tessurix.')
+      const tools = ['servePage', ...(names.has('getStaticPaths') ? ['pathsOf'] : [])]
+      const given = ['getStaticProps', 'getServerSideProps'].filter((name) => names.has(name))
+      const heads = [`import { ${tools.sort().join(', ')} } from '@tessurix/react/pages-server'`, `import Page from '${code(out, page)}'`, `import Pages from '${link(out, client)}'`, ...(isDynamic ? [`import App from '${code(out, app)}'`] : [])]
+      const end = [...lines, `export default servePage({ page: '${address}', Pages, Page${[...(isDynamic ? ['App'] : []), ...given].map((name) => ', ' + name).join('')} })`].join('\n') + '\n'
+      if (!data) {
+        output.set(out, heads.join('\n') + '\n\n' + end)
+        continue
+      }
+      separated.add(data)
+      let jsx = false
+      walk(data.source, (node) => { if (ts.isJsxOpeningLikeElement(node) || ts.isJsxFragment(node)) jsx = true })
+      if (jsx) say('react', 'Os dados desta página usam JSX. Mova esse trecho para um componente de React.')
+      for (const { node, file: other } of data.imports) if (ts.isExportDeclaration(node) && other) say('rota', 'Os dados vêm de outra página. Importe a função de ' + other.name + ' em um módulo comum às duas.')
+      output.set(out, transform({ ...data, tsx: false }, 'server', out, (tools) => {
+        tools.heads.push(...heads)
+        tools.edit.add(data.text.trimEnd().length, data.text.length, '\n\n' + end)
+      }))
+      if (/\btypeof (getStaticProps|getServerSideProps)\b/.test(file.text)) borrowed.set(file, out)
+    }
+  }
+
   for (const { path, name, text, imports, parts } of texts) {
     const out = parts ? folder(parts) + '/index' + extname(path) : placeOfText(path)
     let code = text
@@ -863,9 +998,11 @@ export default reactComponent(({ errorId }: { errorId: string }) => {
     general(name, 'conferir', 'Confira os componentes usados no texto. Plugins de remark e rehype vão em "tessurix.mdx", no package.json.')
   }
 
+  if (pages) writePages()
   // ---------------------------------------------------------------- other files
   for (const file of files.values()) {
     if (routes.some((r) => r.file === file) && !file.client) continue
+    if (separated.has(file)) continue
     usedFiles.add(file)
     if (file === project.middleware) {
       const target = 'src/pages/_middleware.server.ts'
@@ -901,7 +1038,11 @@ export const POST = actionHandler(actions, {
     const sides = file.tsx && file.server && file.browser && !file.client ? ['server', 'browser'] : [file.browser || (file.client && !file.server) ? 'browser' : 'server']
     for (const where of sides) {
       const out = outOf(file, where)
-      output.set(out, transform(file, where, out))
+      const from = borrowed.get(file)
+      output.set(out, transform(file, where, out, from && ((tools) => {
+        const names = ['getStaticProps', 'getServerSideProps'].filter((name) => file.text.includes('typeof ' + name))
+        tools.heads.push(`import type { ${names.join(', ')} } from '${link(out, from)}'`)
+      })))
     }
     if (file.promoted) note(file, undefined, 'conferir', 'Convertido em componente do cliente, porque envia uma ação do servidor.')
   }
@@ -927,6 +1068,7 @@ export const POST = actionHandler(actions, {
   }
   // The icons that @tailwindcss/forms draws inside fields are data: images.
   const csp = googleSources(google)
+  for (const [name, list] of Object.entries(sourcesOf(scripts, pages?.document?.scripts))) csp[name] = [...new Set([...(csp[name] ?? []), ...list])]
   const embedded = !!(project.dependencies['@tailwindcss/forms'] || [...styles].some((path) => /url\(\s*['"]?data:image/.test(readFileSync(path, 'utf8'))))
   if (embedded) (csp['img-src'] ??= []).push('data:')
   const icon = project.other.find((o) => /^favicon\.ico$/.test(o.inside))
@@ -947,10 +1089,10 @@ export const POST = actionHandler(actions, {
   const fontNames = ['googleFont', 'localFont'].filter((name) => webfonts.some((line) => line.startsWith(name)))
   if (fontNames.length) site.imports.unshift(`import { ${fontNames.join(', ')} } from '@tessurix/runtime'`)
   output.set(routesFile, `${site.imports.join('\n')}${site.imports.length ? '\n\n' : ''}export const site = {
-  ${originText ? `origin: '${originText}',\n  ` : ''}defaultLocale: '${site.lang ?? 'en'}',${site.param ? `\n  // The language of <html> comes from this folder.\n  localeParam: '${site.param}',` : ''}
+  ${originText ? `origin: '${originText}',\n  ` : ''}defaultLocale: '${site.lang ?? pages?.languages?.first ?? pages?.document?.lang ?? 'en'}',${site.param ? `\n  // The language of <html> comes from this folder.\n  localeParam: '${site.param}',` : ''}
   metadata: ${metaBlock.replaceAll('\n', '\n  ')},
 ${webfonts.length ? '  fonts: [\n' + [...new Set(webfonts)].map((line) => '    ' + line + ',\n').join('') + '  ],\n' : ''}}
-${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${Object.keys(csp).length ? 'export const csp = { ' + Object.entries(csp).map(([name, list]) => `'${name}': [${list.map((item) => `'${item}'`).join(', ')}]`).join(', ') + ' }\n' : ''}${rules.text}`)
+${pages?.languages?.text ?? ''}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${Object.keys(csp).length ? 'export const csp = { ' + Object.entries(csp).map(([name, list]) => `'${name}': [${list.map((item) => `'${item}'`).join(', ')}]`).join(', ') + ' }\n' : ''}${rules.text}`)
 
   const { pkg, dependencies: deps } = project
   const old = /^\D*3/.test(deps.tailwindcss ?? '')
@@ -996,7 +1138,6 @@ ${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = tru
   const devDependencies = Object.fromEntries(Object.entries(pkg.devDependencies ?? {}).filter(([name]) => !dropped.test(name)))
   for (const name of project.unused)
     if (/^(src\/)?(app|components|lib|pages|hooks|utils)\//.test(name)) general(name, 'não usado', 'Nenhuma rota importa este arquivo. Ele não foi copiado.')
-  if (existsSync(join(base, 'src/pages')) || existsSync(join(base, 'pages'))) general('pages', 'rota', 'Pages Router não é convertido.')
   const code = [...output].filter(([path]) => !/\.css$/.test(path))
   const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
   return {
@@ -1008,6 +1149,31 @@ ${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = tru
   }
 }
 
+/** Addresses written in the Script of a file. */
+function scriptSources(file, name) {
+  const found = []
+  walk(file.source, (node) => {
+    if (!(ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) || node.tagName.getText() !== name) return
+    const init = node.attributes.properties.find((prop) => prop.name?.getText() === 'src')?.initializer
+    const value = init && ts.isJsxExpression(init) ? init.expression : init
+    const text = value && (ts.isStringLiteralLike(value) ? value.text : ts.isTemplateExpression(value) ? value.head.text : '')
+    if (/^https?:\/\/[^/]+\//.test(text ?? '')) found.push(new URL(text).origin)
+  })
+  return found
+}
+/** What csp has to allow for the scripts and the styles of other sites. */
+function sourcesOf(scripts, tags = []) {
+  const csp = {}
+  const allow = (name, origin) => (csp[name] ??= []).push(origin)
+  for (const origin of scripts) allow('script-src', origin)
+  for (const [tag, address] of tags) {
+    if (!/^(https:)?\/\//.test(address)) continue
+    const { origin } = new URL(address, 'https://site.local')
+    allow(/^script$/i.test(tag) ? 'script-src' : 'style-src', origin)
+    if (origin === 'https://fonts.googleapis.com') allow('font-src', 'https://fonts.gstatic.com')
+  }
+  return csp
+}
 const nextText = (base) => {
   const file = ['ts', 'js', 'mjs'].map((ext) => join(base, 'next.config.' + ext)).find((path) => existsSync(path))
   return file ? readFileSync(file, 'utf8') : ''
@@ -1092,6 +1258,8 @@ function nextRules(base, general) {
       else text += 'export const ' + key + ' = ' + (typeof value === 'string' ? value : json(value)) + '\n'
       return true
     }
+    // tools/next-pages.mjs writes it.
+    if (name === 'i18n') return true
     if (name === 'cacheMaxMemorySize' || name === 'expireTime') return add(name, number(initializer))
     if (name === 'productionBrowserSourceMaps') return initializer.kind === K.TrueKeyword ? add('browserSourceMaps', true) : true
     if (name === 'skipTrailingSlashRedirect') return initializer.kind === K.TrueKeyword ? add(name, true) : true

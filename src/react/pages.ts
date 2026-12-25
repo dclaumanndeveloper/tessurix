@@ -1,11 +1,12 @@
-import { createElement, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
+import { Component as ReactPart, createElement, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { usePlace } from './core.js'
 import { RouterContext, routerOf, type PagesRouter, type Query } from './router.js'
 
 declare const __TX_BROWSER__: boolean
 // biome-ignore lint/suspicious/noExplicitAny: each page has its own props.
 type AnyPage = ComponentType<any>
-export interface AppProps<P = Record<string, unknown>> {
+// biome-ignore lint/suspicious/noExplicitAny: each page has its own props.
+export interface AppProps<P = any> {
   Component: AnyPage
   pageProps: P
   router: PagesRouter
@@ -13,6 +14,8 @@ export interface AppProps<P = Record<string, unknown>> {
 export interface PagesOptions {
   /** Component around every page. It keeps its state when the page changes. */
   App?: ComponentType<AppProps<never>> | undefined
+  /** Drawn before the App in every page, such as a Head with what is common to all. */
+  Common?: ComponentType | undefined
   /** Code of each page: { '/blog/[slug]': () => import('./blog.js') }. Only the browser uses it. */
   pages: Record<string, () => Promise<{ default: AnyPage }>>
 }
@@ -33,6 +36,19 @@ export const registry: Map<string, AnyPage> = (() => {
   return created
 })()
 const Plain = ({ Component, pageProps }: AppProps) => createElement(Component, pageProps)
+interface AppContextLike {
+  Component: AnyPage & { getInitialProps?: (context: never) => unknown }
+  ctx: unknown
+}
+/** Base of an App written as a class. */
+export class App<P = object, S = object> extends ReactPart<P & AppProps, S> {
+  static async getInitialProps({ Component, ctx }: AppContextLike): Promise<{ pageProps: object }> {
+    return { pageProps: ((await Component.getInitialProps?.(ctx as never)) as object | undefined) ?? {} }
+  }
+  override render(): ReactNode {
+    return createElement(Plain, this.props)
+  }
+}
 const later = () => () => {}
 const listen = (notify: () => void) => {
   addEventListener('hashchange', notify)
@@ -43,7 +59,7 @@ const listen = (notify: () => void) => {
   }
 }
 /** One application of React for every page, as in a folder pages/ with _app. */
-export function pagesApp({ App = Plain as ComponentType<AppProps<never>>, pages }: PagesOptions): { Pages: ComponentType<PageState>; prepare(state: PageState): Promise<void> } {
+export function pagesApp({ App = Plain as ComponentType<AppProps<never>>, Common, pages }: PagesOptions): { Pages: ComponentType<PageState>; prepare(state: PageState): Promise<void> } {
   function Pages({ page, props, live = false, preview = false }: PageState): ReactNode {
     const [path, search, params] = usePlace()
     const started = useSyncExternalStore(later, () => true, () => false)
@@ -54,7 +70,7 @@ export function pagesApp({ App = Plain as ComponentType<AppProps<never>>, pages 
     )
     const Component = registry.get(page)
     if (!Component) throw Error('Unknown page: ' + page)
-    return createElement(RouterContext.Provider, { value: router }, createElement(App as ComponentType<AppProps>, { ...(props.app as object), Component, pageProps: props.pageProps as Record<string, unknown>, router }))
+    return createElement(RouterContext.Provider, { value: router }, Common && createElement(Common), createElement(App as ComponentType<AppProps>, { ...(props.app as object), Component, pageProps: props.pageProps as Record<string, unknown>, router }))
   }
   return {
     Pages,

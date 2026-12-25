@@ -1,5 +1,6 @@
 // Reads a Next.js project: files, imports and where each file runs.
 import { onlyForms } from './next-rules.mjs'
+import { readPages } from './next-pages.mjs'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, extname, join, posix, relative, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
@@ -43,8 +44,10 @@ function exportsOf(source) {
 const skipped = new Set(['node_modules', '.next', '.git', 'dist', 'out', '.vercel', 'public'])
 export function readProject(root) {
   const base = resolve(root)
-  const app = ['app', 'src/app'].map((path) => join(base, path)).find((path) => existsSync(path) && statSync(path).isDirectory())
-  if (!app) throw Error('Expected app/ or src/app/')
+  const folders = (names) => names.map((path) => join(base, path)).find((path) => existsSync(path) && statSync(path).isDirectory())
+  const own = folders(['app', 'src/app'])
+  if (!own && !folders(['pages', 'src/pages'])) throw Error('Expected app/, src/app/, pages/ or src/pages/')
+  const app = own ?? join(base, 'app')
   const configFile = ['tsconfig.json', 'jsconfig.json'].map((name) => join(base, name)).find((path) => existsSync(path))
   const options = configFile ? (ts.readConfigFile(configFile, (path) => readFileSync(path, 'utf8')).config?.compilerOptions ?? {}) : {}
   const folder = resolve(base, options.baseUrl ?? '.')
@@ -82,14 +85,16 @@ export function readProject(root) {
       ...['.tsx', '.ts', '.jsx', '.js'].map((ext) => join(target, 'index' + ext))])
       if (!relative(base, path).startsWith('..') && existsSync(path) && statSync(path).isFile()) return path
   }
-  function open(path) {
+  /** text: a part of the file, already separated. */
+  function open(path, text = readFileSync(path, 'utf8'), name = slash(relative(base, path))) {
     if (files.has(path)) return files.get(path)
-    const text = readFileSync(path, 'utf8')
-    const jsx = /\.(tsx|jsx)$/.test(path)
-    const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, jsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+    const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, /\.(tsx?|mts)$/.test(name) && !name.endsWith('x') ? ts.ScriptKind.TS : ts.ScriptKind.TSX)
+    let jsx = /\.(tsx|jsx)$/.test(name)
+    // JavaScript may have JSX in any file.
+    if (!jsx && name.endsWith('.js')) walk(source, (node) => { if (ts.isJsxOpeningLikeElement(node) || ts.isJsxFragment(node)) jsx = true })
     const file = {
       path,
-      name: slash(relative(base, path)),
+      name,
       text,
       source,
       tsx: jsx,
@@ -137,6 +142,9 @@ export function readProject(root) {
     else if (/^(favicon\.ico|(icon|apple-icon|opengraph-image|twitter-image)[\w-]*(\.alt)?\.\w+|robots\.\w+|sitemap\.\w+|manifest\.\w+)$/.test(inside.split('/').at(-1)))
       other.push({ path, name: slash(relative(base, path)), inside })
   }
+  const pages = readPages(base, all, open)
+  const servers = pages ? [...pages.api.map(({ file }) => file), ...[...pages.pages, ...Object.values(pages.special)].flatMap(({ data }) => data ?? [])] : []
+  for (const { parts, file, node } of pages?.api ?? []) routes.push({ kind: 'route', parts, file, node, pages: true })
   // A component that sends an action, and awaits nothing, works the same as a client component.
   for (const file of files.values()) {
     if (!file.tsx || file.client || routes.some((route) => route.file === file)) continue
@@ -184,12 +192,14 @@ export function readProject(root) {
   const middleware = first && open(first)
   if (middleware) mark(middleware, 'server')
   for (const { file } of routes) if (!file.client) mark(file, 'server')
+  for (const file of servers) mark(file, 'server')
   if (components) mark(open(components), 'server')
   for (const { imports } of texts) for (const { file } of imports) if (file && !file.client) mark(file, 'server')
   for (const file of files.values()) if (file.client) mark(file, 'browser')
   for (const file of files.values()) if (file.actions) for (const item of file.imports) if (item.file && !onlyTypes(item)) mark(item.file, 'server')
   // Files that no page uses are listed, not converted.
   const used = new Set(files.keys())
+  if (pages?.document) used.add(pages.document.path)
   const unused = all
     .filter((path) => /\.(tsx?|jsx?)$/.test(path) && !path.endsWith('.d.ts') && !used.has(path))
     .map((path) => slash(relative(base, path)))
@@ -197,11 +207,12 @@ export function readProject(root) {
   const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
   /** Files with types only, which no import names. */
   const declarations = () => all.filter((path) => path.endsWith('.d.ts') && !/^next-env/.test(slash(relative(base, path)))).map((path) => ({ name: slash(relative(base, path)), source: ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true) }))
-  return { declarations, base, app, pkg, dependencies, files, routes, middleware, other, texts, sheets, unused, find, locate }
+  return { declarations, base, app, pages, mixed: !!own && !!pages, pkg, dependencies, files, routes, middleware, other, texts, sheets, unused, find, locate }
 }
 
 /** Path in the new project, before the suffix that tells where the file runs. */
 export function placeOf(file) {
+  if (file.place) return file.place
   const name = file.name.replace(/^src\//, '')
   return posix.join('src', name.slice(0, -extname(name).length))
 }

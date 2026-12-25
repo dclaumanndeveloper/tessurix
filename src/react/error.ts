@@ -1,5 +1,6 @@
 import { Component, createElement, startTransition, Suspense, type ComponentType, type ReactNode } from 'react'
 import { navigate } from '../runtime.js'
+import { Head } from './head.js'
 
 export interface ErrorInfo {
   /** What was thrown. In JavaScript it may be anything. */
@@ -44,3 +45,22 @@ export function catchError<P extends object>(fallback: (props: P, info: ErrorInf
     return createElement(Boundary, { own, view: fallback as unknown as Props['view'] }, children)
   }
 }
+const messages: Record<number, string> = { 400: 'Bad Request', 404: 'This page could not be found', 405: 'Method Not Allowed', 500: 'Internal Server Error' }
+export interface StatusPageProps {
+  statusCode?: number | undefined
+  /** Text in the place of the one of the status. */
+  title?: string | undefined
+}
+/** Page with a status and its text. */
+export function StatusPage({ statusCode, title }: StatusPageProps): ReactNode {
+  const text = title ?? messages[statusCode ?? 0] ?? 'An unexpected error has occurred'
+  const center = { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1.25rem', fontFamily: 'system-ui, sans-serif' }
+  return createElement(
+    'main',
+    { style: center },
+    createElement(Head, null, createElement('title', null, (statusCode ? statusCode + ': ' : '') + text)),
+    statusCode ? createElement('h1', { style: { margin: 0, fontSize: '1.5rem' } }, statusCode) : null,
+    createElement('p', { style: { margin: 0 } }, text + '.'),
+  )
+}
+StatusPage.getInitialProps = ({ res, err }: { res?: { statusCode: number } | undefined; err?: { statusCode?: number } | null | undefined }): StatusPageProps => ({ statusCode: res?.statusCode ?? err?.statusCode ?? 404 })
