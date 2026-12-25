@@ -252,7 +252,8 @@ export function createApp({
           return finish(type, body, 200, tag)
         }
         if (target !== undefined && !asked) {
-          const body = await router.drawing(path, new URLSearchParams(query).get('id') ?? undefined)
+          const search = new URLSearchParams(query)
+          const body = await router.drawing(path, search.get('id') ?? undefined, search.get('kind') ?? undefined)
           return body ? cached('image/png', body, 0) : res.writeHead(404).end()
         }
         // Vercel answers /_vercel/image itself. Here it keeps the same build working outside Vercel.

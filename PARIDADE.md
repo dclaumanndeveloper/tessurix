@@ -33,14 +33,14 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 
 | Next.js | Tessurix | Situação |
 | --- | --- | --- |
-| `metadata`, `generateMetadata` | O mesmo nome | Parcial: as chaves estão em [APLICACOES.md](APLICACOES.md) |
+| `metadata`, `generateMetadata` | O mesmo nome, em páginas e layouts | Completo: `site.origin` no lugar de `metadataBase` |
 | `viewport`, `generateViewport` | `viewport`, `themeColor` e `colorScheme` em `metadata` e `generateMetadata` | Completo |
 | `manifest` | `site.manifest` | Pronto |
 | `robots`, `sitemap` | Gerados, com `site.disallow` e `sitemap()`, inclusive imagens e idiomas | Pronto |
 | `generateSitemaps` | Divisão automática acima de 50 mil endereços | Pronto |
-| `opengraph-image`, `ImageResponse` | `openGraphImage` com SVG | Parcial: recebe SVG, sem layout com CSS |
+| `opengraph-image`, `twitter-image`, `ImageResponse` | `_opengraph-image.server.tsx`, `_twitter-image.server.tsx`, `ImageResponse`, ou `openGraphImage` na página | Completo: HTML com CSS em `style`. O atributo experimental `tw` não existe |
 | `generateImageMetadata` | O mesmo nome, na página ou no ícone | Sim |
-| `icon`, `apple-icon` | `icons` em `metadata`, `_icon.server.tsx`, `_apple-icon.server.tsx` | Parcial: desenho em SVG, feito no build |
+| `icon`, `apple-icon` | `icons` em `metadata`, `_icon.server.tsx`, `_apple-icon.server.tsx` | Completo: HTML ou SVG, no build ou por página |
 
 ## Funções do servidor
 

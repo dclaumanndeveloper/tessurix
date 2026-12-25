@@ -1630,6 +1630,23 @@ export function unauthorized(): never {
 export function after(_task: () => unknown): void {
   throw Error('after() only works in .server files')
 }
+export interface ImageOptions {
+  /** Default: 1200 by 630. */
+  width?: number
+  height?: number
+  /** Font files: TTF, OTF, WOFF or WOFF2. The ones of public/fonts are already known by the name of the family. */
+  fonts?: readonly { name: string; data: ArrayBuffer | Uint8Array; weight?: number; style?: 'normal' | 'italic' }[]
+  status?: number
+  statusText?: string
+  headers?: HeadersInit
+}
+/** A PNG drawn from HTML with CSS, for openGraphImage, for icons and for endpoints. */
+export class ImageResponse extends Response {
+  constructor(_element: HTMLElement | Promise<HTMLElement>, _options?: ImageOptions) {
+    super()
+    throw Error('ImageResponse only works in .server files')
+  }
+}
 /** Unpublished content for who has the cookie of enable(). Pages and cache() skip what is stored. */
 export function draftMode(): { readonly isEnabled: boolean; enable(): void; disable(): void } {
   throw Error('draftMode() only works in .server files')

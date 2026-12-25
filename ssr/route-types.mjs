@@ -21,7 +21,7 @@ export function routeTypes(files) {
     const region = parts.findIndex((part) => slotPart.test(part))
     if (region >= 0 && !files.includes([...parts.slice(0, region), '_default.server.tsx'].join('/'))) continue
     const plain = parts.filter((part, i) => !isGroup(part) && i !== region)
-    const api = leaf.endsWith('.server.ts') && (plain[0] === 'api' || leaf === 'route.server.ts')
+    const api = (leaf.endsWith('.server.ts') && plain[0] === 'api') || /^route\.server\.tsx?$/.test(leaf)
     if (!(api || page.test(leaf)) || /\.client\.tsx$|\.test\.tsx?$/.test(leaf)) continue
     plain[plain.length - 1] = leaf.replace(/(\.server)?\.(tsx?|mdx)$/, '')
     if (plain.at(-1) === 'index' || (api && plain.at(-1) === 'route')) plain.pop()

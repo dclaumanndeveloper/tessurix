@@ -197,14 +197,45 @@ export const csp = { 'script-src': ["'nonce'", 'https://metricas.exemplo.com'] }
 
 ## Metadados
 
-O tipo `Metadata` cobre `title`, `description`, `keywords`, `canonical`, `robots`, `dir`, `themeColor`, `colorScheme`, `viewport`, `openGraph`, `twitter`, `icons`, `jsonLd` e `other`. Uma chave desconhecida em `metadata` interrompe o build. Em `generateMetadata` ela gera um aviso.
+O tipo `Metadata` aceita todas as chaves do Next.js, mais `canonical`, `dir`, `themeColor`, `colorScheme`, `viewport` e `jsonLd`. Uma chave desconhecida em `metadata` interrompe o build. Em `generateMetadata` ela gera um aviso.
 
+- Layouts também aceitam `metadata` e `generateMetadata`. A página completa o que os layouts definem, e cada chave é substituída por inteiro, como no Next.js.
+- `title` aceita um texto ou `{ default, template, absolute }`. O `template` vale para as páginas dentro do layout.
+- `generateMetadata(props, parent)` recebe em `parent` uma promessa com os metadados dos níveis acima.
+- Endereços relativos usam `site.origin`, no lugar de `metadataBase`. `./` parte do endereço da página.
+- `openGraph.title` de um layout vale mais que o `title` da página. Para trocar, defina `openGraph.title` na página.
 - `viewport` recebe `width`, `height`, `initialScale`, `minimumScale`, `maximumScale`, `userScalable`, `viewportFit` e `interactiveWidget`. Os campos da página completam os do site, e o padrão é `width=device-width,initial-scale=1`. `themeColor` aceita uma cor ou uma lista de `{ color, media }`.
-- `export function openGraphImage(props)` devolve um `<svg>` com largura e altura. Em páginas estáticas o PNG sai no build, nas demais sob demanda. As fontes de `public/fonts` são usadas em Linux e macOS. Páginas protegidas não têm imagem.
 - `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`. Cada item aceita `images` e `alternates` por idioma. Acima de 50 mil endereços, `/sitemap.xml` vira um índice de `/sitemap/1.xml` e seguintes.
-- `export function generateImageMetadata(props)` devolve `[{ id, alt, size }]` quando a página tem mais de uma imagem. `openGraphImage` roda uma vez para cada item e recebe `id`.
-- `_icon.server.tsx` e `_apple-icon.server.tsx` devolvem um `<svg>` e viram PNG no build. Valem para a pasta e as de dentro, e a mais próxima ganha. Também aceitam `generateImageMetadata`, para vários tamanhos.
 - `site.manifest` em `_routes.server.ts` cria `/manifest.webmanifest` e o endereço dele em todas as páginas.
+
+### Imagens e ícones
+
+`_opengraph-image.server.tsx` desenha a imagem das páginas da pasta e das pastas de dentro. O arquivo mais próximo ganha:
+
+```tsx
+import { h, ImageResponse, type ServerProps } from '@tessurix/runtime'
+
+export const alt = 'Artigo'
+export const size = { width: 1200, height: 630 }
+
+export default async function Imagem({ params }: ServerProps) {
+  return new ImageResponse(
+    <div style="display:flex;align-items:center;width:100%;height:100%;padding:60px;background:#0f172a;color:white;font-size:72px">
+      {String(params.slug)}
+    </div>,
+    size,
+  )
+}
+```
+
+- A função recebe as propriedades da página. Ela pode devolver uma `ImageResponse`, HTML ou um `<svg>`.
+- `_twitter-image.server.tsx`, `_icon.server.tsx` e `_apple-icon.server.tsx` seguem as mesmas regras. Sem `size`, os ícones têm 32 e 180 pixels de lado. Um ícone dentro de uma pasta com parâmetro, como `[slug]`, é desenhado para cada página.
+- `export function openGraphImage(props)` faz o mesmo para uma só página, no arquivo dela.
+- `export function generateImageMetadata(props)` devolve `[{ id, alt, size }]` quando há mais de uma imagem. O desenho roda uma vez para cada item e recebe `id`.
+- `ImageResponse` também funciona em handlers. Para escrever HTML em um handler, use o nome `route.server.tsx`.
+- O CSS vai em `style`: blocos, flexbox, posição, margens, bordas, sombras, gradientes, transformações e texto. `display: grid`, `calc()` e gradientes cônicos interrompem o desenho com uma mensagem.
+- `fonts` recebe `[{ name, data, weight, style }]`, em TTF, OTF, WOFF ou WOFF2. As fontes de `public/fonts` já são conhecidas pelo nome da família. Sem nenhuma, o texto usa Inter, que acompanha o pacote só no peso normal.
+- Em páginas estáticas o PNG sai no build. Nas demais, sob demanda, com o prazo de `revalidate`. Páginas protegidas não têm imagem.
 
 ## Regiões com páginas
 
@@ -430,4 +461,4 @@ Faça o build no mesmo sistema do contêiner quando houver pacotes nativos, como
 
 ## Vercel
 
-As imagens remotas usam o serviço da plataforma, que tem cobrança própria. `openGraphImage` funciona só em páginas geradas no build, e o empacotamento lista as que ficam sem imagem. O corpo de uma requisição é limitado pela plataforma, independentemente de `maxBytes`.
+As imagens remotas usam o serviço da plataforma, que tem cobrança própria. Imagens desenhadas sob demanda precisam que o build rode em Linux x64, como o da Vercel. Em outro sistema, o empacotamento lista as páginas que ficam sem imagem. O corpo de uma requisição é limitado pela plataforma, independentemente de `maxBytes`.

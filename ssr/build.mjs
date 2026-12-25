@@ -14,12 +14,12 @@ import { resolve, sep } from 'node:path'
 import { generateStatic, pathMatcher } from './routes.mjs'
 
 import { parseSegments, isGroup, canonicalPath } from './patterns.mjs'
-import { imageList, unknownMetadata } from './seo.mjs'
+import { iconSize, imageList, unknownMetadata } from './seo.mjs'
 import { compileRules } from './rules.mjs'
 import { assetPrefix, basePath, setAssets, setBase, setSlash, trailingSlash } from './base.mjs'
 import { bySegments, intercepted, markPart, shape, slotPart } from './slots.mjs'
 import { compileSass, globalSass } from './sass.mjs'
-import { renderPng } from './images.mjs'
+import { imageOf } from './images.mjs'
 import { prepareFonts } from './fonts.mjs'
 import { mdxComponents, mdxModule } from './mdx.mjs'
 import { imageSettings } from './images.mjs'
@@ -293,7 +293,8 @@ if (!files.includes('_routes.server.ts')) await prepareFonts()
 const icons = {}
 for (const path of files) {
   const [, name] = /^_(icon|apple-icon)\.server\.tsx$/.exec(path.split('/').at(-1)) ?? []
-  if (!name) continue
+  // With a parameter in the address, each page has its own icon.
+  if (!name || /[[]/.test(path)) continue
   const folder = path.split('/').slice(0, -1).join('/')
   const outfile = '.tessurix/icon-' + createHash('sha256').update(path).digest('hex').slice(0, 24) + '.mjs'
   const notes = []
@@ -317,8 +318,9 @@ for (const path of files) {
   await writeFile(outfile, outputFiles[0].contents)
   const { page, render, settle } = await import('../' + outfile)
   const list = []
-  for (const { id } of await imageList(page, { params: {} })) {
-    const png = await renderPng(render(await settle(await page.default({ id }))))
+  const rel = name === 'icon' ? 'icon' : 'apple-touch-icon'
+  for (const { id, size = iconSize(rel) } of await imageList(page, { params: {} })) {
+    const png = await imageOf(page.default({ id }), { render, settle }, size)
     const hash = createHash('sha256').update(png).digest('hex')
     await writeFile('.tessurix/' + hash + '.asset', png)
     const address = '/_tessurix/icon/' + hash.slice(0, 24) + '.png'
@@ -326,7 +328,7 @@ for (const path of files) {
     // The header of a PNG starts with its size.
     list.push({ path: address, sizes: png.readUInt32BE(16) + 'x' + png.readUInt32BE(20) })
   }
-  icons[(name === 'icon' ? 'icon' : 'apple-touch-icon') + ':' + folder] = list
+  icons[rel + ':' + folder] = list
 }
 /** Pages of the regions: folder of the region, name, file and address. */
 const regionPages = []
@@ -409,11 +411,10 @@ for (const [path, source] of sources) {
     !config &&
     !middleware &&
     !instrumentation &&
-    path.endsWith('.server.ts') &&
-    (address[0] === 'api' || leaf === 'route.server.ts')
+    ((path.endsWith('.server.ts') && address[0] === 'api') || /^route\.server\.tsx?$/.test(leaf))
   if (
     !(path.endsWith('.tsx') || text || config || api || middleware || instrumentation) ||
-    /^_(layout|loading|error|not-found|forbidden|unauthorized|template|default|icon|apple-icon|slot-[\w-]+)\.server\.tsx$/.test(leaf) ||
+    /^_(layout|loading|error|not-found|forbidden|unauthorized|template|default|icon|apple-icon|opengraph-image|twitter-image|slot-[\w-]+)\.server\.tsx$/.test(leaf) ||
     (inRegion(path) && !island)
   )
     continue
@@ -465,14 +466,18 @@ for (const [path, source] of sources) {
   seen.set(pattern, path)
   const id = routes.length
   const route = { kind, segments, id, serverOnly, layouts }
+  const pictures = []
   if (kind === 'page') {
     route.tree = treeOf(parts)
     if (Object.keys(slots).length) route.slots = Object.fromEntries(Object.entries(slots).map(([name, { from }]) => [name, from]))
-    for (const rel of ['icon', 'apple-touch-icon'])
-      for (let i = path.split('/').length - 1; i >= 0; i--) {
-        const list = icons[rel + ':' + path.split('/').slice(0, i).join('/')]
-        if (!list) continue
-        route.icons = { ...route.icons, [rel]: list }
+    const folders = path.split('/').slice(0, -1)
+    for (const [kind, name] of Object.entries({ og: 'opengraph-image', twitter: 'twitter-image', icon: 'icon', 'apple-touch-icon': 'apple-icon' }))
+      for (let i = folders.length; i >= 0; i--) {
+        const list = icons[kind + ':' + folders.slice(0, i).join('/')]
+        const file = [...folders.slice(0, i), '_' + name + '.server.tsx'].join('/')
+        if (list) route.icons = { ...route.icons, [kind]: list }
+        else if (files.includes(file)) pictures.push({ kind, file, near: i === folders.length })
+        else continue
         break
       }
   }
@@ -528,6 +533,8 @@ for (const [path, source] of sources) {
          ...Object.keys(auxiliaries).map((name, i) => JSON.stringify(name) + ':Aux' + i),
          ...regionViews,
        ].join(',')}}
+       ${pictures.map(({ file }, i) => `import * as Picture${i} from '${compiled(file)}'`).join('\n')}
+       export const pictures={${pictures.map(({ kind, near }, i) => `${JSON.stringify(kind)}:{file:Picture${i},near:${near}}`)}}
        export {page,render,frame,hydrated,settle}
        export const wrappers=[${layouts.map((_, i) => 'Layout' + i).join(',')}]
        export const heads=[${layouts.map((_, i) => 'Head' + i).join(',')}]

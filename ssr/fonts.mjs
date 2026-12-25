@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { brotliDecompressSync } from 'node:zlib'
+import { brotliDecompressSync, inflateSync } from 'node:zlib'
 import { withAssets, withBase } from './base.mjs'
 
 let ready = { css: '', preload: [] }
@@ -10,7 +10,12 @@ export const fonts = () => ready
 export async function loadFonts() {
   ready = JSON.parse(await readFile('.tessurix/fonts.json', 'utf8'))
 }
-const known = 'cmap head hhea hmtx maxp name OS/2 post cvt fpgm glyf loca'.split(' ')
+const known = (
+  'cmap head hhea hmtx maxp name OS/2 post cvt fpgm glyf loca prep CFF VORG EBDT EBLC gasp hdmx kern LTSH PCLT VDMX vhea vmtx BASE GDEF GPOS GSUB EBSC JSTF MATH ' +
+  'CBDT CBLC COLR CPAL SVG sbix acnt avar bdat bloc bsln cvar fdsc feat fmtx fvar gvar hsty just lcar mort morx opbd prop trak Zapf Silf Glat Gloc Feat Sill'
+)
+  .split(' ')
+  .map((tag) => tag.padEnd(4))
 /** Tables of a WOFF2 file. */
 function tables(data) {
   if (data.toString('latin1', 0, 4) !== 'wOF2' || data.toString('latin1', 4, 8) === 'ttcf') return
@@ -34,6 +39,50 @@ function tables(data) {
   }
   const body = brotliDecompressSync(data.subarray(at, at + data.readUInt32BE(20)))
   return Object.fromEntries(list.map(({ tag, changed, start, end }) => [tag, { changed, data: body.subarray(start, end) }]))
+}
+/** Tables of a TTF, OTF, WOFF or WOFF2 file. */
+export function anyTables(data) {
+  const kind = data.toString('latin1', 0, 4)
+  if (kind === 'wOF2') return tables(data)
+  const packed = kind === 'wOFF'
+  if (!packed && kind !== 'OTTO' && kind !== 'true' && data.readUInt32BE(0) !== 0x10000) return
+  const out = {}
+  for (let i = 0; i < data.readUInt16BE(packed ? 12 : 4); i++) {
+    const at = packed ? 44 + i * 20 : 12 + i * 16
+    const start = data.readUInt32BE(at + (packed ? 4 : 8))
+    const size = data.readUInt32BE(at + (packed ? 8 : 12))
+    const body = data.subarray(start, start + size)
+    out[data.toString('latin1', at, at + 4)] = { data: packed && size < data.readUInt32BE(at + 12) ? inflateSync(body) : body }
+  }
+  return out
+}
+/** Family name, weight and heights inside a font file. */
+export function fontInfo(data) {
+  const font = anyTables(data)
+  if (!font?.name || !font.head || !font.hhea) throw Error('Unsupported font file')
+  const names = font.name.data
+  const texts = names.readUInt16BE(4)
+  let family
+  for (let i = 0; i < names.readUInt16BE(2); i++) {
+    const at = 6 + i * 12
+    if (names.readUInt16BE(at + 6) !== 1) continue
+    const start = texts + names.readUInt16BE(at + 10)
+    const bytes = Buffer.from(names.subarray(start, start + names.readUInt16BE(at + 8)))
+    if (names.readUInt16BE(at) === 1) family ??= bytes.toString('latin1')
+    else {
+      family = bytes.swap16().toString('utf16le')
+      if (names.readUInt16BE(at + 4) === 0x409) break
+    }
+  }
+  const units = font.head.data.readUInt16BE(18)
+  const system = font['OS/2']?.data
+  return {
+    family,
+    weight: system?.readUInt16BE(4) || 400,
+    italic: !!(system && system.readUInt16BE(62) & 1),
+    ascent: font.hhea.data.readInt16BE(4) / units,
+    descent: -font.hhea.data.readInt16BE(6) / units,
+  }
 }
 /** Glyph of each character, from the formats 4 and 12 of cmap. */
 function characters(cmap) {

@@ -28,6 +28,8 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `"use client"` | Componente React mantido, com uma ilha em `src/pages/react/` |
 | `"use server"` em um arquivo | Módulo `.server.ts`, rota com `authorize` e chamada para o componente |
 | `metadata`, `generateMetadata`, `generateStaticParams` | Metadados e parâmetros da página |
+| `opengraph-image.tsx`, `twitter-image.tsx`, `icon.tsx`, `apple-icon.tsx` | Os mesmos nomes, com `_` na frente e `.server.tsx` |
+| `ImageResponse` | O mesmo nome em `@tessurix/runtime` |
 | `next/link`, `next/image`, `next/form`, `next/navigation` | `Link`, `Image`, `Form`, `redirect`, `notFound` |
 | `next/dynamic` | `dynamic` |
 | `route.ts` | Handler com `Request` e `Response` |

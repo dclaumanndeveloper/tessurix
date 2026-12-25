@@ -277,9 +277,15 @@ export function convertNext(root) {
       if (/^next\/font\//.test(spec)) return []
       if (spec === 'mdx/types') return [`type ${specText('', named.map((el) => el.name.text)).replace(/[{} ]/g, '')} = Record<string, unknown>`]
       if (spec === 'next/server') {
-        const other = named.filter((el) => !['NextRequest', 'NextResponse', 'after', 'userAgent'].includes(el.name.text))
-        for (const el of values) if (['after', 'userAgent'].includes(el.name.text)) runtime.add(text(el))
+        const other = named.filter((el) => !['NextRequest', 'NextResponse', 'after', 'userAgent', 'ImageResponse'].includes(el.name.text))
+        for (const el of values) if (['after', 'userAgent', 'ImageResponse'].includes(el.name.text)) runtime.add(text(el))
         if (other.length) report(node, 'servidor', other.map((el) => el.name.text).join(', ') + ' de "next/server" sem equivalente direto.')
+        return []
+      }
+      if (spec === 'next/og' && server) {
+        for (const el of values) if (el.name.text === 'ImageResponse') runtime.add(text(el))
+        const other = named.filter((el) => el.name.text !== 'ImageResponse')
+        if (other.length) report(node, 'imagem', other.map((el) => el.name.text).join(', ') + ' de "next/og" sem equivalente direto.')
         return []
       }
       if (spec === 'next/headers' && server && values.length && values.every((el) => ['draftMode', 'headers', 'cookies'].includes(el.name.text))) {
@@ -609,6 +615,7 @@ export function convertNext(root) {
     const { file, kind, parts } = route
     // The metadata of the first layout becomes site.metadata.
     const own = kind === 'page' || (kind === 'layout' && parts.length > 0)
+    const picture = /-image$|icon$/.test(kind)
     return ({ edit, report, runtime }) => {
       for (const s of file.source.statements) {
         if (ts.isVariableStatement(s) && s.declarationList.declarations.length === 1) {
@@ -644,7 +651,8 @@ export function convertNext(root) {
             if (ts.isReturnStatement(inner) && objectOf(inner.expression)) edit.replace(objectOf(inner.expression), metadata(file, objectOf(inner.expression)))
           })
         // params and searchParams are values here, not promises.
-        if (ts.isPropertySignature(node) && /^(params|searchParams)$/.test(node.name.getText()) && node.type) {
+        if (ts.isJsxAttribute(node) && node.name.getText() === 'tw') report(node, 'imagem', 'tw não existe em imagens. Escreva o CSS em style.')
+        if (ts.isPropertySignature(node) && (picture ? /^(params|id)$/ : /^(params|searchParams)$/).test(node.name.getText()) && node.type) {
           const promise = ts.isTypeReferenceNode(node.type) && node.type.typeName.getText() === 'Promise'
           if (node.name.getText() === 'searchParams') edit.replace(node, 'query: URLSearchParams')
           else if (promise) edit.replace(node.type, node.type.typeArguments[0].getText())
@@ -728,7 +736,7 @@ export function convertNext(root) {
       note(file, undefined, 'layout', 'Um layout com "use client" não recebe as regiões, que aparecem depois da página. Coloque-as em um layout do servidor.')
     usedFiles.add(file)
     if (kind === 'route') {
-      const out = folder(parts) + '/route.server.ts'
+      const out = folder(parts) + '/route.server.ts' + (file.tsx ? 'x' : '')
       output.set(out, transform(file, 'server', out, pageRules(route)))
       continue
     }
@@ -837,7 +845,7 @@ export const POST = actionHandler(actions, {
   const icon = project.other.find((o) => /^(favicon\.ico|icon\.\w+)$/.test(o.inside))
   for (const { path, name, inside } of project.other) {
     if (/\.(ico|png|jpe?g|svg|webp)$/.test(name) && !inside.includes('/')) copies.set('public/' + basename(path), path)
-    else general(name, 'metadados', /robots|sitemap/.test(name) ? 'robots.txt e sitemap.xml são gerados. Use site.disallow e sitemap() em _routes.server.ts.' : /(^|\/)(icon|apple-icon)\w*\.[jt]sx?$/.test(name) ? 'Desenhe com <svg> em _icon.server.tsx ou _apple-icon.server.tsx, na mesma pasta. generateImageMetadata continua igual.' : /image\w*\.[jt]sx?$/.test(name) ? 'Desenhe com <svg> em openGraphImage, na página. generateImageMetadata continua igual, e id chega nas propriedades.' : 'Arquivo de metadados sem conversão.')
+    else general(name, 'metadados', /robots|sitemap/.test(name) ? 'robots.txt e sitemap.xml são gerados. Use site.disallow e sitemap() em _routes.server.ts.' : /\d\.[jt]sx?$/.test(name) ? 'Junte os arquivos numerados em um só, com generateImageMetadata.' : 'Arquivo de metadados sem conversão.')
   }
   const image = project.other.find((o) => /^opengraph-image\.(png|jpe?g)$/.test(o.inside))
   if (icon) site.icons.icon ??= '/' + icon.inside

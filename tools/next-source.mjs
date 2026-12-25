@@ -130,7 +130,7 @@ export function readProject(root) {
   for (const path of all) {
     const inside = slash(relative(app, path))
     if (inside.startsWith('..')) continue
-    const match = /^(.*\/)?(page|layout|loading|error|not-found|route|template|default|global-error)\.(tsx?|jsx?)$/.exec(inside)
+    const match = /^(.*\/)?(page|layout|loading|error|not-found|route|template|default|global-error|icon|apple-icon|opengraph-image|twitter-image)\.(tsx?|jsx?)$/.exec(inside)
     const parts = (match?.[1] ?? '').split('/').filter(Boolean)
     if (match && !parts.some((part) => part.startsWith('_'))) routes.push({ kind: match[2], parts, file: open(path) })
     else if (/^(favicon\.ico|(icon|apple-icon|opengraph-image|twitter-image)[\w-]*\.\w+|robots\.\w+|sitemap\.\w+|manifest\.\w+)$/.test(inside.split('/').at(-1)))

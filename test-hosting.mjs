@@ -30,6 +30,15 @@ for (const [path, text] of Object.entries({
   'item/[id].server.tsx': rt('h,type ServerProps') + `export const interceptFrom='/nunca'\nexport default function I({params,path}:ServerProps<{id:string}>){return <main><h1>Item {params.id}</h1><i>{path}</i></main>}\n`,
   'tela.tsx': rt('h') + `export default function T({path}:{path:string}){return <main><h1>Tela</h1><i>{path}</i></main>}\n`,
   'fixa.server.tsx': rt('h') + `export const prerender=true\nexport default function F(){return <main><a href="/tela">Tela</a></main>}\n`,
+  // Images drawn for a folder, for each page and by a handler.
+  'quadro/_opengraph-image.server.tsx': rt('h,ImageResponse') + `export const alt='Quadro'\nexport const size={width:60,height:30}\nexport const contentType='image/png'
+    export default async function Q(){return new ImageResponse(<div style="display:flex;width:100%;height:100%;background:red"><div style="width:50%;background:blue"/></div>,{...size})}\n`,
+  'quadro/_twitter-image.server.tsx': rt('h') + `export default function T(){return <div style="width:100%;height:100%;background:lime">Olá</div>}\n`,
+  'quadro/index.server.tsx': rt('h') + `export const prerender=true\nexport const metadata={openGraph:{images:'/foto.jpg'}}\nexport default function Q(){return <h1>Quadros</h1>}\n`,
+  'quadro/[nome]/_icon.server.tsx': rt('h,type ServerProps') + `export default function N({params}:ServerProps){return <div style={'width:100%;height:100%;background:'+params.nome}/>}\n`,
+  'quadro/[nome]/index.server.tsx': rt('h') + `export default function Q(){return <h1>Quadro</h1>}\n`,
+  'quadro/[nome]/capa.server.tsx': rt('h') + `export const metadata={openGraph:{images:'/foto.jpg'}}\nexport default function Q(){return <h1>Capa</h1>}\n`,
+  'cartaz/route.server.tsx': rt('h,ImageResponse') + `export function GET(r:Request){const cor=new URL(r.url).searchParams.get('cor');return new ImageResponse(<div style={'width:100%;height:100%;background:'+cor}><img src="/foto.jpg" alt="" width={10} height={10}/></div>,{width:20,height:20,status:201,headers:{'x-cartaz':'1'}})}\n`,
   'api/ola.server.ts': `// @ts-ignore: this app has no types of Node\nimport {readFileSync} from 'node:fs'\nexport const GET=(r:Request)=>new URL(r.url).pathname==='/api/ola'?new Response('olá '+readFileSync('textos/a.txt','utf8')):new Response('erro',{status:500})\n`,
 }))
   await put('src/pages/' + path, text)
@@ -62,6 +71,31 @@ const based = async (url, forms) => {
   assert.match(await (await get('/loja/sitemap.xml')).text(), /site\.example\/loja\/fixa</)
   assert.equal((await (await get('/loja/manifest.webmanifest')).json()).icons[0].src, '/loja/foto.jpg')
   assert.equal(await (await get('/loja/api/ola')).text(), 'olá texto')
+  const tag = (html, name) => /^="([^"]*)">/.exec(html.split('="' + name + '" content')[1] ?? '')?.[1]
+  const seen = async (address, x = 5) => {
+    const res = await get(address.replace('https://site.example', '').replaceAll('&amp;', '&'))
+    assert.equal(res.headers.get('content-type'), 'image/png', address)
+    const { data, info } = await sharp(Buffer.from(await res.arrayBuffer())).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+    // The last line, where nothing is written.
+    const at = data.length - (info.width - x) * 3
+    return [info.width, info.height, ...data.subarray(at, at + 3)].join()
+  }
+  const quadro = await (await get('/loja/quadro')).text()
+  assert.match(tag(quadro, 'og:image'), /^https:\/\/site\.example\/loja\/_tessurix\/og\/[a-f0-9]{64}\.png$/)
+  assert.deepEqual(['og:image:alt', 'og:image:width', 'og:image:height'].map((name) => tag(quadro, name)), ['Quadro', '60', '30'])
+  assert.equal(await seen(tag(quadro, 'og:image')), '60,30,0,0,255')
+  assert.equal(await seen(tag(quadro, 'og:image'), 50), '60,30,255,0,0')
+  assert.equal(await seen(tag(quadro, 'twitter:image'), 1100), '1200,630,0,255,0')
+  const red = await (await get('/loja/quadro/red')).text()
+  assert.equal(await seen(tag(red, 'og:image')), '60,30,0,0,255')
+  const [, icon] = /rel="icon" type="image\/png" sizes="32x32" href="([^"]+)"/.exec(red)
+  assert.match(icon, /^\/loja\/_tessurix\/og\.png\?/)
+  assert.equal(await seen(icon), '32,32,255,0,0')
+  assert.equal(tag(await (await get('/loja/quadro/red/capa')).text(), 'og:image'), 'https://site.example/loja/foto.jpg')
+  const poster = await get('/loja/cartaz?cor=red')
+  assert.deepEqual([poster.status, poster.headers.get('x-cartaz')], [201, '1'])
+  assert.match(poster.headers.get('cache-control'), /immutable/)
+  assert.equal(await seen('/loja/cartaz?cor=red', 15), '20,20,255,0,0')
   const browser = await launchBrowser()
   try {
     const page = await browser.newPage()

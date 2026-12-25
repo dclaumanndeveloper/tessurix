@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import sharp from 'sharp'
 import { fontMirror, installedApp, launchBrowser } from './tools/installed-app.mjs'
 
 const own = JSON.parse(await readFile('package.json', 'utf8')).devDependencies
@@ -147,6 +148,28 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ q: new URL(request.url).searchParams.get('q') })
 }`,
   'app/antigo.ts': 'export const semUso = 1',
+  'app/produtos/[id]/opengraph-image.tsx': `import { ImageResponse } from 'next/og'
+import { NOME } from '@/lib/nome'
+export const runtime = 'nodejs'
+export const alt = 'Produto'
+export const size = { width: 200, height: 100 }
+export const contentType = 'image/png'
+export default async function Image({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  return new ImageResponse(
+    <div style={{ display: 'flex', width: '100%', height: '100%', background: id === '7' ? 'blue' : 'red', color: 'white', fontSize: 20 }}>{NOME} {id}</div>,
+    { ...size },
+  )
+}`,
+  'app/quadro/icon.tsx': `import { ImageResponse } from 'next/og'
+export const size = { width: 48, height: 48 }
+export default function Icon() {
+  return new ImageResponse(<div style={{ width: '100%', height: '100%', backgroundColor: 'lime' }} />, size)
+}`,
+  'app/cartaz/route.tsx': `import { ImageResponse } from 'next/og'
+export async function GET() {
+  return new ImageResponse(<div style={{ width: '100%', height: '100%', background: 'red' }} />, { width: 30, height: 20 })
+}`,
   'components/cartao.tsx': `export function Cartao({ titulo, className }: { titulo: string; className?: string }) {
   return <section className={className}><label htmlFor="n">{titulo}</label><svg strokeWidth="2" viewBox="0 0 1 1" /></section>
 }`,
@@ -252,7 +275,16 @@ await serve('start', async (base) => {
   const head = async (path) => (await (await fetch(base + path)).text()).split('</head>')[0]
   const wall = await head('/recados')
   for (const part of ['<title>Recados | Mural</title>', 'name="category" content="n0"', 'type="application/rss+xml" href="https://loja.example/rss"', 'site-verification" content="codigo"', 'rel="icon" type="image/svg+xml" href="/foto.svg"']) assert(wall.includes(part), part)
-  assert.match(await head('/produtos/7'), /<title>Produto 7 \| Loja<\/title>.*og:image" content="https:\/\/loja\.example\/foto\.svg"/s)
+  assert.match(await head('/produtos/7'), /<title>Produto 7 \| Loja<\/title>.*og:image" content="https:\/\/loja\.example\/_tessurix\/og[^"]*".*og:image:alt" content="Produto"/s)
+  const drawn = async (address) => {
+    const res = await fetch(base + address.replaceAll('&amp;', '&'))
+    assert.equal(res.headers.get('content-type'), 'image/png', address)
+    const { data, info } = await sharp(Buffer.from(await res.arrayBuffer())).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+    return [info.width, info.height, ...data.subarray(-3)].join()
+  }
+  assert.equal(await drawn(/og:image" content="https:\/\/loja\.example([^"]+)"/.exec(await head('/produtos/7'))[1]), '200,100,0,0,255')
+  assert.equal(await drawn(/rel="icon" type="image\/png" sizes="48x48" href="([^"]+)"/.exec(await head('/quadro'))[1]), '48,48,0,255,0')
+  assert.equal(await drawn('/cartaz'), '30,20,255,0,0')
   assert.equal((await fetch(base + '/')).headers.get('x-loja'), 'sim')
   const guide = await (await fetch(base + '/guia')).text()
   assert.match(guide, /<title>Guia[\s\S]*<h1 class="guia">Guia<\/h1>[\s\S]*<strong>forte<\/strong>/)

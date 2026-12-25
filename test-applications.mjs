@@ -2,7 +2,8 @@
 // a content site and a SaaS. Nothing here changes a file of the framework.
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { readFile, rm } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { cp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
@@ -49,7 +50,7 @@ async function content(browser) {
   })
   await new Promise((done) => cdn.listen(0, '127.0.0.1', done))
   const origin = 'http://127.0.0.1:' + cdn.address().port
-  const { app, put, build, serve, remove } = await installedApp('site')
+  const { app, root, put, build, serve, remove } = await installedApp('site')
   const files = {
     '../lib/posts.server.ts': `export const posts=[
       {slug:'primeiro',title:'Primeiro texto',date:'2026-01-02'},
@@ -300,7 +301,20 @@ async function content(browser) {
     // Vercel resizes the images and receives the drawn ones. Only the output is checked here.
     const output = build({}, '--vercel')
     assert.equal(output.status, 0, output.stdout + output.stderr)
-    assert.match(output.stdout + output.stderr, /openGraphImage só funciona na Vercel[^\n]*\/live\/:id/)
+    // On the system of Vercel, the library that draws goes along. The function runs alone, outside the app.
+    if (process.platform === 'linux' && process.arch === 'x64') {
+      const alone = join(root, 'funcao')
+      await cp(join(app, '.vercel/output/functions/tessurix.func'), alone, { recursive: true })
+      const code = `const { default: answer } = await import('./ssr/handler.mjs')
+        const { createServer } = await import('node:http')
+        const server = createServer(answer).listen(0, async () => {
+          const res = await fetch('http://127.0.0.1:' + server.address().port + '/_tessurix/og.png?path=/live/7')
+          console.log(res.status, res.headers.get('content-type'), (await res.arrayBuffer()).byteLength > 50)
+          process.exit()
+        })`
+      const { stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: alone, encoding: 'utf8', env: { ...process.env, VERCEL_URL: 'site.example' } })
+      assert.match(stdout, /^200 image\/png true$/m, stderr)
+    } else assert.match(output.stdout + output.stderr, /build em Linux x64[^\n]*\/live\/:id/)
     const config = JSON.parse(await readFile(join(app, '.vercel/output/config.json'), 'utf8'))
     const [pattern] = config.images.remotePatterns
     assert.equal(pattern.port, String(cdn.address().port))

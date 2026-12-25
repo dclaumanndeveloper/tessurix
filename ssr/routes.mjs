@@ -1,4 +1,4 @@
-import { metadata, viewportText, imageList, resources, language, unknownMetadata, sitemapFiles } from './seo.mjs'
+import { metadata, viewportText, imageList, picturesOf, pictureKey, iconSize, resources, language, unknownMetadata, sitemapFiles } from './seo.mjs'
 import {
   match,
   pathname,
@@ -9,7 +9,8 @@ import {
   redirectOrigins,
 } from './patterns.mjs'
 import { checkActions } from './forms.mjs'
-import { imageCache, imageSettings, remoteImages, renderPng } from './images.mjs'
+import { vercelDraws } from './files.mjs'
+import { imageCache, imageSettings, remoteImages, imageOf } from './images.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { renderScheduler } from './scheduler.mjs'
 import { handlerStore, sharedPage } from './store.mjs'
@@ -244,9 +245,9 @@ export function pathMatcher(matcher) {
     return patterns.some((segments) => match(segments, path) || match(segments, canonical))
   }
 }
-async function draw(route, props, id) {
+async function draw(route, { kind, view }, props, { id, size = kind.endsWith('icon') ? iconSize(kind) : undefined }) {
   props.locale = language(route.site, props.params)
-  return renderPng(route.render(await route.settle(await route.page.openGraphImage({ ...props, id }))))
+  return imageOf(view({ ...props, id }), route, size)
 }
 export async function generateStatic(route, site, closed = () => false) {
   const mod = await load(route)
@@ -258,19 +259,20 @@ export async function generateStatic(route, site, closed = () => false) {
   }
   checkActions(page.actions, route.serverOnly)
   mod.open = (path) => !closed.protected?.(path)
-  // Pages that change get a fresh image on request. Vercel has no image renderer, so it uses the build.
-  const fixed = page.revalidate === undefined || process.env.TESSURIX_TARGET === 'vercel'
-  if (page.openGraphImage && !page.identity && !(page.prerender || page.generateStaticParams || page.revalidate))
-    route.drawsLater = true
+  // Pages that change get a fresh image on request. Vercel can draw it when the build runs on the same system.
+  const fixed = page.revalidate === undefined || (process.env.TESSURIX_TARGET === 'vercel' && !vercelDraws)
+  const pictures = picturesOf(mod)
+  if (pictures.length && (page.revalidate === undefined ? !(page.prerender || page.generateStaticParams) : !fixed)) route.drawsLater = true
   async function drawn(path, params) {
-    if (!page.openGraphImage || !fixed || page.identity || closed(path)) return
+    if (!pictures.length || !fixed || closed(path)) return
     const hashes = {}
-    for (const { id } of await imageList(page, publicProps(params, path))) {
-      const png = await draw(mod, publicProps(params, path), id)
-      const hash = createHash('sha256').update(png).digest('hex')
-      await writeFile('.tessurix/' + hash + '.asset', png)
-      hashes[id ?? ''] = hash
-    }
+    for (const picture of pictures)
+      for (const image of await imageList(picture.source, publicProps(params, path))) {
+        const png = await draw(mod, picture, publicProps(params, path), image)
+        const hash = createHash('sha256').update(png).digest('hex')
+        await writeFile('.tessurix/' + hash + '.asset', png)
+        hashes[pictureKey(picture.kind, image.id)] = hash
+      }
     mod.og = route.og = { ...route.og, [path]: hashes }
   }
   if (
@@ -468,15 +470,15 @@ export async function loadRoutes(redis, waitUntil) {
   // Changes when any path or tag is revalidated.
   let generation = 0
   /** Social image of a page, drawn for an anonymous visitor. */
-  async function drawing(path, id) {
+  async function drawing(path, id, kind = 'og') {
     for (const route of answers) {
       const params = match(route.segments, path)
       if (!params) continue
       const { page } = route
       const address = canonicalPath(path)
-      if (route.kind !== 'page' || !page.openGraphImage || page.identity || !language(route.site, params))
-        return
-      if (closed(address)) return
+      if (route.kind !== 'page' || !language(route.site, params) || closed(address)) return
+      const picture = picturesOf(route).find((item) => item.kind === kind)
+      if (!picture) return
       const props = {
         ...publicProps(params, address),
         redirect() {
@@ -487,10 +489,11 @@ export async function loadRoutes(redis, waitUntil) {
         },
       }
       try {
-        const { body } = await drawings(JSON.stringify([generation, address, id]), page.revalidate ?? 3600, async () => {
+        const { body } = await drawings(JSON.stringify([generation, address, id, kind]), page.revalidate ?? 3600, async () => {
           if (page.exists && !(await page.exists(props))) props.notFound()
-          if (!(await imageList(page, props)).some((image) => image.id === id)) props.notFound()
-          return { body: await draw(route, props, id) }
+          const image = (await imageList(picture.source, props)).find((item) => item.id === id)
+          if (!image) props.notFound()
+          return { body: await draw(route, picture, props, image) }
         })
         return body
       } catch (error) {

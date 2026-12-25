@@ -132,6 +132,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     }
     for (const f of await readdir('ssr'))
       if (f.endsWith('.mjs') && !f.startsWith('build') && !['mdx.mjs', 'sass.mjs'].includes(f)) await copy('ssr/' + f)
+    for (const name of ['inter.woff2', 'inter-LICENSE.txt']) await copy('ssr/' + name)
     await copy('server.mjs')
     await copy('tessurix-server.mjs')
     await put(

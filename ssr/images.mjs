@@ -1,6 +1,13 @@
-import { existsSync } from 'node:fs'
-import { writeFile, mkdir } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { existsSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { drawing } from './drawing.mjs'
+import { fontInfo } from './fonts.mjs'
+import { sfnt } from './sfnt.mjs'
+import { escape } from './renderer.mjs'
 
 const standard = [320, 640, 960, 1280, 1920]
 const formats = new Set(['png', 'jpeg', 'webp', 'heif', 'gif'])
@@ -35,20 +42,30 @@ export function imageSettings({ remote = [], maxBytes = 10 * 1024 * 1024, maxAge
   return { allow, maxBytes, maxAge, qualities, formats, widths: [...new Set(widths)].sort((a, b) => a - b) }
 }
 
+const packaged = fileURLToPath(new URL('./inter.woff2', import.meta.url))
+let place
+/** A folder of this process, because the one of the app may be read only. */
+const folder = () =>
+  (place ??= mkdtemp(join(tmpdir(), 'tessurix-')).then(async (path) => {
+    process.once('exit', () => rmSync(path, { recursive: true, force: true }))
+    await mkdir(join(path, 'fonts'))
+    return path
+  }))
 let library
 async function sharp(...args) {
   library ??= (async () => {
-    // Project fonts for generated images. Windows uses the installed fonts.
-    if (process.platform !== 'win32' && !process.env.FONTCONFIG_FILE && existsSync('public/fonts')) {
-      const file = resolve('.tessurix/fonts.conf')
-      await mkdir('.tessurix/font-cache', { recursive: true })
+    // Project fonts for generated images, and the one of the package for a system without any. Windows uses the installed fonts.
+    if (process.platform !== 'win32' && !process.env.FONTCONFIG_FILE) {
+      const own = await folder()
+      const file = join(own, 'fonts.conf')
+      await standards()
       const xml = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
       await writeFile(
         file,
-        '<?xml version="1.0"?><fontconfig><include ignore_missing="yes">/etc/fonts/fonts.conf</include><dir>' +
-          xml(resolve('public/fonts')) +
-          '</dir><cachedir>' +
-          xml(resolve('.tessurix/font-cache')) +
+        '<?xml version="1.0"?><fontconfig><include ignore_missing="yes">/etc/fonts/fonts.conf</include>' +
+          '<dir>' + xml(join(own, 'fonts')) + '</dir>' +
+          '<cachedir>' +
+          xml(join(own, 'cache')) +
           '</cachedir></fontconfig>',
       )
       process.env.FONTCONFIG_FILE = file
@@ -61,8 +78,131 @@ async function sharp(...args) {
   return (await library)(...args)
 }
 
-export async function renderPng(svg) {
-  if (!/^<svg[\s>]/.test(svg)) throw Error('openGraphImage must return an <svg> element')
+const known = new Map()
+/** A font as a file, because the library that draws opens it by its address. */
+async function fontFile(data) {
+  const bytes = Buffer.isBuffer(data) ? data : data instanceof Uint8Array ? Buffer.from(data) : Buffer.from(new Uint8Array(data))
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  if (!known.has(hash))
+    known.set(
+      hash,
+      (async () => {
+        const info = fontInfo(bytes)
+        const file = join(await folder(), 'fonts', hash + '.ttf')
+        await writeFile(file, sfnt(bytes))
+        return { ...info, file }
+      })().catch((error) => {
+        known.delete(hash)
+        throw error
+      }),
+    )
+  return known.get(hash)
+}
+let standardFonts
+/** The font of the package and the ones of public/fonts. */
+const standards = () =>
+  (standardFonts ??= (async () => {
+    const names = existsSync('public/fonts') ? await readdir('public/fonts') : []
+    const paths = [...names.filter((name) => /\.(ttf|otf|woff2?)$/i.test(name)).map((name) => join('public/fonts', name)), ...(existsSync(packaged) ? [packaged] : [])]
+    const found = await Promise.all(paths.map(async (path) => fontFile(await readFile(path)).catch(() => undefined)))
+    return found.filter(Boolean).map((face) => ({ ...face, name: face.family }))
+  })())
+const widths = new Map()
+async function measured(text, { family, weight, italic, file }) {
+  const key = [file, family, weight, italic, text].join('|')
+  if (widths.has(key)) return widths.get(key)
+  // The marks at the ends keep the spaces and the margins of the letters in the count.
+  const [full, empty] = await Promise.all(
+    ['|' + text + '|', '||'].map(async (part) => {
+      const markup = '<span font_family="' + escape(family) + '" font_weight="' + weight + '"' + (italic ? ' font_style="italic"' : '') + '>' + escape(part) + '</span>'
+      const image = await sharp({ text: { text: markup, font: 'sans 200', dpi: 72, rgba: true, ...(file ? { fontfile: file } : {}) } })
+      return (await image.raw().toBuffer({ resolveWithObject: true })).info.width
+    }),
+  )
+  if (widths.size > 20000) widths.clear()
+  widths.set(key, (full - empty) / 200)
+  return widths.get(key)
+}
+const most = 10 * 1024 * 1024
+async function picture(address) {
+  let data
+  if (address.startsWith('data:')) data = Buffer.from(await (await fetch(address)).arrayBuffer())
+  else if (/^https?:\/\//.test(address)) {
+    const res = await fetch(address, { signal: AbortSignal.timeout(10000) })
+    if (!res.ok) throw Error('HTTP ' + res.status + ' for the image ' + address)
+    const parts = []
+    let size = 0
+    for await (const part of res.body) {
+      size += part.length
+      if (size > most) throw Error('Image larger than 10 MB: ' + address)
+      parts.push(part)
+    }
+    data = Buffer.concat(parts)
+  } else {
+    // A file of public/, with the address that the page uses.
+    const assets = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
+    const path = address.split(/[?#]/)[0]
+    const own = Object.hasOwn(assets, path) ? assets[path] : undefined
+    if (!own) throw Error('Image not found in public/: ' + address)
+    data = await readFile('.tessurix/' + own.hash + '.asset')
+  }
+  const info = await (await sharp(data, { limitInputPixels: 40000000 })).metadata()
+  const direct = { png: 'image/png', jpeg: 'image/jpeg', svg: 'image/svg+xml' }[info.format]
+  const turned = info.orientation > 4
+  // Without a viewBox, an SVG does not follow the size of the page.
+  if (info.format === 'svg' && !/<svg[^>]*\sviewBox=/.test(data)) data = Buffer.from(data.toString().replace(/<svg(?=[\s>])/, '<svg viewBox="0 0 ' + info.width + ' ' + info.height + '"'))
+  // The library that draws the SVG opens only these formats.
+  const body = direct && !(info.orientation > 1) ? data : await (await sharp(data)).rotate().png().toBuffer()
+  return {
+    href: 'data:' + (body === data ? direct : 'image/png') + ';base64,' + body.toString('base64'),
+    width: turned ? info.height : info.width,
+    height: turned ? info.width : info.height,
+  }
+}
+/** PNG of what openGraphImage or an icon returned: an ImageResponse, an <svg> as it is, or HTML arranged with CSS. */
+export async function imageOf(value, { render, settle }, size) {
+  const found = await value
+  if (found instanceof Response) {
+    if (!found.ok) throw Error('HTTP ' + found.status + ' instead of an image')
+    return Buffer.from(await found.arrayBuffer())
+  }
+  const element = await settle(found)
+  return element?.tag === 'svg' ? renderPng(render(element)) : drawPng(element, size, render)
+}
+/** PNG of an element with HTML and CSS. render writes the <svg> elements inside it. */
+export async function drawPng(element, { width = 1200, height = 630, fonts = [], placed } = {}, render) {
+  const size = { width, height }
+  for (const value of Object.values(size)) if (!Number.isInteger(value) || value < 1 || value > 8192) throw Error('Invalid size of an image')
+  const given = await Promise.all(fonts.map(async ({ name, data, weight, style }) => ({ ...(await fontFile(data)), name, asked: weight, slant: style === 'italic' })))
+  const faces = [...given, ...(await standards())]
+  const chosen = new Map()
+  const face = ({ family, weight, italic }) => {
+    const key = family + '|' + weight + '|' + italic
+    if (!chosen.has(key)) {
+      let found
+      for (const name of family.split(',').map((part) => part.trim().replace(/^(['"])(.*)\1$/, '$2').toLowerCase())) {
+        const same = faces.filter((item) => item.name?.toLowerCase() === name)
+        const far = (item) => Math.abs((item.asked ?? item.weight) - weight) + ((item.slant ?? item.italic) === italic ? 0 : 1000)
+        found = same.sort((a, b) => far(a) - far(b))[0]
+        // sans-serif and the others come from the system. The font of the package is for a system without them.
+        if (found || /^(serif|sans-serif|monospace|cursive|fantasy|system-ui)$/.test(name)) break
+      }
+      chosen.set(
+        key,
+        found
+          ? { ...found, family: found.family + ', ' + family, weight: found.asked === undefined ? weight : found.weight, italic: found.asked === undefined ? italic : found.italic }
+          : { family, weight, italic, ascent: 0.93, descent: 0.24 },
+      )
+    }
+    return chosen.get(key)
+  }
+  const svg = await drawing(element, size, { face, metrics: face, measure: (text, font) => measured(text, face(font)), load: picture, render, placed })
+  return renderPng(svg)
+}
+// ImageResponse is in the bundle of each page, and asks for the drawing here.
+globalThis[Symbol.for('tessurix.image')] = drawPng
+
+async function renderPng(svg) {
   const source = /^<svg[^>]*\sxmlns=/.test(svg)
     ? svg
     : svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')

@@ -70,6 +70,11 @@
 - Corrigido: a página de erro do `tessurix dev` podia não recarregar quando a correção ficava pronta muito rápido.
 - Mudança: arquivos `*.test.ts` e `*.test.tsx` em `src/pages` deixam de ser rotas.
 - Mudança: em desenvolvimento, um erro de tipo aparece no navegador mas não impede a edição de ser exibida. O build continua recusando.
+- `ImageResponse` desenha HTML com CSS em PNG, sem dependência nova. `_opengraph-image.server.tsx` e `_twitter-image.server.tsx` valem para a pasta e as de dentro, e ícones aceitam HTML e parâmetros. O conversor leva esses arquivos.
+- `route.server.tsx`, para handlers com HTML.
+- `metadata` aceita todas as chaves do Next.js, também em layouts, com `title.template` e `generateMetadata(props, parent)`.
+- Na Vercel e em `--standalone`, imagens desenhadas sob demanda passam a funcionar.
+- Corrigido: fontes WOFF2 de `public/fonts` apareciam como quadrados em imagens quando não estavam instaladas no sistema.
 
 ## 0.6.0-alpha.5
 
