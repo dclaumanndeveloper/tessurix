@@ -7,7 +7,7 @@
 - `Image` com `unoptimized`, `overrideSrc`, `blurDataURL` e os demais atributos de `<img>`. `getImageProps()`.
 - `taintObjectReference`, `taintUniqueValue` e `unstable_rethrow`. `process.env` não pode mais ser passado a um componente do navegador.
 - React: `catchError`, `useOffline`, `getImageProps`, `router.prefetch` real e `useServerInsertedHTML`, para CSS em JavaScript sem `'unsafe-inline'`.
-- `allowedOrigins`, `cacheMaxMemorySize`, `expireTime`, `browserSourceMaps`, `skipTrailingSlashRedirect` e `images.unoptimized` em `_routes.server.ts`. Na Vercel, `maxDuration` e `preferredRegion`.
+- `allowedOrigins`, `cacheMaxMemorySize`, `expireTime`, `browserSourceMaps`, `skipTrailingSlashRedirect` e `images.unoptimized` em `_routes.server.ts`. Na Vercel, `maxDuration` e `preferredRegion` para o site, um layout, uma página ou um handler.
 - `tessurix dev` com `--port`, `--hostname`, HTTPS, acesso pela rede local e `logging` de requisições, `fetch` e console do navegador.
 - Pacotes com código nativo e os de `tessurix.external` funcionam no pacote da Vercel, com build em Linux x64.
 - `onLoad` e `onError` de uma imagem funcionam mesmo quando ela chega antes do código da página.

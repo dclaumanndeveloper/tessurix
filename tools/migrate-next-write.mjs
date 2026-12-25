@@ -633,6 +633,7 @@ export function convertNext(root) {
           const [d] = s.declarationList.declarations
           const name = d.name.getText()
           const value = d.initializer?.getText()
+          if (['maxDuration', 'preferredRegion'].includes(name) && ['page', 'layout', 'route'].includes(kind) && !/global/.test(value)) continue
           if (settings.has(name)) {
             edit.remove(s)
             if (name === 'dynamic' && /force-static|error/.test(value) && kind === 'page') edit.add(s.getStart(), s.getStart(), 'export const prerender = true\n')

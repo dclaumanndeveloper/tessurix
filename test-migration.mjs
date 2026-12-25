@@ -65,7 +65,10 @@ export default function Quadro({ children, equipe }: { children: React.ReactNode
   'app/tela/page.tsx': `import type { Viewport } from 'next'
 export const viewport: Viewport = { colorScheme: 'dark', userScalable: false }
 export default function Page() { return <h1>Tela</h1> }`,
-  'app/avulsa/page.tsx': `import { experimental_taintUniqueValue } from 'react'
+  'app/avulsa/layout.tsx': `export const maxDuration = 120
+export default function Layout({ children }: { children: React.ReactNode }) { return <>{children}</> }`,
+  'app/avulsa/page.tsx': `export const preferredRegion = 'gru1'
+import { experimental_taintUniqueValue } from 'react'
 import { notFound, unstable_rethrow } from 'next/navigation'
 import Image, { getImageProps } from 'next/image'
 import Aviso from '@/components/aviso'
@@ -169,7 +172,8 @@ export const metadata = { title: 'Recados' }
 export default function Page() {
   return <main><ul>{recados.map((r) => <li key={r}>{r}</li>)}</ul><Formulario id="a1" /></main>
 }`,
-  'app/api/hora/route.ts': `import { NextResponse, type NextRequest } from 'next/server'
+  'app/api/hora/route.ts': `export const maxDuration = 30
+import { NextResponse, type NextRequest } from 'next/server'
 export async function GET(request: NextRequest) {
   return NextResponse.json({ q: new URL(request.url).searchParams.get('q') })
 }`,
@@ -265,6 +269,8 @@ const settings = await read('src/pages/_routes.server.ts')
 for (const line of ['cacheMaxMemorySize = 10485760', 'expireTime = 3600', 'browserSourceMaps = true', "allowedOrigins = ['https://proxy.example']", 'staleTimes = { dynamic: 0, static: 60 }', "logging = { fetches: true, requests: { ignore: [/^\\/saude/] }, browser: 'warn' }"])
   assert(settings.includes('export const ' + line + '\n'), line)
 assert.deepEqual(JSON.parse(await read('package.json')).tessurix.devHosts, ['*.tunel.example'])
+for (const [path, line] of [['avulsa/_layout.server.tsx', 'maxDuration = 120'], ['avulsa/index.server.tsx', "preferredRegion = 'gru1'"], ['api/hora/route.server.ts', 'maxDuration = 30']])
+  assert((await read('src/pages/' + path)).includes('export const ' + line), path)
 const home = await read('src/pages/index.server.tsx')
 assert.match(home, /style="margin-top:4px;line-height:2"/)
 assert.match(home, /prefetch="none"/)

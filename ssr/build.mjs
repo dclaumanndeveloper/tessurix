@@ -52,6 +52,7 @@ let stale = 'null'
 let maps = false
 let browserLog = 'false'
 let vercel = {}
+const functions = {}
 const environment = await publicVariables()
 const modules = await cssModules()
 const sassNames = Object.entries(modules.names).filter(([path]) => /\.s[ac]ss$/.test(path))
@@ -70,10 +71,11 @@ function pageModule(page, text, segments) {
        const own=(name)=>Reflect.get(source,name)
        const page={prerender:${fixed}&&!own('stream')&&!own('identity')&&!own('exists')&&!own('staticShell')&&!own('actions'),...source}`
 }
-/** maxDuration and preferredRegion of the only function that answers on Vercel. */
+/** maxDuration and preferredRegion of the function that answers on Vercel. */
 function vercelOptions({ maxDuration, preferredRegion }) {
   if (maxDuration !== undefined && (!Number.isSafeInteger(maxDuration) || maxDuration < 1)) throw Error('maxDuration needs seconds')
-  const regions = preferredRegion === undefined ? undefined : [preferredRegion].flat()
+  // Both names mean the region of the project.
+  const regions = [undefined, 'auto', 'home'].includes(preferredRegion) ? undefined : [preferredRegion].flat()
   if (regions && (!regions.length || regions.some((name) => typeof name !== 'string' || !/^[a-z]{3}\d$/.test(name))))
     throw Error("preferredRegion needs regions such as 'gru1'")
   return { ...(maxDuration && { maxDuration }), ...(regions && { regions }) }
@@ -637,6 +639,14 @@ for (const [path, source] of sources) {
     await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge, qualities, formats }))
   }
   if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher)
+  // The module runs in the build only when it has something to say.
+  const levels = [source, ...(kind === 'page' ? [...layouts].reverse() : [])]
+  if (!config && !middleware && !island && (await Promise.all(levels.map((file) => readFile(compiled(file), 'utf8')))).some((text) => /\b(maxDuration|preferredRegion)\b/.test(text))) {
+    const { page, heads } = await import('../.tessurix/' + id + '.mjs')
+    const nearest = (name) => [page, ...(kind === 'page' ? [...heads].reverse() : [])].find((item) => item[name] !== undefined)?.[name]
+    const own = vercelOptions({ maxDuration: nearest('maxDuration'), preferredRegion: nearest('preferredRegion') })
+    if (Object.keys(own).length) functions[id] = own
+  }
   if (kind === 'page') {
     await generateStatic(route, site, closed)
     for (const hash of Object.values(route.og ?? {}).flatMap((images) => Object.values(images)))
@@ -680,7 +690,7 @@ await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promis
 // They are copied to the function, and have to be the ones of its system.
 if (externals.size && process.env.TESSURIX_TARGET === 'vercel' && !(process.platform === 'linux' && process.arch === 'x64'))
   throw Error('Pacotes com código nativo precisam do build em Linux x64, como o da Vercel: ' + [...externals].join(', '))
-await writeFile('.tessurix/vercel.json', JSON.stringify(vercel))
+await writeFile('.tessurix/vercel.json', JSON.stringify({ options: vercel, functions }))
 await writeFile('.tessurix/externals.json', JSON.stringify([...externals]))
 await writeFile('.tessurix/base.json', JSON.stringify([basePath(), assetPrefix(), trailingSlash()]))
 await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
