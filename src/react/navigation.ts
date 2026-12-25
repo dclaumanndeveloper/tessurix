@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { navigate, type Route } from '../runtime.js'
+import { type ReactNode, useMemo, useSyncExternalStore } from 'react'
+import { navigate, prefetch, type Route } from '../runtime.js'
 import { usePlace } from './core.js'
 
 /** Path of the page. On the server and after each navigation it is the address of the browser. */
@@ -20,14 +20,31 @@ export function useSelectedLayoutSegments(region?: string): string[] {
 }
 /** The first of those parts, or null. */
 export const useSelectedLayoutSegment = (region?: string): string | null => useSelectedLayoutSegments(region)[0] ?? null
+const connection = (notify: () => void) => {
+  document.addEventListener('tessurix:connection', notify)
+  return () => document.removeEventListener('tessurix:connection', notify)
+}
+const isOffline = () => !!(Reflect.get(globalThis, Symbol.for('tessurix.connection')) as { offline: boolean } | undefined)?.offline
+/** True while the server cannot be reached. Pages asked meanwhile, and forms, wait for the connection. */
+export const useOffline = (): boolean => useSyncExternalStore(connection, isOffline, () => false)
+interface Options {
+  scroll?: boolean
+  /** With viewTransitions: names for the CSS, in :active-view-transition-type(name). */
+  transitionTypes?: readonly string[]
+}
+/** For libraries that write CSS in JavaScript. The callback runs on the server, after the components are drawn. */
+export function useServerInsertedHTML(callback: () => ReactNode): void {
+  const list = Reflect.get(globalThis, Symbol.for('tessurix.inserted')) as (() => ReactNode)[] | undefined
+  if (typeof document === 'undefined') list?.push(callback)
+}
 const router = {
-  push: <T extends string>(href: Route<T>, options?: { scroll?: boolean }) => navigate(href, options),
-  replace: <T extends string>(href: Route<T>, options?: { scroll?: boolean }) => navigate(href, { ...options, replace: true }),
+  push: <T extends string>(href: Route<T>, options?: Options) => navigate(href, options),
+  replace: <T extends string>(href: Route<T>, options?: Options) => navigate(href, { ...options, replace: true }),
   /** Loads the data of the current page again. */
   refresh: () => navigate(),
   back: () => history.back(),
   forward: () => history.forward(),
-  /** Links load the next page by themselves. */
-  prefetch: <T extends string>(_href: Route<T>) => {},
+  /** Loads a page before the visitor asks for it. Only pages with cdn can be prepared. */
+  prefetch: <T extends string>(href: Route<T>) => prefetch(href),
 }
 export const useRouter = (): typeof router => router

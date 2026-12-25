@@ -28,7 +28,7 @@ const types = {
   webmanifest: 'application/manifest+json',
   json: 'application/json',
 }
-/** chosen: images.widths of _routes.server.ts, in order. qualities: the ones of the project, each with its own files. */
+/** chosen: images.widths of _routes.server.ts, in order. false sends the files as they are. qualities: the ones of the project, each with its own files. */
 export async function buildAssets(chosen = [320, 640, 1280, 1920, 2560], qualities = []) {
   const files = {}
   async function put(path, type, data) {
@@ -51,7 +51,7 @@ export async function buildAssets(chosen = [320, 640, 1280, 1920, 2560], qualiti
       if (!entry.isFile() || !Object.hasOwn(types, ext)) continue
       const data = await readFile('public' + path)
       await put(path, types[ext], data)
-      if (['png', 'jpeg', 'jpg', 'webp', 'avif'].includes(ext)) {
+      if (chosen && ['png', 'jpeg', 'jpg', 'webp', 'avif'].includes(ext)) {
         const { default: sharp } = await import('sharp')
         const img = sharp(data, { limitInputPixels: 40000000 }).rotate()
         const { width, height, orientation, pages } = await img.metadata()

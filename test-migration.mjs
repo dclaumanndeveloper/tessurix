@@ -20,6 +20,12 @@ const files = {
 import type { NextConfig } from 'next'
 const config: NextConfig = {
   images: { remotePatterns: [] },
+  cacheMaxMemorySize: 10 * 1024 * 1024,
+  expireTime: 3600,
+  productionBrowserSourceMaps: true,
+  allowedDevOrigins: ['*.tunel.example'],
+  logging: { fetches: { fullUrl: true }, incomingRequests: { ignore: [/^\\/saude/] }, browserToTerminal: 'warn' },
+  experimental: { staleTimes: { dynamic: 0, static: 60 }, serverActions: { allowedOrigins: ['proxy.example'], bodySizeLimit: '2mb' } },
   sassOptions: { includePaths: [path.join(process.cwd(), 'estilos')], additionalData: '$folga: 9px;' },
   async redirects() {
     return [{ source: '/antigo/:id', destination: '/produtos/:id', permanent: true }]
@@ -59,6 +65,26 @@ export default function Quadro({ children, equipe }: { children: React.ReactNode
   'app/tela/page.tsx': `import type { Viewport } from 'next'
 export const viewport: Viewport = { colorScheme: 'dark', userScalable: false }
 export default function Page() { return <h1>Tela</h1> }`,
+  'app/avulsa/page.tsx': `import { experimental_taintUniqueValue } from 'react'
+import { notFound, unstable_rethrow } from 'next/navigation'
+import Image, { getImageProps } from 'next/image'
+import Aviso from '@/components/aviso'
+experimental_taintUniqueValue('Não envie', globalThis, 'chave-secreta')
+export default function Page() {
+  try { if (process.env.NUNCA) notFound() } catch (e) { unstable_rethrow(e) }
+  const { props } = getImageProps({ src: '/foto.svg', alt: 'solta', width: 10, height: 10 })
+  return <main><img {...props} /><Image src="/foto.svg" alt="crua" width={10} height={10} unoptimized decoding="sync" /><Aviso /></main>
+}`,
+  'components/aviso.tsx': `'use client'
+import Link from 'next/link'
+import { useOffline } from 'next/offline'
+import { catchError, type ErrorInfo } from 'next/error'
+const Limite = catchError((_props: object, { error, reset }: ErrorInfo) => <button onClick={reset}>{(error as Error).message}</button>)
+function Quebra(): React.ReactNode { throw Error('caiu no navegador') }
+export default function Aviso() {
+  const fora = useOffline()
+  return <p id="aviso">{fora ? 'fora' : 'dentro'} <Link href="/" replace onNavigate={(e) => e.preventDefault()}>Parado</Link><Limite>{fora && <Quebra />}</Limite></p>
+}`,
   'app/quadro/default.tsx': `export default function Default() { return <h1>Quadro padrão</h1> }`,
   'app/quadro/@equipe/layout.tsx': `export default function Equipe({ children }: { children: React.ReactNode }) { return <section>{children}</section> }`,
   'app/quadro/@equipe/(..)recados/page.tsx': `import { Aba } from '@/components/aba'\nexport default function Page() { return <h2>Recados aqui <Aba /></h2> }`,
@@ -235,6 +261,10 @@ const report = await read('MIGRACAO-NEXT.md')
 for (const expected of ['middleware.ts', 'next.config.ts', 'app/antigo.ts', 'Confira o peso de Inter', 'autorização', 'app/layout.tsx']) assert.ok(report.includes(expected), expected)
 assert.match(await read('src/pages/_routes.server.ts'), /googleFont\(\{ family: 'Inter', weight: '100\.\.900', subsets: \['latin'\] \}\)/)
 assert.match(await read('src/pages/guia/index.mdx'), /from '\.\.\/react\/contador\.client\.js'[\s\S]*from '@tessurix\/runtime'/)
+const settings = await read('src/pages/_routes.server.ts')
+for (const line of ['cacheMaxMemorySize = 10485760', 'expireTime = 3600', 'browserSourceMaps = true', "allowedOrigins = ['https://proxy.example']", 'staleTimes = { dynamic: 0, static: 60 }', "logging = { fetches: true, requests: { ignore: [/^\\/saude/] }, browser: 'warn' }"])
+  assert(settings.includes('export const ' + line + '\n'), line)
+assert.deepEqual(JSON.parse(await read('package.json')).tessurix.devHosts, ['*.tunel.example'])
 const home = await read('src/pages/index.server.tsx')
 assert.match(home, /style="margin-top:4px;line-height:2"/)
 assert.match(home, /prefetch="none"/)
@@ -310,6 +340,11 @@ await serve('start', async (base) => {
   const problems = []
   page.on('pageerror', (error) => problems.push(String(error)))
   page.on('console', (message) => message.type() === 'error' && !/favicon|status of (404|500)/.test(message.text()) && problems.push(message.text()))
+  await page.goto(base + '/avulsa')
+  assert.deepEqual(await page.locator('main img').evaluateAll((all) => all.map((el) => [el.alt, el.getAttribute('src'), el.decoding])), [['solta', '/foto.svg', 'async'], ['crua', '/foto.svg', 'sync']])
+  await page.locator('#aviso', { hasText: 'dentro' }).waitFor()
+  await page.getByRole('link', { name: 'Parado' }).click()
+  assert.equal(new URL(page.url()).pathname, '/avulsa')
   await page.goto(base)
   assert.equal(await page.title(), 'Loja')
   assert.equal(await page.locator('#lento').innerText(), 'Texto lido do disco')

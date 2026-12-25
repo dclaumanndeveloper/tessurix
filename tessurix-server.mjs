@@ -72,7 +72,7 @@ export function createApp({
     redis: store,
     protectedPaths: [...protectedPaths, ...(config.protectedPaths ?? [])],
   })
-  const ops = operations({ ...config.monitoring, ...monitoring, store, router })
+  const ops = operations({ ...config.monitoring, ...monitoring, store, router, requests: router?.logging })
   const chain = [
     session.guard,
     ...(router?.middleware ? [fileMiddleware(router, origin, session.guard)] : []),
@@ -145,12 +145,15 @@ export function createApp({
         }
       }
     }
-    if (bare && !moved && !external && router && target === undefined && ['GET', 'HEAD'].includes(req.method) && !router.api?.(original) && router.known(original))
+    if (bare && !config.skipTrailingSlashRedirect && !moved && !external && router && target === undefined && ['GET', 'HEAD'].includes(req.method) && !router.api?.(original) && router.known(original))
       moved = { status: 308, location: original + (query ? '?' + query : '') }
     // One address per page. No route ends with a slash, so this never hides one.
     if (!moved && !external && router && target === undefined && ['GET', 'HEAD'].includes(req.method) && /^\/(?![/\\]).*[^/]\/$/.test(original)) {
       const location = original.slice(0, -1) + (query ? '?' + query : '')
-      if (URL.canParse(location, 'http://local') && router.known(original.slice(0, -1))) moved = { status: 308, location }
+      if (URL.canParse(location, 'http://local') && router.known(original.slice(0, -1))) {
+        if (!config.skipTrailingSlashRedirect) moved = { status: 308, location }
+        else if (path === original) path = original.slice(0, -1)
+      }
     }
     const finish = async (type, body, status, key) => {
       const data = await zip.body(req, res, type, body, key)
@@ -241,7 +244,9 @@ export function createApp({
             // Without a time for shared caches, the address changes with the content.
             browser && !seconds
               ? 'public, max-age=' + browser + ', immutable'
-              : 'public, max-age=' + browser + (browser ? '' : ', must-revalidate') + ', s-maxage=' + seconds,
+              : 'public, max-age=' + browser + (browser ? '' : ', must-revalidate') + ', s-maxage=' + seconds +
+                // expireTime: the CDN may send the old page while it asks for the new one.
+                (seconds && router?.expire > seconds ? ', stale-while-revalidate=' + (router.expire - seconds) : ''),
           )
           if (
             req.headers['if-none-match']
@@ -320,9 +325,9 @@ export function createApp({
           return cached(asset.type, body, 0, asset.hash, /^\/_tessurix\/(fonts|icon)\//.test(path) ? 31536000 : kept)
         }
         if (routes?.scripts.has(path)) {
-          if (kept || /^\/_tessurix\/(?:[a-f0-9]{24}|chunk-[A-Z0-9]+)\.js$/.test(path))
+          if (kept || /^\/_tessurix\/(?:[a-f0-9]{24}|chunk-[A-Z0-9]+)\.js(\.map)?$/.test(path))
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
-          return send(types['.js'], routes.scripts.get(path), 200, routes.scripts.get(path))
+          return send(path.endsWith('.map') ? 'application/json' : types['.js'], routes.scripts.get(path), 200, routes.scripts.get(path))
         }
         // Before the pages: a catch-all route or a _not-found in the root also matches this address.
         const style =

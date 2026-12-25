@@ -1,3 +1,4 @@
+import { fromSite, toSite } from './origins.mjs'
 import { destination } from './patterns.mjs'
 const megabyte = 1024 * 1024
 const secret = /pass|senha|secret|token|cvv|cvc/i
@@ -33,8 +34,7 @@ export async function submit(ctx, form, { origin, router, context, query, ssoEna
     if (enhanced) res.writeHead(204, { 'X-Tessurix-Location': location }).end()
     else res.writeHead(303, { Location: location }).end()
   }
-  const expected = origin ?? 'http://127.0.0.1:' + req.socket.localPort
-  if (req.headers.origin !== expected || req.headers.host !== new URL(expected).host) return fail(403)
+  if (!fromSite(req, origin, router) || !toSite(req, origin, router)) return fail(403)
   if (!action) return fail(404)
   const search = new URLSearchParams(query)
   search.delete('_action')

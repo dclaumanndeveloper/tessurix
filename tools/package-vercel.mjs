@@ -72,6 +72,7 @@ await json(fn + '/.vc-config.json', {
   launcherType: 'Nodejs',
   shouldAddHelpers: false,
   supportsResponseStreaming: true,
+  ...JSON.parse(await readFile('.tessurix/vercel.json', 'utf8')),
 })
 const staticDir = root + '/static' + base + '/_tessurix'
 await mkdir(staticDir, { recursive: true })

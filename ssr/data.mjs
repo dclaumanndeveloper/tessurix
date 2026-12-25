@@ -109,6 +109,7 @@ export function dataCache({
   }
   function keep(id, entry) {
     remove(id)
+    if (!maxBytes) return
     if (entry.payload.length > maxBytes / 8)
       return console.warn('[tessurix] A cache() result is too large to keep: ' + entry.payload.length + ' bytes')
     entries.set(id, entry)

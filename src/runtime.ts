@@ -567,7 +567,7 @@ export const svgTags = /* @__PURE__ */ words(
   'svg g path circle ellipse line polyline polygon rect text tspan textPath defs symbol use marker mask pattern clipPath linearGradient radialGradient stop filter feGaussianBlur feOffset feBlend feColorMatrix feMerge feMergeNode feFlood feComposite feDropShadow image desc title',
 )
 const events = /* @__PURE__ */ words(
-  'onPointerDown onClick onSubmit onInput onChange onKeyDown onFocus onBlur onClose onContextMenu onPointerEnter onPointerLeave onInvalid onReset onSelect onToggle onLoad onError onScroll onKeyUp onDblClick onMouseEnter onMouseLeave onPointerUp onPointerMove onPointerCancel onWheel onCopy onCut onPaste onDragStart onDragOver onDragEnter onDragLeave onDragEnd onDrop onTransitionEnd onAnimationEnd',
+  'onPointerDown onClick onSubmit onInput onChange onKeyDown onFocus onBlur onClose onContextMenu onPointerEnter onPointerLeave onInvalid onReset onSelect onToggle onLoad onError onScroll onKeyUp onDblClick onMouseEnter onMouseLeave onPointerUp onPointerMove onPointerCancel onWheel onCopy onCut onPaste onDragStart onDragOver onDragEnter onDragLeave onDragEnd onDrop onTransitionEnd onAnimationEnd onNavigate',
 )
 /**
  * The type checker owns the list of attribute names. At run time only the unsafe ones are refused:
@@ -1369,66 +1369,103 @@ export interface ImageLook {
   fill?: boolean | undefined
   /** With fill or an image cut by its box. Default: cover. */
   fit?: 'cover' | 'contain' | undefined
-  /** blur shows a small copy of an image of public/ while the image arrives. */
-  placeholder?: 'blur' | undefined
+  /** blur shows a small copy of an image of public/ while the image arrives. Another image needs blurDataURL. */
+  placeholder?: 'blur' | 'empty' | `data:image/${string}` | undefined
+  /** A very small image in base64. Requires 'data:' in csp['img-src']. */
+  blurDataURL?: string | undefined
+}
+/** Address of the small copy, or undefined. */
+function imageBlur(src: string, { placeholder, blurDataURL }: ImageLook) {
+  if (!placeholder || placeholder === 'empty') return
+  const own = placeholder === 'blur' ? blurDataURL : placeholder
+  if (own === undefined) return imageSet(src) ? withBase('/_tessurix/img/blur' + src) + '.webp' : undefined
+  if (!/^data:image\/[\w.+-]+;base64,[\w+/=]+$/.test(own)) throw Error('blurDataURL needs an image in base64: data:image/png;base64,…')
+  return own
 }
 /** Style shared by the images of Tessurix and React. */
-export function imageLook(src: string, { fill, fit, placeholder }: ImageLook): [string, string][] {
+export function imageLook(src: string, look: ImageLook): [string, string][] {
+  const { fill, fit } = look
   const style: [string, string][] = fill
     ? [['position', 'absolute'], ['inset', '0'], ['width', '100%'], ['height', '100%'], ['object-fit', fit ?? 'cover']]
     : fit
       ? [['object-fit', fit]]
       : []
-  if (placeholder && imageSet(src))
-    style.push(['background', 'url("' + withBase('/_tessurix/img/blur' + src) + '.webp") center/' + (fit === 'contain' ? 'contain' : 'cover') + ' no-repeat'])
+  const blur = imageBlur(src, look)
+  if (blur) style.push(['background', 'url("' + blur + '") center/' + (fit === 'contain' ? 'contain' : 'cover') + ' no-repeat'])
   return style
 }
 export function checkImage(alt: unknown, fill: boolean | undefined, sizes: (number | undefined)[]) {
   if (typeof alt !== 'string' || (fill ? sizes.some((n) => n !== undefined) : !sizes.every((n) => Number.isSafeInteger(n) && n! > 0)))
     throw Error(fill ? 'Image with fill requires alt, without width and height' : 'Image requires alt and dimensions')
 }
-export function makeImage(create: typeof h) {
-  return function Image({
-    src,
+export interface ImageOptimization extends ImageLook {
+  src: string
+  alt: string
+  width?: number | undefined
+  height?: number | undefined
+  /** The closest one of images.qualities is used. */
+  quality?: number | undefined
+  /** Writes the address of each size, for an image service. Its origin goes in csp['img-src']. */
+  loader?: ImageLoader | undefined
+  /** For the main image of the page. */
+  priority?: boolean | undefined
+  /** The same as priority. */
+  preload?: boolean | undefined
+  /** Sends the file as it is. For animations, drawings in SVG and very small images. */
+  unoptimized?: boolean | undefined
+  /** Address of the src attribute, when it must not change, such as for search engines. The sizes stay the same. */
+  overrideSrc?: string | undefined
+  sizes?: string | undefined
+}
+/** What the images of Tessurix and React have in common. */
+export function imageParts({ src, alt, width, height, quality, loader, priority, preload, unoptimized, overrideSrc, sizes = '100vw', fill, fit, placeholder, blurDataURL }: ImageOptimization) {
+  checkImage(alt, fill, [width, height])
+  const look = { fill, fit, placeholder, blurDataURL }
+  const remote = unoptimized ? undefined : imageSizes(src, width, quality, loader)
+  const set = unoptimized ? '' : (remote?.set ?? imageSet(src, quality))
+  const main = priority || preload
+  return {
+    style: imageLook(src, look),
+    blur: !!imageBlur(src, look),
+    src: overrideSrc ?? remote?.src ?? src,
+    set,
+    sizes: set ? sizes : undefined,
+    loading: main ? ('eager' as const) : ('lazy' as const),
+    priority: main ? ('high' as const) : ('auto' as const),
+  }
+}
+type ImageProps = ImageOptimization & {
+  class?: string
+  loading?: 'eager' | 'lazy'
+  decoding?: 'async' | 'sync' | 'auto'
+} & Omit<Attrs, keyof ImageOptimization | 'srcset' | 'loading' | 'decoding'>
+function imageAttributes({ src, alt, width, height, quality, loader, priority, preload, unoptimized, overrideSrc, sizes, fill, fit, placeholder, blurDataURL, style, ...rest }: ImageProps) {
+  const parts = imageParts({ src, alt, width, height, quality, loader, priority, preload, unoptimized, overrideSrc, sizes, fill, fit, placeholder, blurDataURL })
+  const attrs: Attrs = {
+    src: parts.src,
     alt,
-    width,
-    height,
-    priority = false,
-    sizes = '100vw',
-    class: cls,
-    quality,
-    loader,
-    ...look
-  }: ImageLook & {
-    src: string
-    alt: string
-    width?: number
-    height?: number
-    /** The closest one of images.qualities is used. */
-    quality?: number
-    /** Writes the address of each size, for an image service. Its origin goes in csp['img-src']. */
-    loader?: ImageLoader
-    priority?: boolean
-    sizes?: string
-    class?: string
-  }) {
-    checkImage(alt, look.fill, [width, height])
-    const remote = imageSizes(src, width, quality, loader)
-    const style = imageLook(src, look)
-    return create('img', {
-      src: remote?.src ?? src,
-      alt,
-      width,
-      height,
-      sizes,
-      class: cls,
-      style: style.map((pair) => pair.join(':')).join(';') || undefined,
-      'data-blur': look.placeholder && imageSet(src) ? '' : undefined,
-      responsiveSet: remote?.set ?? imageSet(src, quality),
-      loading: priority ? 'eager' : 'lazy',
-      decoding: 'async',
-      fetchpriority: priority ? 'high' : 'auto',
-    })
+    ...(width !== undefined && { width }),
+    ...(height !== undefined && { height }),
+    ...(parts.sizes && { sizes: parts.sizes }),
+    loading: parts.loading,
+    decoding: 'async',
+    fetchpriority: parts.priority,
+    ...rest,
+  }
+  const text = [...parts.style.map((pair) => pair.join(':')), ...(style ? [style] : [])].join(';')
+  if (text) attrs.style = text
+  if (parts.blur) attrs['data-blur'] = ''
+  return { attrs, set: parts.set }
+}
+/** The attributes that Image would write, for <picture>, a background or another element. */
+export function getImageProps(props: Omit<ImageProps, 'placeholder' | 'blurDataURL'>): { props: Attrs & { src: string } } {
+  const { attrs, set } = imageAttributes(props)
+  return { props: { ...attrs, src: attrs.src!, ...(set && { srcset: set.split(', ').map(withBase).join(', ') }) } }
+}
+export function makeImage(create: typeof h) {
+  return function Image(props: ImageProps) {
+    const { attrs, set } = imageAttributes(props)
+    return create('img', { ...attrs, responsiveSet: set })
   }
 }
 /** With typedRoutes, the build writes the addresses of the project here. */
@@ -1464,16 +1501,35 @@ export function makeLink(create: typeof h) {
     href,
     prefetch = 'intent',
     scroll = true,
+    replace = false,
+    transitionTypes,
     children,
     ...rest
   }: Omit<Attrs, 'href'> & {
     href: Route<T>
     prefetch?: 'intent' | 'visible' | 'none'
+    /** Takes the place of the current page in the history. */
+    replace?: boolean
+    /** With viewTransitions: names for the CSS, in :active-view-transition-type(name). */
+    transitionTypes?: readonly string[]
+    /** Runs when the link opens a page of the site without loading it whole. preventDefault() stays in the page. */
+    onNavigate?: (event: CustomEvent<{ url: URL }>) => void
     /** false keeps the scroll and the focus where they are. */
     scroll?: boolean
     children?: Child
   }) {
-    return create('a', { ...rest, href, 'data-prefetch': prefetch, 'data-scroll': scroll ? undefined : 'false' }, children)
+    return create(
+      'a',
+      {
+        ...rest,
+        href,
+        'data-prefetch': prefetch,
+        'data-scroll': scroll ? undefined : 'false',
+        ...(replace && { 'data-replace': '' }),
+        ...(transitionTypes?.length && { 'data-transition': transitionTypes.join(' ') }),
+      },
+      children,
+    )
   }
 }
 type FormProps<A> = Omit<Attrs, 'action' | 'method' | 'enctype'> & {
@@ -1572,6 +1628,19 @@ export interface WebVital {
   rating: 'good' | 'needs-improvement' | 'poor'
   id: string
   navigationType: string
+  /** What caused the value: the main image, what moved, or what was clicked. TTFB and FCP have none. */
+  attribution: {
+    /** Short CSS address of the element. */
+    target?: string
+    /** LCP: address of the image. */
+    url?: string
+    /** INP: name of the event. */
+    type?: string
+    /** CLS: the largest movement. */
+    value?: number
+    /** Milliseconds since the page opened. */
+    time?: number
+  }
 }
 /** onNavigationStart of src/pages/_instrumentation.client.ts. */
 export type NavigationStart = (url: string, type: 'push' | 'replace' | 'traverse' | 'submit') => void
@@ -1748,13 +1817,44 @@ export function useSelectedLayoutSegment(_region?: string): Readable<string | nu
   throw Error('useSelectedLayoutSegment() needs the Tessurix build')
 }
 /** Opens a page from browser code. Without a path, it loads the current page again. */
-export function navigate<T extends string>(path?: Route<T>, options: { replace?: boolean; scroll?: boolean } = {}): void {
+export function navigate<T extends string>(
+  path?: Route<T>,
+  options: {
+    replace?: boolean
+    scroll?: boolean
+    /** With viewTransitions: names for the CSS, in :active-view-transition-type(name). */
+    transitionTypes?: readonly string[]
+  } = {},
+): void {
   const url = new URL(path === undefined ? location.href : pageUrl(path), location.href)
-  const detail = { url, replace: options.replace || path === undefined, scroll: options.scroll !== false }
+  const detail = { url, replace: options.replace || path === undefined, scroll: options.scroll !== false, types: options.transitionTypes }
   // Without the navigation script, the browser opens the address.
   if (!document.dispatchEvent(new CustomEvent('tessurix:navigate', { detail, cancelable: true }))) return
   if (detail.replace) location.replace(url)
   else location.assign(url)
+}
+/** Loads a page before the visitor asks for it, such as the next step of a form. Only pages with cdn can be prepared. */
+export function prefetch<T extends string>(path: Route<T>): void {
+  document.dispatchEvent(new CustomEvent('tessurix:prefetch', { detail: new URL(pageUrl(path), location.href) }))
+}
+/** True while the server cannot be reached. Pages asked meanwhile, and forms, wait for the connection. */
+export function useOffline(): Readable<boolean> {
+  throw Error('useOffline() needs the Tessurix build')
+}
+/** Inside a catch: lets redirect(), notFound(), forbidden() and unauthorized() continue. */
+export function unstable_rethrow(_error: unknown): void {
+  throw Error('unstable_rethrow() only works in .server files')
+}
+/**
+ * Refuses this object as a prop of a client component, with this message. A copy of it is another object.
+ * The best protection is still to load only the fields that the page shows.
+ */
+export function taintObjectReference(_message: string | undefined, _object: object): void {
+  throw Error('taintObjectReference() only works in .server files')
+}
+/** Refuses this text or number, such as a token, as a prop of a client component, while lifetime is in memory. */
+export function taintUniqueValue(_message: string | undefined, _lifetime: object, _value: string | bigint | ArrayBufferView): void {
+  throw Error('taintUniqueValue() only works in .server files')
 }
 /** Tessurix elements inside a region drawn by another library. */
 export interface Embedded {

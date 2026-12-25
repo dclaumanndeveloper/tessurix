@@ -1,5 +1,19 @@
 # Histórico do Tessurix
 
+## Não publicado
+
+- Sem conexão, a página fica na tela, e navegações e formulários esperam a rede voltar. `useOffline()` e `data-offline` mostram o estado.
+- `prefetch()`, `replace`, `transitionTypes` e `onNavigate` em `Link`, e `staleTimes` para guardar páginas no navegador.
+- `Image` com `unoptimized`, `overrideSrc`, `blurDataURL` e os demais atributos de `<img>`. `getImageProps()`.
+- `taintObjectReference`, `taintUniqueValue` e `unstable_rethrow`. `process.env` não pode mais ser passado a um componente do navegador.
+- React: `catchError`, `useOffline`, `getImageProps`, `router.prefetch` real e `useServerInsertedHTML`, para CSS em JavaScript sem `'unsafe-inline'`.
+- `allowedOrigins`, `cacheMaxMemorySize`, `expireTime`, `browserSourceMaps`, `skipTrailingSlashRedirect` e `images.unoptimized` em `_routes.server.ts`. Na Vercel, `maxDuration` e `preferredRegion`.
+- `tessurix dev` com `--port`, `--hostname`, HTTPS, acesso pela rede local e `logging` de requisições, `fetch` e console do navegador.
+- `attribution` em LCP, CLS e INP.
+- `tessurix migrate-next` converte essas funções e opções.
+- O build do servidor usa a versão em módulos dos pacotes, como o do navegador. Corrige pacotes como `styled-components`, que chegavam sem a exportação padrão.
+- A CSP padrão aceita um `<style>` vazio, pelo hash dele.
+
 ## 0.6.0-alpha.6
 
 - HTML e SVG comuns, links externos, `mailto:`, âncoras e imagens externas em páginas. Esquemas perigosos são bloqueados.

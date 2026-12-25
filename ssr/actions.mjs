@@ -1,3 +1,4 @@
+import { fromSite, toSite } from './origins.mjs'
 import { localPath } from './patterns.mjs'
 export async function dispatch(req, res, actions, name, origin, router, locals) {
   const fail = (code) => res.writeHead(code).end()
@@ -6,10 +7,9 @@ export async function dispatch(req, res, actions, name, origin, router, locals) 
   const action = actions[name]
   const type = req.headers['content-type']?.split(';')[0]
   const form = type === 'application/x-www-form-urlencoded' && typeof action.form === 'function'
-  const expected = origin ?? 'http://127.0.0.1:' + req.socket.localPort
   if (
-    req.headers.origin !== expected ||
-    req.headers.host !== new URL(expected).host ||
+    !fromSite(req, origin, router) ||
+    !toSite(req, origin, router) ||
     (!form && req.headers['x-tessurix-action'] !== '1')
   )
     return fail(403)

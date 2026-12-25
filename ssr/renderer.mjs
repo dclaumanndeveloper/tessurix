@@ -8,8 +8,8 @@ import { eachAttribute, activateAttributes, svgTags, withBase } from '../dist/ru
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
 import { effect as domEffect, superviseView, keepContext, read } from '../dist/runtime.js'
 import { signal as createSignal, computed as derive, here as whereabouts } from '../dist/runtime.js'
-export { basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, loadScript, imageSizes, pageUrl, here } from '../dist/runtime.js'
-export { computed, batch, untrack, createContext, defineAction, navigate, isBinding, read } from '../dist/runtime.js'
+export { basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, imageParts, getImageProps, loadScript, imageSizes, pageUrl, here } from '../dist/runtime.js'
+export { computed, batch, untrack, createContext, defineAction, navigate, prefetch, isBinding, read } from '../dist/runtime.js'
 
 let collecting
 export function capture(signals, mount) {
@@ -565,6 +565,44 @@ export function forbidden() {
 export function unauthorized() {
   throw Object.assign(Error('unauthorized'), { txDenied: 401 })
 }
+/** The answers of redirect() and notFound() are thrown, so a catch would hide them. */
+export function unstable_rethrow(error) {
+  if (control(error)) throw error
+  if (error instanceof Error && error.cause) unstable_rethrow(error.cause)
+}
+// Shared by the bundles of the process. Nothing here keeps an object or its value in memory.
+const tainted = () => (globalThis[Symbol.for('tessurix.tainted')] ??= { objects: new WeakMap(), values: new Map() })
+const secretKey = (value) => (ArrayBuffer.isView(value) ? 'b' + Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('base64') : typeof value + value)
+export function taintObjectReference(message, object) {
+  serverOnly('taintObjectReference()')
+  if ((typeof object !== 'object' && typeof object !== 'function') || object === null) throw Error('taintObjectReference() needs an object. For a text, use taintUniqueValue()')
+  tainted().objects.set(object, message ?? 'A tainted object cannot be sent to the browser')
+}
+const expired = /* @__PURE__ */ (() =>
+  typeof document === 'undefined' ? new FinalizationRegistry(({ values, key }) => {
+    const entry = values.get(key)
+    if (entry && !--entry.count) values.delete(key)
+  }) : undefined)()
+export function taintUniqueValue(message, lifetime, value) {
+  serverOnly('taintUniqueValue()')
+  if (!['string', 'bigint'].includes(typeof value) && !ArrayBuffer.isView(value)) throw Error('taintUniqueValue() needs a text, a bigint or bytes')
+  if ((typeof lifetime !== 'object' && typeof lifetime !== 'function') || lifetime === null) throw Error('taintUniqueValue() needs an object as the lifetime')
+  const { values } = tainted()
+  const key = secretKey(value)
+  const entry = values.get(key) ?? { count: 0 }
+  entry.count++
+  entry.message = message ?? 'A tainted value cannot be sent to the browser'
+  values.set(key, entry)
+  expired.register(lifetime, { values, key })
+}
+/** The whole environment is never a prop, even without a call. */
+function checkTaint(value) {
+  if (value === process.env) throw Error('process.env cannot be sent to the browser')
+  const store = globalThis[Symbol.for('tessurix.tainted')]
+  if (!store || value === null) return
+  const message = typeof value === 'object' ? store.objects.get(value) ?? (ArrayBuffer.isView(value) ? store.values.get(secretKey(value))?.message : undefined) : ['string', 'bigint'].includes(typeof value) ? store.values.get(secretKey(value))?.message : undefined
+  if (message) throw Error(message)
+}
 const current = () => globalThis[Symbol.for('tessurix.request')]?.get()
 function visitor(name) {
   serverOnly(name)
@@ -685,6 +723,17 @@ function usePlace() {
   })
   return text
 }
+/** Starts as false, the same as the HTML, and follows the connection. */
+export function useOffline() {
+  const offline = createSignal(false)
+  effect(() => {
+    const follow = () => offline.set(!!globalThis[Symbol.for('tessurix.connection')]?.offline)
+    follow()
+    document.addEventListener('tessurix:connection', follow)
+    return () => document.removeEventListener('tessurix:connection', follow)
+  })
+  return offline
+}
 const fromPlace = (pick) => {
   const text = usePlace()
   return derive(() => pick(JSON.parse(text.get())))
@@ -727,7 +776,9 @@ export function island(View, id, mode, props) {
       slots.push(slotNode(name, normalize([value])))
     } else data[name] = value
   }
-  const json = JSON.stringify(data, (key, value) => {
+  const json = JSON.stringify(data, function (key, value) {
+    // Before toJSON(), which some objects have.
+    checkTaint(this[key])
     if (typeof value === 'function' || typeof value === 'symbol' || value?.[marker])
       throw Error('Client props must be JSON or elements passed directly as a prop: ' + key)
     return value
