@@ -87,6 +87,17 @@ await put('src/pages/minha/index.server.tsx', `${rt('Defer, cache, connection, c
     <Defer fallback={<i>.</i>}>{async()=><p id="curto">{await nome('eu')} {await curto()}</p>}</Defer>
     <Defer fallback={<i>.</i>}>{()=><Cartao id="cartao"/>}</Defer>
     <Defer fallback={<i>.</i>}>{async()=><p id="erro">{await publico().catch((e:Error)=>e.message)}</p>}</Defer></section>\n`)
+// The metadata depends on the visitor, and the page does not.
+await put('src/pages/titulo/_layout.server.tsx', `${rt('Link, type Child')}export default ({children}:{children?:Child})=><main><Link id="ir-titulo" href="/titulo">T</Link><Link id="ir-saida" href="/titulo/saida">S</Link><Link id="ir-lento" href="/titulo/lento">L</Link>{children}</main>\n`)
+await put('src/pages/titulo/index.server.tsx', `${rt('cookies, notFound, redirect')}export const generateMetadata=async()=>{const nome=cookies().get('nome')
+  if(nome==='some')notFound()
+  if(nome==='vai')redirect('/minha/outra')
+  if(nome==='quebra')throw Error('metadados quebrados')
+  return {title:'De '+(nome??'ninguém'),description:'<'+nome+'>'}}
+  export default ()=><h1 id="titulo">Igual para todos</h1>\n`)
+await put('src/pages/titulo/saida.server.tsx', `${rt('Defer, cookies, redirect')}export const metadata={title:'Saída'}\nexport default ()=><section><h1 id="saida">Saída</h1><Defer fallback={<i>.</i>}>{()=>{if(cookies().get('nome')!=='fica')redirect('/minha/outra');return <p id="ficou">ficou</p>}}</Defer></section>\n`)
+await put('src/pages/titulo/lento.server.tsx', `${rt('cookies')}export const generateMetadata=async()=>{await new Promise(r=>setTimeout(r,300));return {title:'Lento'}}
+  export default ()=><h1 id="lento">{cookies().get('nome')??'ninguém'}</h1>\n`)
 await put('src/pages/fora/privada.server.tsx', `${rt('privateCache')}const x=privateCache(async()=>1)\n  export default async()=><h1>{await x()}</h1>\n`)
 await put('src/pages/inteira.server.tsx', `${rt('Defer')}export default ()=><h1>Inteira <Defer>{async()=><b>mesmo</b>}</Defer></h1>\n`)
 await put('src/pages/cofre.server.tsx', `export default ()=><h1>segredo</h1>\n`)
@@ -106,7 +117,7 @@ try {
   assert.match(out, /\/fora\/relogio não tem parte estática: um valor que muda/)
   assert.match(out, /\/fora\/privada não tem parte estática: privateCache\(\) fora de <Defer>/)
   assert.match(out, /\/fora\/solta não tem parte estática/)
-  assert.doesNotMatch(out, /\/(motivos|app|app\/lenta|app\/ajustes|inteira|mudou|painel|minha) não tem/)
+  assert.doesNotMatch(out, /\/(motivos|app|app\/lenta|app\/ajustes|inteira|mudou|painel|minha|titulo|titulo\/saida) não tem/)
   await serve('start', async (base, log) => {
     const get = async (path, headers = {}) => {
       const started = performance.now()
@@ -182,6 +193,27 @@ try {
       assert.match(less.rest, /id="vivo"/)
       // With another shared part, everything comes.
       assert.match((await get('/minha', { 'x-tessurix-have': 'velha:' + key })).rest, /id="um"/)
+    }
+    {
+      const page = await get('/titulo', { cookie: 'nome=Ana' })
+      assert.equal(page.cache, 'PARTIAL')
+      assert.match(page.shell, /Igual para todos/)
+      assert.doesNotMatch(page.shell, /<title|Ana/)
+      assert.match(page.rest, /<title>De Ana<\/title>.*name="description" content="&lt;Ana&gt;"/)
+      // A robot that only reads the head waits for the whole of it.
+      const robot = await get('/titulo', { cookie: 'nome=Ana', 'user-agent': 'Twitterbot/1.0' })
+      assert.notEqual(robot.cache, 'PARTIAL')
+      assert.match(robot.html, /<title>De Ana<\/title>.*<body>.*Igual para todos/s)
+      assert.match((await get('/titulo', { cookie: 'nome=vai' })).rest, /http-equiv="refresh" content="0;url=\/minha\/outra"/)
+      assert.match((await get('/titulo', { cookie: 'nome=some' })).rest, /content="noindex".*data-tx-again/)
+      assert.match((await get('/titulo/saida')).rest, /http-equiv="refresh"/)
+      // Without a shared part, the page does not wait for the metadata either.
+      const slow = await get('/titulo/lento')
+      assert.equal(slow.cache, null)
+      assert(slow.total - slow.first > 150, JSON.stringify([slow.first, slow.total]))
+      assert.match(slow.shell, /id="lento">ninguém/)
+      assert.match(slow.rest, /<title>Lento/)
+      assert.match((await get('/titulo/lento', { 'user-agent': 'Slackbot' })).html, /<title>Lento<\/title>.*<body>/s)
     }
     {
       const one = await get('/app/produto/1', { 'accept-language': 'pt' })
@@ -264,6 +296,35 @@ try {
       await page.waitForSelector('#equipe')
       await page.waitForFunction(() => document.querySelector('#filtro')?.textContent === 'azul')
       assert.equal(await page.textContent('#onde'), '/painel')
+      const visit = (value) => page.context().addCookies([{ name: 'nome', value, url: base }])
+      const head = () => page.evaluate(() => [document.title, document.head.querySelectorAll('title').length, document.head.querySelector('meta[name=description]')?.content, document.querySelectorAll('meta[name=description]').length, document.querySelectorAll('[data-tx-late]').length])
+      await visit('Ana')
+      await page.goto(base + '/titulo')
+      await page.waitForFunction(() => document.title === 'De Ana' && !document.querySelector('[data-tx-late]'))
+      assert.deepEqual(await head(), ['De Ana', 1, '<Ana>', 1, 0])
+      await page.click('#ir-lento')
+      await page.waitForFunction(() => document.title === 'Lento')
+      await visit('Bia')
+      await page.click('#ir-titulo')
+      await page.waitForFunction(() => document.title === 'De Bia')
+      assert.deepEqual(await head(), ['De Bia', 1, '<Bia>', 1, 0])
+      // A redirect after the answer started, in a region, in the metadata of a navigation and of a document.
+      await page.click('#ir-saida')
+      await page.waitForURL(base + '/minha/outra')
+      await visit('vai')
+      await page.goto(base + '/titulo/lento')
+      await page.waitForFunction(() => document.title === 'Lento')
+      await page.click('#ir-titulo')
+      await page.waitForURL(base + '/minha/outra')
+      // The page is not there for this visitor. The answer of the server takes its place, once.
+      for (const [value, text] of [['some', 'Página não encontrada'], ['quebra', 'Erro interno']]) {
+        await visit(value)
+        await page.goto(base + '/titulo')
+        await page.waitForFunction((text) => document.body.textContent.includes(text), text)
+        assert.match(errors.pop() ?? '', value === 'some' ? /404/ : /500/)
+        assert.deepEqual(errors, [])
+      }
+      await visit('Bia')
       await page.goto(base + '/minha')
       await page.waitForSelector('#vivo')
       await page.waitForSelector('#curto')
@@ -305,7 +366,9 @@ try {
     } finally {
       await browser.close()
     }
-    assert.doesNotMatch(log(), /failed|Error/)
+    // The page that fails on purpose is reported.
+    assert.match(log(), /metadados quebrados/)
+    assert.doesNotMatch(log().replaceAll('Error: metadados quebrados', ''), /failed|Error/)
   })
   // While developing, the same page arrives complete, with the regions of the visitor.
   await serve('dev', async (base, log) => {

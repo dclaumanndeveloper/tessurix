@@ -2,6 +2,8 @@
 
 ## Não publicado
 
+- Os metadados que demoram, ou que dependem da requisição, não seguram mais a página: o título e as tags chegam depois dela. Robôs que só leem o `<head>` continuam recebendo tudo junto, e `htmlLimitedBots` troca a lista deles.
+- `redirect()` dentro de `Defer` agora leva ao novo endereço, em vez de mostrar uma falha.
 - `privateCache()`: dados de um só visitante, lidos uma vez por requisição. Com `cacheComponents`, o navegador guarda o `Defer` que os usa pelo tempo de `stale`.
 - `cacheComponents` em `_routes.server.ts`: o build descobre a parte da página que é igual para todos, inclusive nos layouts, e a envia antes do resto. `io()` e `connection()` marcam o que depende da requisição.
 - Sem conexão, a página fica na tela, e navegações e formulários esperam a rede voltar. `useOffline()` e `data-offline` mostram o estado.

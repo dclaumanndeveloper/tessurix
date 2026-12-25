@@ -34,6 +34,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Next.js | Tessurix | Situação |
 | --- | --- | --- |
 | `metadata`, `generateMetadata` | O mesmo nome, em páginas e layouts | Completo: `site.origin` no lugar de `metadataBase` |
+| Metadados enviados depois da página, `htmlLimitedBots` | O mesmo comportamento e o mesmo nome | Pronto |
 | `viewport`, `generateViewport` | `viewport`, `themeColor` e `colorScheme` em `metadata` e `generateMetadata` | Completo |
 | `manifest` | `site.manifest` | Pronto |
 | `robots`, `sitemap` | Gerados, com `site.disallow` e `sitemap()`, inclusive imagens e idiomas | Pronto |
@@ -65,7 +66,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `experimental_taintObjectReference`, `experimental_taintUniqueValue` | `taintObjectReference`, `taintUniqueValue` | Pronto |
 | `use cache: private` | `privateCache()` | Pronto: o navegador guarda o `Defer` que a usa. Em desenvolvimento, nada fica guardado no servidor |
 | `use cache: remote` | `cache()` com Redis ou `cacheHandler` | Pronto |
-| `cacheComponents`, `io` | Os mesmos nomes, com `Defer` no lugar de `Suspense` | Parcial: o build descobre a parte estática. Metadados que dependem da requisição deixam a página dinâmica, e a página anterior não continua montada como com `<Activity>` |
+| `cacheComponents`, `io` | Os mesmos nomes, com `Defer` no lugar de `Suspense` | Parcial: o build descobre a parte estática. A página anterior não continua montada como com `<Activity>` |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
 
 ## Componentes e navegação

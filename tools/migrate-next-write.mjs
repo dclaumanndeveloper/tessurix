@@ -1040,6 +1040,7 @@ function nextRules(base, general) {
     if (name === 'cacheMaxMemorySize' || name === 'expireTime') return add(name, number(initializer))
     if (name === 'productionBrowserSourceMaps') return initializer.kind === K.TrueKeyword ? add('browserSourceMaps', true) : true
     if (name === 'skipTrailingSlashRedirect') return initializer.kind === K.TrueKeyword ? add(name, true) : true
+    if (name === 'htmlLimitedBots') return add(name, initializer.kind === K.RegularExpressionLiteral ? initializer.getText() : undefined)
     if (name === 'cacheComponents') return initializer.kind === K.TrueKeyword ? add(name, true) : true
     if (name === 'viewTransition') return initializer.kind === K.TrueKeyword ? add('viewTransitions', true) : true
     if (name === 'allowedOrigins') {

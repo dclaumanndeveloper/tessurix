@@ -44,7 +44,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `redirects`, `rewrites` e `headers` do `next.config` | As mesmas funções em `_routes.server.ts`, quando não usam outros valores do arquivo |
 | `after`, `cookies`, `draftMode`, `forbidden`, `headers`, `permanentRedirect`, `unauthorized`, `userAgent` | Os mesmos nomes em `@tessurix/runtime` |
 | `getImageProps`, `useOffline`, `catchError`, `unstable_rethrow`, `useServerInsertedHTML` e as funções `experimental_taint*` | Os nomes correspondentes em `@tessurix/runtime` ou `@tessurix/react` |
-| `cacheMaxMemorySize`, `expireTime`, `logging`, `productionBrowserSourceMaps`, `skipTrailingSlashRedirect`, `staleTimes`, `allowedOrigins`, `images.unoptimized` | Opções em `_routes.server.ts`, quando o valor está escrito no arquivo |
+| `cacheMaxMemorySize`, `expireTime`, `htmlLimitedBots`, `logging`, `productionBrowserSourceMaps`, `skipTrailingSlashRedirect`, `staleTimes`, `allowedOrigins`, `images.unoptimized` | Opções em `_routes.server.ts`, quando o valor está escrito no arquivo |
 | `maxDuration` e `preferredRegion` | Os mesmos nomes |
 | `@next/third-parties/google` | Os mesmos nomes, com as origens em `csp` |
 | `distDir`, `devIndicators` | `tessurix.distDir` no `package.json` e `devIndicators` |

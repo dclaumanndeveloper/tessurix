@@ -237,9 +237,25 @@ function place(fill, root = document) {
   target?.removeAttribute('data-tx-defer')
   fill.remove()
 }
+/** The metadata that arrived after the page goes to the head. */
+function describeLater(part, doc = document) {
+  const title = part.querySelector('title')?.textContent
+  const viewport = part.querySelector('meta[name=viewport]')
+  part.remove()
+  doc.head.querySelectorAll('[data-tx-head]').forEach((el) => el.remove())
+  doc.head.append(...part.querySelectorAll('[data-tx-head]'))
+  if (viewport) doc.querySelector('meta[name=viewport]').content = viewport.content
+  if (title === undefined) return
+  doc.title = title
+  if (doc !== document || !original) return
+  original.title = title
+  describe()
+}
 /** A complete document has its regions at the end. */
 function placeAll(root) {
   root.querySelectorAll('[data-tx-fill]').forEach((fill) => place(fill, root))
+  const later = root.querySelector('[data-tx-late]')
+  if (later) describeLater(later)
   root.querySelectorAll('template[data-tx-done],template[data-tx-shell],template[data-tx-again]').forEach((el) => el.remove())
 }
 // Layouts outlive pages. Their islands are released only when the layout leaves the document.
@@ -831,11 +847,15 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
         }),
       )
     const type = response.headers.get('content-type')?.split(';')[0]
-    if (!(response.ok || (submitted && response.status === 422)) || (type !== 'text/html' && type !== streamType)) throw Error()
+    if (!(response.ok || stale || (submitted && response.status === 422)) || (type !== 'text/html' && type !== streamType && (response.ok || !stale))) throw Error()
     const blocks = type === streamType ? fragments(response.body) : null
     const html = blocks ? (await blocks.next()).value : await response.text()
     const doc = new DOMParser().parseFromString(html, 'text/html')
     const next = doc.getElementById('tessurix')
+    // The page is not there after all, and the project has no view for it.
+    if (stale && seq === version && !next && !response.ok) return void (container.textContent = html || 'Erro interno')
+    const later = next?.querySelector('[data-tx-late]')
+    if (later) describeLater(later, doc)
     if (!next || seq !== version) throw Error()
     // The scripts of a page that answers its own form already ran.
     if (!(submitted && provided) && (needsLoad(outlets(next)[1]) || [...next.querySelectorAll('[data-region]')].some(needsLoad))) throw Error('Scripts need a full load')
@@ -922,7 +942,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     document.documentElement.dir = doc.documentElement.dir
     document.head.querySelectorAll('[data-tx-head]').forEach((el) => el.remove())
     document.head.append(...doc.head.querySelectorAll('[data-tx-head]'))
-    document.title = doc.title
+    // Without a title yet, the last one stays.
+    if (doc.querySelector('title')) document.title = doc.title
     const view = 'meta[name=viewport]'
     const nextView = doc.querySelector(view).content
     if (document.querySelector(view).content !== nextView) document.querySelector(view).content = nextView
@@ -961,6 +982,11 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
           if (template.content.querySelector('template[data-tx-again]')) {
             page.removeAttribute('aria-busy')
             return void redraw()
+          }
+          const later = template.content.querySelector('[data-tx-late]')
+          if (later) {
+            describeLater(later)
+            continue
           }
           for (const fill of template.content.querySelectorAll('[data-tx-fill]')) if (repeated(placeOf(fill.dataset.txFill), fill.innerHTML)) fill.remove()
           const release = await hydrateIslands(template.content, state)
@@ -1004,6 +1030,8 @@ async function redraw() {
     stale = false
   }
 }
+// In a document that already ended.
+const missing = !arriving && document.querySelector('template[data-tx-again]')
 dispose = await activate(container, new URL(location.href))
 for (const [layout, release] of await hydrateLayouts(container)) own(layout, release)
 if (arriving) {
@@ -1023,6 +1051,7 @@ if (arriving) {
     for (const done of document.querySelectorAll('template[data-tx-done]')) {
       const fill = done.previousElementSibling
       done.remove()
+      if (live && fill?.matches('[data-tx-late]')) describeLater(fill)
       if (!fill?.matches('[data-tx-fill]')) continue
       if (!live) {
         fill.remove()
@@ -1043,6 +1072,7 @@ if (arriving) {
     }
   }).then(visibleLinks)
 }
+if (missing) void redraw()
 history.scrollRestoration = 'manual'
 document.addEventListener('click', (event) => {
   const link = event.target.closest?.('a[href]')
