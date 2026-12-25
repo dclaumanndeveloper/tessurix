@@ -40,8 +40,10 @@ await put('src/pages/app/produto/[id].server.tsx', `${rt('Defer, headers, notFou
   export const generateMetadata=({params}:{params:{id:string}})=>({title:'Produto '+params.id})
   export default function Page({params}:{params:{id:string}}){if(params.id==='x')notFound()
     return <section><h1>Produto {params.id}</h1><Defer fallback={<i>idioma</i>}>{()=><p id="idioma">{headers().get('accept-language')}</p>}</Defer></section>}\n`)
-await put('src/pages/app/lenta.server.tsx', `${rt('Defer')}export default function Page(){return <section><h1>Lenta</h1>
-  <Defer fallback={<i id="espera">esperando</i>}>{async()=>{await new Promise(r=>setTimeout(r,900));return <p id="fim">chegou</p>}}</Defer></section>}\n`)
+// Its region arrives when the test says so.
+await put('src/pages/app/lenta.server.tsx', `${rt('Defer, cookies')}import {counts} from '../../count.js'
+  export default function Page(){return <section><h1>Lenta</h1>
+  <Defer fallback={<i id="espera">esperando</i>}>{async()=>{const vez=Number(cookies().get('vez')??0);for(let i=0;i<2000&&(counts().solta??0)<vez;i++)await new Promise(r=>setTimeout(r,10));return <p id="fim">chegou</p>}}</Defer></section>}\n`)
 await put('src/pages/app/ajustes/_loading.server.tsx', `export default ()=><p id="carregando">carregando</p>\n`)
 await put('src/pages/app/ajustes/index.server.tsx', `export default ({user}:{user?:string})=><h1>Ajustes {user??'de ninguém'}</h1>\n`)
 // Each of these has a different reason to leave the shared part.
@@ -106,7 +108,7 @@ try {
       const page = await get('/app?q=azul', { cookie: 'nome=Ana' })
       assert.equal(page.cache, 'PARTIAL')
       // What is the same for everyone goes first, before the region that takes 400 ms.
-      assert(page.first < 250 && page.total >= 390, JSON.stringify([page.first, page.total]))
+      assert(page.total >= 390 && page.total - page.first >= 200, JSON.stringify([page.first, page.total]))
       for (const part of [/<h1>Loja/, /preço 1/, /id="fixa">fixa/, /id="fora">por fora/, /dentro espera/, /id="espera"/, /class="menu">\.\.\./]) assert.match(page.shell, part)
       assert.doesNotMatch(page.shell, /nunca aparece|Ana|azul/)
       for (const part of [/Ana/, /id="consulta">azul/, /id="dentro">azul/, /id="busca">azul/]) assert.match(page.rest, part)
@@ -184,15 +186,27 @@ try {
       const errors = []
       page.on('pageerror', (error) => errors.push(error.message))
       page.on('console', (message) => message.type() === 'error' && !message.location().url.endsWith('/favicon.ico') && errors.push(message.text()))
-      await context.addCookies([{ name: 'nome', value: 'Ana', url: base }])
+      const release = () => fetch(base + '/api/controle?soma=solta')
+      // The HTML of a region arrives before its code, and until then a click does nothing.
+      const press = async (selector) => {
+        const old = await page.textContent(selector)
+        for (let i = 0; i < 100 && (await page.textContent(selector)) === old; i++) {
+          await page.click(selector)
+          await sleep(20)
+        }
+      }
+      await context.addCookies([{ name: 'nome', value: 'Ana', url: base }, { name: 'vez', value: '1', url: base }])
       await page.goto(base + '/app/lenta', { waitUntil: 'commit' })
       // The islands of the shared part work before the page ends.
+      await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
       await page.click('#moldura')
-      await page.waitForFunction(() => document.querySelector('#moldura').textContent === '1' && document.querySelector('#espera'))
+      assert.equal(await page.textContent('#moldura'), '1')
+      assert.equal(await page.locator('#espera').count(), 1)
+      await release()
       await page.waitForSelector('#fim')
       const menu = () => page.textContent('.menu')
       assert.equal(await menu(), 'Ana0')
-      await page.click('#menu')
+      await press('#menu')
       assert.equal(await menu(), 'Ana1')
       // The layout stays, with the state of its islands. Its region starts again only when it changes.
       await page.click('#ir-produto')
@@ -202,12 +216,15 @@ try {
       await page.click('#ir-inicio')
       await page.waitForSelector('#consulta')
       await page.waitForFunction(() => document.querySelector('.menu').textContent === 'Bia0')
-      await page.click('#menu')
+      await press('#menu')
       assert.deepEqual([await page.textContent('#moldura'), await menu()], ['1', 'Bia1'])
       // Leaving before the region arrives does not lose the one of the layout.
+      await context.addCookies([{ name: 'vez', value: '2', url: base }])
       await page.click('#ir-lenta')
+      await page.waitForSelector('#espera')
       await page.click('#ir-produto')
       await page.waitForSelector('#idioma')
+      await release()
       assert.equal(await menu(), 'Bia1')
       await page.goto(base + '/painel?q=azul')
       await page.waitForSelector('#equipe')
