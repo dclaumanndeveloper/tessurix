@@ -4,6 +4,12 @@
 
 - Login no estilo do NextAuth, sem pacote externo: `createAuth()` em `@tessurix/runtime/auth`, com Google, GitHub, Microsoft, GitLab, Discord, qualquer provedor OpenID Connect ou OAuth 2, senha e link por e-mail. `useSession`, `signIn` e `signOut` em `@tessurix/runtime/session` e `@tessurix/react/session`. Guia em `LOGIN.md`.
 - `i18n` em `_routes.server.ts`: um endereço por idioma, escolha na primeira visita, `Link` e `redirect()` no idioma da página, domínios, `useLocale()` e `matchLocale()`. [IDIOMAS.md](IDIOMAS.md).
+- Equivalente do Pages Router: uma aplicação React para todas as páginas, com `_app`, `getServerSideProps`, `getStaticProps`, `useRouter`, `Head` e `Script`. [PAGES.md](PAGES.md).
+- `migrate-next` converte projetos com `pages/`, também junto com `app/`, com `i18n`, NextAuth e rotas de API.
+- `nodeHandlers()` em `@tessurix/runtime/node`: handlers com `(req, res)`.
+- `persist` e `prepare` em ilhas: a ilha continua na próxima página, com o mesmo estado.
+- `navigate()` e `Link` do React com `shallow`: mudam só o endereço. `Link` do React com `as`, `legacyBehavior` e `passHref`.
+- Correção: uma ilha com `import()` podia não iniciar, conforme o nome do arquivo importado.
 - `site.localeParam`: o idioma do documento vem de uma pasta como `[lang]`, sem uma lista de idiomas.
 - `migrate-next` converte o guia de internacionalização do Next.js, `import()` de JSON e layouts raiz dentro de pastas.
 - `import 'server-only'` interrompe o build quando o módulo chega ao navegador, sem instalar o pacote.

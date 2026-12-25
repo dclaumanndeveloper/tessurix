@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
 import { nodeContext, type NodeRequest, type QueryValues } from '../node.js'
-import { getLocales, h, localeAt, localeOf, permanentRedirect, withoutLocale, type ErrorProps, type ServerProps } from '../runtime.js'
+import { getLocales, h, localeAt, localeOf, notFound, permanentRedirect, redirect, withoutLocale, type ErrorProps, type ServerProps } from '../runtime.js'
 import { App as BaseApp, registry, type AppProps, type PageState } from './pages.js'
 import { match } from './address.js'
 import { routerOf, type PagesRouter, type Query } from './router.js'
@@ -105,7 +105,7 @@ export function servePage({ page, Pages, Page, App, getStaticProps, getServerSid
     if (live || whole) {
       // A stored page has no request, and a page for a status may be one.
       const { req, res } = live && !status ? nodeContext() : { req: undefined, res: undefined }
-      const { query, asPath } = routerOf({ page, path, search: live ? String(given.query) : '', hash: '', params: params as Query, ready: true, preview: !!given.draft })
+      const { query, asPath } = routerOf({ page, path, search: req ? String(given.query) : '', hash: '', params: params as Query, ready: true, preview: !!given.draft })
       if (getServerSideProps) result = (await getServerSideProps({ ...about, req, res, query, resolvedUrl: asPath })) as PropsResult
       if (own || whole) {
         const err = status === 500 ? Object.assign(Error('Internal Server Error'), { statusCode: 500 }) : null
@@ -119,12 +119,12 @@ export function servePage({ page, Pages, Page, App, getStaticProps, getServerSid
       // It already answered, with a file for example.
       if (res?.writableEnded || res?.headersSent) return h('div', {})
     }
-    if ('notFound' in result && result.notFound) return given.notFound()
+    if ('notFound' in result && result.notFound) return notFound()
     if ('redirect' in result) {
       const { destination, ...how } = result.redirect
       const permanent = 'statusCode' in how ? [301, 308].includes(how.statusCode) : how.permanent
       if (live) nodeContext().res.statusCode = 'statusCode' in how ? how.statusCode : permanent ? 308 : 307
-      return permanent ? permanentRedirect(destination) : given.redirect(destination)
+      return permanent ? permanentRedirect(destination) : redirect(destination)
     }
     const pageProps = { ...('props' in result ? await result.props : {}), ...(status && !own && { statusCode: status }) }
     return h(Pages as never, { page, props: { pageProps, ...(app && { app }) }, ...(live && { live }), ...(given.draft && { preview: true }) } as never)

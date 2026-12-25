@@ -1129,7 +1129,7 @@ ${pages?.languages?.text ?? ''}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 
   const next = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
   if (next) {
     const text = readFileSync(join(base, next), 'utf8')
-    for (const [name, to] of Object.entries({ ...(rules.options ? {} : { images: 'images.remote' }), ...(/ (redirects|rewrites|headers) = /.test(rules.text) ? {} : { redirects: 'redirects', rewrites: 'rewrites', headers: 'headers' }), i18n: 'site.locales', ...(rules.base ? {} : { basePath: 'basePath' }) }))
+    for (const [name, to] of Object.entries({ ...(rules.options ? {} : { images: 'images.remote' }), ...(/ (redirects|rewrites|headers) = /.test(rules.text) ? {} : { redirects: 'redirects', rewrites: 'rewrites', headers: 'headers' }), ...(rules.base ? {} : { basePath: 'basePath' }) }))
       if (new RegExp('\\b' + name + '\\b').test(text)) general(next, 'configuração', name + ': use ' + to + ' em _routes.server.ts.')
     const output = /\boutput:\s*['"](export|standalone)['"]/.exec(text)?.[1]
     if (output) general(next, 'configuração', 'output: use tessurix build --' + output + '.')
@@ -1501,7 +1501,7 @@ export function writeMigration(root, target, { force = false } = {}) {
   // The options that Next.js projects do not use by default.
   const types = join(dest, 'tsconfig.json')
   const options = JSON.parse(readFileSync(types, 'utf8'))
-  Object.assign(options.compilerOptions, { noUncheckedIndexedAccess: false, exactOptionalPropertyTypes: false, esModuleInterop: true, resolveJsonModule: true, skipLibCheck: true })
+  Object.assign(options.compilerOptions, { noUncheckedIndexedAccess: false, exactOptionalPropertyTypes: false, noImplicitOverride: false, esModuleInterop: true, resolveJsonModule: true, skipLibCheck: true })
   writeFileSync(types, JSON.stringify(options, null, 2) + '\n')
   writeFileSync(join(dest, 'MIGRACAO-NEXT.md'), reportText(result))
   return result

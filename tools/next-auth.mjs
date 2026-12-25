@@ -380,7 +380,8 @@ export function authRules({ file, edit, heads, runtime, report, kind, auth, link
   if (sessionName)
     walk(file.source, (node) => {
       if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression) || node.expression.text !== sessionName) return
-      if (node.arguments.length === 1 && isOptions(node.arguments[0].getText()) && !auth.options.route) edit.replace(node, 'auth()')
+      // In pages/ the request comes first: getServerSession(req, res, authOptions).
+      if ([1, 3].includes(node.arguments.length) && isOptions(node.arguments.at(-1).getText()) && !auth.options.route) edit.replace(node, 'auth()')
       else report(node, 'autenticação', 'Crie src/auth.server.ts com createAuth() e use await auth() no lugar de getServerSession().')
     })
   if (auth.options?.file === file && !auth.options.route) {

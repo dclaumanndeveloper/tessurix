@@ -198,6 +198,18 @@ try {
     assert.deepEqual(errors, [])
     assert.doesNotMatch(log(), /Error/)
   })
+  await serve('dev', async (base) => {
+    const page = await browser.newPage()
+    const errors = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    await page.goto(base + '/')
+    await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+    await page.click('#conta')
+    await page.click('text=um')
+    await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'um')
+    assert.equal(await page.locator('#conta').textContent(), '1')
+    assert.deepEqual(errors, [])
+  })
 } finally {
   await browser.close()
   await remove()

@@ -13,7 +13,7 @@ export interface AppProps<P = any> {
 }
 export interface PagesOptions {
   /** Component around every page. It keeps its state when the page changes. */
-  App?: ComponentType<AppProps<never>> | undefined
+  App?: AnyPage | undefined
   /** Drawn before the App in every page, such as a Head with what is common to all. */
   Common?: ComponentType | undefined
   /** Code of each page: { '/blog/[slug]': () => import('./blog.js') }. Only the browser uses it. */
@@ -59,7 +59,7 @@ const listen = (notify: () => void) => {
   }
 }
 /** One application of React for every page, as in a folder pages/ with _app. */
-export function pagesApp({ App = Plain as ComponentType<AppProps<never>>, Common, pages }: PagesOptions): { Pages: ComponentType<PageState>; prepare(state: PageState): Promise<void> } {
+export function pagesApp({ App = Plain, Common, pages }: PagesOptions): { Pages: ComponentType<PageState>; prepare(state: PageState): Promise<void> } {
   function Pages({ page, props, live = false, preview = false }: PageState): ReactNode {
     const [path, search, params] = usePlace()
     const started = useSyncExternalStore(later, () => true, () => false)

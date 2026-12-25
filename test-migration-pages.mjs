@@ -5,7 +5,9 @@ import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 
-async function migrate(name, files, run) {
+const only = process.env.ONLY
+async function migrate(name, files, run, env = {}) {
+  if (only && !name.endsWith(only)) return
   const { app, root, cli, build, serve, remove } = await installedApp(name, { '@tessurix/react': '' })
   try {
     for (const [path, text] of Object.entries(files)) {
@@ -22,9 +24,9 @@ async function migrate(name, files, run) {
     for (const path of process.env.SHOW?.split(',') ?? []) console.log('=== ' + path + '\n' + (await read(path).catch(() => 'absent')))
     const types = spawnSync(process.execPath, [join(app, 'node_modules/typescript/bin/tsc'), '--noEmit'], { cwd: app, encoding: 'utf8' })
     assert.equal(types.status, 0, types.stdout)
-    const built = build()
+    const built = build(env)
     assert.equal(built.status, 0, built.stdout + built.stderr)
-    await serve('start', (base, log) => run({ base, log, report, read }))
+    await serve('start', (base, log) => run({ base, log, report, read }), env)
   } finally {
     await remove()
   }
@@ -268,6 +270,126 @@ export default async function borda(req: NextRequest) { return new Response('bor
     await page.close()
     assert.equal(log().match(/de propósito/g)?.length >= 1, true)
   })
+
+  // Languages of next.config, an _app written as a class, and parameters known only on demand.
+  await migrate('migracao-paginas-idiomas', {
+    'package.json': pkg(),
+    'tsconfig.json': tsconfig,
+    'next.config.mjs': `/** @type {import('next').NextConfig} */
+const nextConfig = { i18n: { locales: ['en', 'pt'], defaultLocale: 'en', localeDetection: false } }
+export default nextConfig
+`,
+    'pages/_app.tsx': `import App, { type AppContext, type AppInitialProps } from 'next/app'
+import Router from 'next/router'
+export default class MeuApp extends App<{ hora: string }> {
+  static async getInitialProps(context: AppContext): Promise<AppInitialProps & { hora: string }> {
+    const base = await App.getInitialProps(context)
+    return { ...base, hora: 'h' + (context.ctx.locale ?? '') }
+  }
+  render() {
+    const { Component, pageProps, hora, router } = this.props
+    return <><b id="hora">{hora}</b><button type="button" id="ir" onClick={() => Router.push('/post/novo')}>ir</button>
+      <button type="button" id="idioma" onClick={() => router.push(router.asPath, undefined, { locale: 'pt' })}>pt</button><Component {...pageProps} /></>
+  }
+}
+`,
+    'pages/index.tsx': `import Link from 'next/link'
+import { useRouter } from 'next/router'
+export default function Inicio() {
+  const { locale, locales, defaultLocale, asPath } = useRouter()
+  return <main><h1>{JSON.stringify([locale, locales, defaultLocale, asPath])}</h1><Link href="/post/um">um</Link> <Link href="/post/um" locale="pt">um em pt</Link></main>
+}
+`,
+    'pages/post/[id].tsx': `import type { GetStaticPaths, GetStaticProps } from 'next'
+export const getStaticPaths: GetStaticPaths = ({ locales = [] }) => ({ paths: locales.map((locale) => ({ params: { id: 'um' }, locale })), fallback: 'blocking' })
+export const getStaticProps: GetStaticProps<{ texto: string }> = async ({ params, locale }) => {
+  if (params?.id === 'velho') return { redirect: { destination: '/post/um', permanent: true } }
+  if (params?.id === 'nada') return { notFound: true, revalidate: 10 }
+  return { props: { texto: String(params?.id) + ' ' + locale }, revalidate: 10 }
+}
+export default function Post({ texto }: { texto: string }) { return <h1>{texto}</h1> }
+`,
+    'pages/api/renova.ts': `import type { NextApiRequest, NextApiResponse } from 'next'
+export default async (req: NextApiRequest, res: NextApiResponse) => { await res.revalidate('/post/um'); return res.json({ ok: true }) }
+`,
+  }, async ({ base, log, report }) => {
+    const text = async (path) => (await get(base + path)).text()
+    assert.match(await text('/'), /<html lang="en"/)
+    assert.match(await text('/'), /<b id="hora">hen<\/b>/)
+    assert.match(await text('/pt'), /<b id="hora">hpt<\/b>/)
+    assert.match(await text('/post/um'), /<h1>um en<\/h1>/)
+    assert.match(await text('/pt/post/um'), /<h1>um pt<\/h1>/)
+    assert.match(await text('/pt/post/outro'), /<h1>outro pt<\/h1>/)
+    assert.equal((await get(base + '/post/nada')).status, 404, log())
+    const old = await get(base + '/post/velho')
+    assert.deepEqual([old.status, old.headers.get('location')], [308, '/post/um'])
+    assert.deepEqual(await (await get(base + '/api/renova')).json(), { ok: true })
+    assert.doesNotMatch(report, /i18n/)
+    const { page, errors, until, open } = await visit(base)
+    await open('/')
+    await until('h1', '["en",["en","pt"],"en","/"]')
+    await page.click('#idioma')
+    await until('h1', '["pt",["en","pt"],"en","/"]')
+    await page.click('text="um"')
+    await until('h1', 'um pt')
+    await page.click('#ir')
+    await until('h1', 'novo pt')
+    assert.equal(new URL(page.url()).pathname, '/pt/post/novo')
+    assert.deepEqual(errors, [])
+    await page.close()
+  })
+
+  // pages/ and app/ in the same project, and NextAuth 4.
+  await migrate('migracao-paginas-junto', {
+    'package.json': pkg({ 'next-auth': '^4' }),
+    'tsconfig.json': tsconfig,
+    'app/layout.tsx': `import type { ReactNode } from 'react'
+export const metadata = { title: 'App' }
+export default function RootLayout({ children }: { children: ReactNode }) { return <html lang="pt"><body className="do-app"><header>topo</header>{children}</body></html> }
+`,
+    'app/novo/page.tsx': `import Link from 'next/link'
+export default function Novo() { return <h1>novo <Link href="/velho">velho</Link></h1> }
+`,
+    'lib/auth.ts': `import type { NextAuthOptions } from 'next-auth'
+import GithubProvider from 'next-auth/providers/github'
+export const authOptions: NextAuthOptions = { providers: [GithubProvider({ clientId: process.env.GITHUB_ID!, clientSecret: process.env.GITHUB_SECRET! })] }
+`,
+    'pages/api/auth/[...nextauth].ts': `import NextAuth from 'next-auth'
+import { authOptions } from '../../../lib/auth'
+export default NextAuth(authOptions)
+`,
+    'pages/_app.tsx': `import type { AppProps } from 'next/app'
+import { SessionProvider } from 'next-auth/react'
+export default function App({ Component, pageProps: { session, ...pageProps } }: AppProps) { return <SessionProvider session={session}><Component {...pageProps} /></SessionProvider> }
+`,
+    'pages/velho.tsx': `import type { GetServerSidePropsContext } from 'next'
+import { getServerSession } from 'next-auth/next'
+import { useSession } from 'next-auth/react'
+import { authOptions } from '../lib/auth'
+export async function getServerSideProps(context: GetServerSidePropsContext) {
+  const session = await getServerSession(context.req, context.res, authOptions)
+  return { props: { session, tem: !!session } }
+}
+export default function Velho({ tem }: { tem: boolean }) {
+  const { status } = useSession()
+  return <h1>{String(tem)} {status}</h1>
+}
+`,
+  }, async ({ base }) => {
+    const first = await (await get(base + '/novo')).text()
+    assert.match(first, /topo/)
+    assert.match(first, /class="do-app"/)
+    const second = await (await get(base + '/velho')).text()
+    assert.doesNotMatch(second, /topo|do-app/)
+    assert.match(second, /<h1>false(<!-- -->)? /)
+    assert.equal((await get(base + '/api/auth/session')).status, 200)
+    const { page, errors, until, open } = await visit(base)
+    await open('/novo')
+    await page.click('text=velho')
+    await until('h1', 'false unauthenticated')
+    assert.deepEqual(errors, [])
+    await page.close()
+  }, { AUTH_SECRET: 'x'.repeat(40), GITHUB_ID: 'a', GITHUB_SECRET: 'b' })
 } finally {
   await browser.close()
 }
