@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { brotliDecompressSync } from 'node:zlib'
-import { withBase } from './base.mjs'
+import { withAssets, withBase } from './base.mjs'
 
 let ready = { css: '', preload: [] }
 export const fonts = () => ready
@@ -206,7 +206,7 @@ export async function prepareFonts(list = []) {
             return text && /^[\w\s%.,+-]+$/.test(text) ? ';' + key + ':' + text.replace(/,\s+/g, ',') : ''
           }
           css.push(
-            '@font-face{font-family:"' + family + '";src:url("' + withBase(path) + '") format("woff2")' + part('font-weight') + part('font-style') +
+            '@font-face{font-family:"' + family + '";src:url("' + withAssets(path) + '") format("woff2")' + part('font-weight') + part('font-style') +
               part('font-stretch') + ';font-display:' + display + part('unicode-range') + '}',
           )
           if (subsets.includes(subset)) {

@@ -4,6 +4,7 @@ import { vitals } from './vitals.mjs'
 import { snapshot, mountDev } from './hot.mjs'
 import { match } from './patterns.mjs'
 const base = __TX_BASE__
+const assets = __TX_ASSETS__ + base
 /** Path inside the app, or undefined for another app of the same domain. */
 const local = (path) => (!base ? path : (path + '/').startsWith(base + '/') ? path.slice(base.length) || '/' : undefined)
 /** Addresses that only the server answers. */
@@ -164,6 +165,29 @@ function keepIslands(next) {
       if (taken.has(prefix(other))) changed = moving.delete(el)
   }
 }
+/** A region without a page for the new address keeps the one it shows, as long as both addresses have the region. */
+function keepRegions(next) {
+  const now = container.querySelector('[data-page]')
+  const page = next.querySelector('[data-page]')
+  if (!now?.dataset.regions || !page.dataset.regions) return
+  const before = JSON.parse(now.dataset.regions)
+  const after = JSON.parse(page.dataset.regions)
+  const find = (root, name) => root.querySelector(':scope > [data-parallel="' + name + '"]')
+  for (const [name, [from, , missed]] of Object.entries(after)) {
+    const old = find(now, name)
+    if (!missed || !old || before[name]?.[0] !== from) continue
+    // The copy marks the place. The islands that already run move to it.
+    const copy = old.cloneNode(true)
+    const fresh = copy.querySelectorAll('[data-island]')
+    old.querySelectorAll('[data-island]').forEach((el, i) => live.has(el) && moving.set(fresh[i], el))
+    const place = find(page, name)
+    if (place) place.replaceWith(copy)
+    else page.append(copy)
+    copy.setAttribute('data-kept', '')
+    after[name] = [from, before[name][1], 1]
+  }
+  page.dataset.regions = JSON.stringify(after)
+}
 const hydrateIslands = (root, saved) => hydrateAll(root.querySelectorAll('[data-island]'), saved)
 /** Keeps a click that arrives before the code of a region, and repeats it when the code runs or fails. */
 function holdClicks(el, wake, links) {
@@ -206,7 +230,7 @@ async function hydrateAll(islands, saved) {
       if (!/^[a-f0-9]{24}$/.test(id)) throw Error('Invalid client boundary')
       const mode = el.dataset.hydrate
       const lazy = ['visible', 'idle', 'interaction'].includes(mode)
-      const load = () => import(base + '/_tessurix/' + id + '.js')
+      const load = () => import(assets + '/_tessurix/' + id + '.js')
       let task
       const start = () =>
         (task ??= load().then((mod) => {
@@ -327,7 +351,7 @@ async function activate(root, url, saved) {
   const src = page.dataset.page
   page.querySelector('[data-tx-loading]')?.remove()
   if (!src) return hydrateIslands(page, saved)
-  if (!/^\/_tessurix\/[a-f0-9]{24}\.js$/.test(local(src))) throw Error('Invalid page bundle')
+  if (!src.startsWith(assets) || !/^\/_tessurix\/[a-f0-9]{24}\.js$/.test(src.slice(assets.length))) throw Error('Invalid page bundle')
   const started = import(src).then((mod) => (__TX_DEV__ ? mountDev(mod, page, url, saved) : mod.start(page, url)))
   const release = holdClicks(page, () => started.catch(() => {}))
   try {
@@ -462,6 +486,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     const state = __TX_DEV__ && refresh ? snapshot(container) : undefined
     if (pop === 'replace' && !refresh) keepIslands(next)
     else moving.clear()
+    if (!canIntercept(next.querySelector('[data-page]'), local(location.pathname))) keepRegions(next)
     const cleanup = await activate(next, url, state)
     if (seq !== version) {
       cleanup?.()
@@ -496,7 +521,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     }
     for (const [el, old] of moving) {
       const stop = live.get(old)
-      el.replaceWith(old)
+      // An island inside another one that moved is already in place.
+      if (next.contains(el)) el.replaceWith(old)
       releases.push(() => {
         if ([...moving.values()].includes(old)) return
         live.delete(old)
@@ -536,6 +562,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
           if (controller.signal.aborted) return
           const template = document.createElement('template')
           template.innerHTML = html
+          for (const region of template.content.querySelectorAll(':scope > [data-parallel]'))
+            if (page.querySelector(':scope > [data-kept][data-parallel="' + region.dataset.parallel + '"]')) region.remove()
           if (!(submitted && provided) && needsLoad(template.content)) {
             location.assign(url)
             return

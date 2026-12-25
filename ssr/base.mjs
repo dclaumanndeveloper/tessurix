@@ -6,6 +6,25 @@ export function setBase(value = '') {
   base = value
 }
 export const basePath = () => base
+let assets = ''
+/** assetPrefix of _routes.server.ts: a CDN that asks this server for the files it does not have. */
+export function setAssets(value = '') {
+  if (value !== '') {
+    const url = typeof value === 'string' && /^https?:\/\/[^\s"'<>\\;,?#]+$/.test(value) && URL.canParse(value) ? new URL(value) : undefined
+    if (!url || url.username || url.password || value.endsWith('/')) throw Error('assetPrefix needs an address such as https://cdn.example.com, without a final slash')
+  }
+  // Development has no CDN.
+  assets = process.env.TESSURIX_DEV || process.env.TESSURIX_DEV_ID ? '' : value
+}
+export const assetPrefix = () => assets
+/** Address of a script, style or font of the build. version: for names that do not change with the content. */
+export const withAssets = (path, version) => assets + withBase(path) + (assets && version ? '?v=' + version : '')
+/** Versions of the files with a fixed name, filled by loadRoutes(). Pages made in the build do not know them yet. */
+export const versions = { '/style.css': 'tx-style', '/_tessurix/fonts.css': 'tx-fonts', '/_tessurix/navigation.js': 'tx-navigation' }
+const names = Object.fromEntries(Object.entries(versions).map(([path, name]) => [name, path]))
+export const withVersion = (path) => withAssets(path, versions[path])
+export const fillVersions = (html) =>
+  assets ? html.replaceAll(/\?v=(tx-(?:style|fonts|navigation))(?=")/g, (_, name) => '?v=' + versions[names[name]]) : html
 /** /a becomes /loja/a. Other addresses do not change. */
 export const withBase = (url) => (base && /^\/(?![\\/])/.test(url) ? base + url.replace(/^\/(?=[?#]|$)/, '') : url)
 /** Address inside the app, or undefined outside of basePath. */

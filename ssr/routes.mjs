@@ -1,4 +1,4 @@
-import { metadata, resources, language, unknownMetadata, sitemapFiles } from './seo.mjs'
+import { metadata, imageList, resources, language, unknownMetadata, sitemapFiles } from './seo.mjs'
 import {
   match,
   pathname,
@@ -18,8 +18,9 @@ import { readFile, writeFile, stat } from 'node:fs/promises'
 import { compileRules } from './rules.mjs'
 import { withoutVisitor } from './request.mjs'
 import { escape } from './renderer.mjs'
-import { setBase, withBase } from './base.mjs'
-import { loadFonts } from './fonts.mjs'
+import { fillVersions, setAssets, setBase, versions, withAssets, withVersion } from './base.mjs'
+import { fonts, loadFonts } from './fonts.mjs'
+import { selected } from './slots.mjs'
 
 // Used by the build. loadRoutes() installs the store of the server.
 installCache(dataCache())
@@ -44,19 +45,29 @@ function interception(source) {
   return ' data-intercept-patterns="' + escape(JSON.stringify(patterns)) + '"'
 }
 
-/** Address and scope of a tree. Libraries such as React use the scope in their identifiers. */
-function at({ path = '/', query, params }, scope) {
+/** Address and scope of a tree. Libraries such as React use the scope in their identifiers.
+ * below: the parts of the address under a layout, and the ones of its regions. */
+function at({ path = '/', query, params }, scope, below = [[], {}]) {
   const search = String(query ?? '')
   // A modal may open above another page, so the identifiers of a page depend on its address.
   if (!scope.startsWith('l'))
     scope += createHash('sha256').update(path).digest('hex').slice(0, 6)
-  return { scope, text: JSON.stringify([path, search, params ?? {}]) }
+  return { scope, text: JSON.stringify([path, search, params ?? {}, ...below]) }
 }
 async function documentParts(route, props, meta = {}) {
   const { page, wrappers, layouts, serverOnly } = route
-  const frames = await Promise.all(wrappers.map((Layout, i) => route.frame(Layout, props, at(props, 'l' + i))))
-  const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="' + withBase('/style.css') + '">'
-  const script = serverOnly ? '' : withBase('/_tessurix/' + route.asset + '.js')
+  const parts = selected(route.tree ?? [], props.params ?? {})
+  const regions = Object.fromEntries(slots(route, props).map(([name, { from, segments, missed }]) => [name, [from, segments, missed ? 1 : 0]]))
+  // What useSelectedLayoutSegments() reads in each layout.
+  const below = (folder) => [
+    parts.slice(folder ? folder.split('/').length : 0),
+    Object.fromEntries(Object.entries(regions).filter(([, [from]]) => from === folder).map(([name, [, segments]]) => [name, segments])),
+  ]
+  const frames = await Promise.all(
+    wrappers.map((Layout, i) => route.frame(Layout, props, at(props, 'l' + i, below(layouts[i].split('/').slice(0, -1).join('/'))))),
+  )
+  const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="' + withVersion('/style.css') + '">'
+  const script = serverOnly ? '' : withAssets('/_tessurix/' + route.asset + '.js')
   const preload = script ? '<link rel="modulepreload" href="' + script + '">' : ''
   let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(meta.title ?? page.title ?? 'Tessurix')}</title>${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${preload}${boot()}</script></head><body><div id="tessurix">`
   let tail = '</div></body></html>'
@@ -94,28 +105,39 @@ async function documentParts(route, props, meta = {}) {
     script +
     '" data-params="' +
     escape(JSON.stringify(props.params)) +
+    (parts.length ? '" data-segments="' + escape(JSON.stringify(parts)) : '') +
+    (Object.keys(regions).length ? '" data-regions="' + escape(JSON.stringify(regions)) : '') +
     '">'
   return [head, '</div>' + tail]
 }
 
+/** Regions of the page, each with the view that this address chooses. */
+function slots(route, props) {
+  const list = Object.entries(route.boundaries ?? {}).filter(([key]) => key.startsWith('slot:'))
+  if (!list.length || !route.segments) return []
+  const path = pathname(route.segments, props.params ?? {})
+  return list.map(([key, slot]) => [
+    key.slice(5),
+    slot.pick?.(path) ?? { View: slot, params: {}, from: route.slots?.[key.slice(5)] ?? '', segments: [], missed: false },
+  ])
+}
 function auxiliary(route, props) {
-  return Object.entries(route.boundaries ?? {})
-    .filter(([key]) => key.startsWith('slot:'))
-    .map(([key, fn]) => [
-      key.slice(5),
-      Promise.resolve()
-        .then(() => fn(props))
-        .then(route.settle),
-    ])
+  return slots(route, props).map(([name, { View, params }]) => [
+    name,
+    Promise.resolve()
+      .then(() => View({ ...props, params: { ...props.params, ...params } }))
+      // A region may have nothing to show.
+      .then((tree) => (tree == null || tree === false ? undefined : route.settle(tree))),
+  ])
 }
 /** regions: receives the parts of the page that are sent later. Without it, the page is complete. */
 async function output(route, props, regions) {
-  const slots = auxiliary(route, props)
+  const regional = auxiliary(route, props)
   const jobs = await Promise.allSettled([
     metadata(route, props).then((meta) => documentParts(route, props, meta)),
     (async () =>
       route.serverOnly ? route.settle(await route.page.default(props), regions) : route.hydrated(() => route.page.default(props)))(),
-    ...slots.map(([, p]) => p),
+    ...regional.map(([, p]) => p),
   ])
   // A redirect in the layout must win over an error in the page it protects.
   const failed = jobs.find((job) => job.status === 'rejected')
@@ -124,12 +146,12 @@ async function output(route, props, regions) {
   const body =
     route.render(tree, at(props, 'p')) +
     views
-      .map((view, i) => '<div data-parallel="' + slots[i][0] + '">' + route.render(view, at(props, 's' + i)) + '</div>')
+      .map((view, i) => '<div data-parallel="' + regional[i][0] + '">' + (view === undefined ? '' : route.render(view, at(props, 's' + i))) + '</div>')
       .join('')
   return regions?.length ? [streamed(head), body, tail] : head + body + tail
 }
 // The page becomes interactive before the last region arrives.
-const boot = () => '<script type="module" src="' + withBase('/_tessurix/navigation.js') + '">'
+const boot = () => '<script type="module" src="' + withVersion('/_tessurix/navigation.js') + '">'
 const streamed = (head) => head.replace(boot(), boot().replace(' src', ' async data-tx-stream src'))
 async function fallbackView(route, props, error) {
   const answer = route.boundaries[denied[error?.txDenied] ?? (error?.txNotFound ? 'not-found' : '')]
@@ -202,9 +224,9 @@ export function pathMatcher(matcher) {
     return patterns.some((segments) => match(segments, path) || match(segments, canonical))
   }
 }
-async function draw(route, props) {
+async function draw(route, props, id) {
   props.locale = language(route.site, props.params)
-  return renderPng(route.render(await route.settle(await route.page.openGraphImage(props))))
+  return renderPng(route.render(await route.settle(await route.page.openGraphImage({ ...props, id }))))
 }
 export async function generateStatic(route, site, closed = () => false) {
   const mod = await load(route)
@@ -220,10 +242,14 @@ export async function generateStatic(route, site, closed = () => false) {
     route.drawsLater = true
   async function drawn(path, params) {
     if (!page.openGraphImage || !fixed || page.identity || closed(path)) return
-    const png = await draw(mod, publicProps(params, path))
-    const hash = createHash('sha256').update(png).digest('hex')
-    await writeFile('.tessurix/' + hash + '.asset', png)
-    mod.og = route.og = { ...route.og, [path]: hash }
+    const hashes = {}
+    for (const { id } of await imageList(page, publicProps(params, path))) {
+      const png = await draw(mod, publicProps(params, path), id)
+      const hash = createHash('sha256').update(png).digest('hex')
+      await writeFile('.tessurix/' + hash + '.asset', png)
+      hashes[id ?? ''] = hash
+    }
+    mod.og = route.og = { ...route.og, [path]: hashes }
   }
   if (
     (page.stream || Object.keys(mod.boundaries).some((k) => k.startsWith('slot:'))) &&
@@ -354,7 +380,12 @@ export async function loadRoutes(redis, waitUntil) {
   }
   const config = routes.find((r) => r.kind === 'config')?.page ?? {}
   setBase(config.basePath)
+  setAssets(config.assetPrefix)
   await loadFonts()
+  const version = (body) => createHash('sha256').update(body).digest('hex').slice(0, 12)
+  versions['/_tessurix/navigation.js'] = version(scripts.get('/_tessurix/navigation.js'))
+  versions['/style.css'] = version(await readFile('dist/style.css'))
+  versions['/_tessurix/fonts.css'] = version(fonts().css)
   const rules = await compileRules(config)
   const draftSecret = await readFile('.tessurix/draft', 'utf8').catch(() => undefined)
   const origins = redirectOrigins(config.redirectOrigins)
@@ -407,7 +438,7 @@ export async function loadRoutes(redis, waitUntil) {
   // Changes when any path or tag is revalidated.
   let generation = 0
   /** Social image of a page, drawn for an anonymous visitor. */
-  async function drawing(path) {
+  async function drawing(path, id) {
     for (const route of answers) {
       const params = match(route.segments, path)
       if (!params) continue
@@ -426,9 +457,10 @@ export async function loadRoutes(redis, waitUntil) {
         },
       }
       try {
-        const { body } = await drawings(generation + address, page.revalidate ?? 3600, async () => {
+        const { body } = await drawings(JSON.stringify([generation, address, id]), page.revalidate ?? 3600, async () => {
           if (page.exists && !(await page.exists(props))) props.notFound()
-          return { body: await draw(route, props) }
+          if (!(await imageList(page, props)).some((image) => image.id === id)) props.notFound()
+          return { body: await draw(route, props, id) }
         })
         return body
       } catch (error) {
@@ -527,7 +559,7 @@ export async function loadRoutes(redis, waitUntil) {
       return html
     }
     const disk = file && !force && !epoch ? '.tessurix/' + file : null
-    const body = disk ? await readFile(disk, 'utf8') : await produce()
+    const body = disk ? fillVersions(await readFile(disk, 'utf8')) : await produce()
     const stamp = disk ? (await stat(disk)).mtimeMs : Date.now()
     const ttl = route.page.revalidate
     const identity = JSON.stringify([namespace, route.digest, path, epoch, file && !epoch ? body : null])
@@ -640,7 +672,7 @@ export async function loadRoutes(redis, waitUntil) {
               jobs.set(
                 name,
                 task
-                  .then((tree) => route.render(tree, at(props, name === 'main' ? 'p' : 's-' + name)))
+                  .then((tree) => (tree === undefined ? '' : route.render(tree, at(props, name === 'main' ? 'p' : 's-' + name))))
                   .catch((error) => fallbackView(route, props, error))
                   .then((html) => ({ name, html: '<div data-parallel="' + name + '">' + html + '</div>' })),
               )

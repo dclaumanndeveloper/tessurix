@@ -7,13 +7,13 @@ if(process.env.VERCEL!=='1' && !process.argv.includes('--portable') && spawnSync
   const result=spawnSync('cargo',['run','--locked','--manifest-path','compiler/Cargo.toml'],{stdio:'inherit'})
   if(result.status!==0) throw Error('Rust build failed')
 }else{
-  const files=(await readdir('src',{recursive:true})).filter(f=>/\.(tsx?|css|html|mdx?)$/.test(f)&&!f.endsWith('.d.ts'))
+  const files=(await readdir('src',{recursive:true})).filter(f=>/\.(tsx?|css|s[ac]ss|html|mdx?)$/.test(f)&&!f.endsWith('.d.ts'))
   // Neutral: for browsers, esbuild would fix NODE_ENV as development in this step.
-  await build({platform:'neutral',entryPoints:files.filter(f=>!f.endsWith('.module.css')).map(f=>'src/'+f),outdir:'dist',outbase:'src',
+  await build({platform:'neutral',entryPoints:files.filter(f=>!/\.module\.css$|\.s[ac]ss$/.test(f)).map(f=>'src/'+f),outdir:'dist',outbase:'src',
     loader:{'.html':'copy','.css':'copy','.mdx':'copy','.md':'copy'},jsxFactory:'h',jsxFragment:'Fragment',format:'esm',target:'es2022',
     ...(process.argv.includes('--project')?{sourcemap:'inline'}:{})})
   // esbuild would rename the classes here. ssr/build.mjs does it once for all pages.
-  for(const f of files)if(f.endsWith('.module.css'))await cp('src/'+f,'dist/'+f)
+  for(const f of files)if(/\.module\.css$|\.s[ac]ss$/.test(f))await cp('src/'+f,'dist/'+f)
 }
 // Vercel resizes remote images itself.
 if(!process.argv.includes('--project'))process.env.TESSURIX_TARGET='vercel'

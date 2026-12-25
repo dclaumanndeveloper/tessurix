@@ -86,6 +86,8 @@ async function missingTypes() {
   const text = '(props: { components?: Record<string, unknown>; [name: string]: unknown }): HTMLElement'
   const moduleTypes = {
     '*.module.css': '  const classes: Readonly<Record<string, string>>\n  export default classes\n',
+    '*.module.scss': '  const classes: Readonly<Record<string, string>>\n  export default classes\n',
+    '*.module.sass': '  const classes: Readonly<Record<string, string>>\n  export default classes\n',
     '*.mdx': '  export default function Content' + text + '\n  export const metadata: Record<string, unknown> | undefined\n',
     '*.md': '  export default function Content' + text + '\n',
   }
@@ -126,7 +128,7 @@ async function fill(stage) {
   if (existsSync('public')) await copy(root, 'public')
   for (const path of ['src', 'package.json', 'tsconfig.json']) await copy(root, path)
   for (const path of ['ssr', 'tessurix-server.mjs']) await copy(source('server'), path)
-  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/mdx.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
+  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/mdx.mjs', 'ssr/sass.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
   if(process.argv.includes('--vercel'))await copy(source('compiler'),'tools/package-vercel.mjs')
   if (local && existsSync('orders.txt')) await copy(root, 'orders.txt')
   if (existsSync('application.mjs')) await copy(root, 'application.mjs')
@@ -144,6 +146,7 @@ async function fill(stage) {
   await run(stage, ['tools/build-vercel.mjs', '--portable', '--project'], {
     ...process.env,
     TESSURIX_DEV_ID: cmd === 'dev' ? id : '',
+    TESSURIX_ROOT: root,
     TESSURIX_FONT_CACHE: join(base, 'fonts'),
     TESSURIX_BUILD_CACHE: cmd === 'dev' ? join(base, 'cache') : '',
     TESSURIX_TARGET: process.argv.includes('--vercel') ? 'vercel' : '',
@@ -337,13 +340,15 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
     if (name?.endsWith('tessurix-routes.d.ts')) return
     dirty = true
     // CSS Modules change the class names inside the pages.
-    css = css && !!name?.endsWith('.css') && !name.endsWith('.module.css')
+    css = css && /\.css$/.test(name ?? '') && !name.endsWith('.module.css')
     clearTimeout(timer)
     timer = setTimeout(refresh, 40)
   }
   const watcher = watch(resolve('src'), { recursive: true }, onChange)
   if (existsSync('public')) watch(resolve('public'), { recursive: true }, onChange)
   for (const path of await dataFiles()) watch(resolve(path), { recursive: true }, onChange)
+  for (const path of JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.sass?.loadPaths ?? [])
+    if (existsSync(path) && !/^(\.\/)?(src|node_modules)(\/|$)/.test(path)) watch(resolve(path), { recursive: true }, onChange)
   const checker = await checkTypes((text) => {
     if (text && text !== types) console.error(text)
     if (!text && types) console.log('Tipos corrigidos')

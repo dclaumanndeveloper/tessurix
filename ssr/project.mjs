@@ -1,6 +1,7 @@
 import { build, transform } from 'esbuild'
 import { readdir, readFile } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
+import { compileSass, sassFile } from './sass.mjs'
 
 // Build-time checks and transformations of the project files.
 const source = async (pattern) =>
@@ -42,7 +43,7 @@ export async function checkEnvironment(path) {
 }
 /** All modules in one pass, so names never collide and are the same on the server and in the browser. */
 export async function cssModules() {
-  const files = await source(/\.module\.css$/)
+  const files = await source(/\.module\.(css|s[ac]ss)$/)
   if (!files.length) return { names: {}, css: '' }
   const { outputFiles } = await build({
     stdin: {
@@ -58,6 +59,14 @@ export async function cssModules() {
     write: false,
     outdir: 'modules',
     plugins: [
+      {
+        name: 'sass',
+        setup: (b) =>
+          b.onLoad({ filter: sassFile }, async ({ path }) => ({
+            contents: await compileSass(resolve('src', path.slice(resolve('dist').length + 1))),
+            loader: 'local-css',
+          })),
+      },
       {
         // Files used by the styles come from public/, so the address stays as written.
         name: 'public-urls',

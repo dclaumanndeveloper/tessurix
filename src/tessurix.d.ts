@@ -2,6 +2,15 @@ declare module '*.module.css' {
   const classes: Readonly<Record<string, string>>
   export default classes
 }
+// They need the package sass.
+declare module '*.module.scss' {
+  const classes: Readonly<Record<string, string>>
+  export default classes
+}
+declare module '*.module.sass' {
+  const classes: Readonly<Record<string, string>>
+  export default classes
+}
 // Components written in MDX or Markdown. They need the package @mdx-js/mdx.
 declare module '*.mdx' {
   export default function Content(props: { components?: Record<string, unknown>; [name: string]: unknown }): HTMLElement

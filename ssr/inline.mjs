@@ -1,7 +1,7 @@
 // A small style sheet goes inside the document, so the first paint does not wait for another request.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { withBase } from './base.mjs'
+import { withVersion } from './base.mjs'
 import { fonts } from './fonts.mjs'
 
 /** Characters of CSS. A larger sheet costs more in each document than the request that it avoids. */
@@ -26,7 +26,7 @@ export function inlineStyles(enabled = true) {
       // The parser of HTML changes the line endings, and the hash is of what it reads.
       const text = css?.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
       if (!text || !portable(text)) continue
-      const link = '<link ' + (path === '/style.css' ? '' : 'data-tx-fonts ') + 'rel="stylesheet" href="' + withBase(path) + '">'
+      const link = '<link ' + (path === '/style.css' ? '' : 'data-tx-fonts ') + 'rel="stylesheet" href="' + withVersion(path) + '">'
       const hash = "'sha256-" + createHash('sha256').update(text).digest('base64') + "'"
       parts.push({ link, hash, size: text.length, html: '<style ' + attributes + '>' + text + '</style>' })
     }

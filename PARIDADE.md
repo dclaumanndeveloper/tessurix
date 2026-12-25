@@ -18,8 +18,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `route` | `route.server.ts` ou `api/*.server.ts` | Pronto |
 | `middleware`, `proxy` | `_middleware.server.ts` | Pronto |
 | Rotas dinâmicas, opcionais e grupos | `[id]`, `[...resto]`, `[[...resto]]`, `(grupo)` | Pronto |
-| Rotas paralelas | `_slot-nome.server.tsx` | Parcial: um arquivo por região, sem navegação própria |
-| `default` | | Falta |
+| Rotas paralelas | `_slot-nome.server.tsx`, ou a pasta `_slot-nome/` com páginas | Parcial: as regiões aparecem depois da página, sem layouts próprios |
+| `default` | `_default.server.tsx` | Sim |
 | Rotas interceptadas | `interceptFrom` | Parcial: um diálogo por vez |
 | `template` | `_template` | Pronto |
 | `global-error` | `_error` na raiz, mostrado sem o layout que falhou | Pronto |
@@ -39,8 +39,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `robots`, `sitemap` | Gerados, com `site.disallow` e `sitemap()`, inclusive imagens e idiomas | Pronto |
 | `generateSitemaps` | Divisão automática acima de 50 mil endereços | Pronto |
 | `opengraph-image`, `ImageResponse` | `openGraphImage` com SVG | Parcial: recebe SVG, sem layout com CSS |
-| `generateImageMetadata` | | Falta |
-| `icon`, `apple-icon` | `icons` em `metadata` | Parcial: sem ícone gerado por código |
+| `generateImageMetadata` | O mesmo nome, na página ou no ícone | Sim |
+| `icon`, `apple-icon` | `icons` em `metadata`, `_icon.server.tsx`, `_apple-icon.server.tsx` | Parcial: desenho em SVG, feito no build |
 
 ## Funções do servidor
 
@@ -75,7 +75,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `next/font/google` | `googleFont` | Pronto |
 | `usePathname`, `useSearchParams`, `useParams`, `useRouter` | `@tessurix/react/navigation` | Parcial: só em componentes React |
 | `useLinkStatus` | Atributo `data-pending` no link | Pronto |
-| `useSelectedLayoutSegment` | | Falta |
+| `useSelectedLayoutSegment`, `useSelectedLayoutSegments` | `@tessurix/react/navigation` | Parcial: só em componentes React |
 | `useReportWebVitals` | `reportWebVitals` em `_instrumentation.client.ts` | Pronto |
 | `next/dynamic` | O código já é dividido por página | Parcial: sem carregamento sob demanda dentro da página |
 | `Suspense` com streaming | `Defer` | Pronto |
@@ -90,13 +90,13 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `output: 'standalone'` | `tessurix build --standalone` | Pronto |
 | `trailingSlash` | `/pagina/` leva a `/pagina` | Parcial: sem a opção de manter a barra |
 | `basePath` | `basePath` | Parcial: regras não aceitam `basePath: false` |
-| `assetPrefix` | | Falta |
+| `assetPrefix` | `assetPrefix` | Sim |
 | `images` | `remote`, `maxBytes`, `maxAge`, `qualities`, `formats` | Parcial: larguras fixas |
 | `compress` | `compress` | Pronto |
 | `experimental.inlineCss` | `inlineCss`, ligado por padrão | Pronto |
 | `env`, `NEXT_PUBLIC_` | `PUBLIC_` | Pronto |
 | `typedRoutes` | `typedRoutes` | Parcial: `/item/a/b` é aceito onde só existe `/item/[id]` |
-| `sassOptions` | | Falta |
+| `sassOptions` | `tessurix.sass` no `package.json` | Sim |
 | Tailwind e CSS Modules | Tailwind 4 e CSS Modules | Pronto |
 | `cacheHandlers` | Memória ou Redis | Parcial: sem adaptador próprio |
 | `adapterPath` | Node e Vercel | Parcial |
