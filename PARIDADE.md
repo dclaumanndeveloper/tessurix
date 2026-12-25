@@ -75,7 +75,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `prefetch()` e `navigation()` de `next/cache` | `navigation()` | Pronto. `prefetch()` não se aplica: a parte estática nunca roda o que é do visitante |
 | `ensureStatic`, `instant` e `prefetch` em páginas e layouts | Os mesmos nomes | Pronto: `instant` avisa no build e no indicador de desenvolvimento |
 | `next/root-params` | `useParams()`, em qualquer componente do servidor | Pronto |
-| Login com NextAuth (pacote à parte no Next.js) | `createAuth` em `@tessurix/runtime/auth`: [LOGIN.md](LOGIN.md) | Parcial: faltam Apple, WebAuthn e provedores menos comuns prontos. `oidc()` e `oauth()` aceitam os demais |
+| Login com NextAuth (pacote à parte no Next.js) | `createAuth` em `@tessurix/runtime/auth`: [LOGIN.md](LOGIN.md) | Parcial: faltam Apple, WebAuthn e provedores menos comuns prontos. `oidc()` e `oauth()` aceitam os demais. `migrate-next` converte projetos com as versões 4 e 5 |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
 | Ação dentro de um componente do servidor, `bind` e `formAction` em botões | `formAction()` e `with()`, com valores cifrados | Pronto |
 | `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` | `TESSURIX_ACTION_KEY` | Pronto |

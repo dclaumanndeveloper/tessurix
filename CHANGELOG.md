@@ -10,6 +10,8 @@
 - `@tessurix/runtime/server`: `AppRequest`, `AppResponse`, `middleware()` e `handler()`, com cookies e endereço editável.
 - `formAction()`: uma ação em qualquer componente do servidor, com valores cifrados em `with()` e `formaction` em botões. `TESSURIX_ACTION_KEY` mantém os formulários abertos válidos entre publicações.
 - `migrate-next` converte ações declaradas dentro de componentes e formulários do servidor.
+- `callbacks.authorized` e `middleware` em `createAuth()`, para proteger várias páginas com uma regra. `SessionUser` para os tipos da sessão.
+- `migrate-next` converte projetos com NextAuth 4 e 5.
 - No middleware, `rewrite('/outra?a=1')` troca também a consulta.
 - `migrate-next` converte `"use cache"`, `unstable_cache`, `next/cache`, `middleware.ts`, `proxy.ts`, `NextRequest`, `NextResponse` e a leitura de cookies. Uma página que repassa `params` ou `searchParams` como promessa agora compila.
 - Correção: `@tessurix/react/actions-server` compila em projetos sem `@types/node`.

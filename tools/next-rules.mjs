@@ -621,9 +621,9 @@ export function richServer(file, middleware = false) {
 }
 const appNames = { NextRequest: 'AppRequest', NextResponse: 'AppResponse', NextFetchEvent: 'MiddlewareEvent' }
 /** NextRequest, NextResponse and the functions that receive them. */
-export function serverRules({ file, edit, heads, report, kind, rich }) {
+export function serverRules({ file, edit, heads, report, kind, rich, done = new Set(), needs = [] }) {
   const names = importedFrom(file, 'next/server')
-  const used = new Map()
+  const used = new Map([...needs].map((name) => [name, true]))
   walk(file.source, (node) => {
     if (rich && ts.isPropertyAccessExpression(node) && node.name.text === 'nextUrl') edit.replace(node.name, 'address')
     if (rich && ts.isBindingElement(node) && (node.propertyName ?? node.name).getText() === 'nextUrl') edit.replace(node, 'address: ' + node.name.getText())
@@ -647,8 +647,14 @@ export function serverRules({ file, edit, heads, report, kind, rich }) {
   }
   if (kind === 'middleware') {
     let found = false
+    let written = false
     const refuse = (node) => report(node, 'middleware', 'Escreva a função em export default middleware((request) => …), de @tessurix/runtime/server.')
     for (const node of file.source.statements) {
+      if (done.has(node)) {
+        found = true
+        continue
+      }
+      const before = found
       if (ts.isFunctionDeclaration(node) && exportedNode(node) && (defaultNode(node) || /^(middleware|proxy)$/.test(node.name?.text))) {
         found = true
         if (node.name) open(node, 'export default middleware(', ')')
@@ -681,9 +687,10 @@ export function serverRules({ file, edit, heads, report, kind, rich }) {
           edit.add(node.expression.end, node.expression.end, ')')
         } else refuse(node)
       }
+      if (found && !before) written = true
     }
     if (!found) report(file.source.statements[0], 'middleware', 'Exporte a função como padrão: export default middleware((request) => …), de @tessurix/runtime/server.')
-    else used.set('middleware', true)
+    else if (written) used.set('middleware', true)
   }
   if (kind === 'route' && rich) {
     const methods = /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/

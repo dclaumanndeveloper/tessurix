@@ -68,7 +68,25 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `allowedDevOrigins` | `tessurix.devHosts` no `package.json` |
 | Arquivos lidos de `process.cwd()` | `tessurix.files` no `package.json` |
 
-Ficam para você: NextAuth ([LOGIN.md](LOGIN.md) tem a tabela de equivalências), `"use cache"` em uma página que lê `searchParams`, o restante do `next.config`, scripts escritos dentro da página, internacionalização, ações do servidor passadas como propriedade e pacotes que dependem de `next/*`. O Pages Router não é convertido.
+### NextAuth
+
+As versões 4 e 5 são convertidas para [`createAuth()`](LOGIN.md), sem pacote externo.
+
+| NextAuth | Projeto criado |
+|---|---|
+| `NextAuth()`, `authOptions`, `getServerSession` | `createAuth()` e `auth()` |
+| Google, GitHub, GitLab, Discord e Microsoft | Os mesmos provedores |
+| Auth0, Authentik, Cognito, Descope, FusionAuth, Keycloak, Logto, Okta, OneLogin e ZITADEL | `oidc()`, com `AUTH_<PROVEDOR>_ISSUER` |
+| `Credentials` | `credentials()`. `fields` sai de `credentials` ou do que `authorize` lê |
+| `auth` como middleware, `callbacks.authorized` e `auth((request) => …)` | `_middleware.server.ts` com a mesma regra |
+| `next-auth/react` | `@tessurix/react/session` |
+| Tipos em `declare module 'next-auth'` | `src/auth-types.d.ts` |
+
+O relatório lista o que não tem par: os outros provedores, `withAuth`, `callbacks.redirect`, `pages.signOut`, `cookies` e `logger`. Um projeto que protege páginas com `next-auth/middleware` só compila depois que você escreve a regra. Adaptadores `@auth/*-adapter` são mantidos, mas não foram testados. Defina `AUTH_SECRET` e confira os endereços de retorno em cada provedor.
+
+### O que fica para você
+
+Ficam para você: `"use cache"` em uma página que lê `searchParams`, o restante do `next.config`, scripts escritos dentro da página, internacionalização, ações do servidor passadas como propriedade e pacotes que dependem de `next/*`. O Pages Router não é convertido.
 
 ## Resultado em dois projetos
 
@@ -85,7 +103,7 @@ No blog, foi preciso mover para `public/` o script que escolhe o tema antes da p
 
 No painel, as mudanças manuais foram estas:
 
-- login reescrito com uma tabela de sessões e `bcrypt`, no lugar do NextAuth;
+- login reescrito com uma tabela de sessões e `bcrypt`, no lugar do NextAuth, que na época não era convertido;
 - `_middleware.server.ts` no lugar de `proxy.ts`, que na época não era convertido;
 - um handler para sair e o formulário correspondente no menu;
 - `authorize` nas ações das faturas;

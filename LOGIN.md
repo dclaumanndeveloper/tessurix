@@ -201,6 +201,31 @@ createAuth({
 - `account`, em `jwt`, tem `access_token`, `refresh_token` e `expires_at`, para chamar a API do provedor.
 - `events` avisa `signIn`, `signOut`, `createUser` e `linkAccount`.
 
+Um dado que existe em toda sessão, mas não em todo usuário, vai em `interface SessionUser { papel: string }`. Dados fora de `user` vão em `interface Session`.
+
+## Proteger várias páginas de uma vez
+
+```ts
+// src/auth.server.ts
+export const { handlers, auth, signIn, signOut, middleware } = createAuth({
+  providers,
+  pages: { signIn: '/entrar' },
+  callbacks: {
+    authorized: ({ auth, request }) => !request.address.pathname.startsWith('/painel') || !!auth,
+  },
+})
+```
+
+```ts
+// src/pages/_middleware.server.ts
+export { middleware as default } from '../auth.server.js'
+export const matcher = ['/((?!api|_tessurix).*)']
+```
+
+`false` leva para a página de entrada e, depois do login, de volta ao endereço pedido. `true` deixa seguir. Uma `Response` é enviada como está. A página de entrada e as rotas de login nunca são bloqueadas. Confira também na página e nas ações: o `matcher` pode deixar um endereço de fora.
+
+Para juntar com outras regras, use `middleware()` de `@tessurix/runtime/server` e `await auth()` dentro dele.
+
 ## Páginas suas
 
 `pages: { signIn: '/entrar', error: '/erro', verifyRequest: '/confira', newUser: '/bem-vinda' }`. A página de entrada recebe `?error=`, `?code=` e `?callbackUrl=`. O formulário dela envia para `/api/auth/signin/<provedor>` ou usa uma ação com `signIn`.
@@ -221,11 +246,17 @@ createAuth({
 | `NextAuth({ ... })` | `createAuth({ ... })` |
 | `app/api/auth/[...nextauth]/route.ts` | `src/pages/api/auth/[...rota].server.ts` |
 | `auth()` | `auth()` |
-| `export { auth as middleware }`, `callbacks.authorized` | `auth()` dentro do middleware |
+| `export { auth as middleware }` | `export { middleware as default }` |
+| `callbacks.authorized` | O mesmo nome, com `request.address` no lugar de `request.nextUrl` |
+| `auth((request) => …)` | `middleware()` ou `handler()`, com `await auth()` dentro |
+| `getServerSession(authOptions)` | `auth()` |
+| `declare module 'next-auth'` | `declare module '@tessurix/runtime/auth'`, com `AuthUser`, `SessionUser`, `Session` e `AuthToken` |
 | `next-auth/react` | `@tessurix/react/session` ou `@tessurix/runtime/session` |
 | `unstable_update` | `updateSession` |
 | `Credentials({ credentials, authorize })` | `credentials({ fields, authorize })` |
 | `allowDangerousEmailAccountLinking` | `linkByVerifiedEmail`, que exige e-mail confirmado dos dois lados |
 | `OAuthAccountNotLinked` | `AccountNotLinked` |
+
+`tessurix migrate-next` faz essas trocas, nas versões 4 e 5: [MIGRACAO.md](MIGRACAO.md).
 
 As sessões do Auth.js não são lidas: na troca, cada pessoa entra de novo. Ainda não existem os provedores que respondem com um formulário de outro site, como a Apple, nem WebAuthn. `microsoft` não busca a foto da pessoa.

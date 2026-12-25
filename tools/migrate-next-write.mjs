@@ -1,5 +1,6 @@
 // tessurix migrate-next <next project> --write <tessurix project>
 // Edits the source text in place, so names, comments and format are kept. What needs a decision goes to a report.
+import { authClient, authImports, authRules, authTypes, optionsImport, readAuth } from './next-auth.mjs'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
 import { cacheImports, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, periodOf, richServer, serverRules } from './next-rules.mjs'
@@ -42,6 +43,7 @@ export function convertNext(root) {
   const { base, app, files, routes, texts } = project
   const webfonts = []
   const known = fontData(base)
+  const auth = readAuth(project)
   const output = new Map() // path -> text
   const copies = new Map() // path -> source file
   const review = []
@@ -214,6 +216,11 @@ export function convertNext(root) {
           if (types.length) lines.push(`import type { ${types.join(', ')} } from '${from}'`)
           return lines
         }
+        const replaced = optionsImport(file, other, auth, routes.find((route) => route.file === file)?.kind)
+        if (replaced && values.some((el) => (el.propertyName ?? el.name).text === auth.options.name)) {
+          const rest = values.filter((el) => (el.propertyName ?? el.name).text !== auth.options.name).map(text)
+          return [`import { ${[replaced, ...rest].join(', ')} } from '${link(out, outOf(other, where))}'`]
+        }
         both(link(out, outOf(other, where)))
         return lines
       }
@@ -321,9 +328,11 @@ export function convertNext(root) {
         values.forEach((el) => runtime.add(text(el)))
         return []
       }
-      if (/^next(\/|-auth)/.test(spec) || spec.startsWith('@auth/')) {
-        const why = /auth/.test(spec)
-          ? 'next-auth depende do Next.js. Use as sessões, OIDC e TOTP do Tessurix, ou outra biblioteca de sessão.'
+      const login = authImports({ item, server, report })
+      if (login) return login
+      if (/^next\//.test(spec) || spec.startsWith('@auth/')) {
+        const why = spec.startsWith('@auth/')
+          ? spec + ' faz parte do Auth.js. Use @tessurix/runtime/auth.'
           : spec === 'next/headers'
             ? 'cookies() e headers() só existem em arquivos .server, em @tessurix/runtime.'
             : '"' + spec + '" não existe no Tessurix.'
@@ -567,10 +576,12 @@ export function convertNext(root) {
     if (server) {
       const kind = file === project.middleware ? 'middleware' : routes.find((route) => route.file === file)?.kind
       cacheRules({ file, edit, runtime, report, kind, place: placeOf(file).replace(/^src\//, '') })
-      serverRules({ file, edit, heads, report, kind, rich: richServer(file, kind === 'middleware') })
+      const login = authRules({ file, edit, heads, runtime, report, kind, auth, link: (other) => link(out, outOf(other, 'server')) })
+      serverRules({ file, edit, heads, report, kind, rich: richServer(file, kind === 'middleware' || login.needs.size > 0 || login.rich), done: login.done, needs: login.needs })
       cookieRules({ file, edit, report })
       formRules({ file, edit, runtime, extra, report, place: placeOf(file).replace(/^src\//, '') })
     }
+    else authClient({ file, edit, report })
     let drawn = false
     if (views) walk(file.source, (node) => { if (ts.isJsxOpeningLikeElement(node) || ts.isJsxFragment(node)) drawn = true })
     if (drawn) runtime.add('h')
@@ -872,6 +883,10 @@ export const POST = actionHandler(actions, {
     if (file.promoted) note(file, undefined, 'conferir', 'Convertido em componente do cliente, porque envia uma ação do servidor.')
   }
 
+  const typed = authTypes([...files.values(), ...project.declarations()], (name, source, node, text) => review.push({ file: name, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, kind: 'autenticação', text }))
+  if (typed) output.set('src/auth-types.d.ts', typed)
+  if (auth.results.size || auth.options) general('.env', 'autenticação', 'Defina AUTH_SECRET, com 32 caracteres ou mais, as chaves dos provedores e, em produção, TESSURIX_ORIGIN.')
+
   // ---------------------------------------------------------------- project files
   const rootLayout = layouts.find((l) => !l.parts.length)?.file
   const meta = rootLayout && metadataOf(rootLayout)
@@ -953,7 +968,7 @@ ${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = tru
     const output = /\boutput:\s*['"](export|standalone)['"]/.exec(text)?.[1]
     if (output) general(next, 'configuração', 'output: use tessurix build --' + output + '.')
   }
-  const dropped = /^(next|next-auth|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@auth\/.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*)$/
+  const dropped = /^(next|next-auth|@auth\/core|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*)$/
   const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => !dropped.test(name)))
   const devDependencies = Object.fromEntries(Object.entries(pkg.devDependencies ?? {}).filter(([name]) => !dropped.test(name)))
   for (const name of project.unused)

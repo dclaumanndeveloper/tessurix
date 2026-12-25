@@ -1,6 +1,7 @@
 // Sign in with providers, passwords and links by e-mail. The server side: use it in src/auth.server.ts.
 import { randomUUID } from 'node:crypto'
-import { basePath, cookies, redirect, type ServerCookies, unstable_rethrow, withBase } from '../runtime.js'
+import { basePath, cookies, type MiddlewareContext, redirect, type ServerCookies, unstable_rethrow, withBase } from '../runtime.js'
+import { type AppRequest, middleware } from '../server.js'
 import { hashOf, random, same, seal, unseal } from './crypto.js'
 import { begin, finish, type Flow } from './oauth.js'
 import { escape, form, leaving, messages, page, signInPage } from './pages.js'
@@ -16,8 +17,10 @@ export interface AuthUser {
   email?: string | null
   image?: string | null
 }
+/** What only the session has. Extend it in the same way, with what the session() callback adds. */
+export interface SessionUser extends AuthUser {}
 export interface Session {
-  user: AuthUser
+  user: SessionUser
   /** ISO 8601. */
   expires: string
 }
@@ -112,6 +115,11 @@ export interface AuthConfig {
     jwt?(data: { token: AuthToken; user?: AuthUser; account?: Account; profile?: Profile; trigger?: 'signIn' | 'signUp' | 'update'; session?: unknown }): AuthToken | null | Promise<AuthToken | null>
     /** What auth() and useSession() receive. Everything here reaches the browser. */
     session?(data: { session: Session; token?: AuthToken; user?: StoredUser }): Session | Promise<Session>
+    /**
+     * Decides in the middleware of createAuth() who opens each address. false sends the person to the sign-in page.
+     * An answer, such as a redirect, is sent as it is.
+     */
+    authorized?(data: { auth: Session | null; request: AppRequest }): boolean | Response | undefined | Promise<boolean | Response | undefined>
   }
   events?: {
     signIn?(data: { user: AuthUser; account: Account; isNewUser: boolean }): unknown
@@ -132,10 +140,13 @@ export interface Auth {
   /** Session of the visitor, or null. Works in pages, layouts, handlers, actions and the middleware. */
   auth(): Promise<Session | null>
   /** For actions and handlers. Always ends with a redirect, or with an AuthError. */
+  /** values: the fields, and redirectTo may be one of them. */
   signIn(provider?: string, values?: FormData | Record<string, string>, options?: SignInOptions): Promise<never>
   signOut(options?: SignInOptions): Promise<never>
   /** Runs the callbacks again, with data for jwt(). Needs an answer that has not started. */
   updateSession(data?: unknown): Promise<Session | null>
+  /** For src/pages/_middleware.server.ts: export { middleware as default } from '../auth.server.js'. It asks callbacks.authorized(). */
+  middleware(request: Request, context: MiddlewareContext): Promise<Response | undefined>
 }
 
 interface Current {
@@ -567,14 +578,23 @@ export function createAuth(config: AuthConfig): Auth {
     return new Response(null, { status: 404 })
   }
 
+  const guarded = middleware(async (request, _, { redirect: go, path: address }) => {
+    const answer = (await callbacks.authorized?.({ auth: await auth(), request })) ?? true
+    if (typeof answer !== 'boolean') return answer
+    // Whoever has no session needs these ones to get it.
+    if (answer || address === pages.signIn || address.startsWith(path + '/')) return
+    return go(entry(address + request.address.search), 307)
+  })
+
   return {
     handlers: { GET, POST },
+    middleware: guarded,
     auth,
     updateSession,
     async signIn(provider, values = {}, options = {}) {
       const at = visitor()
       const given = Object.fromEntries([...(values instanceof FormData ? values : Object.entries(values))].map(([key, value]) => [key, text(value)]))
-      const next = local(options.redirectTo ?? given.callbackUrl, at.origin)
+      const next = local(options.redirectTo ?? given.redirectTo ?? given.callbackUrl, at.origin)
       if (!provider) return redirect(entry(next))
       const to = await start(at, provider, given, next)
       // The provider is another site, so a page of this one leaves for it.

@@ -195,7 +195,9 @@ export function readProject(root) {
     .map((path) => slash(relative(base, path)))
   const pkg = JSON.parse(readFileSync(join(base, 'package.json'), 'utf8'))
   const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
-  return { base, app, pkg, dependencies, files, routes, middleware, other, texts, sheets, unused, find, locate }
+  /** Files with types only, which no import names. */
+  const declarations = () => all.filter((path) => path.endsWith('.d.ts') && !/^next-env/.test(slash(relative(base, path)))).map((path) => ({ name: slash(relative(base, path)), source: ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true) }))
+  return { declarations, base, app, pkg, dependencies, files, routes, middleware, other, texts, sheets, unused, find, locate }
 }
 
 /** Path in the new project, before the suffix that tells where the file runs. */
