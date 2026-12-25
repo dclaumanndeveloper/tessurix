@@ -10,6 +10,7 @@ const slot = Symbol.for('tessurix.cache')
 const month = 86400 * 30
 /** Seconds until the refresh, and seconds in which the old result is still sent. */
 const lives = {
+  default: [900, month],
   seconds: [1, 60],
   minutes: [60, 3600],
   hours: [3600, 86400],
@@ -46,8 +47,46 @@ export const softEnd = (token) => Number(token.split(':')[1])
 const local = 1000
 // The page or cached function that is reading, so it is refreshed together with what it read.
 const reader = new AsyncLocalStorage()
+/** Milliseconds until the refresh and in which the old result is still sent, from a name or from { revalidate, stale }. */
+function period(life, where) {
+  if (typeof life === 'string') {
+    if (!own.has(life) && !Object.hasOwn(lives, life)) throw Error('Invalid life in ' + where + ': ' + life)
+    const [revalidate, stale] = own.get(life) ?? lives[life]
+    return { revalidate: revalidate * 1000, stale: stale * 1000 }
+  }
+  const { revalidate, stale = revalidate, ...rest } = life ?? {}
+  if (Object.keys(rest).length || revalidate === undefined) throw Error(where + ' needs a name, or { revalidate, stale } in seconds')
+  return { revalidate: seconds(revalidate, 'revalidate', where), stale: seconds(stale, 'stale', where) }
+}
+function inside(name) {
+  const place = requests.get()?.place
+  if (place === 'private') return
+  const around = reader.getStore()
+  if (!around?.cached) throw Error(name + ' only works while a cache() function runs')
+  return around
+}
+/** cacheTag(): tags that depend on the data that was read. */
+function addTags(names) {
+  const around = inside('cacheTag()')
+  for (const name of names) if (typeof name !== 'string' || !name || name.length > 256) throw Error('Invalid tag in cacheTag()')
+  around?.add(names)
+}
+/** cacheLife(): a period that depends on the data that was read. In privateCache(), stale is the time in the browser. */
+function setLife(life) {
+  const around = inside('cacheLife()')
+  if (around) {
+    around.life = period(life, 'cacheLife()')
+    return
+  }
+  const fill = requests.get().fill
+  const time = typeof life === 'string' ? (life === 'seconds' ? 30 : 300) : life?.stale
+  if (!Number.isSafeInteger(time) || time < 0) throw Error('cacheLife() inside privateCache() needs { stale } in seconds')
+  fill.stale = Math.min(fill.stale, time)
+}
 export const tagKey = (namespace, type, value) =>
   'tessurix:invalid:' + digest(JSON.stringify([namespace, type, value]))
+/** Changes before each invalidation. It tells whether one happened while a function was still finding its tags. */
+export const pulseKey = (namespace) => tagKey(namespace, 'pulse', '')
 
 /** Runs a page that will be stored. tags receives the tags of the cached data it used, and in life its shortest interval. */
 export function recordTags(tags, run) {
@@ -66,6 +105,11 @@ export function stable(value, path = 'argument') {
   if (typeof value === 'bigint') return 'b' + value
   if (value instanceof Date) return 'd' + value.getTime()
   if (value instanceof URLSearchParams) return 'q' + JSON.stringify([...value])
+  if (value instanceof Map) return 'm' + stable([...value].flat(), path)
+  if (value instanceof Set) return 's' + stable([...value], path)
+  if (value instanceof ArrayBuffer) return 'ab' + Buffer.from(value).toString('base64')
+  if (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    return 'v' + value.constructor.name + Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('base64')
   if (Array.isArray(value)) return '[' + value.map((item, i) => stable(item, path + '[' + i + ']')).join() + ']'
   const proto = typeof value === 'object' && Object.getPrototypeOf(value)
   if ((proto === Object.prototype || proto === null) && !Object.getOwnPropertySymbols(value).length)
@@ -80,9 +124,9 @@ export function stable(value, path = 'argument') {
     )
   throw Error('cache() only accepts plain data. Check ' + path)
 }
-function seconds(value, name) {
+function seconds(value, name, where = 'cache()') {
   if (value !== undefined && (!Number.isSafeInteger(value) || value < (name === 'stale' ? 0 : 1)))
-    throw Error('Invalid ' + name + ' in cache()')
+    throw Error('Invalid ' + name + ' in ' + where)
   return value === undefined ? Infinity : value * 1000
 }
 
@@ -154,7 +198,7 @@ export function dataCache({
     }
     if (!redis) return entry
     // Another process may have refreshed it.
-    if (entry && now() - entry.created >= fresh) entry = undefined
+    if (entry && now() - entry.created >= (entry.life?.revalidate ?? fresh)) entry = undefined
     if (entry && !exact && now() - entry.checked < local) return entry
     const start = now()
     if (entry) {
@@ -177,27 +221,43 @@ export function dataCache({
     keep(id, entry)
     return entry
   }
-  async function produce(id, { revalidate, stale, tags }, run) {
+  async function produce(id, { revalidate, stale, tags, inherits }, run) {
     const started = clock
     const found = new Set(tags)
     // Read the tokens first. An invalidation that happens meanwhile leaves this result old.
     const known = new Map()
+    let pulse
     if (redis) {
-      const [hard, soft] = await tokens(tags)
+      const [[hard, soft], [first]] = await Promise.all([tokens(tags), redis.mget(pulseKey(namespace))])
+      pulse = first
       tags.forEach((tag, i) => known.set(tag, [hard[i], soft[i]]))
     }
     const inner = []
     const parent = {
-      add(names, entry) {
+      cached: true,
+      life: undefined,
+      add(names, entry, _, period) {
         names.forEach((tag) => found.add(tag))
         if (entry) inner.push(entry)
+        if (period) nested = { revalidate: Math.min(nested.revalidate, period.revalidate), stale: Math.min(nested.stale, period.stale) }
       },
     }
+    let nested = { revalidate, stale }
     const payload = serialize(await withoutVisitor('cache', () => alone(() => reader.run(parent, run))))
     for (const entry of inner)
       entry.tags.forEach((tag, i) => known.has(tag) || known.set(tag, [entry.tokens?.[i], entry.softs?.[i]]))
     const list = [...found]
+    // Tags that only appeared while the function ran.
+    const late = redis ? list.filter((tag) => !known.has(tag)) : []
+    let unsure = false
+    if (late.length) {
+      const [[hard, soft], [last]] = await Promise.all([tokens(late), redis.mget(pulseKey(namespace))])
+      late.forEach((tag, i) => known.set(tag, [hard[i], soft[i]]))
+      unsure = last !== pulse
+    }
+    const life = parent.life ?? (inherits ? nested : undefined)
     const entry = {
+      life,
       payload,
       created: now(),
       checked: now(),
@@ -206,17 +266,17 @@ export function dataCache({
       tokens: redis ? list.map((tag) => known.get(tag)?.[0] ?? null) : undefined,
       softs: redis ? list.map((tag) => known.get(tag)?.[1] ?? null) : undefined,
     }
-    if (!current(entry)) return entry
+    if (unsure || !current(entry)) return entry
     if (redis) {
-      const life = revalidate + stale
+      const end = life ? life.revalidate + life.stale : revalidate + stale
       const { payload, created, tags, tokens, softs } = entry
       if (payload.length <= maxBytes / 8)
         await redis
           .set(
             'tessurix:data:' + id,
-            serialize({ payload, created, tags, tokens, softs }),
+            serialize({ payload, created, tags, tokens, softs, life }),
             'PX',
-            Math.min(life, month * 1000),
+            Math.min(end, month * 1000),
           )
           .catch(() => {})
     }
@@ -241,15 +301,15 @@ export function dataCache({
       if (!claimed) return
       // Another process may have finished between the read and the lock.
       const saved = await lookup(id, true, options.revalidate).catch(() => undefined)
-      if (!saved || now() - saved.created >= options.revalidate || until(saved) < Infinity) await share(id, options, run)
+      if (!saved || now() - saved.created >= (saved.life ?? options).revalidate || until(saved) < Infinity) await share(id, options, run)
     } else await share(id, options, run)
     if (redis) await redis.del('tessurix:data:' + id + ':lock')
   }
-  const lifetime = (options) => {
-    if (options.life === undefined) return options
-    if (!own.has(options.life) && !Object.hasOwn(lives, options.life)) throw Error('Invalid life in cache(): ' + options.life)
-    const [revalidate, stale] = own.get(options.life) ?? lives[options.life]
-    return { revalidate, stale, ...options }
+  const lifetime = ({ life, revalidate, stale }) => {
+    const given = { revalidate: seconds(revalidate, 'revalidate'), stale: seconds(stale ?? revalidate, 'stale') }
+    if (life === undefined) return given
+    const named = period(life, 'cache()')
+    return { revalidate: revalidate === undefined ? named.revalidate : given.revalidate, stale: stale === undefined ? named.stale : given.stale }
   }
   async function obtain(id, key, settings, run, parent) {
     let entry
@@ -260,8 +320,9 @@ export function dataCache({
     } else entry = await lookup(id, !!parent, settings.revalidate).catch(() => undefined)
     const age = entry ? now() - entry.created : Infinity
     const end = entry ? until(entry) : Infinity
-    const old = age >= settings.revalidate || end < Infinity
-    if (age >= settings.revalidate + settings.stale || now() >= end || (parent && old)) entry = undefined
+    const life = entry?.life ?? settings
+    const old = age >= life.revalidate || end < Infinity
+    if (age >= life.revalidate + life.stale || now() >= end || (parent && old)) entry = undefined
     if (entry && old && !running.has(id)) {
       const job = refresh(id, settings, run).catch((error) =>
         failed(key, error),
@@ -274,24 +335,30 @@ export function dataCache({
   const cache = {
     /** Tags of something that is not stored, for the page or function around it. */
     note: (tags) => reader.getStore()?.add(tags),
+    tag: addTags,
+    life: setLife,
     async read(options, args, run) {
       // A draft is read again on each request and never reaches the other visitors.
-      if (requests.get()?.draft?.isEnabled) return deserialize(serialize(await run()))
-      const { key, revalidate, stale } = lifetime(options)
+      if (requests.get()?.draft?.isEnabled) {
+        const around = reader.getStore()
+        return deserialize(serialize(await reader.run({ cached: true, add: (...found) => around?.add(...found) }, run)))
+      }
+      const { key } = options
       if (typeof key !== 'string' || !key || key.length > 256) throw Error('cache() needs a key')
       const tags = typeof options.tags === 'function' ? options.tags(...args) : (options.tags ?? [])
       if (!Array.isArray(tags) || tags.some((tag) => typeof tag !== 'string' || !tag || tag.length > 256))
         throw Error('Invalid tags in cache()')
       const settings = {
-        revalidate: seconds(revalidate, 'revalidate'),
-        stale: stale === undefined ? seconds(revalidate, 'revalidate') : seconds(stale, 'stale'),
+        ...lifetime(options),
         tags: [...new Set(tags)],
+        inherits: options.life === 'default' && options.revalidate === undefined && options.stale === undefined,
       }
       const id = digest(JSON.stringify([namespace, release(), process.versions.v8, key, stable(args)]))
       const parent = reader.getStore()
       const { shell, region, stored } = requests.get() ?? {}
       // Data that lives for less than five minutes would leave the shared part always old.
-      if (shell && settings.revalidate + settings.stale < 300000) return forever('cache() de vida curta')
+      const short = ({ revalidate, stale }) => shell && revalidate + stale < 300000
+      if (short(settings)) return forever('cache() de vida curta')
       // cacheComponents: the regions of a page see the data of its shared part, which another process may have made.
       const name = (shell || stored) && digest(JSON.stringify([key, stable(args)]))
       const same = stored?.[name]
@@ -302,13 +369,15 @@ export function dataCache({
         shell?.pending.add(job)
         try {
           entry = await job
-          shell?.ready.set(name, entry)
+          if (!short(entry.life ?? settings)) shell?.ready.set(name, entry)
         } finally {
           shell?.pending.delete(job)
         }
       }
+      const life = entry.life ?? settings
+      if (short(life)) return forever('cache() de vida curta')
       region?.used.set(name, entry.payload)
-      parent?.add(entry.tags, entry, settings.revalidate / 1000)
+      parent?.add(entry.tags, entry, life.revalidate / 1000, life)
       return deserialize(entry.payload)
     },
     /** Data of one visitor: it is shared only inside the request, and the browser may keep the region. */
@@ -345,12 +414,13 @@ export function dataCache({
   }
   async function bypass(id, { tags }, run) {
     const found = new Set(tags)
+    const around = { cached: true, life: undefined, add: (names) => names.forEach((tag) => found.add(tag)) }
     const active = running.get(id)
     if (active) return active.promise
     const job = { clock }
     job.promise = reader
-      .run({ add: (names) => names.forEach((tag) => found.add(tag)) }, run)
-      .then((value) => ({ payload: serialize(value), tags: [...found], tokens: [], clock: job.clock }))
+      .run(around, run)
+      .then((value) => ({ payload: serialize(value), life: around.life, tags: [...found], tokens: [], clock: job.clock }))
       .finally(() => running.delete(id))
     running.set(id, job)
     return job.promise

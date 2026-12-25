@@ -3,6 +3,8 @@
 ## Não publicado
 
 - Login no estilo do NextAuth, sem pacote externo: `createAuth()` em `@tessurix/runtime/auth`, com Google, GitHub, Microsoft, GitLab, Discord, qualquer provedor OpenID Connect ou OAuth 2, senha e link por e-mail. `useSession`, `signIn` e `signOut` em `@tessurix/runtime/session` e `@tessurix/react/session`. Guia em `LOGIN.md`.
+- `cacheTag()` e `cacheLife()` dentro de uma função de `cache()`, quando a tag ou o prazo dependem do que ela leu. `life: 'default'`.
+- Um componente de `cache()` ou `privateCache()` pode receber `children` e outros elementos. `cache()` aceita `Map`, `Set` e bytes como argumentos.
 
 ## 0.6.0-alpha.6
 

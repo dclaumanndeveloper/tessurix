@@ -14,7 +14,7 @@ import { imageCache, imageSettings, remoteImages, imageOf } from './images.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { renderScheduler } from './scheduler.mjs'
 import { handlerStore, sharedPage } from './store.mjs'
-import { dataCache, installCache, recordTags, setLives, softEnd, softToken, staleWindow, tagKey } from './data.mjs'
+import { dataCache, installCache, pulseKey, recordTags, setLives, softEnd, softToken, staleWindow, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { storedAnswer } from './http.mjs'
 import { compileRules, pathMatcher } from './rules.mjs'
@@ -827,6 +827,7 @@ export async function loadRoutes(redis, waitUntil) {
     generation++
     if (value === '/sitemap.xml') sitemap = undefined
     const until = window && Date.now() + window
+    if (redis) await redis.set(pulseKey(namespace), randomUUID(), 'EX', 86400 * 30)
     if (redis) await redis.set(key(until ? 'soft' : type, value), until ? softToken(until) : randomUUID(), 'EX', 86400 * 30)
     if (type === 'tag') data.invalidate(value, until)
     for (const [path, entry] of [...cache]) {

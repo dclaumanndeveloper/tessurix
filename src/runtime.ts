@@ -1981,8 +1981,11 @@ export interface CacheOptions<A extends unknown[]> {
   key: string
   /** Seconds until the result is refreshed. Without it, only the tags refresh it. */
   revalidate?: number
-  /** Ready pair of revalidate and stale, or a name of cacheLife (_routes.server.ts). The other options replace its values. */
-  life?: 'seconds' | 'minutes' | 'hours' | 'days' | 'weeks' | 'max' | (string & {})
+  /**
+   * Ready pair of revalidate and stale, or a name of cacheLife (_routes.server.ts). The other options replace its values.
+   * 'default' is 15 minutes, or less when a cached function inside this one asks for it.
+   */
+  life?: 'default' | 'seconds' | 'minutes' | 'hours' | 'days' | 'weeks' | 'max' | (string & {})
   /** Seconds in which an old result is still sent while a new one is produced. Default: the same as revalidate. */
   stale?: number
   /** Refreshed by revalidateTag(). */
@@ -1991,12 +1994,27 @@ export interface CacheOptions<A extends unknown[]> {
 /**
  * Stores the result of a function, or the HTML of a component, for each group of arguments.
  * The result is shared by all visitors, so pass everything that changes it as an argument.
+ * A component may receive elements, such as children. They are drawn again each time, so it cannot read what they have.
  */
 export function cache<A extends unknown[], T>(
   _run: (...args: A) => T | Promise<T>,
   _options: CacheOptions<A>,
 ): (...args: A) => Promise<T> {
   throw Error('cache() only works in .server files')
+}
+/**
+ * Adds tags to the cache() function that is running, when they depend on what it read:
+ * const post = await db.post(slug); cacheTag('post:' + post.id)
+ */
+export function cacheTag(..._tags: string[]): void {
+  throw Error('cacheTag() only works in .server files')
+}
+/**
+ * Chooses the period of the cache() function that is running, when it depends on what it read. The last call counts.
+ * Inside privateCache(), stale is the time in the browser.
+ */
+export function cacheLife(_life: NonNullable<CacheOptions<[]>['life']> | { revalidate?: number; stale?: number }): void {
+  throw Error('cacheLife() only works in .server files')
 }
 export interface PrivateCacheOptions {
   /** Seconds in which the browser shows the region again without asking the server. Default: 300. Infinity leaves the time to the others. */

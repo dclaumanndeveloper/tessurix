@@ -20,17 +20,36 @@ export const produtos = cache(async (categoria: string) => banco.produtos(catego
 - Depois de `revalidate` segundos, o valor antigo ainda é enviado por até `stale` segundos (padrão: o mesmo prazo), enquanto um novo é produzido. Passado esse tempo, a leitura espera. Sem `revalidate`, o valor só muda por tag.
 - `revalidateTag('produtos')`, em handlers e ações, descarta o valor. A leitura seguinte já traz o novo.
 - `revalidateTag('produtos', 'max')` ainda envia o valor e as páginas antigas enquanto os novos são produzidos, sem ninguém esperar. O perfil é um nome de `life` ou `{ expire: 60 }`, em segundos, com limite de 30 dias. Passado o prazo, a leitura espera. Um processo que ainda não tem a página também espera por ela.
-- Argumentos aceitam textos, números, booleanos, `null`, datas, listas e objetos simples. O retorno pode conter também `Map`, `Set` e `Date`. Cada leitura recebe uma cópia. Instâncias de classes voltam como objetos simples.
+- Argumentos aceitam textos, números, booleanos, `null`, datas, listas, objetos simples, `Map`, `Set` e bytes, como `Uint8Array`. O retorno aceita os mesmos tipos. Cada leitura recebe uma cópia. Instâncias de classes voltam como objetos simples.
 - Se uma função em cache lê outra, as tags da interna também atualizam a externa.
 - Duas funções diferentes não podem usar a mesma `key`.
 
-`life` escolhe um par pronto de `revalidate` e `stale`: `seconds`, `minutes`, `hours`, `days`, `weeks` ou `max`. Por exemplo, `cache(ler, { key: 'lista', life: 'hours' })` renova após 1 hora e ainda usa o valor antigo por até 1 dia enquanto busca o novo.
+`life` escolhe um par pronto de `revalidate` e `stale`: `default`, `seconds`, `minutes`, `hours`, `days`, `weeks` ou `max`. Por exemplo, `cache(ler, { key: 'lista', life: 'hours' })` renova após 1 hora e ainda usa o valor antigo por até 1 dia enquanto busca o novo.
 
 `cacheLife` em `_routes.server.ts` cria outros nomes ou troca os prontos, em segundos:
 
 ```ts
 export const cacheLife = { blog: { revalidate: 900, stale: 86400 } }
 ```
+
+`default` é renovado a cada 15 minutos, ou antes se uma função em cache lida por dentro pedir um prazo menor.
+
+### Tags e prazo que dependem do resultado
+
+`cacheTag()` e `cacheLife()` funcionam dentro de uma função de `cache()`, inclusive nas funções que ela chama:
+
+```ts
+import { cache, cacheLife, cacheTag } from '@tessurix/runtime'
+
+export const artigo = cache(async (endereco: string) => {
+  const artigo = await db.artigo(endereco)
+  cacheTag('artigo:' + artigo.id, 'autor:' + artigo.autorId)
+  cacheLife(artigo.publicado ? 'days' : { revalidate: 10, stale: 60 })
+  return artigo
+}, { key: 'artigo' })
+```
+
+As tags se somam às de `tags`. O prazo troca o das opções, e vale a última chamada. Fora de `cache()`, as duas causam um erro. Dentro de `privateCache()`, `cacheLife({ stale: 60 })` escolhe o tempo no navegador.
 
 ### Páginas estáticas e ISR
 
@@ -58,7 +77,16 @@ export const Menu = cache(async ({ idioma }: { idioma: string }) => <nav>…</na
 // na página: <Menu idioma="pt" />
 ```
 
-O HTML do componente é guardado. Componentes `.client.tsx` funcionam dentro dele. Ele não recebe elementos nem `children`.
+O HTML do componente é guardado. Componentes `.client.tsx` funcionam dentro dele.
+
+Um componente em cache pode receber `children` e outros elementos. Só o HTML em volta é guardado, e o que ele recebeu é desenhado a cada vez, até quando depende do visitante:
+
+```tsx
+const Moldura = cache(async ({ titulo, children }: { titulo: string; children?: Child }) => <section><h2>{titulo}</h2>{children}</section>, { key: 'moldura' })
+// na página: <Moldura titulo="Conta"><Saldo /></Moldura>
+```
+
+Repasse os elementos sem ler o que há dentro deles. Funções não são aceitas como propriedade.
 
 ### Onde fica
 
