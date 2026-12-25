@@ -3,13 +3,17 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { X509Certificate } from 'node:crypto'
+import { get as secureGet } from 'node:https'
+import { cp, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import sharp from 'sharp'
+import { indicator } from './ssr/logging.mjs'
 import { senders } from './ssr/origins.mjs'
+import { createCertificate } from './tools/certificate.mjs'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 
 {
@@ -30,6 +34,16 @@ import { installedApp, launchBrowser } from './tools/installed-app.mjs'
   for (const wrong of ['proxy.example', 'https://*.com', 'https://a.example/', '*', 'https://a.example/x', 7]) assert.throws(() => senders([wrong]), /allowedOrigins/, String(wrong))
 }
 
+{
+  const { ca, cert } = createCertificate(['localhost', '127.0.0.1', '::1', '10.1.2.3', 'fd00::1:2'])
+  const [root, own] = [new X509Certificate(ca), new X509Certificate(cert)]
+  assert(root.ca && !own.ca && own.checkIssued(root) && own.verify(root.publicKey) && root.verify(root.publicKey))
+  assert(own.checkHost('localhost') && own.checkIP('127.0.0.1') && own.checkIP('::1') && own.checkIP('10.1.2.3') && own.checkIP('fd00::1:2'))
+  assert(!own.checkHost('evil.example') && !own.checkIP('10.1.2.4'))
+  assert(Date.parse(own.validTo) - Date.parse(own.validFrom) < 825 * 86400000)
+  assert.deepEqual([indicator(), indicator(false), indicator({ position: 'top-left' })], ['bottom-left', false, 'top-left'])
+  for (const wrong of [true, 'top-left', { position: 'meio' }, { lado: 1 }]) assert.throws(() => indicator(wrong), /devIndicators/)
+}
 const rt = (names) => `import {${names}} from '@tessurix/runtime'\n`
 const jsx = '/** @jsxRuntime automatic */\n/** @jsxImportSource react */\n'
 const { app, cli, put, build, serve, remove } = await installedApp('extras', {
@@ -314,6 +328,66 @@ try {
     assert.deepEqual(problems, [])
   })
 
+  // Google: no inline code, and nothing before the page is ready.
+  for (const [path, text] of Object.entries({
+    '_routes.server.ts': settings().replace("'img-src':['data:']", "'script-src':['https://www.googletagmanager.com'],'frame-src':['https://www.google.com','https://www.youtube-nocookie.com'],'img-src':['data:','https://i.ytimg.com']"),
+    'google/_layout.server.tsx': rt('h,GoogleAnalytics,type LayoutProps') + `export default function L({children}:LayoutProps){return <section><GoogleAnalytics gaId="G-ABC" debugMode/>{children}</section>}\n`,
+    'google/index.server.tsx': rt('h,Link,GoogleMapsEmbed,YouTubeEmbed') + `import Envia from '../envia.client.js'
+      export default function G(){return <main><h1>Google</h1><Envia/><Link href="/google/gtm">GTM</Link>
+      <GoogleMapsEmbed apiKey="chave&x" mode="place" q="Brooklyn+Bridge,New+York,NY" width="100%" height={200}/>
+      <YouTubeEmbed videoid="ogfYd705cRs" height={180} params="controls=0&start=10" playlabel="Ver vídeo"/></main>}\n`,
+    'google/gtm.server.tsx': rt('h,GoogleTagManager') + `export default function T(){return <main><h1>Etiquetas</h1><GoogleTagManager gtmId="GTM-X" dataLayerName="fila" dataLayer={{perfil:'</script>'}} auth="a&b" preview="p"/></main>}\n`,
+    'envia.client.tsx': rt('h,sendGAEvent,sendGTMEvent') + `export default function E(){return <p><button onClick={()=>sendGAEvent('event','comprou',{value:1})}>GA</button><button onClick={()=>sendGTMEvent({event:'viu'})}>Evento</button></p>}\n`,
+  })) await put('src/pages/' + path, text)
+  result = build()
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  await serve('start', async (base) => {
+    const page = await browser.newPage()
+    const problems = []
+    const asked = []
+    page.on('pageerror', (error) => problems.push(error.message))
+    page.on('console', (message) => /Content Security|Refused/.test(message.text()) && problems.push(message.text()))
+    await page.route(/googletagmanager|google\.com|ytimg|youtube/, (route) => {
+      asked.push(route.request().url())
+      return route.fulfill({ contentType: /googletagmanager/.test(route.request().url()) ? 'text/javascript' : 'text/html', body: '' })
+    })
+    await page.goto(base + '/google')
+    await ready(page)
+    await page.getByRole('button', { name: 'GA' }).click()
+    const queue = () => page.evaluate(() => globalThis.dataLayer.map((item) => [Object.prototype.toString.call(item), item[0], item[1] instanceof Date || item[1], item[2]]))
+    assert.deepEqual(await queue(), [['[object Arguments]', 'js', true, undefined], ['[object Arguments]', 'config', 'G-ABC', { debug_mode: true }], ['[object Arguments]', 'event', 'comprou', { value: 1 }]].map((row) => row.map((item) => item ?? undefined)))
+    await page.waitForFunction(() => document.querySelector('script[src="https://www.googletagmanager.com/gtag/js?id=G-ABC"]'))
+    const map = new URL(await page.locator('iframe[title="Google Maps"]').getAttribute('src'))
+    assert.deepEqual([map.pathname, map.searchParams.get('key'), map.searchParams.get('q')], ['/maps/embed/v1/place', 'chave&x', 'Brooklyn Bridge,New York,NY'])
+    const video = page.getByRole('link', { name: 'Ver vídeo' })
+    assert.equal(await video.getAttribute('href'), 'https://www.youtube.com/watch?v=ogfYd705cRs')
+    assert(!asked.some((url) => /youtube-nocookie/.test(url)), 'the player waits for the click')
+    const size = await video.boundingBox()
+    await video.click()
+    const player = page.locator('iframe[title="Ver vídeo"]')
+    assert.equal(await player.getAttribute('src'), 'https://www.youtube-nocookie.com/embed/ogfYd705cRs?controls=0&start=10&autoplay=1')
+    const after = await player.boundingBox()
+    assert.deepEqual([after.width, after.height], [size.width, size.height], 'nothing moves')
+    assert.deepEqual([size.width, size.height], [320, 180])
+    await page.getByRole('link', { name: 'GTM' }).click()
+    await page.getByRole('heading', { name: 'Etiquetas' }).waitFor()
+    await page.waitForFunction(() => [...document.scripts].some((el) => el.src === 'https://www.googletagmanager.com/gtm.js?id=GTM-X&l=fila&gtm_auth=a%26b&gtm_preview=p&gtm_cookies_win=x'))
+    assert.deepEqual(await page.evaluate(() => globalThis.fila.map((item) => item.event ?? item.perfil)), ['</script>', 'gtm.js'])
+    assert.equal((await queue()).length, 3, 'the layout stays, so the configuration does not repeat')
+    assert.deepEqual(problems, [])
+  })
+
+  // Another folder for the builds. The ones that hold the project are refused.
+  const manifest = await readFile(join(app, 'package.json'), 'utf8')
+  const folder = (distDir) => put('package.json', JSON.stringify({ ...JSON.parse(manifest), tessurix: { ...JSON.parse(manifest).tessurix, distDir } }))
+  for (const wrong of ['.', '..', '../fora', 'src', 'public/site', 'dist', '', 7]) {
+    await folder(wrong)
+    const refused = build()
+    assert.notEqual(refused.status, 0, String(wrong))
+    assert.match(refused.stderr, /distDir inválido/, String(wrong))
+  }
+  await folder('saida/site')
+
   // The server of development: address, port, HTTPS and what it prints.
   const child = spawn(process.execPath, [cli, 'dev', '-p', '43917', '-H', '0.0.0.0'], {
     cwd: app, env: { ...process.env, FONTE: 'http://127.0.0.1:43917/ignorada' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
@@ -343,6 +417,12 @@ try {
     const page = await browser.newPage()
     await page.goto(base + '/')
     await ready(page)
+    const badge = (state) => page.locator('tessurix-dev[data-state=' + state + ']').waitFor()
+    await badge('dynamic')
+    await page.goto(base + '/fixa')
+    await badge('static')
+    await page.goto(base + '/')
+    await ready(page)
     await page.getByRole('button', { name: 'Avisar' }).click()
     await until(/\[navegador\] aviso da página \{"a":1\} \(src\/pages\/menu\.client\.tsx:\d+:\d+\)/)
     await page.goto(base + '/react')
@@ -353,6 +433,24 @@ try {
     child.kill()
     if (child.exitCode === null) await once(child, 'exit')
   }
+  assert((await readdir(join(app, 'saida/site'))).some((name) => name.startsWith('release-')))
+  // HTTPS with a certificate of its own, trusted only through its authority.
+  const secure = spawn(process.execPath, [cli, 'dev', '-p', '43918', '--https'], { cwd: app, env: { ...process.env, FONTE: 'http://127.0.0.1:9/' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  log = ''
+  for (const stream of [secure.stdout, secure.stderr]) stream.on('data', (data) => (log += data))
+  try {
+    await until(/Tessurix dev 43918/)
+    await until(/Certificado criado[^\n]*\n[^\n]*ca\.pem/)
+    const ca = await readFile(join(app, 'saida/site/https/ca.pem'))
+    const status = (options) =>
+      new Promise((ok, fail) => secureGet('https://localhost:43918/fixa', { agent: false, ...options }, (res) => ok(res.resume().statusCode)).on('error', fail))
+    assert.equal(await status({ ca }), 200)
+    await assert.rejects(status({}), /certificate/)
+  } finally {
+    secure.kill()
+    if (secure.exitCode === null) await once(secure, 'exit')
+  }
+  await put('package.json', manifest)
   assert.match(spawnSync(process.execPath, [cli, 'dev', '-p'], { cwd: app, encoding: 'utf8' }).stderr, /Informe um valor para --port/)
 
   // What Vercel receives. A package listed as external goes along whole, with what it uses.

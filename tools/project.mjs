@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { SourceMap } from 'node:module'
 import { mkdir, rm, cp, writeFile, readFile, rename, mkdtemp, lstat, realpath } from 'node:fs/promises'
-import { existsSync, watch } from 'node:fs'
-import { resolve, join, basename, sep } from 'node:path'
+import { existsSync, readFileSync, watch } from 'node:fs'
+import { resolve, join, basename, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { fork, spawn } from 'node:child_process'
 import { createServer, request } from 'node:http'
@@ -13,7 +13,17 @@ import { randomUUID } from 'node:crypto'
 const root = process.cwd(),
   repo = fileURLToPath(new URL('../', import.meta.url))
 const local = existsSync(join(repo, 'compiler/Cargo.toml')) && root === resolve(repo)
-const base = resolve('.tessurix-releases'),
+/** Folder of the builds: "tessurix": { "distDir": "build" }. */
+function releases() {
+  const name = existsSync('package.json') ? JSON.parse(readFileSync('package.json', 'utf8')).tessurix?.distDir : undefined
+  if (name === undefined) return resolve('.tessurix-releases')
+  const inside = typeof name === 'string' ? relative(root, resolve(name)).split(sep) : ['']
+  // The first group would be served, compiled or erased. Outside the project, the packages would not be found.
+  if (/^(|\.\.|src|public|node_modules|ssr|tools|dist|\.tessurix|\.vercel|\.git)$/i.test(inside[0]) || resolve(...inside) !== resolve(name))
+    throw Error('distDir inválido: escolha uma pasta só do Tessurix dentro do projeto, fora de src, public, dist e node_modules')
+  return resolve(name)
+}
+const base = releases(),
   current = join(base, 'current.json')
 const cmd = process.argv[2]
 // Set by main(), which runs before the end of this file.
@@ -49,7 +59,7 @@ if (cmd === 'migrate-next') {
   loadEnvironment()
   process.exitCode = await runTests(root, base, process.argv.slice(3))
 } else if (!['dev', 'build', 'start', 'rollback'].includes(cmd)) {
-  console.log('tessurix dev [-p porta] [-H endereço] [--https-key arquivo --https-cert arquivo] | build [--export pasta] [--standalone pasta] | start [-p porta] [-H endereço] | test | rollback | migrate-next [projeto] [--write destino]')
+  console.log('tessurix dev [-p porta] [-H endereço] [--https | --https-key arquivo --https-cert arquivo] | build [--export pasta] [--standalone pasta] | start [-p porta] [-H endereço] | test | rollback | migrate-next [projeto] [--write destino]')
   if (cmd && !['help', '--help'].includes(cmd)) process.exitCode = 1
 } else await main()
 async function read() {
@@ -220,12 +230,13 @@ function known(asked) {
 /** Checks the types on each change. report() receives the messages, or an empty text. */
 async function checkTypes(report) {
   const file = join(base, 'tsconfig.json')
-  const include = ['../src', './tessurix.d.ts']
+  const up = relative(base, root).replaceAll(sep, '/')
+  const include = [up + '/src', './tessurix.d.ts']
   await writeFile(join(base, 'tessurix.d.ts'), await missingTypes())
   await writeFile(
     file,
     JSON.stringify({
-      extends: '../tsconfig.json',
+      extends: up + '/tsconfig.json',
       compilerOptions: { noEmit: true, jsxFragmentFactory: 'Fragment' },
       include,
     }),
@@ -275,6 +286,10 @@ async function launch(id, previous) {
   })
   return { port, child, id }
 }
+/** The address as the files write it: /blog/[slug]. */
+function pattern(segments) {
+  return '/' + segments.map((part) => (/^:[?*]/.test(part) ? '[...' + part.replace(/^:[?*]+/, '') + ']' : part[0] === ':' ? '[' + part.slice(1) + ']' : part)).join('/')
+}
 /** --adapter: a module of the project that prepares the result of the build for a hosting service. */
 async function adapt(file, id, output) {
   if (!file || file.startsWith('--')) throw Error('Informe o arquivo do adaptador: tessurix build --adapter ./adaptador.ts')
@@ -283,8 +298,6 @@ async function adapt(file, id, output) {
   const json = async (name) => JSON.parse(await readFile(join(dir(id), '.tessurix', name + '.json'), 'utf8'))
   const [basePath, assetPrefix, trailingSlash] = await json('base')
   const routes = await json('routes')
-  const pattern = (segments) =>
-    '/' + segments.map((part) => (/^:[?*]/.test(part) ? '[...' + part.replace(/^:[?*]+/, '') + ']' : part[0] === ':' ? '[' + part.slice(1) + ']' : part)).join('/')
   await adapter.onBuildComplete({
     buildId: id,
     projectDir: root,
@@ -317,12 +330,20 @@ async function main() {
   // In development the environment does not open the server to the network: only the option does.
   const host = option('-H', '--hostname', '--host') ?? '127.0.0.1'
   const open = !['127.0.0.1', 'localhost', '::1'].includes(host)
-  const [key, cert] = [option('--https-key'), option('--https-cert')]
+  let [key, cert] = [option('--https-key'), option('--https-cert')]
   if (!key !== !cert) throw Error('Informe --https-key e --https-cert')
-  devOrigin = process.env.TESSURIX_ORIGIN || (key ? 'https' : 'http') + '://127.0.0.1:' + port
+  const own = cmd === 'dev' && !key && process.argv.includes('--https')
+  devOrigin = process.env.TESSURIX_ORIGIN || (key || own ? 'https' : 'http') + '://127.0.0.1:' + port
   if (cmd === 'dev') devHosts = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.devHosts ?? []
   await mkdir(base, { recursive: true })
   if ((await lstat(base)).isSymbolicLink()) throw Error('Diretório de releases inválido')
+  let trust
+  if (own) {
+    const { localCertificate, trustCommand } = await import('./certificate.mjs')
+    const made = await localCertificate(join(base, 'https'), [...new Set(['localhost', '127.0.0.1', '::1', ...(open ? addresses() : []), ...(open && !['0.0.0.0', '::'].includes(host) ? [host] : [])])])
+    ;[key, cert] = [made.key, made.cert]
+    if (made.created) trust = 'Certificado criado. Para o navegador confiar nele, execute uma vez:\n' + trustCommand(made.ca)
+  } else if (key && cmd === 'dev') [key, cert] = await Promise.all([readFile(key), readFile(cert)])
   const old = await read()
   if (cmd === 'rollback') {
     await lstat(join(dir(old.previous), '.tessurix/routes.json'))
@@ -379,14 +400,19 @@ async function main() {
     busy = false,
     timer,
     css = true
-  const { errorPage } = await import(
-    local ? '../ssr/errors.mjs' : pathToFileURL(join(root, 'node_modules/@tessurix/server/ssr/errors.mjs'))
-  )
+  const fromServer = (name) => import(local ? '../ssr/' + name : pathToFileURL(join(root, 'node_modules/@tessurix/server/ssr', name)))
+  const [{ errorPage }, { match }] = await Promise.all([fromServer('errors.mjs'), fromServer('patterns.mjs')])
   // Loaded only by the error page. Reload when a new version or a new message is available.
   const reloader = `const read=async()=>{const r=await fetch(new URL('dev',import.meta.url),{cache:'no-store'});return r.text()}
 const version=new URL(import.meta.url).searchParams.get('v')
 let first
 setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSON.parse(now).id!==version)location.reload()}catch{}},600)`
+  /** Address and kind of the page that answers this path, for the indicator. */
+  const routeOf = (path) => {
+    if (!path || !active) return
+    const route = active.routes.find(({ kind, segments }) => kind === 'page' && match(segments, path))
+    return route && { path: pattern(route.segments), kind: route.static || route.dynamic ? 'static' : route.shell !== undefined ? 'partial' : 'dynamic' }
+  }
   const answer = (req, res) => {
     // Another address of this machine, such as the one that a phone on the same network uses.
     const own = new URL(devOrigin)
@@ -403,9 +429,10 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
     }
     if (req.method === 'POST' && req.url.endsWith('/_tessurix/dev')) return browserLine(req, res, own.origin, active?.port)
     // With basePath, the pages ask for it inside the base.
-    if (req.url.endsWith('/_tessurix/dev')) {
+    const [address, query] = req.url.split('?')
+    if (address.endsWith('/_tessurix/dev')) {
       res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' })
-      return res.end(JSON.stringify({ id: active?.id ?? '', cssOnly, error: failure || undefined, types: types || undefined }))
+      return res.end(JSON.stringify({ id: active?.id ?? '', cssOnly, error: failure || undefined, types: types || undefined, busy: busy || undefined, route: routeOf(new URLSearchParams(query).get('path')) }))
     }
     if (req.url.startsWith('/_tessurix/dev.js')) {
       res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'text/javascript' })
@@ -428,7 +455,7 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
     })
     req.pipe(upstream)
   }
-  const proxy = key ? createSecureServer({ key: await readFile(key), cert: await readFile(cert) }, answer) : createServer(answer)
+  const proxy = key ? createSecureServer({ key, cert }, answer) : createServer(answer)
   async function refresh() {
     if (busy) return
     busy = true
@@ -438,7 +465,9 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
       css = true
       try {
         const old = active
-        active = await launch(await compile(), old?.id)
+        const next = await launch(await compile(), old?.id)
+        next.routes = JSON.parse(await readFile(join(dir(next.id), '.tessurix/routes.json'), 'utf8'))
+        active = next
         failure = ''
         cssOnly = only && old ? old.id : null
         // The next version already read the files it reuses from the previous one.
@@ -488,6 +517,7 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
     })
   proxy.listen(port, host, () => {
     console.log('Tessurix dev', proxy.address().port)
+    if (trust) console.log(trust)
     if (open) for (const address of addresses()) console.log('Na rede: ' + (key ? 'https' : 'http') + '://' + (address.includes(':') ? '[' + address + ']' : address) + ':' + proxy.address().port)
   })
 }

@@ -322,6 +322,37 @@ Instale o compilador com `pnpm add -D sass`. `src/style.scss` entra depois de `s
 
 `<Script src="…" strategy="lazyOnload" />` carrega depois da página e das imagens, inclusive em navegações, sem recarregar o documento. `afterInteractive` não bloqueia a página, e `beforeInteractive` fica onde foi escrito. Em componentes do navegador, `await loadScript('https://…')` carrega o arquivo uma única vez e espera ele rodar. As origens precisam estar em `csp['script-src']`.
 
+### Google e YouTube
+
+`GoogleAnalytics`, `GoogleTagManager`, `GoogleMapsEmbed` e `YouTubeEmbed` têm as mesmas opções de `@next/third-parties/google`, sem outro pacote:
+
+```tsx
+import { GoogleAnalytics, h, type LayoutProps, YouTubeEmbed } from '@tessurix/runtime'
+
+export default function Layout({ children }: LayoutProps) {
+  return <div>{children}<GoogleAnalytics gaId="G-XYZ" /></div>
+}
+```
+
+- As tags carregam depois da página e das imagens, sem script embutido e sem `nonce`. No navegador, envie eventos com `sendGAEvent('event', 'comprou', { value: 10 })` ou `sendGTMEvent({ event: 'comprou' })`.
+- O player do YouTube só carrega com o clique. Sem JavaScript, o link abre o vídeo.
+- `GoogleAnalytics` e `GoogleTagManager` ficam em páginas e layouts `.server.tsx`. Em React, os outros vêm de `@tessurix/react/google`.
+- Tags de terceiros criadas dentro do Tag Manager podem pedir outras origens ou script embutido, que a CSP bloqueia até você liberar.
+
+Libere só o que usar em `_routes.server.ts`:
+
+```ts
+export const csp = {
+  // Analytics e Tag Manager
+  'script-src': ['https://www.googletagmanager.com'],
+  'connect-src': ['https://www.googletagmanager.com', 'https://*.google-analytics.com', 'https://*.google.com'],
+  // i.ytimg.com é a capa dos vídeos
+  'img-src': ['https://www.googletagmanager.com', 'https://*.google-analytics.com', 'https://i.ytimg.com'],
+  // Mapa e vídeo
+  'frame-src': ['https://www.google.com', 'https://www.youtube-nocookie.com'],
+}
+```
+
 ## Navegação
 
 `usePathname()`, `useSearchParams()`, `useParams()`, `useSelectedLayoutSegment()` e `useSelectedLayoutSegments()` devolvem sinais que seguem o endereço:
@@ -421,7 +452,7 @@ O build baixa as fontes do Google e o site as entrega: o navegador do visitante 
 
 Cada família ganha uma reserva com as mesmas medidas, chamada `Inter Fallback`, para o texto não se mover quando a fonte chega. A `variable` já inclui as duas: use `font-family: var(--fonte-texto), sans-serif`. Sem ela, escreva `font-family: 'Inter', 'Inter Fallback', sans-serif`. Em fontes com serifa, informe `fallback: 'Times New Roman'`.
 
-Os arquivos baixados ficam em `.tessurix-releases/fonts`. Se a rede exigir proxy, defina `NODE_USE_ENV_PROXY=1`. `TESSURIX_GOOGLE_FONTS` troca o endereço por um espelho.
+Os arquivos baixados ficam em `.tessurix-releases/fonts`, ou na pasta de `distDir`. Se a rede exigir proxy, defina `NODE_USE_ENV_PROXY=1`. `TESSURIX_GOOGLE_FONTS` troca o endereço por um espelho.
 
 ## Endereços conferidos
 

@@ -24,7 +24,7 @@ for(const tag of ['script','style','object','embed','base','template'])
 {
   const [runtime,renderer]=await Promise.all([import('./dist/runtime.js'),import('./ssr/renderer.mjs')])
   const internal=['attributeKind','activateAttributes','eachAttribute','keyedRows','listView','makeImage','makeLink','svgTags',
-    'keepContext','makeForm','read','isBinding','remoteSet','superviseView','withGuard']
+    'keepContext','makeForm','makeGoogleMaps','makeYouTube','googleTag','read','isBinding','remoteSet','superviseView','withGuard']
   assert.deepEqual(Object.keys(runtime).filter(k=>!(k in renderer)&&!internal.includes(k)),[])
 }
 let now=0,calls=0

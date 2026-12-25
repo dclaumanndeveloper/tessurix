@@ -1,5 +1,7 @@
 import { parseAgent } from './agent.mjs'
-import { makeImage, makeLink, makeForm } from '../dist/runtime.js'
+import { makeImage, makeLink, makeForm, makeGoogleMaps, makeYouTube, googleTag } from '../dist/runtime.js'
+export const GoogleMapsEmbed = /* @__PURE__ */ makeGoogleMaps(h)
+export const YouTubeEmbed = /* @__PURE__ */ makeYouTube(h)
 export const Form = /* @__PURE__ */ makeForm(h)
 export const Image = /* @__PURE__ */ makeImage(h)
 export const Link = /* @__PURE__ */ makeLink(h)
@@ -8,7 +10,7 @@ import { eachAttribute, activateAttributes, svgTags, withBase } from '../dist/ru
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
 import { effect as domEffect, superviseView, keepContext, read } from '../dist/runtime.js'
 import { signal as createSignal, computed as derive, here as whereabouts } from '../dist/runtime.js'
-export { basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, imageParts, lateImage, getImageProps, loadScript, imageSizes, pageUrl, here } from '../dist/runtime.js'
+export { sendGAEvent, sendGTMEvent, mapAddress, videoAddress, basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, imageParts, lateImage, getImageProps, loadScript, imageSizes, pageUrl, here } from '../dist/runtime.js'
 export { computed, batch, untrack, createContext, defineAction, navigate, prefetch, isBinding, read } from '../dist/runtime.js'
 
 let collecting
@@ -544,6 +546,13 @@ export function Script({ src, children, strategy, ...attrs }) {
   return { [marker]: true, raw: html + '>' + code + '</script>', items: [] }
 }
 
+/** Google Analytics 4 or Google Tag Manager, without inline code: src/runtime.ts writes the address and the browser fills the queue. */
+const google = (kind) => (props) => {
+  const { src, tag } = googleTag(kind, props)
+  return Script({ src, strategy: 'lazyOnload', nonce: props.nonce, 'data-google': JSON.stringify(tag) })
+}
+export const GoogleAnalytics = /* @__PURE__ */ google('ga')
+export const GoogleTagManager = /* @__PURE__ */ google('gtm')
 /** Ends the page with the closest _not-found. Works in any component or function of the server. */
 export function notFound() {
   throw Object.assign(Error('not found'), { txNotFound: true })

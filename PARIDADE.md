@@ -84,7 +84,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `router.prefetch` | `prefetch()` | Pronto |
 | `catchError` | `errorBoundary`. Em React, `catchError` em `@tessurix/react/error` | Pronto |
 | `useServerInsertedHTML` | O mesmo nome em `@tessurix/react/navigation` | Pronto: um registro por ilha |
-| `@next/third-parties` | `Script` com o código do serviço | Parcial: sem componentes prontos |
+| `@next/third-parties` | Os mesmos nomes em `@tessurix/runtime` e `@tessurix/react/google` | Pronto |
 | `useLinkStatus` | Atributo `data-pending` no link | Pronto |
 | `useSelectedLayoutSegment`, `useSelectedLayoutSegments` | Os mesmos nomes, como sinais. Em React, `@tessurix/react/navigation` | Pronto |
 | `useReportWebVitals` | `reportWebVitals` em `_instrumentation.client.ts` | Pronto |
@@ -120,13 +120,13 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `images.localPatterns`, `dangerouslyAllowSVG` | Só arquivos de `public/` são redimensionados. SVG segue como está | Não se aplica |
 | `logging` | `logging` | Pronto |
 | `allowedDevOrigins` | `tessurix.devHosts` no `package.json` | Pronto |
-| `next dev --experimental-https` | `--https-key` e `--https-cert` | Parcial: o certificado não é criado |
+| `next dev --experimental-https` | `tessurix dev --https`, ou `--https-key` e `--https-cert` | Pronto |
 | `maxDuration`, `preferredRegion` | Os mesmos nomes em páginas, layouts, handlers e `_routes.server.ts`, na Vercel | Pronto |
 | `serverExternalPackages` | `tessurix.external` no `package.json`. Pacotes com código nativo entram sozinhos | Pronto: para a Vercel, o build precisa rodar em Linux x64 |
 | `transpilePackages`, `optimizePackageImports` | Todo pacote passa pelo build, só com o que é usado | Não se aplica |
 | `deploymentId`, `generateBuildId` | Arquivos com hash no nome, e `TESSURIX_PREVIOUS` para manter os da versão anterior | Pronto |
 | `poweredByHeader` | O cabeçalho nunca é enviado | Não se aplica |
-| `distDir`, `devIndicators` |  | Falta |
+| `distDir`, `devIndicators` | `tessurix.distDir` no `package.json`, sempre dentro do projeto, e `devIndicators` | Pronto |
 | `webpack`, `turbopack*`, `reactCompiler` |  | Não se aplica |
 
 ## Desempenho das funções desta etapa

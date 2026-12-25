@@ -22,6 +22,8 @@ const config: NextConfig = {
   images: { remotePatterns: [] },
   cacheMaxMemorySize: 10 * 1024 * 1024,
   expireTime: 3600,
+  distDir: 'saida/site',
+  devIndicators: { position: 'top-right' },
   productionBrowserSourceMaps: true,
   allowedDevOrigins: ['*.tunel.example'],
   logging: { fetches: { fullUrl: true }, incomingRequests: { ignore: [/^\\/saude/] }, browserToTerminal: 'warn' },
@@ -81,12 +83,13 @@ export default function Page() {
   'components/aviso.tsx': `'use client'
 import Link from 'next/link'
 import { useOffline } from 'next/offline'
+import { sendGAEvent, YouTubeEmbed } from '@next/third-parties/google'
 import { catchError, type ErrorInfo } from 'next/error'
 const Limite = catchError((_props: object, { error, reset }: ErrorInfo) => <button onClick={reset}>{(error as Error).message}</button>)
 function Quebra(): React.ReactNode { throw Error('caiu no navegador') }
 export default function Aviso() {
   const fora = useOffline()
-  return <p id="aviso">{fora ? 'fora' : 'dentro'} <Link href="/" replace onNavigate={(e) => e.preventDefault()}>Parado</Link><Limite>{fora && <Quebra />}</Limite></p>
+  return <p id="aviso">{fora ? 'fora' : 'dentro'} <Link href="/" replace onNavigate={(e) => e.preventDefault()}>Parado</Link><button onClick={() => sendGAEvent('event', 'medido', { value: 1 })}>Medir</button><YouTubeEmbed videoid="ogfYd705cRs" height={90} playlabel="Vídeo" /><Limite>{fora && <Quebra />}</Limite></p>
 }`,
   'app/quadro/default.tsx': `export default function Default() { return <h1>Quadro padrão</h1> }`,
   'app/quadro/@equipe/layout.tsx': `export default function Equipe({ children }: { children: React.ReactNode }) { return <section>{children}</section> }`,
@@ -100,6 +103,7 @@ export function Aba() { return <i id="aba">{useSelectedLayoutSegment('equipe') ?
 import './extra.scss'
 import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
+import { GoogleAnalytics } from '@next/third-parties/google'
 import { NOME } from '@/lib/nome'
 const inter = Inter({ subsets: ['latin'], variable: '--fonte' })
 export const metadata: Metadata = {
@@ -110,7 +114,7 @@ export const metadata: Metadata = {
 }
 export const viewport: Viewport = { themeColor: 'navy', width: 900 }
 export default function Root({ children }: { children: React.ReactNode }) {
-  return <html lang="pt-BR"><body className={inter.className}>{children}</body></html>
+  return <html lang="pt-BR"><body className={inter.className}>{children}</body><GoogleAnalytics gaId="G-XYZ" /></html>
 }`,
   'app/page.tsx': `import { Suspense } from 'react'
 import Link from 'next/link'
@@ -269,6 +273,10 @@ const settings = await read('src/pages/_routes.server.ts')
 for (const line of ['cacheMaxMemorySize = 10485760', 'expireTime = 3600', 'browserSourceMaps = true', "allowedOrigins = ['https://proxy.example']", 'staleTimes = { dynamic: 0, static: 60 }', "logging = { fetches: true, requests: { ignore: [/^\\/saude/] }, browser: 'warn' }"])
   assert(settings.includes('export const ' + line + '\n'), line)
 assert.deepEqual(JSON.parse(await read('package.json')).tessurix.devHosts, ['*.tunel.example'])
+assert.equal(JSON.parse(await read('package.json')).tessurix.distDir, 'saida/site')
+assert(settings.includes("export const devIndicators = { position: 'top-right' }\n"))
+assert.match(settings, /csp = \{ 'script-src': \['https:\/\/www\.googletagmanager\.com'\].*'frame-src': \['https:\/\/www\.youtube-nocookie\.com'\]/)
+assert.match(await read('src/pages/_layout.server.tsx'), /<GoogleAnalytics gaId="G-XYZ" \/><\/div>/)
 for (const [path, line] of [['avulsa/_layout.server.tsx', 'maxDuration = 120'], ['avulsa/index.server.tsx', "preferredRegion = 'gru1'"], ['api/hora/route.server.ts', 'maxDuration = 30']])
   assert((await read('src/pages/' + path)).includes('export const ' + line), path)
 const home = await read('src/pages/index.server.tsx')
@@ -346,9 +354,14 @@ await serve('start', async (base) => {
   const problems = []
   page.on('pageerror', (error) => problems.push(String(error)))
   page.on('console', (message) => message.type() === 'error' && !/favicon|status of (404|500)/.test(message.text()) && problems.push(message.text()))
+  await page.route(/googletagmanager|ytimg|youtube-nocookie/, (route) => route.fulfill({ contentType: 'text/javascript', body: '' }))
   await page.goto(base + '/avulsa')
-  assert.deepEqual(await page.locator('main img').evaluateAll((all) => all.map((el) => [el.alt, el.getAttribute('src'), el.decoding])), [['solta', '/foto.svg', 'async'], ['crua', '/foto.svg', 'sync']])
+  assert.deepEqual(await page.locator('main > img').evaluateAll((all) => all.map((el) => [el.alt, el.getAttribute('src'), el.decoding])), [['solta', '/foto.svg', 'async'], ['crua', '/foto.svg', 'sync']])
   await page.locator('#aviso', { hasText: 'dentro' }).waitFor()
+  await page.getByRole('button', { name: 'Medir' }).click()
+  assert.deepEqual(await page.evaluate(() => globalThis.dataLayer.map((item) => item[0] + ' ' + (typeof item[1] === 'string' ? item[1] : ''))), ['js ', 'config G-XYZ', 'event medido'])
+  await page.getByRole('link', { name: 'Vídeo' }).click()
+  await page.locator('iframe[title=Vídeo]').waitFor()
   await page.getByRole('link', { name: 'Parado' }).click()
   assert.equal(new URL(page.url()).pathname, '/avulsa')
   await page.goto(base)
