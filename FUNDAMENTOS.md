@@ -56,7 +56,7 @@ export const headers: HeaderRule[] = [
 - Redirecionamentos rodam antes do middleware. Reescritas são escolhidas antes dele, que recebe o endereço final. Por isso `protectedPaths` e `matcher` devem usar o endereço de destino.
 - As regras não valem para `/_tessurix/`, `/_actions/` e `/auth/`, exceto `headers`. Um parâmetro com `..` ou uma barra codificada não combina com nenhuma regra.
 - Com `basePath`, uma regra com `basePath: false` compara o endereço inteiro e não acrescenta o prefixo ao destino. Uma reescrita assim precisa levar a outro servidor. Essas regras rodam antes das outras.
-- O domínio do destino é fixo. `locale` não é aceito. Uma regra errada interrompe o build.
+- O domínio do destino é fixo. `locale: false` compara o endereço com o [idioma](IDIOMAS.md). Uma regra errada interrompe o build.
 - Objetos como `{ '/antigo': '/novo' }` continuam funcionando.
 
 ## Handlers prontos no build

@@ -14,7 +14,7 @@ pnpm exec tessurix build
 ```
 
 1. Leia `MIGRACAO-NEXT.md`, criado no destino. Cada item tem arquivo, linha e orientação.
-2. Escreva `authorize` nas rotas de `src/pages/api/actions/`. Até lá todas as ações respondem 403.
+2. Escreva `authorize` nas rotas de `src/pages/api/actions/`. Faça o mesmo em cada `formAction()`. Até lá todas as ações respondem 403.
 3. Corrija os erros do build. Eles costumam repetir os itens da lista.
 4. Teste cada página no navegador. A conversão não garante o mesmo comportamento.
 
@@ -27,6 +27,8 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `app/**/page.tsx`, `layout`, `loading`, `error`, `not-found` | `src/pages/**` com os nomes do Tessurix |
 | `"use client"` | Componente React mantido, com uma ilha em `src/pages/react/` |
 | `"use server"` em um arquivo | Módulo `.server.ts`, rota com `authorize` e chamada para o componente |
+| `"use server"` dentro de um componente do servidor | `formAction` fora do componente, com os valores usados em `with()` |
+| `<form action={acao}>`, `formAction={acao}` e `acao.bind(null, id)` no servidor | `Form` e `formAction`, com `authorize` |
 | `metadata`, `generateMetadata`, `generateStaticParams` | Metadados e parâmetros da página |
 | `opengraph-image.tsx`, `twitter-image.tsx`, `icon.tsx`, `apple-icon.tsx` | Os mesmos nomes, com `_` na frente e `.server.tsx` |
 | `opengraph-image.png`, `opengraph-image.alt.txt`, `icon.svg` e as demais imagens | O mesmo arquivo, com `_` na frente |
@@ -66,7 +68,29 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `allowedDevOrigins` | `tessurix.devHosts` no `package.json` |
 | Arquivos lidos de `process.cwd()` | `tessurix.files` no `package.json` |
 
-Ficam para você: NextAuth ([LOGIN.md](LOGIN.md) tem a tabela de equivalências), `"use cache"` em uma página que lê `searchParams`, o restante do `next.config`, scripts escritos dentro da página, internacionalização, ações declaradas dentro de componentes e pacotes que dependem de `next/*`. O Pages Router não é convertido.
+### NextAuth
+
+As versões 4 e 5 são convertidas para [`createAuth()`](LOGIN.md), sem pacote externo.
+
+| NextAuth | Projeto criado |
+|---|---|
+| `NextAuth()`, `authOptions`, `getServerSession` | `createAuth()` e `auth()` |
+| Google, GitHub, GitLab, Discord e Microsoft | Os mesmos provedores |
+| Auth0, Authentik, Cognito, Descope, FusionAuth, Keycloak, Logto, Okta, OneLogin e ZITADEL | `oidc()`, com `AUTH_<PROVEDOR>_ISSUER` |
+| `Credentials` | `credentials()`. `fields` sai de `credentials` ou do que `authorize` lê |
+| `auth` como middleware, `callbacks.authorized` e `auth((request) => …)` | `_middleware.server.ts` com a mesma regra |
+| `next-auth/react` | `@tessurix/react/session` |
+| Tipos em `declare module 'next-auth'` | `src/auth-types.d.ts` |
+
+O relatório lista o que não tem par: os outros provedores, `withAuth`, `callbacks.redirect`, `pages.signOut`, `cookies` e `logger`. Um projeto que protege páginas com `next-auth/middleware` só compila depois que você escreve a regra. Adaptadores `@auth/*-adapter` são mantidos, mas não foram testados. Defina `AUTH_SECRET` e confira os endereços de retorno em cada provedor.
+
+### Idiomas
+
+Um projeto com `app/[lang]`, `proxy` e dicionários em JSON é convertido e continua com as mesmas regras. `<html lang={lang}>` vira `site.localeParam`. Depois, você pode trocar o `proxy` e o prefixo escrito nos links por [`i18n`](IDIOMAS.md). `next-intl` não é convertido.
+
+### O que fica para você
+
+Ficam para você: `"use cache"` em uma página que lê `searchParams`, o restante do `next.config`, scripts escritos dentro da página, ações do servidor passadas como propriedade e pacotes que dependem de `next/*`. O Pages Router não é convertido.
 
 ## Resultado em dois projetos
 
@@ -83,7 +107,7 @@ No blog, foi preciso mover para `public/` o script que escolhe o tema antes da p
 
 No painel, as mudanças manuais foram estas:
 
-- login reescrito com uma tabela de sessões e `bcrypt`, no lugar do NextAuth;
+- login reescrito com uma tabela de sessões e `bcrypt`, no lugar do NextAuth, que na época não era convertido;
 - `_middleware.server.ts` no lugar de `proxy.ts`, que na época não era convertido;
 - um handler para sair e o formulário correspondente no menu;
 - `authorize` nas ações das faturas;

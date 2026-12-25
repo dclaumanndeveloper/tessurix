@@ -1,4 +1,4 @@
-import { mkdir, writeFile, readFile, readdir, mkdtemp } from 'node:fs/promises'
+import { mkdir, writeFile, readFile, readdir, mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve, dirname } from 'node:path'
 import { execFileSync } from 'node:child_process'
 const pkg = JSON.parse(await readFile('package.json', 'utf8'))
@@ -71,7 +71,10 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
       'node_modules/typescript/bin/tsc', '--declaration', '--emitDeclarationOnly', '--strict', '--exactOptionalPropertyTypes', '--verbatimModuleSyntax', '--target', 'ES2022',
       '--module', 'ESNext', '--moduleResolution', 'Bundler', '--rootDir', 'src', '--outDir', join(folder, 'types'), 'src/auth/index.ts',
     ])
-    for (const slug of ['index', 'crypto', 'oauth', 'pages', 'providers']) await put('dist/auth/' + slug + '.js', (await readFile('dist/auth/' + slug + '.js', 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime'))
+    for (const slug of ['index', 'crypto', 'oauth', 'pages', 'providers']) await put('dist/auth/' + slug + '.js', (await readFile('dist/auth/' + slug + '.js', 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../server.js', '@tessurix/runtime/server'))
+    // The same classes that the project imports.
+    await put('types/auth/index.d.ts', (await readFile(join(folder, 'types/auth/index.d.ts'), 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../server.js', '@tessurix/runtime/server'))
+    for (const slug of ['runtime', 'server']) await rm(join(folder, 'types/' + slug + '.d.ts'))
     for (const path of ['src/session.ts', 'dist/session.js'])
       await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime').replaceAll('./auth/index.js', '@tessurix/runtime/auth'))
     for (const path of ['src/server.ts', 'dist/server.js']) await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
@@ -167,7 +170,7 @@ export async function createApplication({origin,waitUntil}={}){
     await copy('tools/project.mjs')
     await copy('tools/test.mjs')
     for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze']) await copy('tools/' + file + '.mjs')
-    for (const file of ['migrate-next', 'migrate-next-write', 'next-rules', 'next-source']) await copy('tools/' + file + '.mjs')
+    for (const file of ['migrate-next', 'migrate-next-write', 'next-auth', 'next-rules', 'next-source']) await copy('tools/' + file + '.mjs')
     for (const file of ['environment', 'embed']) await copy('tools/' + file + '.d.ts')
     spec.bin = { tessurix: 'tools/project.mjs' }
     spec.exports = {

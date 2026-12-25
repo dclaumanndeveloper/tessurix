@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { dirname, join, resolve, sep } from 'node:path'
 import { createApplication } from '../application.mjs'
 import { pathname } from './patterns.mjs'
+import { shown, siteOf } from './i18n.mjs'
 import { basePath, trailingSlash } from './base.mjs'
 
 const target = resolve(process.argv[2])
@@ -23,6 +24,9 @@ for (const route of manifest) {
   const { page } = await import('../.tessurix/' + route.id + '.mjs')
   const open = route.segments.some((part) => part.startsWith(':'))
   if (route.kind === 'config') {
+    siteOf(page)
+    if (page.i18n?.domains?.length) problems.push('i18n.domains precisa de um servidor')
+    if (page.i18n && page.i18n.detect !== false) console.warn('A escolha do idioma na primeira visita precisa de um servidor: a página inicial abre no idioma padrão.')
     if (page.images?.remote?.length) problems.push('images.remote precisa de um servidor')
     if (page.protectedPaths?.length) problems.push('protectedPaths precisa de um servidor')
     for (const name of ['redirects', 'rewrites', 'headers'])
@@ -46,7 +50,9 @@ const base = 'http://127.0.0.1:' + server.address().port + basePath()
 const read = async (path, expected = 200) => {
   const answer = await fetch(base + path, { redirect: 'manual' })
   if (answer.status !== expected) throw Error(path + ' respondeu ' + answer.status)
-  return { body: Buffer.from(await answer.arrayBuffer()), policy: answer.headers.get('content-security-policy') }
+  const body = Buffer.from(await answer.arrayBuffer())
+  if (body.includes('action="?_action=tx-')) throw Error(path + ': formAction() precisa de um servidor')
+  return { body, policy: answer.headers.get('content-security-policy') }
 }
 if (await exists(target)) await rm(target, { recursive: true })
 async function put(name, body) {
@@ -68,7 +74,7 @@ const document = ({ body, policy }) =>
         '">',
     )
 try {
-  for (const path of pages.keys())
+  for (const path of [...pages.keys()].map(shown))
     await put(
       path === '/' ? 'index.html' : decodeURIComponent(path.slice(1)) + (trailingSlash() ? '/index.html' : '.html'),
       document(await read(trailingSlash() && path !== '/' ? path + '/' : path)),

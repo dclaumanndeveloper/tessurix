@@ -155,8 +155,9 @@ function compileDestination(text, names) {
   }
 }
 export function compileRule(rule, keys) {
-  const extra = Object.keys(rule).find((key) => !['source', 'has', 'missing', ...keys].includes(key))
+  const extra = Object.keys(rule).find((key) => !['source', 'has', 'missing', 'locale', ...keys].includes(key))
   if (extra) throw Error('Unsupported key in a rule: ' + extra)
+  if (rule.locale !== undefined && rule.locale !== false) throw Error('locale in a rule only accepts false (' + rule.source + ')')
   const { start, test, names } = compileSource(rule.source)
   const find = (path) => {
     for (const [text, lower] of spellings(path)) {
@@ -168,6 +169,8 @@ export function compileRule(rule, keys) {
   const missing = (rule.missing ?? []).map(compileCondition)
   return {
     names: [...names, ...has.flatMap((item) => item.names)],
+    /** locale: false compares the address with its language. */
+    whole: rule.locale === false,
     conditional: has.length + missing.length > 0,
     covers: (path) => !!find(path),
     match(path, req, query) {
@@ -264,10 +267,10 @@ export async function compileRules(config = {}, outside = false) {
     rewrites: before.length + after.length + fallback.length > 0,
     /** The answer depends on more than the address, so a CDN cannot share it. */
     varies: (path) => conditional.some((rule) => rule.covers(path)),
-    headers(path, req, query) {
+    headers(path, req, query, full = path) {
       const found = new Map()
       for (const rule of extras) {
-        const params = rule.match(path, req, query)
+        const params = rule.match(rule.whole ? full : path, req, query)
         if (!params) continue
         for (const { key, value } of rule.headers)
           found.set(
@@ -277,25 +280,26 @@ export async function compileRules(config = {}, outside = false) {
       }
       return found
     },
-    redirect(path, req, query) {
+    /** full: the address with the language of i18n, for the rules with locale: false. */
+    redirect(path, req, query, full = path) {
       if (reserved(path)) return
       for (const rule of moves) {
-        const params = rule.match(path, req, query)
+        const params = rule.match(rule.whole ? full : path, req, query)
         const filled = params && rule.target.fill(params, query)
         if (!filled) continue
         // Sources ignore the case, so /About to /about would otherwise never end.
-        if (!rule.target.origin && filled.path === path) continue
+        if (!rule.target.origin && filled.path === (rule.whole ? full : path)) continue
         const location = rule.target.origin ? new URL(filled.href).href : inside(filled.href)
-        if (location) return { status: rule.status, location }
+        if (location) return { status: rule.status, location, whole: rule.whole }
       }
     },
     /** known(path): 'fixed', 'dynamic' or undefined. Returns { path, query } or { external }. */
-    rewrite(path, req, query, known) {
+    rewrite(path, req, query, known, full = path) {
       if (reserved(path)) return
       let current = { path, query: undefined }
       const search = () => (current.query === undefined ? query : new URLSearchParams(current.query))
       const step = (rule) => {
-        const params = rule.match(current.path, req, search())
+        const params = rule.match(rule.whole && current.path === path ? full : current.path, req, search())
         const filled = params && rule.target.fill(params, search(), true)
         if (!filled) return
         if (rule.target.origin) return { external: new URL(filled.href) }

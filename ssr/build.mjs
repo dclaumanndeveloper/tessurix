@@ -5,10 +5,10 @@ import { bundler } from './build-cache.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { cp, readFile } from 'node:fs/promises'
 // The browser already uses the version of a package written as modules. The server uses the same one.
 const mainFields = ['module', 'main']
 const chunks = {}
@@ -16,10 +16,12 @@ const sourceMaps = {}
 import { build } from 'esbuild'
 import { readdir, mkdir, writeFile, appendFile } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
+import { setActionKeys } from './form-actions.mjs'
 import { generateAnswers, generateStatic } from './routes.mjs'
 
 import { parseSegments, isGroup, canonicalPath } from './patterns.mjs'
 import { iconSize, imageList, unknownMetadata } from './seo.mjs'
+import { siteOf, withoutLocale } from './i18n.mjs'
 import { compileRules, pathMatcher } from './rules.mjs'
 import { scriptHashes } from './inline.mjs'
 import { assetPrefix, basePath, setAssets, setBase, setCrossOrigin, setSlash, trailingSlash } from './base.mjs'
@@ -32,6 +34,10 @@ import { imageSettings } from './images.mjs'
 import { reactCompiler } from './react-compiler.mjs'
 import { setLives } from './data.mjs'
 import { publicVariables, checkEnvironment, cssModules } from './project.mjs'
+
+// Signs the cookie of draftMode() and closes the values of formAction(). A new build ends the drafts that were open.
+const secret = randomBytes(32).toString('hex')
+setActionKeys(process.env.TESSURIX_ACTION_KEY, secret)
 /** Options of the build in the package.json of the project. */
 const options = JSON.parse(await readFile('package.json', 'utf8')).tessurix ?? {}
 if (options.hashSalt !== undefined && typeof options.hashSalt !== 'string') throw Error('tessurix.hashSalt needs a text')
@@ -83,8 +89,8 @@ const drawings = {}
 let guarded = () => false
 let protectedPaths = []
 const isProtected = (path) =>
-  protectedPaths.some((p) => canonicalPath(path) === p || canonicalPath(path).startsWith(p + '/'))
-const closed = Object.assign((path) => isProtected(path) || guarded(path), { protected: isProtected })
+  [path, withoutLocale(site.i18n, path)].some((own) => protectedPaths.some((p) => canonicalPath(own) === p || canonicalPath(own).startsWith(p + '/')))
+const closed = Object.assign((path) => isProtected(path) || guarded(path) || guarded(withoutLocale(site.i18n, path)), { protected: isProtected })
 /** A text page is made in the build, unless it says otherwise or needs a request. */
 function pageModule(page, text, segments) {
   if (!text) return `import * as page from '${page}'`
@@ -114,6 +120,8 @@ const files = (await readdir('src/pages', { recursive: true }))
   .map((f) => f.split(sep).join('/'))
   .filter((f) => !/\.test\.tsx?$/.test(f))
   .sort()
+// The compiler only writes code. The bundles read the JSON files beside it.
+for (const path of await readdir('src', { recursive: true })) if (path.endsWith('.json') && existsSync('dist')) await cp(join('src', path), join('dist', path), { recursive: true })
 files.sort((a, b) => Number(b.endsWith('.client.tsx')) - Number(a.endsWith('.client.tsx')))
 // The configuration and the middleware decide how the pages are built.
 const first = ['_middleware.server.ts', '_routes.server.ts']
@@ -232,6 +240,12 @@ const adapter = (client, owner, notes) => ({
           "',Reflect.get(Client,'hydrateOn'),props)}",
       }))
     }
+    // These packages of React only mark where a module may run.
+    b.onResolve({ filter: /^(server|client)-only$/ }, ({ path, importer }) => {
+      if (client && path === 'server-only') throw Error('Server module in browser bundle: ' + importer.slice(process.cwd().length + 1) + " imports 'server-only'")
+      return { path, namespace: 'tx-mark' }
+    })
+    b.onLoad({ filter: /.*/, namespace: 'tx-mark' }, () => ({ contents: '' }))
     if (client && vendor)
       b.onResolve({ filter: /^react(-dom)?(\/(client|jsx-runtime|compiler-runtime))?$/ }, ({ path }) =>
         vendor.shims[path] === undefined ? undefined : { path, namespace: 'tx-vendor' },
@@ -287,6 +301,7 @@ const defines = (client, track) => ({
   __TX_REMOTE__: remote,
   __TX_BASE__: JSON.stringify(basePath()),
   __TX_SLASH__: String(trailingSlash()),
+  __TX_I18N__: JSON.stringify(site.i18n?.shared ?? ''),
   __TX_ASSETS__: JSON.stringify(assetPrefix()),
   // The classes of a Sass file may come from another file, which the bundles do not read.
   ...(sassClasses && { __TX_SASS__: sassClasses }),
@@ -654,7 +669,7 @@ for (const [path, source] of sources) {
   }
   if (config) {
     const { page } = await import('../.tessurix/' + route.id + '.mjs')
-    site = page.site ?? {}
+    site = siteOf(page) ?? {}
     settings = page
     if (page.cacheComponents !== undefined && typeof page.cacheComponents !== 'boolean') throw Error('cacheComponents needs true or false')
     setBase(page.basePath)
@@ -755,8 +770,7 @@ await writeFile('.tessurix/externals.json', JSON.stringify([...externals]))
 await writeFile('.tessurix/base.json', JSON.stringify([basePath(), assetPrefix(), trailingSlash()]))
 await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
 await writeFile('.tessurix/maps.json', JSON.stringify(sourceMaps))
-// Signs the cookie of draftMode(). A new build ends the drafts that were open.
-await writeFile('.tessurix/draft', randomBytes(32).toString('hex'), { mode: 0o600 })
+await writeFile('.tessurix/draft', secret, { mode: 0o600 })
 await writeFile('.tessurix/navigation.js', client.outputFiles[0].contents)
 await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
 analysis?.browser(client.metafile, () => 'navigation.js', () => client.outputFiles[0].contents)

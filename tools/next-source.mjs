@@ -1,4 +1,5 @@
 // Reads a Next.js project: files, imports and where each file runs.
+import { onlyForms } from './next-rules.mjs'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, extname, join, posix, relative, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
@@ -144,7 +145,9 @@ export function readProject(root) {
     walk(file.source, (node) => {
       if (ts.isAwaitExpression(node) || (ts.isExpressionStatement(node) && ts.isStringLiteral(node.expression) && node.expression.text === 'use server')) waits = true
     })
-    if (sends && !waits) file.client = file.promoted = true
+    // Forms work on the server, also without JavaScript.
+    const names = file.imports.flatMap((item) => (item.file?.actions && !onlyTypes(item) ? (item.node.importClause?.namedBindings?.elements ?? []).map((el) => el.name.text) : []))
+    if (sends && !waits && !(names.length && onlyForms(file, names))) file.client = file.promoted = true
   }
   const sheets = all.filter((path) => /\.s[ac]ss$/.test(path))
   // Texts in MDX. Only their imports are read.
@@ -192,7 +195,9 @@ export function readProject(root) {
     .map((path) => slash(relative(base, path)))
   const pkg = JSON.parse(readFileSync(join(base, 'package.json'), 'utf8'))
   const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
-  return { base, app, pkg, dependencies, files, routes, middleware, other, texts, sheets, unused, find, locate }
+  /** Files with types only, which no import names. */
+  const declarations = () => all.filter((path) => path.endsWith('.d.ts') && !/^next-env/.test(slash(relative(base, path)))).map((path) => ({ name: slash(relative(base, path)), source: ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true) }))
+  return { declarations, base, app, pkg, dependencies, files, routes, middleware, other, texts, sheets, unused, find, locate }
 }
 
 /** Path in the new project, before the suffix that tells where the file runs. */

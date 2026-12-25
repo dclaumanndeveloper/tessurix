@@ -29,6 +29,7 @@ export function fileMiddleware(router, origin, guard) {
     const before = new Headers(request.headers)
     const response = await router.middleware.run(request, {
       path: canonicalPath(ctx.original),
+      locale: ctx.locale,
       requestId: ctx.requestId,
       cookies: ctx.cookies,
       headers,
@@ -52,7 +53,7 @@ export function fileMiddleware(router, origin, guard) {
     for (const [name, value] of request.headers) if (before.get(name) !== value && !fixed.has(name)) req.headers[name] = value
     for (const [name] of before) if (!request.headers.has(name) && !fixed.has(name)) delete req.headers[name]
     if (!target || ctx.external) return next()
-    ctx.path = target
+    ctx.path = router.languages?.find(target, req) ?? target
     // The new address may be a protected path.
     return guard(ctx, next)
   }

@@ -6,11 +6,12 @@ export const Form = /* @__PURE__ */ makeForm(h)
 export const Image = /* @__PURE__ */ makeImage(h)
 export const Link = /* @__PURE__ */ makeLink(h)
 import { h as dom, mount as domMount, focusSnapshot } from '../dist/runtime.js'
+import { localeAt, localePath as inLanguage } from '../dist/runtime.js'
 import { eachAttribute, activateAttributes, svgTags, withBase } from '../dist/runtime.js'
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
 import { effect as domEffect, superviseView, keepContext, living, read } from '../dist/runtime.js'
 import { signal as createSignal, computed as derive, here as whereabouts } from '../dist/runtime.js'
-export { sendGAEvent, sendGTMEvent, mapAddress, videoAddress, basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, imageParts, lateImage, getImageProps, loadScript, imageSizes, pageUrl, here } from '../dist/runtime.js'
+export { sendGAEvent, sendGTMEvent, getLocale, getLocales, localeAt, localeOf, localePath, withoutLocale, pagePath, mapAddress, videoAddress, basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, imageParts, lateImage, getImageProps, loadScript, imageSizes, pageUrl, here } from '../dist/runtime.js'
 export { computed, batch, untrack, createContext, defineAction, navigate, prefetch, isBinding, lifeNow, read } from '../dist/runtime.js'
 
 let collecting
@@ -578,11 +579,11 @@ export function notFound() {
 }
 /** Local path, or an absolute URL whose origin is in redirectOrigins. type: 'replace' keeps the form out of the history. */
 export function redirect(path, type) {
-  throw Object.assign(Error('redirect'), { txRedirect: String(path), txReplace: type === 'replace' })
+  throw Object.assign(Error('redirect'), { txRedirect: inLanguage(String(path)), txReplace: type === 'replace' })
 }
 /** 308, which browsers and search engines remember. */
 export function permanentRedirect(path) {
-  throw Object.assign(Error('redirect'), { txRedirect: String(path), txPermanent: true })
+  throw Object.assign(Error('redirect'), { txRedirect: inLanguage(String(path)), txPermanent: true })
 }
 
 /** 403 with the closest _forbidden: the visitor is known, but may not see this page. */
@@ -720,6 +721,23 @@ export function updateTag(tag) {
 }
 export function refresh() {
   changes('refresh()').refresh = true
+}
+/** ssr/form-actions.mjs opens and closes the addresses. */
+export function formAction(run, { key, authorize, maxBytes } = {}) {
+  if (typeof run !== 'function' || typeof authorize !== 'function') throw Error('formAction() needs a function and authorize()')
+  if (typeof key !== 'string' || !key) throw Error('formAction() needs a key')
+  if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1)) throw Error('Invalid maxBytes in formAction()')
+  // The bundles of pages and of server modules have separate copies of this file.
+  const shared = (globalThis[Symbol.for('tessurix.form-actions')] ??= { actions: new Map() })
+  shared.actions.set(key, { run, authorize, maxBytes })
+  const bound = (values) => ({
+    with: (...more) => bound([...values, ...more]),
+    toString() {
+      if (!shared.address) throw Error('formAction() needs the Tessurix server')
+      return shared.address(key, values)
+    },
+  })
+  return bound([])
 }
 export const userAgent = (source = headers()) => parseAgent((source.headers ?? source).get('user-agent'))
 /** Runs a task when the answer ends. In the build, it runs right after the page. */
@@ -889,6 +907,8 @@ const fromPlace = (pick) => {
   const text = usePlace()
   return derive(() => pick(JSON.parse(text.get())))
 }
+export { matchLocale } from './locales.mjs'
+export const useLocale = () => fromPlace(localeAt)
 export const usePathname = () => fromPlace(([path]) => path)
 export const useSearchParams = () => {
   asksRequest('useSearchParams()')

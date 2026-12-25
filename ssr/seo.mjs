@@ -1,6 +1,7 @@
 import { pathname, localPath } from './patterns.mjs'
 import { escape as e } from './renderer.mjs'
 import { pageUrl, withAssets, withBase, withVersion } from './base.mjs'
+import { originOf, shownPath, splitLocale, withoutLocale } from './i18n.mjs'
 import { fonts } from './fonts.mjs'
 import { headTags, known, robotsText, titleText } from './head.mjs'
 function absolute(site, path) {
@@ -94,20 +95,33 @@ const join = (above = {}, own = {}) => ({
 })
 const joined = (list) => list.reduce(join, {})
 export function language(site = {}, params = {}) {
-  const locale = (site.locales ? params.locale : undefined) ?? site.defaultLocale ?? 'pt-BR'
-  if (params.locale && site.locales && !site.locales.includes(locale)) return
+  // localeParam: the page accepts any language, such as src/pages/[lang]/ with its own list.
+  const free = !site.i18n && site.localeParam && params[site.localeParam]
+  if (typeof free === 'string') {
+    try {
+      return Intl.getCanonicalLocales(free)[0] ?? site.defaultLocale ?? 'pt-BR'
+    } catch {
+      return site.defaultLocale ?? 'pt-BR'
+    }
+  }
+  const given = params[site.i18n?.param ?? 'locale']
+  const locale = (site.locales ? given : undefined) ?? site.defaultLocale ?? 'pt-BR'
+  if (given && site.locales && !site.locales.includes(locale)) return
   return Intl.getCanonicalLocales(locale)[0]
 }
 export async function metadata(route, props) {
-  const { site = {}, page, segments } = route
-  const locale = (props.locale = language(site, props.params))
+  const { site: whole = {}, page, segments } = route
+  const locale = (props.locale = language(whole, props.params))
   if (!locale) throw Error('Unsupported locale')
+  const param = whole.i18n?.param ?? 'locale'
+  const site = whole.i18n ? { ...whole, origin: originOf(whole, props.params[param]) } : whole
   const all = await levels(route, props)
   const m = joined(all)
   const title = titleText([...all.slice(0, -1).map((level) => level.title), all.at(-1).title ?? page.title]) ?? 'Tessurix'
   const own = pathname(segments, props.params)
-  const url = (value) => address(site, value, own)
-  const main = m.canonical ?? m.alternates?.canonical ?? own
+  const seen = shownPath(site.i18n, own)
+  const url = (value) => address(site, value, seen)
+  const main = m.canonical ?? m.alternates?.canonical ?? seen
   const canonical = url(main?.url ?? main)
   const og = m.openGraph ?? {}
   const twitter = m.twitter ?? {}
@@ -179,15 +193,15 @@ export async function metadata(route, props) {
   if (m.manifest) tags.push('<link data-tx-head rel="manifest" href="' + e(address(null, m.manifest, path)) + '">')
   else if (site.manifest) tags.push('<link data-tx-head rel="manifest" href="' + withBase('/manifest.webmanifest') + '">')
   tags.push('<link data-tx-head rel="canonical"' + (main?.title ? ' title="' + e(main.title) + '"' : '') + ' href="' + e(canonical) + '">')
-  if (!m.alternates?.languages && segments.includes(':locale'))
+  if (!m.alternates?.languages && segments.includes(':' + param))
     for (const lang of site.locales ?? []) {
-      const path = pathname(segments, { ...props.params, locale: lang })
+      const path = pathname(segments, { ...props.params, [param]: lang })
       if (!(route.entries ?? route.shells) || (route.entries ?? route.shells).some((x) => x.path === path))
         tags.push(
           '<link data-tx-head rel="alternate" hreflang="' +
             e(lang) +
             '" href="' +
-            e(absolute(site, path)) +
+            e(absolute({ ...site, origin: originOf(site, lang) }, shownPath(site.i18n, path))) +
             '">',
         )
     }
@@ -251,7 +265,7 @@ export function resources(config, pages, files) {
       continue
     for (const path of (r.entries ?? (r.segments.some((x) => x.startsWith(':')) ? r.shells : undefined))?.map((x) => x.path) ??
       (r.segments.some((x) => x.startsWith(':')) ? [] : [pathname(r.segments, {})]))
-      if (!denied.some((p) => path === p || path.startsWith(p === '/' ? p : p + '/'))) paths.add(path)
+      if (!denied.some((p) => [path, withoutLocale(site.i18n, path)].some((own) => own === p || own.startsWith(p === '/' ? p : p + '/')))) paths.add(path)
   }
   if (site.origin) {
     const { xml, parts } = sitemapFiles(site, paths)
@@ -262,7 +276,7 @@ export function resources(config, pages, files) {
   map.paths = paths
   map.set('/robots.txt', {
     type: 'text/plain',
-    body: robotsFile(site, denied.map(withBase)),
+    body: robotsFile(site, [...denied, ...(site.i18n?.locales ?? []).flatMap((locale) => denied.filter((path) => !/^\/(api|_actions|login|conta)$/.test(path)).map((path) => '/' + locale + path))].map(withBase)),
   })
   return map
 }
@@ -306,6 +320,8 @@ function videoTag(site, video) {
   return '<video:video>' + Object.keys(videoTags).flatMap((name) => [video[name] ?? []].flat().map((value) => write(name, value))).join('') + '</video:video>'
 }
 const frequencies = new Set(['always', 'hourly', 'daily', 'weekly', 'monthly', 'yearly', 'never'])
+/** Address of a page in the domain of its language. */
+const visible = (site, path) => (site.i18n ? absolute({ ...site, origin: originOf(site, splitLocale(site.i18n, path).locale) }, shownPath(site.i18n, path)) : absolute(site, path))
 /** Later entries replace earlier ones, so data can add a date to an automatic path. */
 function addresses(site, ...lists) {
   const urls = new Map()
@@ -313,7 +329,7 @@ function addresses(site, ...lists) {
     for (const entry of list) {
       const item = typeof entry === 'string' ? { path: entry } : entry
       const { path, lastModified, changeFrequency, priority, images, videos, alternates } = item
-      let tags = '<loc>' + e(absolute(site, path)) + '</loc>'
+      let tags = '<loc>' + e(visible(site, path)) + '</loc>'
       if (lastModified != null) tags += '<lastmod>' + new Date(lastModified).toISOString() + '</lastmod>'
       if (changeFrequency != null) {
         if (!frequencies.has(changeFrequency)) throw Error('Invalid changeFrequency: ' + changeFrequency)
@@ -324,7 +340,7 @@ function addresses(site, ...lists) {
         tags += '<priority>' + priority + '</priority>'
       }
       for (const [language, address] of Object.entries(alternates ?? {}))
-        tags += '<xhtml:link rel="alternate" hreflang="' + e(language) + '" href="' + e(absolute(site, address)) + '"/>'
+        tags += '<xhtml:link rel="alternate" hreflang="' + e(language) + '" href="' + e(visible(site, address)) + '"/>'
       for (const image of images ?? []) tags += '<image:image><image:loc>' + e(absolute(site, image)) + '</image:loc></image:image>'
       for (const video of videos ?? []) tags += videoTag(site, video)
       urls.set(path, '<url>' + tags + '</url>')
