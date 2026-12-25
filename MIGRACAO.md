@@ -84,9 +84,13 @@ As versões 4 e 5 são convertidas para [`createAuth()`](LOGIN.md), sem pacote e
 
 O relatório lista o que não tem par: os outros provedores, `withAuth`, `callbacks.redirect`, `pages.signOut`, `cookies` e `logger`. Um projeto que protege páginas com `next-auth/middleware` só compila depois que você escreve a regra. Adaptadores `@auth/*-adapter` são mantidos, mas não foram testados. Defina `AUTH_SECRET` e confira os endereços de retorno em cada provedor.
 
+### Idiomas
+
+Um projeto com `app/[lang]`, `proxy` e dicionários em JSON é convertido e continua com as mesmas regras. `<html lang={lang}>` vira `site.localeParam`. Depois, você pode trocar o `proxy` e o prefixo escrito nos links por [`i18n`](IDIOMAS.md). `next-intl` não é convertido.
+
 ### O que fica para você
 
-Ficam para você: `"use cache"` em uma página que lê `searchParams`, o restante do `next.config`, scripts escritos dentro da página, internacionalização, ações do servidor passadas como propriedade e pacotes que dependem de `next/*`. O Pages Router não é convertido.
+Ficam para você: `"use cache"` em uma página que lê `searchParams`, o restante do `next.config`, scripts escritos dentro da página, ações do servidor passadas como propriedade e pacotes que dependem de `next/*`. O Pages Router não é convertido.
 
 ## Resultado em dois projetos
 

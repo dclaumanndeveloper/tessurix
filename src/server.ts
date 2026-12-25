@@ -1,8 +1,25 @@
 // Requests and answers with cookies and a parsed address, for handlers and for the middleware.
 import { after, type CookieOptions, type MiddlewareContext, type ServerCookies } from './runtime.js'
 
+declare const __TX_SLASH__: boolean
 /** URL of the request, with a copy that may be changed: const url = request.address.clone(). */
 export class Address extends URL {
+  /** As the pages are written: without the final slash, or with it in trailingSlash. */
+  override get href(): string {
+    const text = super.href
+    if ((typeof __TX_SLASH__ !== 'undefined' && __TX_SLASH__) || this.pathname === '/') return text
+    const at = text.search(/[?#]|$/)
+    return text.slice(0, at).replace(/\/+$/, '') + text.slice(at)
+  }
+  override set href(value: string) {
+    super.href = value
+  }
+  override toString(): string {
+    return this.href
+  }
+  override toJSON(): string {
+    return this.href
+  }
   clone(): Address {
     return new Address(this)
   }

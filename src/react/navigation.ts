@@ -1,9 +1,11 @@
 import { type ReactNode, useMemo, useSyncExternalStore } from 'react'
-import { asksRequest, navigate, prefetch, type PrefetchOptions, type Route } from '../runtime.js'
+import { asksRequest, localeAt, navigate, prefetch, type PrefetchOptions, type Route } from '../runtime.js'
 import { usePlace, useVisit } from './core.js'
 
 /** Path of the page. On the server and after each navigation it is the address of the browser. */
 export const usePathname = (): string => usePlace()[0]
+/** Language of the page, with i18n. */
+export const useLocale = (): string => localeAt(usePlace())
 /** Query of the page, only for reading. Stored pages start without it. */
 export function useSearchParams(): URLSearchParams {
   asksRequest('useSearchParams()')
@@ -32,6 +34,8 @@ interface Options {
   scroll?: boolean
   /** With viewTransitions: names for the CSS, in :active-view-transition-type(name). */
   transitionTypes?: readonly string[]
+  /** With i18n: another language, or false for the address as it is written. */
+  locale?: string | false | undefined
 }
 /** For libraries that write CSS in JavaScript. The callback runs on the server, after the components are drawn. */
 export function useServerInsertedHTML(callback: () => ReactNode): void {

@@ -1,3 +1,4 @@
+import { withoutLocale } from './ssr/i18n.mjs'
 import { operations } from './ssr/operations.mjs'
 import { endpoint, cookies } from './ssr/http.mjs'
 import { localPath, destination } from './ssr/patterns.mjs'
@@ -82,6 +83,7 @@ export function createApp({
     origin,
     redis: store,
     protectedPaths: [...protectedPaths, ...(config.protectedPaths ?? [])],
+    plain: (path) => withoutLocale(config.site?.i18n, path),
   })
   const ops = operations({ ...config.monitoring, ...monitoring, store, router, requests: router?.logging })
   const chain = [
@@ -139,24 +141,35 @@ export function createApp({
     const target =
       asked || (original === '/_tessurix/og.png' && router) ? (new URLSearchParams(query).get('path') ?? '') : undefined
     if (asked) query = asked.get('search') || undefined
-    let path = target ?? rewrites.get(original) ?? original
+    const { languages } = router ?? {}
+    const secure = origin?.startsWith('https:')
+    // i18n: the language of the address, and the route that it has inside.
+    const place = languages && !outer && target === undefined ? languages.read(original, query, req, secure) : undefined
+    const plain = place?.rest ?? original
+    const full = place?.locale ? '/' + place.locale + (plain === '/' ? '' : plain) : original
+    let path = target !== undefined ? (languages?.find(target, req) ?? target) : (rewrites.get(plain) ?? place?.path ?? original)
     let moved, external = outer
     const extra = new Set()
     if (rules && !outer && target === undefined) {
       const search = new URLSearchParams(query)
-      for (const [key, value] of rules.headers(original, req, search)) {
+      for (const [key, value] of rules.headers(plain, req, search, full)) {
         res.setHeader(key, value)
         extra.add(key)
       }
-      if (rules.redirects) moved = rules.redirect(original, req, search)
+      if (rules.redirects) moved = rules.redirect(plain, req, search, full)
+      if (moved && languages && !moved.whole) moved.location = languages.shown(place.locale, moved.location)
       if (!moved && rules.rewrites) {
-        const next = rules.rewrite(path, req, search, router.known)
+        const next = languages ? rules.rewrite(rewrites.get(plain) ?? plain, req, search, (path) => languages.known(place.locale, path), full) : rules.rewrite(path, req, search, router.known)
         external = next?.external
         if (next?.query !== undefined) {
-          path = next.path
+          path = languages?.pathOf(place.locale, next.path) ?? next.path
           query = next.query
         }
       }
+    }
+    if (!moved && !external && place?.moved) {
+      moved = place.moved
+      if (place.cookie) res.appendHeader('Set-Cookie', place.cookie)
     }
     if (bare && !config.skipTrailingSlashRedirect && !moved && !external && router && target === undefined && ['GET', 'HEAD'].includes(req.method) && !router.api?.(original) && router.known(original))
       moved = { status: 308, location: original + (query ? '?' + query : '') }
@@ -184,6 +197,7 @@ export function createApp({
       path,
       trace,
       original: target ?? original,
+      locale: place?.locale ?? (place && config.site.defaultLocale),
       get query() {
         return query
       },
@@ -212,6 +226,8 @@ export function createApp({
       // For revalidatePath() and the other functions of the runtime.
       router,
       work: [],
+      // For getLocale() outside of a page, such as in an action.
+      locale: languages && (place?.locale ?? languages.of(req)),
       fresh: () => router?.since?.(ctx.path),
       cookies: () => ctx.cookies,
       after: later.collector(res, trace.background),
@@ -253,9 +269,9 @@ export function createApp({
           !req.headers.authorization &&
           !res.hasHeader('Set-Cookie') &&
           !query &&
-          path === original &&
+          (place ? path === place.path && !place.varies : path === original) &&
           !middleware.length &&
-          !rules?.varies(original) &&
+          !rules?.varies(plain) &&
           !Object.hasOwn(api, path) &&
           !router?.api?.(path) &&
           !router?.middleware?.matches(path)
@@ -319,7 +335,7 @@ export function createApp({
           draft: request.draft.isEnabled,
           errorId: ctx.requestId,
           redirect(target, type) {
-            throw Object.assign(Error('redirect'), { txRedirect: target, txReplace: type === 'replace' })
+            throw Object.assign(Error('redirect'), { txRedirect: languages?.shown(place?.locale, target) ?? target, txReplace: type === 'replace' })
           },
           path: ctx.original,
           fresh: req.headers['x-tessurix-fresh'] === '1',
@@ -333,8 +349,8 @@ export function createApp({
         if (asked) {
           // An address that a rule sends elsewhere opens as a whole page.
           const html =
-            !(rules?.redirects && rules.redirect(path, req, new URLSearchParams(query))) &&
-            (await router.region({ path, from: asked.get('from'), name: asked.get('name'), query, user: ctx.user, ssoEnabled: session.ssoEnabled, context }))
+            !(rules?.redirects && rules.redirect(withoutLocale(config.site?.i18n, path), req, new URLSearchParams(query), path)) &&
+            (await router.region({ path, from: languages?.find(asked.get('from'), req) ?? asked.get('from'), name: asked.get('name'), query, user: ctx.user, ssoEnabled: session.ssoEnabled, context }))
           return html ? send('text/html', html) : res.writeHead(404).end()
         }
         const name = req.method === 'POST' && query ? new URLSearchParams(query).get('_action') : null

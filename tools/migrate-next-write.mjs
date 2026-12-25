@@ -1,7 +1,7 @@
 // tessurix migrate-next <next project> --write <tessurix project>
 // Edits the source text in place, so names, comments and format are kept. What needs a decision goes to a report.
 import { authClient, authImports, authRules, authTypes, optionsImport, readAuth } from './next-auth.mjs'
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
 import { cacheImports, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, periodOf, richServer, serverRules } from './next-rules.mjs'
 import { placeOf, readProject, slash, ts, walk } from './next-source.mjs'
@@ -412,6 +412,25 @@ export function convertNext(root) {
 
     // ---- values common to both sides
     walk(file.source, (node) => {
+      // import('./texts/pt.json') and import(`./texts/${locale}.json`)
+      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0]) {
+        const [from] = node.arguments
+        const placed = (path) => posix.join('src', slash(relative(base, path)).replace(/^src\//, ''))
+        if (ts.isStringLiteralLike(from) && from.text.endsWith('.json')) {
+          const path = project.find(file.path, from.text)
+          if (path) {
+            copies.set(placed(path), path)
+            edit.replace(node, `import('${link(out, placed(path))}', { with: { type: 'json' } })`)
+          }
+        } else if (ts.isTemplateExpression(from) && from.templateSpans.at(-1).literal.text.endsWith('.json')) {
+          const start = from.head.text.slice(0, from.head.text.lastIndexOf('/') + 1)
+          const folder = start && project.locate(file.path, start)
+          if (folder && existsSync(folder)) {
+            for (const entry of readdirSync(folder, { recursive: true })) if (entry.endsWith('.json')) copies.set(placed(join(folder, entry)), join(folder, entry))
+            edit.replace(from.head, '`' + link(out, placed(folder)) + '/' + from.head.text.slice(start.length) + '${')
+          }
+        }
+      }
       // import(`@/texts/${name}.mdx`)
       if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isTemplateExpression(node.arguments[0])) {
         const { head, templateSpans } = node.arguments[0]
@@ -721,14 +740,18 @@ export function convertNext(root) {
         if (ts.isTypeReferenceNode(node) && /^(PageProps|LayoutProps)$/.test(node.typeName.getText()) && !file.imports.some((i) => i.node.importClause?.getText().includes(node.typeName.getText()))) {
           const name = node.typeName.getText() === 'PageProps' ? 'ServerProps' : 'LayoutProps'
           runtime.add('type ' + name)
-          edit.replace(node, name)
+          // PageProps<'/blog/[slug]'>
+          const route = node.typeArguments?.[0] && ts.isLiteralTypeNode(node.typeArguments[0]) ? node.typeArguments[0].literal.text : undefined
+          const values = [...(route ?? '').matchAll(/(\[?)\[(\.\.\.)?(\w+)\]/g)].map(([, open, many, key]) => `${key}${open ? '?' : ''}: string${many ? '[]' : ''}`)
+          edit.replace(node, name + (values.length ? '<{ ' + values.join('; ') + ' }>' : ''))
         }
-        if (kind === 'layout' && !parts.length && ts.isJsxElement(node) && node.openingElement.tagName.getText() === 'html') documentOf(node)
+        if (kind === 'layout' && ts.isJsxElement(node) && node.openingElement.tagName.getText() === 'html') documentOf(node)
       })
       function documentOf(html) {
         const attr = (el, name) => el.openingElement.attributes.properties.find((p) => p.name?.getText() === name)
         const lang = attr(html, 'lang')?.initializer
-        if (lang && ts.isStringLiteral(lang)) site.lang = lang.text
+        if (lang && ts.isStringLiteral(lang)) site.lang ??= lang.text
+        else if (lang) site.param ??= parts.map((part) => /^\[(\w+)\]$/.exec(part)?.[1]).find((name) => name && new RegExp('\\b' + name + '\\b').test(lang.getText())) ?? parts.map((part) => /^\[(\w+)\]$/.exec(part)?.[1]).find(Boolean)
         if (attr(html, 'className')) report(attr(html, 'className'), 'layout', 'Classes de <html> não são aplicadas. Use um seletor em src/style.css.')
         const child = (name) => html.children.find((c) => ts.isJsxElement(c) && c.openingElement.tagName.getText() === name)
         const body = child('body')
@@ -924,7 +947,7 @@ export const POST = actionHandler(actions, {
   const fontNames = ['googleFont', 'localFont'].filter((name) => webfonts.some((line) => line.startsWith(name)))
   if (fontNames.length) site.imports.unshift(`import { ${fontNames.join(', ')} } from '@tessurix/runtime'`)
   output.set(routesFile, `${site.imports.join('\n')}${site.imports.length ? '\n\n' : ''}export const site = {
-  ${originText ? `origin: '${originText}',\n  ` : ''}defaultLocale: '${site.lang ?? 'en'}',
+  ${originText ? `origin: '${originText}',\n  ` : ''}defaultLocale: '${site.lang ?? 'en'}',${site.param ? `\n  // The language of <html> comes from this folder.\n  localeParam: '${site.param}',` : ''}
   metadata: ${metaBlock.replaceAll('\n', '\n  ')},
 ${webfonts.length ? '  fonts: [\n' + [...new Set(webfonts)].map((line) => '    ' + line + ',\n').join('') + '  ],\n' : ''}}
 ${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${Object.keys(csp).length ? 'export const csp = { ' + Object.entries(csp).map(([name, list]) => `'${name}': [${list.map((item) => `'${item}'`).join(', ')}]`).join(', ') + ' }\n' : ''}${rules.text}`)

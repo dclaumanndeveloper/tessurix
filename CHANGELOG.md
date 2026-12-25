@@ -3,6 +3,12 @@
 ## Não publicado
 
 - Login no estilo do NextAuth, sem pacote externo: `createAuth()` em `@tessurix/runtime/auth`, com Google, GitHub, Microsoft, GitLab, Discord, qualquer provedor OpenID Connect ou OAuth 2, senha e link por e-mail. `useSession`, `signIn` e `signOut` em `@tessurix/runtime/session` e `@tessurix/react/session`. Guia em `LOGIN.md`.
+- `i18n` em `_routes.server.ts`: um endereço por idioma, escolha na primeira visita, `Link` e `redirect()` no idioma da página, domínios, `useLocale()` e `matchLocale()`. [IDIOMAS.md](IDIOMAS.md).
+- `site.localeParam`: o idioma do documento vem de uma pasta como `[lang]`, sem uma lista de idiomas.
+- `migrate-next` converte o guia de internacionalização do Next.js, `import()` de JSON e layouts raiz dentro de pastas.
+- `import 'server-only'` interrompe o build quando o módulo chega ao navegador, sem instalar o pacote.
+- Correção: arquivos JSON de `src/` podem ser importados, também com `import()`.
+- Correção: um endereço mudado em `request.address` não leva mais uma barra final ao redirecionamento.
 - `cacheTag()` e `cacheLife()` dentro de uma função de `cache()`, quando a tag ou o prazo dependem do que ela leu. `life: 'default'`.
 - Um componente de `cache()` ou `privateCache()` pode receber `children` e outros elementos. `cache()` aceita `Map`, `Set` e bytes como argumentos.
 - `revalidatePath` também renova os dados que a página leu e aceita `'page'` e `'layout'`, com `[slug]` no endereço.

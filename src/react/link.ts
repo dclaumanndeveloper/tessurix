@@ -1,5 +1,5 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, useSyncExternalStore, type AnchorHTMLAttributes, type ReactNode, type Ref, type RefObject } from 'react'
-import { pageUrl, type Route } from '../runtime.js'
+import { pagePath, pageUrl, type Route } from '../runtime.js'
 
 interface Address {
   pathname?: string
@@ -8,6 +8,8 @@ interface Address {
 }
 export interface LinkProps<T extends string = string> extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
   href: Route<T> | Address
+  /** With i18n: opens the page in another language, or false for the address as it is written. */
+  locale?: string | false | undefined
   replace?: boolean | undefined
   /** false keeps the scroll and the focus where they are. */
   scroll?: boolean | undefined
@@ -50,7 +52,7 @@ function useNavigate(onNavigate: LinkProps['onNavigate'], ref: Ref<HTMLAnchorEle
   )
 }
 /** Link inside a component of React. The navigation of Tessurix follows it. */
-export function Link<T extends string>({ href, replace, scroll, prefetch, transitionTypes, onNavigate, ref, ...props }: LinkProps<T>) {
+export function Link<T extends string>({ href, replace, scroll, prefetch, transitionTypes, onNavigate, locale, ref, ...props }: LinkProps<T>) {
   const mode = prefetch === false ? 'none' : prefetch === 'shell' ? 'auto' : prefetch === 'prefetch' ? 'full' : typeof prefetch === 'string' ? prefetch : prefetch ? 'full' : 'auto'
   const place = useRef<HTMLAnchorElement>(null)
   const attach = useNavigate(onNavigate, ref)
@@ -64,7 +66,7 @@ export function Link<T extends string>({ href, replace, scroll, prefetch, transi
   const link = createElement('a', {
     ...props,
     ref: both,
-    href: pageUrl(typeof href === 'string' ? href : format(href)),
+    href: pageUrl(pagePath(typeof href === 'string' ? href : format(href), locale)),
     'data-prefetch': mode,
     'data-replace': replace ? '' : undefined,
     'data-scroll': scroll === false ? 'false' : undefined,

@@ -18,6 +18,7 @@ import { handlerStore, sharedPage } from './store.mjs'
 import { dataCache, installCache, pulseKey, recordTags, setLives, softEnd, softToken, staleWindow, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { storedAnswer } from './http.mjs'
+import { localeRouter, shown, siteOf, staticParams, withoutLocale } from './i18n.mjs'
 import { compileRules, pathMatcher } from './rules.mjs'
 import { development } from './logging.mjs'
 import { keepAnswers } from './hmr.mjs'
@@ -414,7 +415,7 @@ function deferred(route, props, [head, body, tail], regions) {
     },
   }
 }
-const publicProps = (params = {}, path = '/') => ({ params, path, query: new URLSearchParams(), locals: {} })
+const publicProps = (params = {}, path = '/') => ({ params, path: shown(path), query: new URLSearchParams(), locals: {} })
 const shared = (route, params, path) => withoutVisitor('page', () => oneRender(() => (route.kind === 'api' ? storedAnswer(route, params, path) : output(route, publicProps(params, path)))))
 const covers = (paths = [], path) => paths.some((p) => path === p || path.startsWith(p + '/'))
 async function draw(route, { kind, view }, props, { id, size = kind.endsWith('icon') ? iconSize(kind) : undefined }) {
@@ -526,7 +527,7 @@ export async function generateStatic(route, site, closed = () => false, config =
     throw Error("ensureStatic = 'navigation' needs a page without stream, identity or staticShell")
   if (config.cacheComponents && canShare(mod)) {
     const many = route.segments.some((s) => s.startsWith(':'))
-    const list = many ? ((await page.generateStaticParams?.()) ?? []) : [{}]
+    const list = many ? ((await staticParams(mod)) ?? []) : [{}]
     if (whole && !list.length) throw Error("ensureStatic = 'navigation' needs generateStaticParams() with at least one address")
     const shells = []
     for (const given of list) {
@@ -560,7 +561,7 @@ export async function generateStatic(route, site, closed = () => false, config =
     route.dynamic = true
     route.entries = []
     const unique = new Set()
-    for (const params of (await page.generateStaticParams?.()) ?? []) {
+    for (const params of (await staticParams(mod)) ?? []) {
       const path = pathname(route.segments, params)
       if (unique.has(path)) throw Error('Duplicate static params ' + path)
       unique.add(path)
@@ -670,7 +671,9 @@ export async function loadRoutes(redis, waitUntil) {
       if (/^chunk-[A-Z0-9]+\.js$/.test(name) && !scripts.has('/_tessurix/' + name))
         scripts.set('/_tessurix/' + name, Buffer.from(body))
   }
-  const config = routes.find((r) => r.kind === 'config')?.page ?? {}
+  const written = routes.find((r) => r.kind === 'config')?.page ?? {}
+  const config = { ...written, site: siteOf(written) }
+  const { i18n } = config.site ?? {}
   setBase(config.basePath)
   setSlash(config.trailingSlash)
   setAssets(config.assetPrefix)
@@ -700,7 +703,7 @@ export async function loadRoutes(redis, waitUntil) {
   const pages = routes.filter((r) => r.kind === 'page')
   for (const r of routes) if (r.kind === 'api') Object.assign(r, { site: config.site, origins })
   const cdn = new Map()
-  const closed = (path) => covers(config.protectedPaths, canonicalPath(path))
+  const closed = (path) => [path, withoutLocale(i18n, path)].some((own) => covers(config.protectedPaths, canonicalPath(own)))
   for (const r of pages) {
     r.site = config.site
     r.open = (path) => !closed(path)
@@ -746,8 +749,14 @@ export async function loadRoutes(redis, waitUntil) {
       !path.startsWith('/_tessurix/') &&
       path !== '/style.css' &&
       (!assets.has(path) || !!api(path)) &&
-      !!(req ? matches(path, req, query) : matches.covers(path)),
+      [path, withoutLocale(i18n, path)].some((own) => (req ? matches(own, req, query) : matches.covers(own))),
   }
+  /** kind of an address among the routes of [locale], or among the others. */
+  const languages = localeRouter(i18n, (path, inside) => {
+    if (!inside && (assets.has(path) || scripts.has(path) || path === '/style.css')) return 'fixed'
+    for (const { segments } of answers)
+      if ((segments[0] === ':' + i18n.param) === inside && match(segments, path)) return segments.slice(inside ? 1 : 0).some((part) => part.startsWith(':')) ? 'dynamic' : 'fixed'
+  })
   const settings = imageSettings(config.images)
   const drawings = imageCache()
   // Changes when any path or tag is revalidated.
@@ -837,7 +846,7 @@ export async function loadRoutes(redis, waitUntil) {
   async function invalidate(type, value, window = 0) {
     if (type === 'path') {
       if (typeof value !== 'string' || /[?#\\\s]/.test(value)) throw Error('Expected canonical local path')
-      value = localPath(canonicalPath(value))
+      value = localPath(canonicalPath(languages?.find(value) ?? value))
     }
     if (typeof value !== 'string' || !value || value.length > 2048)
       throw Error('Invalid revalidation target')
@@ -1187,6 +1196,7 @@ export async function loadRoutes(redis, waitUntil) {
   const editions = new Map()
   return {
     release: id,
+    languages,
     /** cacheComponents: the version of a page that is the same for everyone. */
     editionOf({ body, cache: state }) {
       if (!config.cacheComponents || !['SSG', 'HIT', 'STALE'].includes(state)) return
@@ -1222,7 +1232,7 @@ export async function loadRoutes(redis, waitUntil) {
     origins,
     /** Robots that only read the head of the document. */
     whole: (agent) => bots.test(agent ?? ''),
-    senders: senders(config.allowedOrigins),
+    senders: senders([...(config.allowedOrigins ?? []), ...new Set(Object.values(i18n?.homes ?? {}).map(([origin]) => origin))]),
     expire,
     logging: development(config.logging),
     revalidatePath,

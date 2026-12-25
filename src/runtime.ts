@@ -1138,6 +1138,8 @@ export type RequestErrorHandler = (
 ) => void | Promise<void>
 export interface MiddlewareContext {
   path: string
+  /** With i18n: the language of the address. */
+  locale: string | undefined
   requestId: string
   cookies: ServerCookies
   /** Headers added to the final response. */
@@ -1461,6 +1463,80 @@ export function withoutBase(path: string) {
   const own = basePath && (path + '/').startsWith(basePath + '/') ? path.slice(basePath.length) || '/' : path
   return typeof __TX_SLASH__ !== 'undefined' && __TX_SLASH__ && own.length > 1 ? own.replace(/\/$/, '') : own
 }
+declare const __TX_I18N__: string
+interface Languages {
+  locales: readonly string[]
+  defaultLocale: string
+  detect: boolean
+  prefix: string
+  param: string
+  homes?: Record<string, [origin: string, bare: boolean]>
+}
+let written: Languages | undefined
+/** i18n of _routes.server.ts. */
+const languages = () => (typeof __TX_I18N__ === 'undefined' || !__TX_I18N__ ? undefined : (written ??= JSON.parse(__TX_I18N__) as Languages))
+const named = (path: string) => {
+  const first = /^\/([^/?#]+)/.exec(path)?.[1]?.toLowerCase()
+  return first && languages()?.locales.find((locale) => locale.toLowerCase() === first)
+}
+/** Languages of i18n, in _routes.server.ts. */
+export const getLocales = (): readonly string[] => languages()?.locales ?? []
+/** Language of an address such as /en/about. Without one in it, the default language, or the one of this domain. */
+export function localeOf(path: string): string {
+  const own = languages()
+  if (!own) return ''
+  const home = typeof location === 'undefined' ? undefined : Object.entries(own.homes ?? {}).filter(([, [origin]]) => new URL(origin).host === location.host)
+  return named(path) || ((home?.find(([, [, bare]]) => bare) ?? home?.[0])?.[0] ?? own.defaultLocale)
+}
+/** Language of a page. Two domains may have the same address, so the parameter comes first. */
+export function localeAt([path, , params]: readonly [path: string, search: string, params?: Record<string, unknown>, ...rest: unknown[]]): string {
+  const own = languages()
+  return own?.locales.find((locale) => locale === params?.[own.param]) ?? localeOf(path)
+}
+/** /en/about becomes /about. */
+export function withoutLocale(path: string): string {
+  const locale = named(path)
+  if (!locale) return path
+  const rest = path.slice(locale.length + 1)
+  return rest.startsWith('/') ? rest : '/' + rest
+}
+interface Asked {
+  place?: string
+  locale?: string
+}
+/** Language of the page: the one of the address, on the server and in the browser. '' without i18n. */
+export function getLocale(): string {
+  const own = languages()
+  if (!own) return ''
+  if (typeof document !== 'undefined') return localeOf(withoutBase(location.pathname))
+  const global = globalThis as Record<symbol, unknown>
+  const at = (global[Symbol.for('tessurix.location')] ?? (global[Symbol.for('tessurix.rendering')] as { at(): unknown } | undefined)?.at()) as { text: string } | undefined
+  const request = (global[Symbol.for('tessurix.request')] as { get(): Asked | undefined } | undefined)?.get()
+  if (request?.place === 'cache' && own.locales.length > 1)
+    throw Error('cache() is the same in every language: pass the locale as an argument, and as locale in Link and Form')
+  return at ? localeAt(JSON.parse(at.text)) : (request?.locale ?? own.defaultLocale)
+}
+/** Address of a page in a language, or in the current one: /about becomes /en/about, or stays without the prefix. */
+export function localePath(path: string, locale?: string): string {
+  const own = languages()
+  if (!own || !/^\/(?![\\/])/.test(path)) return path
+  const from = path.replace(/[?#].*$/s, '')
+  // Files, and what the server answers by itself, are the same in every language.
+  if (/^\/(_tessurix|_actions|_vercel|api|auth|\.well-known)(\/|$)|\.[^/]*$/.test(from) || (locale === undefined && named(from))) return path
+  const now = locale === undefined || own.homes ? (locale !== undefined && typeof document === 'undefined' && inCache() ? undefined : getLocale()) : undefined
+  const to = locale ?? now!
+  if (!own.locales.includes(to)) throw Error('Unknown locale: ' + to)
+  const rest = withoutLocale(path)
+  const home = own.homes?.[to]
+  const [origin, bare] = home ?? ['', own.prefix === 'as-needed' && to === own.defaultLocale]
+  // The start page chooses a language, so the prefix says which one the visitor asked for.
+  const asks = locale !== undefined && own.detect && !home && withoutLocale(from) === '/'
+  const local = bare && !asks ? rest : '/' + to + rest.replace(/^\/(?=[?#]|$)/, '')
+  return home && own.homes![now ?? '']?.[0] !== origin ? origin + pageUrl(local) : local
+}
+const inCache = () => ((globalThis as Record<symbol, unknown>)[Symbol.for('tessurix.request')] as { get(): Asked | undefined } | undefined)?.get()?.place === 'cache'
+/** Address that Link, Form and navigate() open. locale: false keeps it as it is written. */
+export const pagePath = (path: string, locale?: string | false) => (locale === false ? path : localePath(path, locale))
 /** Address, parameters and segments of the page that is in the document, for a component inside el. */
 export function here(el?: Element) {
   const { params = '{}', segments = '[]', regions = '{}' } =
@@ -1677,10 +1753,13 @@ export function makeLink(create: typeof h) {
     scroll = true,
     replace = false,
     transitionTypes,
+    locale,
     children,
     ...rest
   }: Omit<Attrs, 'href'> & {
     href: Route<T>
+    /** With i18n: opens the page in another language. Without it, in the current one. false keeps the address as it is written. */
+    locale?: string | false | undefined
     /**
      * When the page is prepared: 'intent' when the visitor points at the link, 'visible' when it is on the screen, or 'none'.
      * 'full' is like 'visible', and also brings the data of the visitor. 'navigation' is like 'full', and also brings what waits for navigation(). 'auto' is 'intent', or 'visible' with partialPrefetching.
@@ -1700,7 +1779,7 @@ export function makeLink(create: typeof h) {
       'a',
       {
         ...rest,
-        href,
+        href: typeof href === 'string' ? pagePath(href, locale) : href,
         'data-prefetch': prefetch,
         'data-scroll': scroll ? undefined : 'false',
         ...(replace && { 'data-replace': '' }),
@@ -1721,6 +1800,8 @@ type FormProps<A> = Omit<Attrs, 'action' | 'method' | 'enctype'> & {
   scroll?: boolean
   /** With a path and cacheComponents: false does not prepare the page when the form is on the screen. */
   prefetch?: boolean
+  /** With a path and i18n: another language, or false for the address as it is written. */
+  locale?: string | false | undefined
   children?: Child
 }
 export function makeForm(create: typeof h) {
@@ -1730,6 +1811,7 @@ export function makeForm(create: typeof h) {
     replace = false,
     scroll = true,
     prefetch = true,
+    locale,
     children,
     ...rest
   }: FormProps<A>) {
@@ -1739,7 +1821,7 @@ export function makeForm(create: typeof h) {
         'form',
         {
           ...rest,
-          action: action || undefined,
+          action: action ? pagePath(action, locale) : undefined,
           'data-navigate': enhance ? '' : undefined,
           'data-replace': replace ? '' : undefined,
           'data-prefetch': prefetch ? undefined : 'none',
@@ -2122,11 +2204,34 @@ export class ImageResponse extends Response {
 export function draftMode(): { readonly isEnabled: boolean; enable(): void; disable(): void } {
   throw Error('draftMode() only works in .server files')
 }
+/** export const i18n in _routes.server.ts. The pages are in src/pages/[locale]/. */
+export interface I18n {
+  /** Names such as 'pt-BR', which are the start of the address. */
+  locales: readonly string[]
+  /** For who has no known language. Its addresses have no prefix. */
+  defaultLocale: string
+  /** 'always' also writes the prefix of the default language. Default: 'as-needed'. */
+  prefix?: 'as-needed' | 'always'
+  /** Name of the folder: 'lang' for src/pages/[lang]/. Default: 'locale'. */
+  param?: string
+  /** false does not choose the language of the first visit by the cookie and by the browser. */
+  detect?: boolean
+  /** Cookie with the language that the visitor chose, or false. Default: 'locale'. */
+  cookie?: string | false
+  /** Each language in one domain, which shows its default one without a prefix. http is for development. */
+  domains?: readonly { domain: string; defaultLocale: string; locales?: readonly string[]; http?: boolean }[]
+}
+/** The best of the languages for the Accept-Language header. */
+export function matchLocale(_acceptLanguage: string | null | undefined, _locales: readonly string[], _fallback: string): string {
+  throw Error('matchLocale() only works in .server files')
+}
 /** One condition of a rule. Without value, any value matches. A group (?<name>…) becomes :name. */
 export type RuleCondition =
   | { type: 'header' | 'cookie' | 'query'; key: string; value?: string }
   | { type: 'host'; value: string }
 interface Rule {
+  /** With i18n: false compares the whole address, with its language, and does not translate the destination. */
+  locale?: false
   /** false compares the whole address, without basePath, and does not add it to the destination. */
   basePath?: false
   /** /blog/:slug, /docs/:path*, /post/:id(\\d+) */
@@ -2218,6 +2323,10 @@ export interface CacheHandler {
   /** ttl: seconds after which the value may be deleted. */
   set(key: string, value: Uint8Array, options: { ttl: number }): unknown
 }
+/** With i18n: language of the page, inside a component. It changes on each navigation. */
+export function useLocale(): Readable<string> {
+  throw Error('useLocale() needs the Tessurix build')
+}
 /** Path of the page, inside a component. It changes on each navigation. */
 export function usePathname(): Readable<string> {
   throw Error('usePathname() needs the Tessurix build')
@@ -2246,9 +2355,11 @@ export function navigate<T extends string>(
     scroll?: boolean
     /** With viewTransitions: names for the CSS, in :active-view-transition-type(name). */
     transitionTypes?: readonly string[]
+    /** With i18n: another language, or false for the address as it is written. */
+    locale?: string | false | undefined
   } = {},
 ): void {
-  const url = new URL(path === undefined ? location.href : pageUrl(path), location.href)
+  const url = new URL(path === undefined ? location.href : pageUrl(pagePath(path, options.locale)), location.href)
   const detail = { url, replace: options.replace || path === undefined, scroll: options.scroll !== false, types: options.transitionTypes }
   // Without the navigation script, the browser opens the address.
   if (!document.dispatchEvent(new CustomEvent('tessurix:navigate', { detail, cancelable: true }))) return
@@ -2260,12 +2371,14 @@ export interface PrefetchOptions {
   full?: boolean
   /** How much comes: 'shell', the part that is equal for everyone, 'full', or 'navigation', also with what waits for navigation(). */
   kind?: 'auto' | 'shell' | 'full' | 'prefetch' | 'navigation'
+  /** With i18n: another language, or false for the address as it is written. */
+  locale?: string | false | undefined
   /** Runs once, when what came gets old and the page can be prepared again. Needs cacheComponents. */
   onInvalidate?: () => void
 }
 /** Prepares a page before the visitor asks for it, such as the next step of a form. */
-export function prefetch<T extends string>(path: Route<T>, { full = false, kind = full ? 'full' : 'auto', onInvalidate }: PrefetchOptions = {}): void {
-  document.dispatchEvent(new CustomEvent('tessurix:prefetch', { detail: { url: new URL(pageUrl(path), location.href), kind, ended: onInvalidate } }))
+export function prefetch<T extends string>(path: Route<T>, { full = false, kind = full ? 'full' : 'auto', onInvalidate, locale }: PrefetchOptions = {}): void {
+  document.dispatchEvent(new CustomEvent('tessurix:prefetch', { detail: { url: new URL(pageUrl(pagePath(path, locale)), location.href), kind, ended: onInvalidate } }))
 }
 /** True while the server cannot be reached. Pages asked meanwhile, and forms, wait for the connection. */
 export function useOffline(): Readable<boolean> {
