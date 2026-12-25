@@ -80,7 +80,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Rotas de API com `(req, res)` | `nodeHandlers()` de `@tessurix/runtime/node` | Pronto |
 | `shallow` e `history.pushState` com `useSearchParams` | `navigate(endereço, { shallow: true })` e `<Link shallow>` | Pronto |
 | Internacionalização: `app/[lang]` com middleware, ou `i18n` do Pages Router com `domains` e `locale` em `Link` | `i18n` em `_routes.server.ts`: [IDIOMAS.md](IDIOMAS.md) | Pronto. `migrate-next` converte o guia do App Router, com `app/[lang]`, `proxy` e dicionários em JSON |
-| Login com NextAuth (pacote à parte no Next.js) | `createAuth` em `@tessurix/runtime/auth`: [LOGIN.md](LOGIN.md) | Parcial: faltam Apple, WebAuthn e provedores menos comuns prontos. `oidc()` e `oauth()` aceitam os demais. `migrate-next` converte projetos com as versões 4 e 5 |
+| Login com NextAuth (pacote à parte no Next.js) | `createAuth` em `@tessurix/runtime/auth`: [LOGIN.md](LOGIN.md) | Pronto: mais de 80 provedores, Apple, senha, link por e-mail e passkeys. Testado com provedores simulados. `oidc()` e `oauth()` aceitam os demais. `migrate-next` converte projetos com as versões 4 e 5 |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
 | Ação dentro de um componente do servidor, `bind` e `formAction` em botões | `formAction()` e `with()`, com valores cifrados | Pronto |
 | `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` | `TESSURIX_ACTION_KEY` | Pronto |

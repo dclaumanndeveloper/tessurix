@@ -4,10 +4,17 @@ import { basePath, cookies, type MiddlewareContext, redirect, type ServerCookies
 import { type AppRequest, middleware } from '../server.js'
 import { hashOf, random, same, seal, unseal } from './crypto.js'
 import { begin, finish, type Flow } from './oauth.js'
-import { escape, form, leaving, messages, page, signInPage } from './pages.js'
-import type { CredentialsProvider, EmailProvider, Profile, Provider, ProviderUser, RemoteProvider, Tokens } from './providers.js'
+import { escape, form, leaving, messages, page, passkeyScript, signInPage } from './pages.js'
+import type { CredentialsProvider, EmailProvider, PasskeyProvider, Profile, Provider, ProviderUser, RemoteProvider, Tokens } from './providers.js'
+import { type Authenticator, algorithms, type PasskeyAnswer, readCreated, readUsed } from './webauthn.js'
 
-export { credentials, discord, emailLink, github, gitlab, google, microsoft, oauth, oidc } from './providers.js'
+export * from './mail.js'
+export {
+  apple, asgardeo, atlassian, auth0, authentik, azureAdB2C, bankidNo, battlenet, beyondidentity, bitbucket, box, boxyhqSaml, clickup, cognito, coinbase, concept2, descope, dribbble, dropbox, duendeIdentityServer, eventbrite, eveonline, facebook, faceit, figma, fortyTwo, foursquare, freshbooks, frontegg, fusionauth, hubspot, huggingface, identityServer4, kakao, keycloak, kinde, line, linkedin, logto, mailchimp, mailru, mastodon, mattermost, medium, naver, netlify, nextcloud, notion, okta, onelogin, oryHydra, osu, patreon, pingId, pinterest, pipedrive, reddit, roblox, salesforce, simplelogin, slack, spotify, strava, threads, tiktok, todoist, trakt, twitch, twitter, unitedEffects, vipps, vk, webex, wechat, wikimedia, wordpress, workos, yandex, zitadel, zoho, zoom
+} from './more.js'
+export type { AppleOptions, IssuerOptions } from './more.js'
+export { credentials, discord, emailLink, github, gitlab, google, microsoft, oauth, oidc, passkey } from './providers.js'
+export type { Authenticator } from './webauthn.js'
 export type { CredentialsOptions, EmailOptions, Field, OAuthOptions, OidcOptions, Profile, Provider, ProviderOptions, ProviderUser, Tokens } from './providers.js'
 
 /** Extend it with declare module '@tessurix/runtime/auth' { interface AuthUser { papel?: string } }. */
@@ -33,7 +40,7 @@ export interface AuthToken {
   [name: string]: unknown
 }
 export interface Account extends Tokens {
-  type: 'oauth' | 'oidc' | 'email' | 'credentials'
+  type: 'oauth' | 'oidc' | 'email' | 'credentials' | 'webauthn'
   provider: string
   providerAccountId: string
   userId?: string
@@ -70,9 +77,14 @@ export interface AuthAdapter {
   createVerificationToken?(token: VerificationToken): unknown
   /** Returns the token and erases it, in one operation. */
   useVerificationToken?(token: { identifier: string; token: string }): Maybe<VerificationToken>
+  // Passkeys
+  getAuthenticator?(credentialID: string): Maybe<Authenticator>
+  createAuthenticator?(authenticator: Authenticator): unknown
+  listAuthenticatorsByUserId?(userId: string): Authenticator[] | Promise<Authenticator[]>
+  updateAuthenticatorCounter?(credentialID: string, counter: number): unknown
 }
 export type AuthErrorType =
-  | 'CredentialsSignin' | 'TooManyAttempts' | 'AccountNotLinked' | 'AccessDenied' | 'Verification' | 'EmailSignin' | 'OAuthCallbackError' | 'Configuration'
+  | 'PasskeyError' | 'CredentialsSignin' | 'TooManyAttempts' | 'AccountNotLinked' | 'AccessDenied' | 'Verification' | 'EmailSignin' | 'OAuthCallbackError' | 'Configuration'
 const mark: unique symbol = Symbol.for('tessurix.AuthError')
 /** Reason of a refusal. code: a text of the project, such as 'bloqueado', that arrives in the address and in signIn(). */
 export class AuthError extends Error {
@@ -178,6 +190,8 @@ export function createAuth(config: AuthConfig): Auth {
   }
   if (strategy === 'database') need("strategy: 'database'", 'createSession', 'getSessionAndUser', 'updateSession', 'deleteSession')
   if (providers.some(({ type }) => type === 'email')) need('emailLink()', 'createVerificationToken', 'useVerificationToken', 'getUserByEmail', 'createUser', 'updateUser')
+  if (providers.some(({ type }) => type === 'passkey'))
+    need('passkey()', 'getAuthenticator', 'createAuthenticator', 'listAuthenticatorsByUserId', 'updateAuthenticatorCounter', 'getUser', 'getUserByEmail', 'createUser', 'linkAccount')
   if (adapter && providers.some(({ type }) => type === 'oauth' || type === 'oidc')) need('A provider', 'getUserByAccount', 'getUserByEmail', 'createUser', 'linkAccount')
 
   let checked: readonly string[] | undefined
@@ -194,7 +208,7 @@ export function createAuth(config: AuthConfig): Auth {
     const origin = request?.origin
     if (!request?.req || !origin) throw Error('Sessions need the Tessurix server')
     const prefix = origin.startsWith('https:') ? '__Host-tessurix.' : 'tessurix.'
-    return { jar, request, origin, session: prefix + 'session', flow: prefix + 'flow' }
+    return { jar, request, origin, session: prefix + 'session', flow: prefix + 'flow', passkey: prefix + 'passkey' }
   }
   type Visitor = ReturnType<typeof visitor>
   const callbackOf = (at: Visitor, provider: Provider) => at.origin + withBase(path + '/callback/' + provider.id)
@@ -453,6 +467,93 @@ export function createAuth(config: AuthConfig): Auth {
     await openSession(at, user, account, undefined, isNew)
     return isNew && pages.newUser ? pages.newUser : next
   }
+  // ---- passkeys
+  interface Asked {
+    /** Challenge, operation, end and, when it creates, the person. */
+    c: string
+    a: 'use' | 'create'
+    e: number
+    u?: { id: string; name: string | null; email: string; isNew: boolean }
+  }
+  /** What the browser needs to ask the device. */
+  async function askDevice(at: Visitor, provider: PasskeyProvider, given: Record<string, string>): Promise<object> {
+    const rpId = new URL(at.origin).hostname
+    const asked: Asked = { c: random(), a: given.action === 'create' ? 'create' : 'use', e: Date.now() + 300_000 }
+    let options: object
+    if (asked.a === 'use') options = { challenge: asked.c, rpId, userVerification: 'required', timeout: 300_000, allowCredentials: [] }
+    else {
+      const here = (await auth())?.user
+      const email = here ? here.email ?? '' : normal(given.email)
+      if (email === undefined) throw new AuthError('EmailSignin')
+      if (!here) {
+        limit(hashOf('passkey ' + at.request.req!.socket.remoteAddress), 20, 60)
+        // Whoever already has an account enters first, and then adds the passkey.
+        if (await adapter!.getUserByEmail!(email)) throw new AuthError('AccountNotLinked')
+      }
+      const name = text(given.name).trim().slice(0, 200) || here?.name || null
+      asked.u = { id: here?.id ?? randomUUID(), name, email, isNew: !here }
+      const saved = here ? await adapter!.listAuthenticatorsByUserId!(here.id) : []
+      options = {
+        challenge: asked.c,
+        rp: { id: rpId, name: rpId },
+        // The device keeps this id, so it says nothing about the person.
+        user: { id: Buffer.from(hashOf('passkey ' + asked.u.id), 'hex').toString('base64url'), name: email || name || 'conta', displayName: name || email || 'conta' },
+        pubKeyCredParams: algorithms.map((alg) => ({ type: 'public-key', alg })),
+        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+        attestation: 'none',
+        timeout: 300_000,
+        excludeCredentials: saved.map(({ credentialID, transports }) => ({ type: 'public-key', id: Buffer.from(credentialID, 'base64').toString('base64url'), ...(transports && { transports: transports.split(',') }) })),
+      }
+    }
+    writeCookie(at, at.passkey, seal({ ...asked, c: hashOf(provider.id + asked.c) } satisfies Asked, 'passkey', secrets()), asked.e)
+    return { ok: true, options }
+  }
+  async function byPasskey(at: Visitor, provider: PasskeyProvider, given: Record<string, string>, next: string): Promise<string> {
+    const asked = unseal<Asked>(readCookie(at, at.passkey), 'passkey', secrets())
+    // One question, one answer.
+    clear(at, at.passkey)
+    try {
+      if (!asked || !(asked.e > Date.now())) throw Error('The question expired')
+      const answer = JSON.parse(text(given.answer)) as PasskeyAnswer
+      const challenge = text((JSON.parse(Buffer.from(text(answer.response?.clientDataJSON), 'base64url').toString()) as { challenge?: unknown }).challenge)
+      if (!same(hashOf(provider.id + challenge), asked.c)) throw Error('Another challenge')
+      const expected = { challenge, origin: at.origin }
+      const account = (id: string): Account => ({ type: 'webauthn', provider: provider.id, providerAccountId: id })
+      if (asked.a === 'use') {
+        const id = Buffer.from(text(answer.id), 'base64url').toString('base64')
+        const saved = id ? await adapter!.getAuthenticator!(id) : undefined
+        const user = saved && (await adapter!.getUser!(saved.userId))
+        if (!saved || !user) throw Error('Unknown passkey')
+        const counter = readUsed(answer, saved, expected)
+        const other = await allow(at, user, account(saved.providerAccountId))
+        if (other) return other
+        await adapter!.updateAuthenticatorCounter!(id, counter)
+        await openSession(at, user, account(saved.providerAccountId), undefined, false)
+        return next
+      }
+      const created = readCreated(answer, expected)
+      const about = asked.u!
+      if (await adapter!.getAuthenticator!(created.credentialID)) throw Error('This passkey already exists')
+      let user: AuthUser = { id: about.id, name: about.name, email: about.email || null, image: null }
+      if (about.isNew ? await adapter!.getUserByEmail!(about.email) : (await auth())?.user.id !== about.id) throw new AuthError('AccountNotLinked')
+      if (!about.isNew) user = (await adapter!.getUser!(about.id)) ?? user
+      const own = account(created.credentialID)
+      const other = await allow(at, user, own)
+      if (other) return other
+      if (about.isNew) {
+        user = await adapter!.createUser!({ ...user, email: about.email, emailVerified: null })
+        await events.createUser?.({ user })
+      }
+      await adapter!.linkAccount!({ ...own, userId: user.id })
+      await adapter!.createAuthenticator!({ ...created, userId: user.id, providerAccountId: created.credentialID })
+      await events.linkAccount?.({ user, account: own })
+      if (!about.isNew) return next
+      await openSession(at, user, own, undefined, true)
+      return pages.newUser ?? next
+    } catch (error) {
+      throw failure(error, 'PasskeyError')
+    }
+  }
   const entry = (next: string, error?: string, code?: string) => {
     const query = new URLSearchParams({ ...(error && { error }), ...(code && { code }), ...(next !== '/' && { callbackUrl: next }) }).toString()
     return (pages.signIn ?? path + '/signin') + (query ? '?' + query : '')
@@ -463,6 +564,7 @@ export function createAuth(config: AuthConfig): Auth {
     if (!provider) throw Error('Unknown provider: ' + id)
     if (provider.type === 'credentials') return byCredentials(at, provider, given, next)
     if (provider.type === 'email') return sendLink(at, provider, given, next)
+    if (provider.type === 'passkey') return byPasskey(at, provider, given, next)
     const flow = await begin(provider, callbackOf(at, provider), next)
     writeCookie(at, at.flow, seal(flow, 'flow', secrets()), flow.e)
     return flow.u
@@ -491,7 +593,7 @@ export function createAuth(config: AuthConfig): Auth {
   }
   async function callback(at: Visitor, id: string, query: URLSearchParams): Promise<Response> {
     const provider = providers.find((item) => item.id === id)
-    if (!provider || provider.type === 'credentials') return new Response(null, { status: 404 })
+    if (!provider || provider.type === 'credentials' || provider.type === 'passkey') return new Response(null, { status: 404 })
     if (provider.type === 'email') {
       const values = { email: query.get('email') ?? '', token: query.get('token') ?? '', callbackUrl: local(query.get('callbackUrl'), at.origin) }
       // Mail filters open the links before the person. Only the button uses the code.
@@ -507,6 +609,11 @@ export function createAuth(config: AuthConfig): Auth {
       if (error === 'access_denied') throw new AuthError('AccessDenied')
       if (error) throw Error('The provider answered ' + error.slice(0, 80))
       const { profile, tokens } = await finish(provider, flow, query, callbackOf(at, provider))
+      if (provider.formPost && query.has('user')) {
+        try {
+          profile.user = JSON.parse(query.get('user')!)
+        } catch {}
+      }
       const account: Account = { ...tokens, type: provider.type, provider: provider.id, providerAccountId: '' }
       return see(await enter(at, provider, await provider.profile(profile, tokens), account, profile, next))
     } catch (error) {
@@ -519,6 +626,7 @@ export function createAuth(config: AuthConfig): Auth {
     const error = url.searchParams.get('error')
     const back = local(url.searchParams.get('callbackUrl'), at.origin)
     if (action === 'session' && !id) return Response.json(await auth())
+    if (action === 'passkey.js' && !id) return new Response(passkeyScript, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=3600' } })
     if (action === 'callback' && id) return callback(at, id, url.searchParams)
     if (action === 'signin' && !id) return pages.signIn ? see(entry(back, error ?? undefined)) : signInPage(providers, withBase(path), back, error)
     if (action === 'signout' && !id) return page('Sair', form(withBase(path + '/signout'), { callbackUrl: back }, 'Sair'))
@@ -543,11 +651,19 @@ export function createAuth(config: AuthConfig): Auth {
     const data = type.startsWith('application/json') ? Object.entries((await answer.json()) as object) : [...(await answer.formData())]
     return Object.fromEntries(data.map(([key, value]) => [key, key === 'data' ? (value as string) : text(value)]))
   }
+  /** The address where a provider delivers a form. It only turns the form into a GET, so any site may send to it. */
+  const formAnswer = (address: string) => providers.some((provider) => 'formPost' in provider && provider.formPost && address === path + '/callback/' + provider.id)
   async function POST(request: Request): Promise<Response> {
     const at = visitor()
+    const { action, id } = parts(request)
+    if (formAnswer(new URL(request.url).pathname)) {
+      // The form comes from the site of the provider, so the browser leaves the cookies out. The same address with GET receives them.
+      const sent = await bodyOf(request).catch(() => ({}) as Record<string, string>)
+      const query = Object.entries(sent).filter(([name, value]) => /^(code|state|error|iss|user)$/.test(name) && value.length <= 4096)
+      return see(path + '/callback/' + id + '?' + new URLSearchParams(query))
+    }
     // The server already compared the origin. Every browser sends it here.
     if (!request.headers.has('origin')) return new Response(null, { status: 403 })
-    const { action, id } = parts(request)
     const script = request.headers.get('x-tessurix-auth') === '1'
     let given: Record<string, string>
     try {
@@ -559,6 +675,10 @@ export function createAuth(config: AuthConfig): Auth {
     if (action === 'session' && !id) return Response.json(await updateSession(given.data))
     const arrive = (to: string) => (script ? Response.json({ ok: true, url: to }) : /^https?:/.test(to) ? leaving(to) : see(to))
     try {
+      if (action === 'passkey' && id) {
+        const provider = providers.find((item) => item.id === id)
+        if (provider?.type === 'passkey') return Response.json(await askDevice(at, provider, given))
+      }
       if (action === 'signin' && id) return arrive(await start(at, id, given, next))
       if (action === 'callback' && id) {
         const provider = providers.find((item) => item.id === id)
@@ -577,6 +697,8 @@ export function createAuth(config: AuthConfig): Auth {
     }
     return new Response(null, { status: 404 })
   }
+
+  Object.assign(POST, { [Symbol.for('tessurix.anyOrigin')]: formAnswer })
 
   const guarded = middleware(async (request, _, { redirect: go, path: address }) => {
     const answer = (await callbacks.authorized?.({ auth: await auth(), request })) ?? true

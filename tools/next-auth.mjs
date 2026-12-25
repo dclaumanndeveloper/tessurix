@@ -6,8 +6,24 @@ const isFunction = (node) => !!node && (ts.isFunctionDeclaration(node) || ts.isA
 const unwrap = (node) => (node && (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node)) ? unwrap(node.expression) : node)
 const configTypes = /^(NextAuthConfig|NextAuthOptions|AuthOptions)$/
 const known = { google: 'google', github: 'github', gitlab: 'gitlab', discord: 'discord', 'microsoft-entra-id': 'microsoft', 'azure-ad': 'microsoft', credentials: 'credentials' }
-/** Providers of OpenID Connect with an address of each customer. */
-const issuers = { auth0: 'Auth0', authentik: 'authentik', cognito: 'Cognito', descope: 'Descope', fusionauth: 'FusionAuth', keycloak: 'Keycloak', logto: 'Logto', okta: 'Okta', onelogin: 'OneLogin', zitadel: 'ZITADEL' }
+for (const id of 'apple asgardeo atlassian auth0 authentik battlenet beyondidentity bitbucket box cognito coinbase concept2 descope dribbble dropbox eventbrite eveonline facebook faceit figma foursquare freshbooks frontegg fusionauth hubspot huggingface kakao keycloak kinde line linkedin logto mailchimp mailru mastodon mattermost medium naver netlify nextcloud notion okta onelogin osu passkey patreon pinterest pipedrive reddit roblox salesforce simplelogin slack spotify strava threads tiktok todoist trakt twitch twitter vipps vk webex wechat wikimedia wordpress workos yandex zitadel zoho zoom'.split(' '))
+  known[id] = id
+Object.assign(known, {
+  '42-school': 'fortyTwo', 'azure-ad-b2c': 'azureAdB2C', 'bankid-no': 'bankidNo', 'boxyhq-saml': 'boxyhqSaml', 'click-up': 'clickup',
+  'duende-identity-server6': 'duendeIdentityServer', 'identity-server4': 'identityServer4', 'ory-hydra': 'oryHydra', 'ping-id': 'pingId', 'united-effects': 'unitedEffects', webauthn: 'passkey',
+})
+/** Services that deliver the link. The last two use the package nodemailer. */
+const mails = { resend: 'Resend', sendgrid: 'SendGrid', postmark: 'Postmark', mailgun: 'Mailgun', forwardemail: 'Forward Email', loops: 'Loops', nodemailer: 'E-mail', email: 'E-mail' }
+/** What signIn() of next-auth/webauthn does in each call. undefined: only the running page knows. */
+const deviceCall = (node) => {
+  if (!ts.isStringLiteralLike(node.arguments[0] ?? node) || !/^(passkey|webauthn)$/.test(node.arguments[0].text)) return 'signIn'
+  const object = unwrap(node.arguments[1])
+  if (!object) return 'signInWithPasskey'
+  const action = ts.isObjectLiteralExpression(object) ? object.properties.find((prop) => prop.name?.getText() === 'action') : object
+  if (!action) return 'signInWithPasskey'
+  const value = ts.isPropertyAssignment(action) ? unwrap(action.initializer) : undefined
+  return value && ts.isStringLiteralLike(value) ? (value.text === 'register' ? 'createPasskey' : 'signInWithPasskey') : undefined
+}
 const types = { NextAuthConfig: 'AuthConfig', NextAuthOptions: 'AuthConfig', AuthOptions: 'AuthConfig', Session: 'Session', User: 'AuthUser', Account: 'Account', Profile: 'Profile', JWT: 'AuthToken' }
 const isAuth = (spec) => /^next-auth(\/|$)/.test(spec) || spec === '@auth/core/types' || spec === '@auth/core/jwt'
 
@@ -102,6 +118,16 @@ export function authImports({ item: { node, spec }, server, report }) {
     const lines = server ? kept.filter((name) => !name.startsWith('SessionProvider')) : kept
     return lines.length ? [`import { ${lines.join(', ')} } from '@tessurix/react/session'`] : []
   }
+  if (spec === 'next-auth/webauthn') {
+    const used = new Set()
+    for (const el of named) {
+      if ((el.propertyName ?? el.name).text !== 'signIn') continue
+      walk(node.getSourceFile(), (call) => {
+        if (ts.isCallExpression(call) && ts.isIdentifier(call.expression) && call.expression.text === el.name.text) used.add(deviceCall(call) ?? as(el, 'signIn'))
+      })
+    }
+    return used.size ? [`import { ${[...used].sort().join(', ')} } from '@tessurix/react/session'`] : []
+  }
   if (spec.startsWith('next-auth/providers/')) return []
   if (spec === 'next-auth/middleware') {
     report(node, 'autenticação', 'withAuth não existe. Escreva a regra em callbacks.authorized e exporte middleware de createAuth() em _middleware.server.ts.')
@@ -118,6 +144,12 @@ export function authImports({ item: { node, spec }, server, report }) {
   return used.length ? [`import { ${used.join(', ')} } from '@tessurix/runtime/auth'`] : []
 }
 
+/** Takes an item out of a list or object, with its comma. */
+function dropItem(file, edit, item) {
+  let end = item.end
+  while (/\s/.test(file.text[end] ?? '')) end++
+  edit.add(item.getFullStart(), file.text[end] === ',' ? end + 1 : item.end, '')
+}
 const label = (name) => (/pass|senha|pwd|secret/i.test(name) ? `{ type: 'password' }` : /mail/i.test(name) ? `{ type: 'email' }` : '{}')
 /** Names that authorize() reads, when the project did not declare them. */
 function fieldsOf(fn) {
@@ -157,9 +189,7 @@ export function authRules({ file, edit, heads, runtime, report, kind, auth, link
     return free
   }
   const drop = (prop, why, type = 'autenticação') => {
-    let end = prop.end
-    while (/\s/.test(file.text[end] ?? '')) end++
-    edit.add(prop.getFullStart(), file.text[end] === ',' ? end + 1 : prop.end, '')
+    dropItem(file, edit, prop)
     if (why) report(prop, type, why)
   }
   const rename = (prop, name) => (ts.isShorthandPropertyAssignment(prop) ? edit.replace(prop, name + ': ' + prop.name.text) : edit.replace(prop.name, name))
@@ -167,15 +197,25 @@ export function authRules({ file, edit, heads, runtime, report, kind, auth, link
   // ---- providers
   const providerNames = new Map()
   for (const [name, [spec, item]] of names) if (spec.startsWith('next-auth/providers/') && item === 'default') providerNames.set(name, spec.slice('next-auth/providers/'.length))
+  /** Returns what goes after the provider: another id or name. */
   function options(id, object) {
-    let issuer = false
+    const after = []
     for (const prop of object.properties) {
       const name = prop.name?.getText()
       const value = ts.isPropertyAssignment(prop) ? unwrap(prop.initializer) : undefined
       if (id === 'credentials') {
         if (name === 'credentials') rename(prop, 'fields')
         else if (!/^(id|name|authorize)$/.test(name)) drop(prop, name + ' não existe em credentials().')
-      } else if (name === 'allowDangerousEmailAccountLinking') {
+      } else if (known[id] === 'passkey') {
+        if (name !== 'name') drop(prop, name + ' não existe em passkey(). Ela sempre pede o dedo, o rosto ou o PIN.')
+      } else if (name === 'id' || name === 'name') {
+        after.push(ts.isShorthandPropertyAssignment(prop) ? name : name + ': ' + text(prop.initializer))
+        drop(prop)
+      } else if (id === 'twitter' && name === 'version') {
+        if (value?.text === '2.0') drop(prop)
+        else drop(prop, 'O login do X usa OAuth 2.')
+      } else if (id === 'wechat' && name === 'platformType') edit.replace(prop, "platform: '" + (value?.text === 'WebsiteApp' ? 'website' : 'official-account') + "'")
+      else if (name === 'allowDangerousEmailAccountLinking') {
         rename(prop, 'linkByVerifiedEmail')
         report(prop, 'conferir', 'linkByVerifiedEmail só liga contas com o e-mail confirmado dos dois lados.')
       } else if (name === 'authorization') {
@@ -190,32 +230,94 @@ export function authRules({ file, edit, heads, runtime, report, kind, auth, link
         if (tenant) edit.replace(prop, 'tenant: ' + quote(tenant))
         else drop(prop, 'issuer: informe o id do diretório em tenant.')
       } else if (name === 'tenantId') rename(prop, 'tenant')
-      else if (name === 'issuer' && issuers[id]) issuer = true
-      else if (prop.name && !/^(clientId|clientSecret|profile)$/.test(name) && !(issuers[id] && /^(id|name)$/.test(name))) drop(prop, name + ' não existe nas opções do provedor.')
+      else if (prop.name && !/^(clientId|clientSecret|profile|issuer)$/.test(name) && !(id === 'workos' && name === 'connection')) drop(prop, name + ' não existe nas opções do provedor.')
     }
-    return issuer
+    return after
+  }
+  /** A link by e-mail. */
+  function mail(node, id, whole, object) {
+    const own = object && ts.isObjectLiteralExpression(object) ? object : undefined
+    const find = (name) => own?.properties.find((prop) => prop.name?.getText() === name)
+    const valueOf = (name) => {
+      const prop = find(name)
+      return prop && (ts.isShorthandPropertyAssignment(prop) ? name : ts.isPropertyAssignment(prop) ? text(prop.initializer) : undefined)
+    }
+    const sender = find('sendVerificationRequest')
+    const packaged = /^(nodemailer|email)$/.test(id)
+    const kept = packaged ? /^(server|from|maxAge|sendVerificationRequest)$/ : /^(apiKey|from|maxAge|sendVerificationRequest)$/
+    for (const prop of own?.properties ?? []) {
+      const name = prop.name?.getText()
+      if (name && !kept.test(name) && !(id === 'loops' && name === 'transactionalId') && !(id === 'mailgun' && name === 'region')) drop(prop, name + ' não existe no link por e-mail.')
+    }
+    if (!packaged && !sender) {
+      const name = top.has(id) ? fresh(id + 'Login') : id
+      wanted.add(name === id ? id : id + ' as ' + name)
+      edit.replace(node, name)
+      if (id === 'loops' ? !valueOf('transactionalId') : !valueOf('from')) report(node, 'autenticação', id + '() precisa de ' + (id === 'loops' ? 'transactionalId.' : 'from, com o remetente.'))
+      if (!own && whole === node) edit.add(node.end, node.end, '({ from: undefined })')
+      return
+    }
+    const name = top.has('emailLink') ? fresh('emailLinkLogin') : 'emailLink'
+    wanted.add(name === 'emailLink' ? name : 'emailLink as ' + name)
+    const start = [`id: '${id}'`, `name: '${mails[id]}'`, valueOf('maxAge') && 'maxAge: ' + valueOf('maxAge')].filter(Boolean)
+    const about = '{ ' + (packaged ? ['server', 'from'] : ['apiKey', 'from']).map((key) => key + ': ' + (valueOf(key) ?? (key === 'apiKey' ? 'process.env.AUTH_' + id.toUpperCase() + '_KEY' : 'undefined'))).join(', ') + ' }'
+    const value = sender && (ts.isPropertyAssignment(sender) ? unwrap(sender.initializer) : sender)
+    if (!sender) {
+      const transport = top.has('createTransport') ? fresh('mailTransport') : 'createTransport'
+      if (!heads.some((line) => line.endsWith("from 'nodemailer'"))) heads.push(`import { ${transport === 'createTransport' ? '' : 'createTransport as '}${transport} } from 'nodemailer'`)
+      if (!valueOf('from')) report(node, 'autenticação', 'O link por e-mail precisa de from, com o remetente.')
+      start.push(`send: async ({ to, url }) => {
+        const { host } = new URL(url)
+        await ${transport}(${valueOf('server') ?? 'process.env.EMAIL_SERVER'}).sendMail({ to, from: ${valueOf('from') ?? 'process.env.EMAIL_FROM'}, subject: 'Entrar em ' + host, text: 'Abra este endereço para entrar em ' + host + ':\\n' + url })
+      }`)
+    } else if (isFunction(value) && value.body && value.parameters.length === 1) {
+      const [param] = value.parameters
+      const lines = []
+      let given
+      if (ts.isObjectBindingPattern(param.name)) {
+        const parts = []
+        for (const el of param.name.elements) {
+          const key = (el.propertyName ?? el.name).getText()
+          if (key === 'identifier') parts.push('to: ' + el.name.getText())
+          else if (key === 'provider') lines.push(`const ${el.name.getText()} = ${about}`)
+          else if (/^(url|expires)$/.test(key)) parts.push(el.getText())
+          else report(el, 'autenticação', key + ' não chega em send(). Ele recebe to, url e expires.')
+        }
+        given = '{ ' + parts.join(', ') + ' }'
+      } else {
+        given = fresh('mail')
+        lines.push(`const ${param.name.getText()} = { ...${given}, identifier: ${given}.to, provider: ${about} }`)
+      }
+      const body = text(value.body)
+      const block = !lines.length ? body : ts.isBlock(value.body) ? '{\n' + lines.map((line) => '        ' + line).join('\n') + body.slice(1) : `{\n        ${lines.join('\n        ')}\n        return ${body}\n      }`
+      const waits = value.modifiers?.some((item) => item.kind === ts.SyntaxKind.AsyncKeyword)
+      start.push(`send: ${waits ? 'async ' : ''}(${given}) => ${block}`)
+    } else {
+      report(sender, 'conferir', 'Confira os tipos do que sendVerificationRequest recebe.')
+      start.push(`send: ({ to, url, expires }) => ${ts.isShorthandPropertyAssignment(sender) ? sender.name.text : '(' + text(value) + ')'}({ identifier: to, url, expires, provider: ${about} })`)
+    }
+    edit.replace(whole, `${name}({\n      ${start.join(',\n      ')},\n    })`)
   }
   const provider = (node, id) => {
     const call = ts.isCallExpression(node.parent) && node.parent.expression === node ? node.parent : undefined
     const whole = call ?? node
     const object = unwrap(call?.arguments[0])
-    if (!known[id] && !issuers[id]) {
-      report(node, 'autenticação', /^(nodemailer|email|resend|sendgrid|postmark|mailgun|forwardemail|loops)$/.test(id) ? 'Link por e-mail: use emailLink({ send }) com o seu serviço de e-mail.' : 'Provedor ' + id + ': use oidc({ id, name, issuer }) ou oauth(), de @tessurix/runtime/auth.')
+    if (mails[id]) return mail(node, id, whole, object)
+    if (!known[id]) {
+      report(node, 'autenticação', 'Provedor ' + id + ': use oidc({ id, name, issuer }) ou oauth(), de @tessurix/runtime/auth.')
       const list = whole.parent
       if (ts.isArrayLiteralExpression(list)) drop(whole)
       return
     }
-    const base = known[id] ?? 'oidc'
+    const base = known[id]
     const name = top.has(base) ? fresh(base + 'Login') : base
     wanted.add(name === base ? base : base + ' as ' + name)
     if (id === 'azure-ad') report(node, 'conferir', 'O endereço de retorno passa a ser /api/auth/callback/microsoft-entra-id. Registre-o no provedor.')
-    const has = object && ts.isObjectLiteralExpression(object) && options(id, object)
-    edit.replace(node, name)
-    if (base === 'oidc') {
-      const start = `id: '${id}', name: '${issuers[id]}'` + (has ? '' : `, issuer: process.env.AUTH_${id.toUpperCase()}_ISSUER!`)
-      if (object && ts.isObjectLiteralExpression(object)) edit.add(object.getStart() + 1, object.getStart() + 1, ' ' + start + (object.properties.length ? ',' : ' '))
-      else edit.add(node.end, whole.end, `({ ${start} })`)
-    } else if (base === 'credentials') {
+    const after = object && ts.isObjectLiteralExpression(object) ? options(id, object) : []
+    // Two of the same kind, each with its own id.
+    edit.replace(node, (after.length ? '{ ...' : '') + name)
+    if (after.length) edit.add(whole.end, whole.end, ', ' + after.join(', ') + ' }')
+    if (base === 'credentials') {
       const fn = object && ts.isObjectLiteralExpression(object) ? object.properties.find((prop) => prop.name?.getText() === 'authorize') : undefined
       if (!object) report(node, 'autenticação', 'credentials() precisa de fields e authorize.')
       else if (!object.properties.some((prop) => prop.name?.getText() === 'credentials')) {
@@ -437,11 +539,20 @@ export const optionsImport = (file, other, auth, kind) => (auth.options?.file ==
 /** signIn() and useSession() in the browser. */
 export function authClient({ file, edit, report }) {
   const names = namesOf(file)
-  const from = (name) => names.get(name)?.[0] === 'next-auth/react' && names.get(name)[1]
+  const from = (name) => /^next-auth\/(react|webauthn)$/.test(names.get(name)?.[0]) && names.get(name)[1]
   const plain = (object) => object && ts.isObjectLiteralExpression(object) ? object.properties : []
   walk(file.source, (node) => {
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
       const name = from(node.expression.text)
+      if (name === 'signIn' && names.get(node.expression.text)[0] === 'next-auth/webauthn') {
+        const way = deviceCall(node)
+        if (!way) report(node, 'autenticação', 'Use createPasskey() para registrar e signInWithPasskey() para entrar.')
+        else if (way !== 'signIn') {
+          edit.replace(node.expression, way)
+          edit.add(node.arguments[0].getStart(), node.arguments[1]?.getStart() ?? node.arguments[0].end, '')
+          for (const prop of plain(unwrap(node.arguments[1]))) if (prop.name?.getText() === 'action') dropItem(file, edit, prop)
+        }
+      }
       if (name === 'signIn' || name === 'signOut')
         for (const prop of plain(unwrap(node.arguments[name === 'signIn' ? 1 : 0]))) if (prop.name?.getText() === 'callbackUrl') ts.isShorthandPropertyAssignment(prop) ? edit.replace(prop, 'redirectTo: callbackUrl') : edit.replace(prop.name, 'redirectTo')
       if (name === 'useSession' && node.arguments.length) {

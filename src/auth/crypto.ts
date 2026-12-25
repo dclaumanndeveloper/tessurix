@@ -1,5 +1,5 @@
 // Cookies that only the server reads, and the ID tokens of OpenID Connect. Only node:crypto.
-import { constants, createCipheriv, createDecipheriv, createHash, createPublicKey, hkdfSync, type JsonWebKey, type KeyObject, randomBytes, timingSafeEqual, verify } from 'node:crypto'
+import { constants, createCipheriv, createDecipheriv, createHash, createHmac, createPrivateKey, createPublicKey, hkdfSync, type JsonWebKey, type KeyObject, randomBytes, sign, timingSafeEqual, verify } from 'node:crypto'
 
 export const random = (bytes = 32): string => randomBytes(bytes).toString('base64url')
 export const digest = (text: string): string => createHash('sha256').update(text).digest('base64url')
@@ -61,41 +61,62 @@ export type Claims = Record<string, unknown> & { sub: string }
 export interface Expected {
   issuer: string | ((claims: Claims) => string)
   clientId: string
-  nonce: string
+  /** undefined: the provider does not repeat it. */
+  nonce: string | undefined
+  /** Only for a provider that signs with the secret of the application. */
+  secret?: string | undefined
   /** fresh: asks the provider again, for a key that appeared after the last time. */
   keys: (fresh: boolean) => Promise<readonly Jwk[]>
 }
 const parse = (part: string | undefined) => JSON.parse(Buffer.from(part ?? '', 'base64url').toString()) as Record<string, unknown>
 /** Checks the signature and the claims, in the order of OpenID Connect Core 3.1.3.7. */
-export async function readIdToken(token: unknown, { issuer, clientId, nonce, keys }: Expected): Promise<Claims> {
+export async function readIdToken(token: unknown, { issuer, clientId, nonce, keys, secret }: Expected): Promise<Claims> {
   const fail = (why: string): never => {
     throw Error('ID token: ' + why)
   }
   const parts = typeof token === 'string' ? token.split('.') : []
   if (parts.length !== 3) return fail('invalid format')
   const { alg, kid, crit } = parse(parts[0])
+  const data = Buffer.from(parts[0] + '.' + parts[1])
+  const signature = Buffer.from(parts[2]!, 'base64url')
+  // The kind of the key comes from the settings, never from the token.
+  if (secret !== undefined && alg === 'HS256' && crit === undefined) {
+    if (!same(createHmac('sha256', secret).update(data).digest('hex'), signature.toString('hex'))) return fail('invalid signature')
+    return claimsOf()
+  }
   const algorithm = typeof alg === 'string' && Object.hasOwn(algorithms, alg) ? algorithms[alg] : undefined
   if (!algorithm || crit !== undefined) return fail('unsupported algorithm')
   const fits = (key: Jwk) =>
     key.kty === algorithm.kty && (!algorithm.crv || key.crv === algorithm.crv) && key.use !== 'enc' && (!key.alg || key.alg === alg) && (kid === undefined || key.kid === kid)
   let candidates = (await keys(false)).filter(fits)
   if (!candidates.length) candidates = (await keys(true)).filter(fits)
-  const data = Buffer.from(parts[0] + '.' + parts[1])
-  const signature = Buffer.from(parts[2]!, 'base64url')
   const valid = candidates.some((jwk) => {
     const key = createPublicKey({ key: jwk, format: 'jwk' })
     return (algorithm.kty !== 'RSA' || (key.asymmetricKeyDetails?.modulusLength ?? 0) >= 2048) && algorithm.check(key, data, signature)
   })
   if (!valid) return fail('invalid signature')
-  const claims = parse(parts[1]) as Claims
-  const { aud, azp, exp, nbf, sub } = claims
-  const now = Date.now() / 1000
-  // One minute for clocks that differ.
-  if (typeof sub !== 'string' || !sub) return fail('no sub')
-  if (claims.iss !== (typeof issuer === 'string' ? issuer : issuer(claims))) return fail('another issuer')
-  if (![aud].flat().includes(clientId)) return fail('another application')
-  if ((Array.isArray(aud) && aud.length > 1 && azp === undefined) || (azp !== undefined && azp !== clientId)) return fail('another authorized party')
-  if (typeof exp !== 'number' || exp < now - 60 || (typeof nbf === 'number' && nbf > now + 60)) return fail('expired')
-  if (typeof claims.nonce !== 'string' || !same(claims.nonce, nonce)) return fail('another nonce')
-  return claims
+  return claimsOf()
+
+  function claimsOf(): Claims {
+    const claims = parse(parts[1]) as Claims
+    const { aud, azp, exp, nbf, sub } = claims
+    const now = Date.now() / 1000
+    // One minute for clocks that differ.
+    if (typeof sub !== 'string' || !sub) return fail('no sub')
+    if (claims.iss !== (typeof issuer === 'string' ? issuer : issuer(claims))) return fail('another issuer')
+    if (![aud].flat().includes(clientId)) return fail('another application')
+    if ((Array.isArray(aud) && aud.length > 1 && azp === undefined) || (azp !== undefined && azp !== clientId)) return fail('another authorized party')
+    if (typeof exp !== 'number' || exp < now - 60 || (typeof nbf === 'number' && nbf > now + 60)) return fail('expired')
+    if (nonce !== undefined && (typeof claims.nonce !== 'string' || !same(claims.nonce, nonce))) return fail('another nonce')
+    return claims
+  }
+}
+/** The secret that Apple asks for: a token of a few minutes, signed with the key of the team. */
+export function appleSecret(clientId: string, teamId: string, keyId: string, privateKey: string): string {
+  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const now = Math.floor(Date.now() / 1000)
+  const text = part({ alg: 'ES256', kid: keyId }) + '.' + part({ iss: teamId, iat: now, exp: now + 300, aud: 'https://appleid.apple.com', sub: clientId })
+  // A variable may have the lines of the file written as \n.
+  const key = createPrivateKey(privateKey.replaceAll('\\n', '\n'))
+  return text + '.' + sign('sha256', Buffer.from(text), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')
 }

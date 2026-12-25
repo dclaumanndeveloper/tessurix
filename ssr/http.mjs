@@ -138,7 +138,9 @@ export async function endpoint(ctx, entry, origin, router) {
   if (
     !['GET', 'HEAD', 'OPTIONS'].includes(method) &&
     req.headers.origin &&
-    !fromSite(req, origin, router)
+    !fromSite(req, origin, router) &&
+    // Set by createAuth(), for the address where a provider delivers a form.
+    !handler[Symbol.for('tessurix.anyOrigin')]?.(ctx.path)
   )
     return send('text/plain', 'Forbidden', 403)
   if (entry.stored && !requests.get()?.draft?.isEnabled && (method === 'GET' || (method === 'HEAD' && !page.HEAD))) {

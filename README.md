@@ -19,7 +19,7 @@ pnpm dev
 |---|---|
 | [Fundamentos](FUNDAMENTOS.md) | HTML, layouts, listas, erros e origens externas |
 | [Aplicações](APLICACOES.md) | Estado, rotas, formulários, middleware, variáveis e metadados |
-| [Login](LOGIN.md) | Provedores, senha, link por e-mail e sessões |
+| [Login](LOGIN.md) | Provedores, senha, link por e-mail, passkeys e sessões |
 | [Idiomas](IDIOMAS.md) | Endereço por idioma, primeira visita, links e domínios |
 | [Desempenho](DESEMPENHO.md) | Cache, regiões adiadas e compressão |
 | [Paridade](PARIDADE.md) | Cada função do Next.js e sua situação no Tessurix |

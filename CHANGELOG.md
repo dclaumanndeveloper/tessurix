@@ -3,6 +3,7 @@
 ## Não publicado
 
 - Login no estilo do NextAuth, sem pacote externo: `createAuth()` em `@tessurix/runtime/auth`, com Google, GitHub, Microsoft, GitLab, Discord, qualquer provedor OpenID Connect ou OAuth 2, senha e link por e-mail. `useSession`, `signIn` e `signOut` em `@tessurix/runtime/session` e `@tessurix/react/session`. Guia em `LOGIN.md`.
+- Login com Apple, passkeys e mais de 80 provedores prontos, e link por e-mail com Resend, SendGrid, Postmark, Mailgun, Forward Email e Loops. `migrate-next` converte todos eles e `next-auth/webauthn`.
 - `i18n` em `_routes.server.ts`: um endereço por idioma, escolha na primeira visita, `Link` e `redirect()` no idioma da página, domínios, `useLocale()` e `matchLocale()`. [IDIOMAS.md](IDIOMAS.md).
 - Equivalente do Pages Router: uma aplicação React para todas as páginas, com `_app`, `getServerSideProps`, `getStaticProps`, `useRouter`, `Head` e `Script`. [PAGES.md](PAGES.md).
 - `migrate-next` converte projetos com `pages/`, também junto com `app/`, com `i18n`, NextAuth e rotas de API.

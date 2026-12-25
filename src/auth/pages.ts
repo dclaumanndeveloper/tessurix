@@ -1,9 +1,11 @@
 // Pages used until the project has its own. Plain HTML, which works without JavaScript.
+import { basePath } from '../runtime.js'
 import type { Provider } from './providers.js'
 
 const signs: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export const escape = (text: unknown): string => String(text).replace(/[&<>"']/g, (sign) => signs[sign]!)
 export const messages: Record<string, string> = {
+  PasskeyError: 'Não foi possível usar a passkey. Tente de novo.',
   CredentialsSignin: 'Os dados não conferem.',
   TooManyAttempts: 'Muitas tentativas. Aguarde alguns minutos.',
   AccountNotLinked: 'Este e-mail já tem uma conta. Entre da mesma forma que usou antes.',
@@ -39,6 +41,8 @@ export function signInPage(providers: readonly Provider[], path: string, callbac
           )
           .join(''),
       )
+    if (provider.type === 'passkey')
+      return `<p style="margin:0 0 1rem"><button type="button" data-passkey="${escape(path)}" data-next="${escape(callback)}" data-base="${escape(basePath)}" hidden style="${box}cursor:pointer">Entrar com ${escape(provider.name)}</button><span role="status"></span></p><script type="module" src="${escape(path)}/passkey.js"></script>`
     if (provider.type === 'email') return form(target, { callbackUrl: callback }, 'Receber link por e-mail', field('email', 'E-mail', 'email', ' autocomplete="email"'))
     return form(target, { callbackUrl: callback }, 'Entrar com ' + provider.name)
   })
@@ -47,3 +51,22 @@ export function signInPage(providers: readonly Provider[], path: string, callbac
 /** Leaves for the provider. A redirect after a form would need form-action in the CSP. */
 export const leaving = (url: string): Response =>
   page('Abrindo o provedor', `<p><a href="${escape(url)}">Continuar</a></p>`, `<meta http-equiv="refresh" content="0;url=${escape(url)}">`)
+/** Only for the page above. The pages of the project use signInWithPasskey() of @tessurix/runtime/session. */
+export const passkeyScript = `const button = document.querySelector('[data-passkey]')
+const { passkey: path, next, base } = button.dataset
+button.hidden = !window.PublicKeyCredential?.parseRequestOptionsFromJSON
+const send = async (action, values) => (await fetch(path + '/' + action + '/passkey', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tessurix-Auth': '1' }, body: JSON.stringify(values) })).json()
+button.onclick = async () => {
+  const status = button.nextElementSibling
+  status.textContent = ''
+  try {
+    const { options } = await send('passkey', { action: 'use' })
+    const answer = await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options) })
+    const result = await send('signin', { answer: JSON.stringify(answer), callbackUrl: next })
+    if (!result.ok) throw Error(result.error)
+    location.assign(base + result.url)
+  } catch {
+    status.textContent = 'Não foi possível entrar com a passkey.'
+  }
+}
+`

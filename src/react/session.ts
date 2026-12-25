@@ -1,7 +1,7 @@
 import { createContext, createElement, type ReactNode, useContext, useSyncExternalStore } from 'react'
 import { type Session, type SessionState, sessionNow, startSession, updateSession, watchSession } from '../session.js'
 
-export { type AuthUser, refreshSession, type Session, type SessionState, type SignInResult, signIn, signOut } from '../session.js'
+export { type AuthUser, createPasskey, hasPasskeys, type PasskeyOptions, refreshSession, type Session, type SessionState, type SignInResult, signIn, signInWithPasskey, signOut } from '../session.js'
 
 const Initial = createContext<SessionState | undefined>(undefined)
 const loading: SessionState = { status: 'loading', data: undefined }

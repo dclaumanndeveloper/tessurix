@@ -1,6 +1,6 @@
 # Login
 
-`@tessurix/runtime/auth` faz o papel do NextAuth (Auth.js) no Tessurix: entrar com Google, GitHub, Microsoft e outros provedores, com senha ou com um link por e-mail. Não instala nenhum pacote.
+`@tessurix/runtime/auth` faz o papel do NextAuth (Auth.js) no Tessurix: entrar com Google, GitHub, Microsoft e outros provedores, com senha, com passkey ou com um link por e-mail. Não instala nenhum pacote.
 
 É um módulo diferente das contas internas de `createApp` (`/login`, `/conta` e `TESSURIX_SSO`), que servem a equipes com usuários cadastrados pelo operador. Use este quando o público cria a própria conta.
 
@@ -39,12 +39,39 @@
    | Microsoft | `microsoft({ tenant })` | `AUTH_MICROSOFT_ENTRA_ID_ID`, `AUTH_MICROSOFT_ENTRA_ID_SECRET` | `/api/auth/callback/microsoft-entra-id` |
    | GitLab | `gitlab()` | `AUTH_GITLAB_ID`, `AUTH_GITLAB_SECRET` | `/api/auth/callback/gitlab` |
    | Discord | `discord()` | `AUTH_DISCORD_ID`, `AUTH_DISCORD_SECRET` | `/api/auth/callback/discord` |
+   | Apple | `apple()` | [Abaixo](#apple) | `/api/auth/callback/apple` |
    | Outro com OpenID Connect | `oidc({ id, name, issuer })` | `AUTH_<ID>_ID`, `AUTH_<ID>_SECRET` | `/api/auth/callback/<id>` |
    | Outro com OAuth 2 | `oauth({ id, name, authorization, token, userinfo, profile })` | As mesmas | O mesmo |
 
    Em desenvolvimento o endereço começa com `http://localhost:4173`, ou a porta que você usa. Com `basePath`, ele vem antes de `/api/auth`. Em produção, defina `TESSURIX_ORIGIN` com o endereço público, como `https://site.example`.
 
+   Há mais de 80 provedores prontos, com os mesmos ids do Auth.js: [lista](#provedores-prontos).
+
 Abra `/api/auth/signin`: a página de entrada já funciona, também sem JavaScript.
+
+## Provedores prontos
+
+Cada um é uma função de `@tessurix/runtime/auth`, sem parâmetros obrigatórios. As variáveis seguem o id: `AUTH_SPOTIFY_ID` e `AUTH_SPOTIFY_SECRET`. No id, um traço vira `_` na variável: `click-up` usa `AUTH_CLICK_UP_ID`.
+
+- **Públicos:** `apple`, `atlassian`, `bankidNo`, `bitbucket`, `box`, `clickup`, `coinbase`, `concept2`, `discord`, `dribbble`, `dropbox`, `eventbrite`, `eveonline`, `facebook`, `faceit`, `figma`, `fortyTwo`, `foursquare`, `freshbooks`, `github`, `gitlab`, `google`, `hubspot`, `huggingface`, `kakao`, `line`, `linkedin`, `mailchimp`, `mailru`, `medium`, `microsoft`, `naver`, `netlify`, `notion`, `osu`, `patreon`, `pinterest`, `pipedrive`, `reddit`, `roblox`, `salesforce`, `simplelogin`, `slack`, `spotify`, `strava`, `threads`, `tiktok`, `todoist`, `trakt`, `twitch`, `twitter`, `vipps`, `vk`, `webex`, `wechat`, `wikimedia`, `wordpress`, `workos`, `yandex`, `zoho`, `zoom`.
+- **Com o endereço da sua conta**, em `issuer` ou `AUTH_<ID>_ISSUER`: `asgardeo`, `auth0`, `authentik`, `azureAdB2C`, `battlenet`, `beyondidentity`, `boxyhqSaml`, `cognito`, `descope`, `duendeIdentityServer`, `frontegg`, `fusionauth`, `identityServer4`, `keycloak`, `kinde`, `logto`, `mastodon`, `mattermost`, `nextcloud`, `okta`, `onelogin`, `oryHydra`, `pingId`, `unitedEffects`, `zitadel`.
+
+Os testes usam um provedor simulado: Google, Apple, LinkedIn, LINE, TikTok, WeChat, Nextcloud e os casos gerais. Os outros foram escritos com os endereços do Auth.js e ainda não foram usados com uma conta real. Teste o seu antes de publicar.
+
+Para dois do mesmo tipo, dê outro id a um deles: `{ ...okta(), id: 'okta-filial', name: 'Filial' }`.
+
+### Apple
+
+A Apple pede um segredo que vence. O Tessurix o assina a cada entrada, com a chave que você baixa no site dela:
+
+```bash
+AUTH_APPLE_ID=com.exemplo.site
+AUTH_APPLE_TEAM_ID=ABCDE12345
+AUTH_APPLE_KEY_ID=FGHIJ67890
+AUTH_APPLE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n…\n-----END PRIVATE KEY-----"
+```
+
+Se você já gera o segredo, use `AUTH_APPLE_SECRET` no lugar dos três últimos. A Apple só aceita endereços de retorno com HTTPS e um domínio, e envia o nome apenas na primeira vez que a pessoa entra. O nome vem do navegador, sem assinatura: não o use para decidir permissões.
 
 ## Quem está na página
 
@@ -170,7 +197,36 @@ emailLink({
 })
 ```
 
+Com um destes serviços, `send` já está pronto: `resend`, `sendgrid`, `postmark`, `mailgun`, `forwardemail` e `loops`. A chave vem de `AUTH_<SERVIÇO>_KEY`:
+
+```ts
+providers: [resend({ from: 'Loja <ola@loja.example>' })]
+```
+
+`message: ({ url, host }) => ({ subject, text, html })` troca a mensagem. Em `loops`, a mensagem é escrita no serviço, com a variável `url`: `loops({ transactionalId })`.
+
 O link abre uma página com um botão, e só o botão o usa. Assim, os filtros de e-mail que abrem links não o gastam. Ele vale por uma hora: `maxAge` muda esse tempo.
+
+## Passkeys
+
+A pessoa entra com o dedo, o rosto ou o PIN do aparelho. Precisa de HTTPS, ou de `localhost`, e de um `adapter` com os métodos do Auth.js para isso: `getAuthenticator`, `createAuthenticator`, `listAuthenticatorsByUserId` e `updateAuthenticatorCounter`.
+
+```ts
+export const { handlers, auth } = createAuth({ adapter, providers: [passkey(), google()] })
+```
+
+```tsx
+import { createPasskey, signInWithPasskey } from '@tessurix/react/session'
+
+<button onClick={() => signInWithPasskey({ redirectTo: '/painel' })}>Entrar com passkey</button>
+<button onClick={() => createPasskey()}>Criar uma passkey</button>
+```
+
+- `createPasskey()` acrescenta uma passkey à conta de quem já entrou. Com `{ email, name }`, cria uma conta nova. Se o e-mail já tem conta, a resposta é `AccountNotLinked`: a pessoa entra primeiro do jeito que já usa. O e-mail de uma conta nova não foi confirmado.
+- As duas devolvem `{ ok, error }` com `redirect: false`. `PasskeyError` também aparece quando a pessoa desiste.
+- `signInWithPasskey({ autofill: true })` sugere as passkeys em um campo com `autocomplete="username webauthn"`. Passe `signal` para cancelar a espera.
+- Uma passkey vale para o domínio em que foi criada. Os mesmos nomes estão em `@tessurix/runtime/session`.
+- Cada pedido vale uma vez, por cinco minutos. São conferidos o site, o domínio, a assinatura, a presença da pessoa e o contador.
 
 ## Dados a mais na sessão
 
@@ -255,8 +311,11 @@ Para juntar com outras regras, use `middleware()` de `@tessurix/runtime/server` 
 | `unstable_update` | `updateSession` |
 | `Credentials({ credentials, authorize })` | `credentials({ fields, authorize })` |
 | `allowDangerousEmailAccountLinking` | `linkByVerifiedEmail`, que exige e-mail confirmado dos dois lados |
+| `next-auth/providers/resend` e outros serviços | `resend()`, com o mesmo nome. `sendVerificationRequest` vira `emailLink({ send })` |
+| `signIn('passkey')` de `next-auth/webauthn` | `signInWithPasskey()` |
+| `signIn('passkey', { action: 'register' })` | `createPasskey()` |
 | `OAuthAccountNotLinked` | `AccountNotLinked` |
 
 `tessurix migrate-next` faz essas trocas, nas versões 4 e 5: [MIGRACAO.md](MIGRACAO.md).
 
-As sessões do Auth.js não são lidas: na troca, cada pessoa entra de novo. Ainda não existem os provedores que respondem com um formulário de outro site, como a Apple, nem WebAuthn. `microsoft` não busca a foto da pessoa.
+As sessões do Auth.js não são lidas: na troca, cada pessoa entra de novo. Não têm função pronta: Azure DevOps, Bungie, Instagram, NetSuite, Osso e Passage. Use `oauth()` ou `oidc()`. `microsoft` não busca a foto da pessoa.
