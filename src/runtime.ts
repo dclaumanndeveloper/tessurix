@@ -651,12 +651,27 @@ function applyAttribute(
   const next = attributeKind(name) === 'flag' ? text !== undefined : (text ?? '')
   if (Reflect.get(el, name) !== next) Reflect.set(el, name, next)
 }
+/** Repeats the event of an image that the browser finished before the code of the page arrived. */
+export function lateImage(el: HTMLImageElement, event: string) {
+  let over = !el.isConnected || !el.complete || !el.currentSrc
+  const stop = () => {
+    over = true
+  }
+  if (over) return stop
+  el.addEventListener(event, stop, { once: true })
+  const late = (name: string) => () => {
+    if (name === event && !over) el.dispatchEvent(new Event(name))
+  }
+  el.decode().then(late('load'), late('error'))
+  return stop
+}
 export function activateAttributes(el: HTMLElement, attrs: Attrs, own: (dispose: () => void) => void) {
   for (const [name, value] of Object.entries(attrs)) {
     if (events.has(name) && typeof value === 'function') {
       const event = name.slice(2).toLowerCase()
       const listener = value as EventListener
       el.addEventListener(event, listener)
+      if (/^(load|error)$/.test(event) && el instanceof HTMLImageElement) own(lateImage(el, event))
       own(() => el.removeEventListener(event, listener))
     } else if (attributeKind(name) && isBinding(value)) {
       let first = true

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { readFile, rm } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { networkInterfaces } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import sharp from 'sharp'
@@ -82,8 +82,10 @@ await rm(join(app, 'src/pages/index.tsx'))
 for (const [path, text] of Object.entries(pages)) await put('src/pages/' + path, text)
 await put('src/pages/_instrumentation.client.ts', `import type {WebVital} from '@tessurix/runtime'\nconst medidas:WebVital[]=[];Object.assign(globalThis,{medidas})\nexport const reportWebVitals=(v:WebVital)=>{medidas.push(v)}\n`)
 await put('src/pages/rede.client.tsx', rt('h,useOffline') + `export default function Rede(){const fora=useOffline();return <p id="rede">{fora.bind((v)=>v?'sem conexão':'conectado')}</p>}\n`)
-await put('src/pages/menu.client.tsx', rt('h,Link,navigate,prefetch') + `export default function Menu(){let fica=true;return <p>
+await put('src/pages/menu.client.tsx', rt('h,Image,Link,navigate,prefetch') + `export default function Menu(){let fica=true;return <p>
   <Link href="/c" prefetch="none" onNavigate={(e)=>{Object.assign(globalThis,{destino:e.detail.url.pathname});if(fica)e.preventDefault();fica=false}}>Pergunta</Link>
+  <Image src="/foto.png" alt="menu" width={9} height={6} unoptimized onLoad={(e)=>{Object.assign(globalThis,{carregou:(e.currentTarget as HTMLImageElement).alt})}}/>
+  <Image src="/nada.png" alt="falta" width={9} height={6} unoptimized onError={()=>{Object.assign(globalThis,{falhou:true})}}/>
   <button onClick={()=>prefetch('/fixa')}>Preparar</button>
   <button onClick={()=>navigate('/b',{transitionTypes:['volta']})}>Ir para B</button>
   <button onClick={()=>console.warn('aviso da página',{a:1})}>Avisar</button></p>}\n`)
@@ -113,7 +115,7 @@ export function Estilo(){const [alta,mudar]=useState(false);const fora=useOfflin
   <Limite titulo="Falhou"><Quebra/></Limite><button onClick={()=>{quebrado=false}}>Consertar</button>
   <button onClick={()=>router.prefetch('/fixa')}>Preparar React</button>
   <Link href="/c" onNavigate={(e)=>{e.preventDefault();document.title='ficou'}}>Fica</Link>
-  <Image src="/foto.png" alt="React" width={9} height={6} unoptimized id="ri"/><img {...props} id="rp"/></Registro>}\n`)
+  <Image src="/foto.png" alt="React" width={9} height={6} unoptimized id="ri" onLoad={()=>{Object.assign(globalThis,{react:true})}}/><img {...props} id="rp"/></Registro>}\n`)
 await put('src/pages/estilo.client.tsx', rt('h') + `import {reactComponent} from '@tessurix/react'\nimport {Estilo} from '../estilo.js'\nconst V=reactComponent(Estilo)\nexport default function E(){return <V/>}\n`)
 
 for (const [line, message] of [
@@ -218,6 +220,15 @@ try {
     await page.getByRole('link', { name: 'Fixa' }).click()
     await heading(page, 'Fixa')
     assert.equal(count('/fixa'), 1)
+    // Images that were ready before the code arrived.
+    const slow = await context.newPage()
+    await slow.route(/_tessurix\/[\w-]+\.js/, async (route) => {
+      await sleep(600)
+      await route.continue()
+    })
+    await slow.goto(base + '/react')
+    await slow.waitForFunction(() => globalThis.carregou === 'menu' && globalThis.falhou && globalThis.react)
+    await slow.close()
     // Kept pages: the same visit within the time, and always when going back.
     await page.getByRole('link', { name: 'B', exact: true }).click()
     await page.waitForFunction(() => /^B \d/.test(document.querySelector('h1').textContent))
@@ -333,19 +344,40 @@ try {
     await page.goto(base + '/')
     await ready(page)
     await page.getByRole('button', { name: 'Avisar' }).click()
-    await until(/\[navegador\] aviso da página \{"a":1\}/)
+    await until(/\[navegador\] aviso da página \{"a":1\} \(src\/pages\/menu\.client\.tsx:\d+:\d+\)/)
+    await page.goto(base + '/react')
+    await ready(page)
+    await page.getByRole('button', { name: 'Quebrar' }).click()
+    await until(/\[navegador\] [\s\S]*caiu[\s\S]*src\/estilo\.tsx:\d+:\d+/)
   } finally {
     child.kill()
     if (child.exitCode === null) await once(child, 'exit')
   }
   assert.match(spawnSync(process.execPath, [cli, 'dev', '-p'], { cwd: app, encoding: 'utf8' }).stderr, /Informe um valor para --port/)
 
-  // What Vercel receives.
+  // What Vercel receives. A package listed as external goes along whole, with what it uses.
+  const own = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'))
+  await put('package.json', JSON.stringify({ ...own, tessurix: { ...own.tessurix, external: ['de-fora'] } }))
+  await put('node_modules/de-fora/package.json', JSON.stringify({ name: 'de-fora', version: '1.0.0', main: 'index.js', dependencies: { 'de-dentro': '1' } }))
+  await put('node_modules/de-fora/index.js', "module.exports = require('de-dentro') + __dirname.includes('node_modules')")
+  await put('node_modules/de-dentro/package.json', JSON.stringify({ name: 'de-dentro', version: '1.0.0', main: 'index.js' }))
+  await put('node_modules/de-dentro/index.js', "module.exports = 'dentro '")
+  await put('src/de-fora.d.ts', "declare module 'de-fora' { const texto: string; export default texto }")
+  await put('src/pages/api/fora.server.ts', "import texto from 'de-fora'\nexport const GET = () => new Response(texto)\n")
   await put('src/pages/_routes.server.ts', settings('export const images={unoptimized:true}\nexport const cacheMaxMemorySize=0'))
   result = build({}, '--vercel')
   assert.equal(result.status, 0, result.stdout + result.stderr)
   const hosted = JSON.parse(await readFile(join(app, '.vercel/output/functions/tessurix.func/.vc-config.json'), 'utf8'))
   assert.deepEqual([hosted.maxDuration, hosted.regions], [60, ['gru1', 'iad1']])
+  if (process.platform === 'linux' && process.arch === 'x64') {
+    // Away from the project, so nothing comes from its node_modules.
+    const alone = await mkdtemp(join(tmpdir(), 'tessurix-funcao-'))
+    await cp(join(app, '.vercel/output/functions/tessurix.func'), alone, { recursive: true })
+    const run = "const {createServer}=require('node:http');import('./ssr/handler.mjs').then(({default:handler})=>{const server=createServer(handler).listen(0,'127.0.0.1',async()=>{const res=await fetch('http://127.0.0.1:'+server.address().port+'/api/fora');console.log('=>'+await res.text());process.exit()})})"
+    const answer = spawnSync(process.execPath, ['-e', run], { cwd: alone, encoding: 'utf8', timeout: 20000, env: { ...process.env, TESSURIX_ORIGIN: 'https://demo.example' } })
+    assert.match(answer.stdout, /=>dentro true/, answer.stdout + answer.stderr)
+    await rm(alone, { recursive: true })
+  }
   let asked = 0
   const source = createServer((_, res) => res.end(String(++asked))).listen(0, '127.0.0.1')
   await once(source, 'listening')

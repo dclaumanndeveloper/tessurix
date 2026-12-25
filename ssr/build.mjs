@@ -677,8 +677,9 @@ await writeFile('.tessurix/assets.json', JSON.stringify({ ...assets, ...drawings
 if (!files.includes('_routes.server.ts'))
   await writeFile('.tessurix/images.json', JSON.stringify({ ...imageSettings(), maxBytes: undefined, maxAge: undefined }))
 await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promise.all(shared.values()))]))
-if (externals.size && process.env.TESSURIX_TARGET === 'vercel')
-  throw Error('Pacotes com código nativo não funcionam no build da Vercel: ' + [...externals].join(', '))
+// They are copied to the function, and have to be the ones of its system.
+if (externals.size && process.env.TESSURIX_TARGET === 'vercel' && !(process.platform === 'linux' && process.arch === 'x64'))
+  throw Error('Pacotes com código nativo precisam do build em Linux x64, como o da Vercel: ' + [...externals].join(', '))
 await writeFile('.tessurix/vercel.json', JSON.stringify(vercel))
 await writeFile('.tessurix/externals.json', JSON.stringify([...externals]))
 await writeFile('.tessurix/base.json', JSON.stringify([basePath(), assetPrefix(), trailingSlash()]))

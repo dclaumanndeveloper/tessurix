@@ -114,9 +114,12 @@ const images = {
     }
   }),
 }
-if (await drawsImages(manifest)) {
+const packages = new Set(JSON.parse(await readFile('.tessurix/externals.json', 'utf8')))
+const draws = await drawsImages(manifest)
+if (draws && vercelDraws) packages.add('sharp')
+await copyPackages(packages, process.cwd(), fn)
+if (draws) {
   if (vercelDraws) {
-    await copyPackages(['sharp'], process.cwd(), fn)
     for (const name of ['inter.woff2', 'inter-LICENSE.txt']) await copyFile(new URL('../ssr/' + name, import.meta.url), fn + '/ssr/' + name)
     if (existsSync('public/fonts')) await cp('public/fonts', fn + '/public/fonts', { recursive: true })
   } else {

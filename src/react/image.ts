@@ -1,9 +1,11 @@
-import { createElement, type ImgHTMLAttributes } from 'react'
-import { type ImageOptimization, imageParts, withBase } from '../runtime.js'
+import { createElement, type ImgHTMLAttributes, type Ref, useEffect, useImperativeHandle, useRef } from 'react'
+import { type ImageOptimization, imageParts, lateImage, withBase } from '../runtime.js'
 
 export interface ImageProps
   extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' | 'width' | 'height' | 'placeholder' | 'sizes'>,
-    ImageOptimization {}
+    ImageOptimization {
+  ref?: Ref<HTMLImageElement>
+}
 /** The attributes that Image would write, for <picture>, a background or another element. */
 export function getImageProps({ src, alt, width, height, quality, loader, priority, preload, unoptimized, overrideSrc, sizes, fill, fit, placeholder, blurDataURL, style, ...props }: ImageProps) {
   const parts = imageParts({ src, alt, width, height, quality, loader, priority, preload, unoptimized, overrideSrc, sizes, fill, fit, placeholder, blurDataURL })
@@ -26,5 +28,16 @@ export function getImageProps({ src, alt, width, height, quality, loader, priori
   }
 }
 /** Image inside a component of React, with the same sizes as the Image of Tessurix. */
-export const Image = (props: ImageProps) => createElement('img', getImageProps(props).props)
+export function Image({ ref, ...props }: ImageProps) {
+  const own = useRef<HTMLImageElement>(null)
+  useImperativeHandle(ref, () => own.current as HTMLImageElement, [])
+  // Only the image of the first HTML can be ready too early.
+  useEffect(() => {
+    const stops = own.current ? [props.onLoad && 'load', props.onError && 'error'].map((name) => name && lateImage(own.current as HTMLImageElement, name)) : []
+    return () => {
+      for (const stop of stops) if (stop) stop()
+    }
+  }, [])
+  return createElement('img', { ...getImageProps(props).props, ref: own })
+}
 export default Image

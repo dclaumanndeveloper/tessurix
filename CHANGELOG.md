@@ -9,6 +9,8 @@
 - React: `catchError`, `useOffline`, `getImageProps`, `router.prefetch` real e `useServerInsertedHTML`, para CSS em JavaScript sem `'unsafe-inline'`.
 - `allowedOrigins`, `cacheMaxMemorySize`, `expireTime`, `browserSourceMaps`, `skipTrailingSlashRedirect` e `images.unoptimized` em `_routes.server.ts`. Na Vercel, `maxDuration` e `preferredRegion`.
 - `tessurix dev` com `--port`, `--hostname`, HTTPS, acesso pela rede local e `logging` de requisições, `fetch` e console do navegador.
+- Pacotes com código nativo e os de `tessurix.external` funcionam no pacote da Vercel, com build em Linux x64.
+- `onLoad` e `onError` de uma imagem funcionam mesmo quando ela chega antes do código da página.
 - `attribution` em LCP, CLS e INP.
 - `tessurix migrate-next` converte essas funções e opções.
 - O build do servidor usa a versão em módulos dos pacotes, como o do navegador. Corrige pacotes como `styled-components`, que chegavam sem a exportação padrão.

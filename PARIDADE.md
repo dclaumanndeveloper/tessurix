@@ -73,7 +73,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Next.js | Tessurix | Situação |
 | --- | --- | --- |
 | `Link` | `Link`, com `replace`, `prefetch`, `scroll`, `onNavigate` e `transitionTypes` | Pronto |
-| `Image` | `Image` | Parcial: `onLoad` não avisa se a imagem chegou antes do código da página |
+| `Image` | `Image` | Pronto |
 | `getImageProps` | `getImageProps` | Pronto |
 | `Form` | `Form`, com ação ou caminho | Completo, sem `prefetch`: a página depende do que foi digitado |
 | `Script` | `Script`, e `loadScript()` no lugar de `onLoad` | Pronto |
@@ -118,11 +118,11 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `productionBrowserSourceMaps` | `browserSourceMaps` | Pronto |
 | `images.unoptimized` | `images.unoptimized` | Pronto |
 | `images.localPatterns`, `dangerouslyAllowSVG` | Só arquivos de `public/` são redimensionados. SVG segue como está | Não se aplica |
-| `logging` | `logging` | Parcial: o console do navegador chega sem o arquivo e a linha |
+| `logging` | `logging` | Pronto |
 | `allowedDevOrigins` | `tessurix.devHosts` no `package.json` | Pronto |
 | `next dev --experimental-https` | `--https-key` e `--https-cert` | Parcial: o certificado não é criado |
 | `maxDuration`, `preferredRegion` | Os mesmos nomes, na Vercel | Parcial: valem para a função inteira, não por rota |
-| `serverExternalPackages` | Pacotes com código nativo ficam fora do pacote do servidor sozinhos | Parcial: não há lista própria, e na Vercel eles não funcionam |
+| `serverExternalPackages` | `tessurix.external` no `package.json`. Pacotes com código nativo entram sozinhos | Pronto: para a Vercel, o build precisa rodar em Linux x64 |
 | `transpilePackages`, `optimizePackageImports` | Todo pacote passa pelo build, só com o que é usado | Não se aplica |
 | `deploymentId`, `generateBuildId` | Arquivos com hash no nome, e `TESSURIX_PREVIOUS` para manter os da versão anterior | Pronto |
 | `poweredByHeader` | O cabeçalho nunca é enviado | Não se aplica |

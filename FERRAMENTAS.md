@@ -108,4 +108,4 @@ O que aparece no terminal é escolhido em `_routes.server.ts`, e vale só no des
 export const logging = { requests: { ignore: [/^\/saude/] }, fetches: true, browser: 'warn' }
 ```
 
-`requests: true` mostra todas as requisições. `fetches` mostra as chamadas feitas pelo servidor, com `(cache)` nas que não saíram dele. `browser` traz o console do navegador: `'error'`, `'warn'` ou `true` para tudo.
+`requests: true` mostra todas as requisições. `fetches` mostra as chamadas feitas pelo servidor, com `(cache)` nas que não saíram dele. `browser` traz o console do navegador: `'error'`, `'warn'` ou `true` para tudo, com o arquivo e a linha em `src/`.

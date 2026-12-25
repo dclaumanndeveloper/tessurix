@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { SourceMap } from 'node:module'
 import { mkdir, rm, cp, writeFile, readFile, rename, mkdtemp, lstat, realpath } from 'node:fs/promises'
 import { existsSync, watch } from 'node:fs'
 import { resolve, join, basename, sep } from 'node:path'
@@ -167,7 +168,22 @@ async function fill(stage) {
   return id
 }
 /** The console of the browser, with logging.browser. Only the pages of this server may write here. */
-function browserLine(req, res, origin) {
+/** Addresses of the generated code, written as the ones of src/. */
+async function sourcePlaces(text, port) {
+  const maps = new Map()
+  const read = async (path) => {
+    const code = await (await fetch('http://127.0.0.1:' + port + path)).text()
+    const [, data] = /sourceMappingURL=data:application\/json;base64,([\w+/=]+)\s*$/.exec(code) ?? []
+    return data && new SourceMap(JSON.parse(Buffer.from(data, 'base64').toString()))
+  }
+  const place = /https?:\/\/[^\s/()]+(\/[^\s():?]*_tessurix\/[\w-]+\.js):(\d+):(\d+)/g
+  for (const [, path] of [...text.matchAll(place)].slice(0, 50)) if (!maps.has(path)) maps.set(path, await read(path).catch(() => undefined))
+  return text.replace(place, (all, path, line, column) => {
+    const entry = maps.get(path)?.findEntry(line - 1, column - 1)
+    return entry?.originalSource ? entry.originalSource.replace(/^(\.\.?\/)+/, '') + ':' + (entry.originalLine + 1) + ':' + (entry.originalColumn + 1) : all
+  })
+}
+function browserLine(req, res, origin, port) {
   let text = ''
   const done = (status) => res.writeHead(status).end()
   if (req.headers.origin !== origin) {
@@ -177,12 +193,14 @@ function browserLine(req, res, origin) {
   req.setEncoding('utf8').on('data', (data) => {
     if (text.length < 65536) text += data
   })
-  req.on('end', () => {
+  req.on('end', async () => {
     try {
       const line = JSON.parse(text)
       const level = ['log', 'info', 'warn', 'error'].includes(line.level) ? line.level : 'log'
+      const said = await sourcePlaces(String(line.text).slice(0, 4000) + (typeof line.at === 'string' ? ' (' + line.at.slice(0, 500) + ')' : ''), port)
       // biome-ignore lint/suspicious/noControlCharactersInRegex: nothing from the page may change the terminal
-      console[level]('[navegador] ' + String(line.text).replace(/[\0-\x08\x0b-\x1f\x7f-\x9f]+/g, ' ').slice(0, 4000))
+      console[level]('[navegador] ' + said.replace(/[\0-\x08\x0b-\x1f\x7f-\x9f]+/g, ' ')
+        .slice(0, 6000))
       done(204)
     } catch {
       done(400)
@@ -383,7 +401,7 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
         return head.call(res, status, headers)
       }
     }
-    if (req.method === 'POST' && req.url.endsWith('/_tessurix/dev')) return browserLine(req, res, own.origin)
+    if (req.method === 'POST' && req.url.endsWith('/_tessurix/dev')) return browserLine(req, res, own.origin, active?.port)
     // With basePath, the pages ask for it inside the base.
     if (req.url.endsWith('/_tessurix/dev')) {
       res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' })

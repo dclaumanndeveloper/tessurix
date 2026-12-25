@@ -1072,15 +1072,17 @@ if (__TX_DEV__ && __TX_BROWSER_LOG__) {
       return String(value)
     }
   }
-  const send = (level, values) => {
-    const body = JSON.stringify({ level, text: values.map(text).join(' ').slice(0, 4000) })
+  const send = (level, values, at) => {
+    const body = JSON.stringify({ level, text: values.map(text).join(' ').slice(0, 4000), at })
     fetch(base + '/_tessurix/dev', { method: 'POST', body, keepalive: true }).catch(() => {})
   }
   for (const level of levels) {
     const original = console[level]
     console[level] = (...values) => {
       original.apply(console, values)
-      send(level, values)
+      // The line of the caller, after this one. Its place in src/ is found by the server.
+      const [at] = Error().stack?.match(/https?:\/\/\S+:\d+:\d+/g)?.slice(1) ?? []
+      send(level, values, at)
     }
   }
   addEventListener('error', (event) => send('error', [event.error ?? event.message]))

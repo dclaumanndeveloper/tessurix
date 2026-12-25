@@ -490,4 +490,6 @@ Faça o build no mesmo sistema do contêiner quando houver pacotes nativos, como
 
 `_routes.server.ts` aceita `maxDuration`, em segundos, e `preferredRegion`, como `'gru1'` ou uma lista. Os dois valem para a função inteira, e não por rota.
 
+Pacotes com código nativo vão junto com a função quando o build roda em Linux x64. Se um pacote não funcionar dentro do pacote do servidor, liste-o no `package.json`: `"tessurix": { "external": ["nome-do-pacote"] }`. Isso vale também fora da Vercel.
+
 As imagens remotas usam o serviço da plataforma, que tem cobrança própria. Imagens desenhadas sob demanda precisam que o build rode em Linux x64, como o da Vercel. Em outro sistema, o empacotamento lista as páginas que ficam sem imagem. O corpo de uma requisição é limitado pela plataforma, independentemente de `maxBytes`.
