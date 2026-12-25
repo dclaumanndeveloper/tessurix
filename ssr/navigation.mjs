@@ -131,6 +131,47 @@ function reveal(image) {
 document.addEventListener('load', ({ target }) => reveal(target), true)
 const loaded = () => container.querySelectorAll('img[data-blur]').forEach((image) => image.complete && reveal(image))
 loaded()
+/** <GoogleAnalytics> and <GoogleTagManager>: the queue is ready at once, and the file arrives when the browser is free. */
+const tagged = new Set()
+function googleTags() {
+  for (const mark of document.querySelectorAll('script[data-google]')) {
+    const { kind, id, layer, debug, data } = JSON.parse(mark.dataset.google)
+    mark.removeAttribute('data-google')
+    const { src } = mark.dataset
+    if (tagged.has(src)) continue
+    ;(globalThis[Symbol.for('tessurix.google')] ??= {})[kind] = layer
+    window[layer] ??= []
+    const first = []
+    // The file of Google expects the object arguments, not a list.
+    const gtag = function () {
+      // biome-ignore lint/complexity/noArguments: see above
+      first.push(arguments)
+    }
+    if (kind === 'ga') {
+      gtag('js', new Date())
+      debug ? gtag('config', id, { debug_mode: true }) : gtag('config', id)
+    } else first.push(...(data ? [data] : []), { 'gtm.start': Date.now(), event: 'gtm.js' })
+    // Events sent before this moment come after the configuration.
+    window[layer][tagged.has(layer) ? 'push' : 'unshift'](...first)
+    tagged.add(src).add(layer)
+  }
+}
+googleTags()
+/** <YouTubeEmbed>: the player only loads with the click. Without JavaScript the link opens the video. */
+document.addEventListener('click', (event) => {
+  const link = event.target.closest?.('a[data-video]')
+  if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  const frame = document.createElement('iframe')
+  frame.title = link.getAttribute('aria-label')
+  frame.allow = 'accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture'
+  frame.allowFullscreen = true
+  frame.referrerPolicy = 'strict-origin-when-cross-origin'
+  frame.style.cssText = link.style.cssText + ';border:0'
+  frame.src = link.dataset.video
+  link.replaceWith(frame)
+  frame.focus()
+})
 /** <Script strategy="lazyOnload">: after the page and its images, when the browser is free. */
 function lazyScripts() {
   for (const mark of document.querySelectorAll('script[type="tessurix/lazy"]')) {
@@ -149,6 +190,7 @@ if (document.readyState === 'complete') whenFree()
 else addEventListener('load', whenFree, { once: true })
 document.addEventListener('tessurix:navigated', () => {
   loaded()
+  googleTags()
   whenFree()
 })
 /** Puts a region in the place of its fallback. */
@@ -1110,13 +1152,35 @@ if (__TX_DEV__) {
       : 'Erro de tipos. A página já mostra a edição, mas o build será recusado.\n\n' + types
     if (panel.textContent !== message) panel.textContent = message
   }
+  let mark, look
+  /** The badge in the corner. Its closed root keeps it out of the CSS and of the tests of the project. */
+  const showRoute = (route, building) => {
+    if (!mark) {
+      mark = document.createElement('tessurix-dev')
+      const [y, x] = __TX_INDICATOR__.split('-')
+      mark.style.cssText = 'position:fixed;z-index:2147483646;' + y + ':12px;' + x + ':12px'
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.title = 'Esconder até recarregar'
+      button.style.cssText = 'all:unset;cursor:pointer;padding:4px 10px;border-radius:999px;font:12px/1.5 ui-sans-serif,system-ui,sans-serif;background:#1c1917;color:#fafaf9;box-shadow:0 1px 4px #0006'
+      button.onclick = () => (mark.hidden = true)
+      mark.attachShadow({ mode: 'closed' }).append(button)
+      look = button
+    }
+    if (!mark.isConnected) document.body.append(mark)
+    const kind = { static: 'Estática', partial: 'Parte estática', dynamic: 'Dinâmica' }[route?.kind]
+    const text = building ? 'Compilando…' : kind ? kind + ' · ' + route.path : 'Tessurix'
+    if (look.textContent !== text) look.textContent = text
+    mark.dataset.state = building ? 'building' : (route?.kind ?? 'unknown')
+  }
   setInterval(async () => {
     if (busy || document.hidden) return
     busy = true
     try {
-      const res = await fetch(base + '/_tessurix/dev', { cache: 'no-store' })
+      const res = await fetch(base + '/_tessurix/dev?path=' + encodeURIComponent(location.pathname.slice(base.length) || '/'), { cache: 'no-store' })
       if (!res.ok) return
-      const { id, cssOnly, error, types } = await res.json()
+      const { id, cssOnly, error, types, busy: building, route } = await res.json()
+      if (__TX_INDICATOR__) showRoute(route, building)
       showError(error, types)
       if (version === id) return
       const style = document.querySelector('link[rel=stylesheet]')

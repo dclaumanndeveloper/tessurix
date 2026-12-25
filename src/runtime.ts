@@ -1611,6 +1611,155 @@ export interface ScriptProps {
   integrity?: string
   [key: `data-${string}`]: string
 }
+export interface GoogleAnalyticsProps {
+  /** Starts with G-. */
+  gaId: string
+  /** Default: dataLayer. */
+  dataLayerName?: string | undefined
+  debugMode?: boolean | undefined
+  nonce?: string | undefined
+}
+export interface GoogleTagManagerProps {
+  /** Starts with GTM-. Only optional with gtmScriptUrl. */
+  gtmId?: string | undefined
+  /** Default: https://www.googletagmanager.com/gtm.js. */
+  gtmScriptUrl?: string | undefined
+  /** First values of the queue. */
+  dataLayer?: Record<string, unknown> | undefined
+  dataLayerName?: string | undefined
+  auth?: string | undefined
+  preview?: string | undefined
+  nonce?: string | undefined
+}
+/** Google Analytics 4, after the page and its images. Only in .server.tsx pages and layouts. */
+export function GoogleAnalytics(_: GoogleAnalyticsProps): HTMLElement {
+  throw Error('GoogleAnalytics only works in .server.tsx pages and layouts')
+}
+/** Google Tag Manager, after the page and its images. Only in .server.tsx pages and layouts. */
+export function GoogleTagManager(_: GoogleTagManagerProps): HTMLElement {
+  throw Error('GoogleTagManager only works in .server.tsx pages and layouts')
+}
+/** Address of the file and what the browser puts in the queue. */
+export function googleTag(kind: 'ga' | 'gtm', props: Partial<GoogleAnalyticsProps> & GoogleTagManagerProps) {
+  const { gaId, gtmId, gtmScriptUrl, dataLayerName: layer = 'dataLayer', auth, preview, debugMode, dataLayer: data } = props
+  const id = kind === 'ga' ? gaId : gtmId
+  if (id === undefined ? kind === 'ga' || !gtmScriptUrl : !/^[\w-]+$/.test(id)) throw Error(kind === 'ga' ? 'GoogleAnalytics needs a valid gaId' : 'GoogleTagManager needs a valid gtmId or gtmScriptUrl')
+  if (!/^[a-z$][\w$]*$/i.test(layer)) throw Error('Invalid dataLayerName: ' + layer)
+  const query = new URLSearchParams({
+    ...(id && { id }),
+    ...(layer !== 'dataLayer' && { l: layer }),
+    ...(auth && { gtm_auth: auth }),
+    ...(preview && { gtm_preview: preview, gtm_cookies_win: 'x' }),
+  })
+  const file = kind === 'ga' ? 'https://www.googletagmanager.com/gtag/js' : (gtmScriptUrl ?? 'https://www.googletagmanager.com/gtm.js')
+  return { src: file + (query.size ? (file.includes('?') ? '&' : '?') + query : ''), tag: { kind, id, layer, debug: debugMode || undefined, data } }
+}
+function googleQueue(kind: 'ga' | 'gtm', name?: string): unknown[] {
+  const names = Reflect.get(globalThis, Symbol.for('tessurix.google')) as Record<string, string> | undefined
+  const layer = name ?? names?.[kind] ?? 'dataLayer'
+  const queue = (Reflect.get(globalThis, layer) as unknown[] | undefined) ?? []
+  Reflect.set(globalThis, layer, queue)
+  return queue
+}
+/** Sends an event to Google Analytics: sendGAEvent('event', 'comprou', { value: 10 }). Only in the browser. */
+export function sendGAEvent(..._args: unknown[]): void {
+  // The file of Google expects the object arguments, not a list.
+  // biome-ignore lint/complexity/noArguments: see above
+  googleQueue('ga').push(arguments)
+}
+/** Sends an event to Google Tag Manager: sendGTMEvent({ event: 'comprou', value: 10 }). Only in the browser. */
+export function sendGTMEvent(data: Record<string, unknown>, dataLayerName?: string): void {
+  googleQueue('gtm', dataLayerName).push(data)
+}
+export interface GoogleMapsParts {
+  apiKey: string
+  mode: 'place' | 'view' | 'directions' | 'streetview' | 'search'
+  q?: string | undefined
+  center?: string | undefined
+  zoom?: string | number | undefined
+  maptype?: string | undefined
+  language?: string | undefined
+  region?: string | undefined
+}
+export interface GoogleMapsEmbedProps extends GoogleMapsParts {
+  width?: string | number
+  height?: string | number
+  style?: string
+  title?: string
+  loading?: 'lazy' | 'eager'
+  allowfullscreen?: boolean
+  id?: string
+  class?: string
+}
+export function mapAddress({ apiKey, mode, q, center, zoom, maptype, language, region }: GoogleMapsParts): string {
+  if (!/^(place|view|directions|streetview|search)$/.test(mode)) throw Error('Invalid map mode: ' + mode)
+  const query = new URLSearchParams({ key: apiKey })
+  // As in the examples of Google, q may arrive with + between the words.
+  for (const [name, value] of Object.entries({ q: q?.replaceAll('+', ' '), center, zoom, maptype, language, region })) if (value !== undefined) query.set(name, String(value))
+  return 'https://www.google.com/maps/embed/v1/' + mode + '?' + query
+}
+export function makeGoogleMaps(create: typeof h) {
+  return function GoogleMapsEmbed({ apiKey, mode, q, center, zoom, maptype, language, region, style, title = 'Google Maps', loading = 'lazy', ...rest }: GoogleMapsEmbedProps) {
+    return create('iframe', {
+      src: mapAddress({ apiKey, mode, q, center, zoom, maptype, language, region }),
+      title,
+      loading,
+      referrerpolicy: 'strict-origin-when-cross-origin',
+      style: 'border:0' + (style ? ';' + style : ''),
+      ...rest,
+    })
+  }
+}
+export interface YouTubeParts {
+  videoid: string
+  /** Parameters of the player: controls=0&start=10. */
+  params?: string | undefined
+}
+export interface YouTubeEmbedProps extends YouTubeParts {
+  width?: string | number
+  height?: string | number
+  /** Name of the button for screen readers. */
+  playlabel?: string
+  style?: string
+  id?: string
+  class?: string
+}
+export function videoAddress({ videoid, params }: YouTubeParts) {
+  if (!/^[\w-]+$/.test(videoid)) throw Error('Invalid videoid: ' + videoid)
+  const query = new URLSearchParams(params)
+  query.set('autoplay', '1')
+  return {
+    page: 'https://www.youtube.com/watch?v=' + videoid,
+    player: 'https://www.youtube-nocookie.com/embed/' + videoid + '?' + query,
+    poster: 'https://i.ytimg.com/vi/' + videoid + '/hqdefault.jpg',
+  }
+}
+const length = (value: string | number) => (typeof value === 'number' || /^\d+$/.test(value) ? value + 'px' : value)
+export function makeYouTube(create: typeof h) {
+  return function YouTubeEmbed({ videoid, params, width, height, playlabel = 'Play', style, ...rest }: YouTubeEmbedProps) {
+    const { page, player, poster } = videoAddress({ videoid, params })
+    const size = (width === undefined ? (height === undefined ? ';width:100%' : '') : ';width:' + length(width)) + (height === undefined ? '' : ';height:' + length(height))
+    return create(
+      'a',
+      {
+        ...rest,
+        href: page,
+        'aria-label': playlabel,
+        'data-video': player,
+        style: 'display:block;position:relative;overflow:hidden;max-width:100%;aspect-ratio:16/9;background:#000' + size + (style ? ';' + style : ''),
+      },
+      create('img', { src: poster, alt: '', loading: 'lazy', decoding: 'async', style: 'display:block;width:100%;height:100%;object-fit:cover' }),
+      create(
+        'span',
+        {
+          'aria-hidden': 'true',
+          style: 'position:absolute;inset:0;margin:auto;width:68px;height:48px;border-radius:12px;background:#c00;color:#fff;font:24px/48px sans-serif;text-align:center',
+        },
+        '▶\uFE0E',
+      ),
+    )
+  }
+}
 const scripts = /* @__PURE__ */ new Map<string, Promise<void>>()
 /** Loads a script in the browser once, however many components ask for it, and waits until it runs. */
 export function loadScript(src: string, attributes: Record<string, string> = {}): Promise<void> {
@@ -1895,6 +2044,8 @@ export function embed(_value: unknown): Embedded {
   throw Error('embed() needs the Tessurix build')
 }
 export const Form = /* @__PURE__ */ makeForm(h)
+export const GoogleMapsEmbed = /* @__PURE__ */ makeGoogleMaps(h)
+export const YouTubeEmbed = /* @__PURE__ */ makeYouTube(h)
 export const Image = /* @__PURE__ */ makeImage(h)
 export const Link = /* @__PURE__ */ makeLink(h)
 interface FontOptions {

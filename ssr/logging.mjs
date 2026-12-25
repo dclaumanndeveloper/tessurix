@@ -22,4 +22,12 @@ export function development(logging = {}) {
     console.log(method + ' ' + clean(url) + ' ' + status + ' em ' + Math.round(ms) + ' ms')
   }
 }
+const corners = ['bottom-left', 'bottom-right', 'top-left', 'top-right']
+/** Corner of the indicator of development, or false. */
+export function indicator(value = {}) {
+  if (value === false) return false
+  const { position = corners[0], ...rest } = value ?? {}
+  if (value === true || Object.keys(rest).length || !corners.includes(position)) throw Error("Invalid devIndicators. Use false or { position: 'bottom-right' }")
+  return position
+}
 export const browserLevel = ({ browser } = {}) => browser ?? false

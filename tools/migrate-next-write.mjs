@@ -56,6 +56,8 @@ export function convertNext(root) {
     const line = node ? file.source.getLineAndCharacterOfPosition(node.getStart(file.source)).line + 1 : 1
     if (!review.some((r) => r.file === file.name && r.line === line && r.kind === kind)) review.push({ file: file.name, line, kind, text })
   }
+  /** Components of @next/third-parties/google in use. */
+  const google = new Set()
   const general = (file, kind, text) => review.push({ file, line: 0, kind, text })
 
   // ---------------------------------------------------------------- places
@@ -268,6 +270,17 @@ export function convertNext(root) {
         if (flow.length && server) flow.forEach((name) => runtime.add(name))
         else if (flow.length) report(node, 'navegação', flow.join(', ') + ' só existe no servidor. No navegador use useRouter().')
         return lines
+      }
+      if (spec === '@next/third-parties/google') {
+        for (const el of values) google.add((el.propertyName ?? el.name).text)
+        if (views) {
+          values.forEach((el) => runtime.add(text(el)))
+          return []
+        }
+        const tags = values.filter((el) => /^Google(Analytics|TagManager)$/.test((el.propertyName ?? el.name).text))
+        if (tags.length) report(node, 'script', tags.map((el) => el.name.text).join(', ') + ' só funciona em páginas e layouts do servidor. Mova para o layout.')
+        const rest = values.filter((el) => !tags.includes(el))
+        return rest.length ? [`import { ${rest.map(text).join(', ')} } from '@tessurix/react/google'`] : []
       }
       if (spec === 'next/offline') return [`import { ${values.map(text).join(', ')} } from '@tessurix/react/navigation'`]
       if (spec === 'next/error' && !clause.name && values.every((el) => (el.propertyName ?? el.name).text === 'catchError'))
@@ -702,13 +715,15 @@ export function convertNext(root) {
         edit.add(html.getStart(), body.getStart(), '')
         // The background of <body> covers the whole window, and margins inside it do not leave it.
         edit.replace(body.openingElement, cls ? `<div class=${cls.initializer.getText()} style="display:flow-root;min-height:100vh">` : '<div>')
-        edit.replace(body.closingElement, '</div>')
+        // Components beside <body>, such as GoogleAnalytics, go to its end.
+        const beside = [...html.children.filter((c) => c !== body && c !== head), ...(head?.children ?? []).filter(isGoogle)].filter((c) => ts.isJsxElement(c) || ts.isJsxSelfClosingElement(c))
+        edit.replace(body.closingElement, beside.map((c) => c.getText()).join('') + '</div>')
         edit.add(body.end, html.end, '')
       }
       function headOf(head) {
         walk(head, (node) => {
           if (!ts.isJsxSelfClosingElement(node) && !ts.isJsxElement(node)) return
-          if (node === head) return
+          if (node === head || isGoogle(node)) return
           const opening = ts.isJsxElement(node) ? node.openingElement : node
           const get = (name) => {
             const init = opening.attributes.properties.find((p) => p.name?.getText() === name)?.initializer
@@ -853,7 +868,9 @@ export const POST = actionHandler(actions, {
     if (list.length && item.file) site.imports.push(`import { ${list.map((el) => el.getText()).join(', ')} } from '${link(routesFile, outOf(item.file, 'server'))}'`)
   }
   // The icons that @tailwindcss/forms draws inside fields are data: images.
+  const csp = googleSources(google)
   const embedded = !!(project.dependencies['@tailwindcss/forms'] || [...styles].some((path) => /url\(\s*['"]?data:image/.test(readFileSync(path, 'utf8'))))
+  if (embedded) (csp['img-src'] ??= []).push('data:')
   const icon = project.other.find((o) => /^(favicon\.ico|icon\.\w+)$/.test(o.inside))
   for (const { path, name, inside } of project.other) {
     if (/\.(ico|png|jpe?g|svg|webp)$/.test(name) && !inside.includes('/')) copies.set('public/' + basename(path), path)
@@ -876,7 +893,7 @@ export const POST = actionHandler(actions, {
   ${originText ? `origin: '${originText}',\n  ` : ''}defaultLocale: '${site.lang ?? 'en'}',
   metadata: ${metaBlock.replaceAll('\n', '\n  ')},
 ${webfonts.length ? '  fonts: [\n' + [...new Set(webfonts)].map((line) => '    ' + line + ',\n').join('') + '  ],\n' : ''}}
-${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${embedded ? "export const csp = { 'img-src': ['data:'] }\n" : ''}${rules.text}`)
+${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${Object.keys(csp).length ? 'export const csp = { ' + Object.entries(csp).map(([name, list]) => `'${name}': [${list.map((item) => `'${item}'`).join(', ')}]`).join(', ') + ' }\n' : ''}${rules.text}`)
 
   const { pkg, dependencies: deps } = project
   const old = /^\D*3/.test(deps.tailwindcss ?? '')
@@ -929,7 +946,7 @@ ${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = tru
   const code = [...output].filter(([path]) => !/\.css$/.test(path))
   const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
   return {
-    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, mdx: texts.length > 0, markdown, data: [...data], dependencies, devDependencies,
+    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, mdx: texts.length > 0, markdown, data: [...data], dependencies, devDependencies,
     review: review.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
     react: usesActions || code.some(([, text]) => text.includes('@tessurix/react')),
     counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
@@ -948,6 +965,25 @@ function fontData(base) {
 }
 
 /** The rules have the same syntax, so their code is copied when it only needs itself. */
+const isGoogle = (node) => (ts.isJsxSelfClosingElement(node) || ts.isJsxElement(node)) && /^Google(Analytics|TagManager)$/.test((ts.isJsxElement(node) ? node.openingElement : node).tagName.getText())
+/** What the policy has to allow for each component, from the guides of Google. */
+function googleSources(names) {
+  const csp = {}
+  const allow = (name, ...list) => (csp[name] = [...new Set([...(csp[name] ?? []), ...list])])
+  const tag = 'https://www.googletagmanager.com'
+  const data = 'https://*.google-analytics.com'
+  if (names.has('GoogleAnalytics') || names.has('GoogleTagManager')) {
+    allow('script-src', tag)
+    allow('img-src', tag, data)
+    allow('connect-src', tag, data, 'https://*.google.com')
+  }
+  if (names.has('GoogleMapsEmbed')) allow('frame-src', 'https://www.google.com')
+  if (names.has('YouTubeEmbed')) {
+    allow('frame-src', 'https://www.youtube-nocookie.com')
+    allow('img-src', 'https://i.ytimg.com')
+  }
+  return csp
+}
 function nextRules(base, general) {
   const file = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
   if (!file) return { text: '' }
@@ -966,6 +1002,7 @@ function nextRules(base, general) {
   let prefix = ''
   let sass
   let devHosts
+  let distDir
   /** The options written with values, and the paths made with path.join(__dirname, ...). */
   const literal = (node) => {
     if (ts.isStringLiteralLike(node)) return node.text
@@ -1011,6 +1048,18 @@ function nextRules(base, general) {
         general(file, 'configuração', 'allowedDevOrigins: escreva os nomes em "tessurix.devHosts", no package.json.')
       }
       return true
+    }
+    if (name === 'distDir') {
+      const value = literal(initializer)
+      if (value === '.next') return true
+      if (typeof value === 'string' && !/^(\.{0,2}(\/|$)|\/|(src|public|node_modules|ssr|tools|dist)(\/|$))/.test(value)) distDir = value
+      else general(file, 'configuração', 'distDir: escolha uma pasta do projeto em "tessurix.distDir", no package.json.')
+      return true
+    }
+    if (name === 'devIndicators') {
+      if (initializer.kind === K.FalseKeyword) return add(name, false)
+      const position = /position:\s*['"]((?:top|bottom)-(?:left|right))['"]/.exec(initializer.getText())?.[1]
+      return position ? add(name, `{ position: '${position}' }`) : true
     }
     if (name === 'logging') {
       if (initializer.kind === K.FalseKeyword) return true
@@ -1077,7 +1126,7 @@ function nextRules(base, general) {
     text += 'export const ' + name + ' = async () => ' + body + '\n'
     general(file, 'conferir', name + ' foi copiado para _routes.server.ts. locale e destinos com partes variáveis no domínio não são aceitos.')
   })
-  return { text, base: prefix, sass, devHosts }
+  return { text, base: prefix, sass, devHosts, distDir }
 }
 
 export function reportText({ review, counts }) {
@@ -1124,6 +1173,7 @@ export function writeMigration(root, target, { force = false } = {}) {
   }
   if (result.mdx) pkg.devDependencies['@mdx-js/mdx'] = '^3.1.1'
   if (result.devHosts) pkg.tessurix = { ...pkg.tessurix, devHosts: result.devHosts }
+  if (result.distDir) pkg.tessurix = { ...pkg.tessurix, distDir: result.distDir }
   if (result.sass) pkg.tessurix = { ...pkg.tessurix, sass: { ...result.sass, ...pkg.tessurix?.sass } }
   if (result.markdown) pkg.tessurix = { ...pkg.tessurix, mdx: { ...pkg.tessurix?.mdx, md: true } }
   if (result.data.length) pkg.tessurix = { ...pkg.tessurix, files: [...new Set([...(pkg.tessurix?.files ?? []), ...result.data])] }

@@ -99,8 +99,13 @@ pnpm exec tessurix dev --port 4000 --hostname 0.0.0.0
 
 - Com `--hostname 0.0.0.0`, o terminal mostra o endereço para abrir o site no celular, na mesma rede. Só use isso em uma rede de confiança.
 - Para outros nomes, como os de um túnel, liste-os no `package.json`: `"tessurix": { "devHosts": ["*.tunel.exemplo.com"] }`.
-- `--https-key chave.pem --https-cert certificado.pem` abre com HTTPS. O certificado não é criado pelo Tessurix.
+- `--https` abre com HTTPS e cria o certificado, sem instalar nada. Na primeira vez, o terminal mostra o comando para o navegador confiar nele, que só você executa. A chave da autoridade não é guardada, então ela não pode assinar outros sites. O certificado dura 800 dias e é refeito quando falta um endereço, por exemplo ao mudar de rede com `--hostname 0.0.0.0`.
+- `--https-key chave.pem --https-cert certificado.pem` usa um certificado seu.
 - `tessurix start` aceita `--port` e `--hostname`.
+
+No canto da página, um indicador mostra se a rota é estática ou dinâmica e quando há compilação. Um clique esconde até recarregar. Em `_routes.server.ts`, `export const devIndicators = false` remove, e `{ position: 'top-right' }` muda o canto. Ele não existe em produção.
+
+Os builds ficam em `.tessurix-releases`. Para outra pasta dentro do projeto, use `"tessurix": { "distDir": "build" }` no `package.json` e inclua a pasta no `.gitignore`.
 
 O que aparece no terminal é escolhido em `_routes.server.ts`, e vale só no desenvolvimento:
 

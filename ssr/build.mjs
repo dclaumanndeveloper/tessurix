@@ -1,4 +1,4 @@
-import { browserLevel } from './logging.mjs'
+import { browserLevel, indicator } from './logging.mjs'
 import { buildAssets, buildAvif } from './assets.mjs'
 import { bundler } from './build-cache.mjs'
 import { spawn } from 'node:child_process'
@@ -51,6 +51,7 @@ let transitions = false
 let stale = 'null'
 let maps = false
 let browserLog = 'false'
+let corner = JSON.stringify(indicator())
 let vercel = {}
 const functions = {}
 const environment = await publicVariables()
@@ -621,6 +622,7 @@ for (const [path, source] of sources) {
     transitions = page.viewTransitions === true
     stale = JSON.stringify(staleTimes(page.staleTimes))
     browserLog = JSON.stringify(browserLevel(page.logging))
+    corner = JSON.stringify(indicator(page.devIndicators))
     vercel = vercelOptions(page)
     maps = page.browserSourceMaps === true && !process.env.TESSURIX_DEV_ID
     const { allow, maxAge, qualities, formats, widths, unoptimized } = imageSettings(page.images)
@@ -673,6 +675,7 @@ const client = await build({
     __TX_TRANSITIONS__: String(transitions),
     __TX_STALE__: stale,
     __TX_BROWSER_LOG__: browserLog,
+    __TX_INDICATOR__: corner,
   },
   logOverride: { 'import-is-undefined': 'silent' },
   plugins: [browserHooks, adapter(true)],
