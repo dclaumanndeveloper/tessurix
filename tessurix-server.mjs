@@ -2,6 +2,7 @@ import { operations } from './ssr/operations.mjs'
 import { endpoint, cookies } from './ssr/http.mjs'
 import { localPath, destination } from './ssr/patterns.mjs'
 import { contentSecurityPolicy } from './ssr/csp.mjs'
+import { inlineStyles } from './ssr/inline.mjs'
 import { describe, errorPage } from './ssr/errors.mjs'
 import { auth } from './ssr/auth.mjs'
 import { connectStore } from './ssr/store.mjs'
@@ -63,7 +64,8 @@ export function createApp({
     fixed(config.redirects).map(([a, b]) => [localPath(a), destination(b, router?.origins)]),
   )
   const zip = compression(compress)
-  const policy = contentSecurityPolicy(config.csp, router?.origins)
+  const styles = inlineStyles(router ? config.inlineCss : false)
+  const policy = contentSecurityPolicy(config.csp, router?.origins, styles.hashes)
   const session = auth({
     ...identity,
     origin,
@@ -304,8 +306,11 @@ export function createApp({
           const out = coder ?? res
           const sent = coder && pipe(coder, res).catch(() => {})
           if (req.method !== 'HEAD') {
-            for await (const chunk of route.chunks(progressive)) {
+            let first = !progressive
+            for await (let chunk of route.chunks(progressive)) {
               if (res.destroyed) return
+              if (first) chunk = styles.document(req, res, chunk)
+              first = false
               const data = progressive ? JSON.stringify(chunk) + '\n' : chunk
               if (!out.write(data)) await once(out, 'drain', { signal: AbortSignal.timeout(15000) })
             }
@@ -315,11 +320,14 @@ export function createApp({
           return sent
         }
         if (share && route?.status === 200 && ['SSG', 'HIT'].includes(route.cache)) {
-          return cached('text/html; charset=utf-8', route.body, age)
+          return cached('text/html; charset=utf-8', styles.document(req, res, route.body, true), age)
         }
         // A stored page is the same text until it is refreshed.
-        const key = ['SSG', 'HIT', 'STALE'].includes(route?.cache) ? route.body : undefined
-        if (route) return send('text/html', route.body, route.status, key)
+        const stored = ['SSG', 'HIT', 'STALE'].includes(route?.cache)
+        if (route) {
+          const body = styles.document(req, res, route.body, stored)
+          return send('text/html', body, route.status, stored ? body : undefined)
+        }
         if (Object.hasOwn(pages, path)) {
           const { title, body } = await pages[path](new URLSearchParams(query))
           return send(

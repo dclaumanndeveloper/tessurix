@@ -521,10 +521,13 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     document.title = doc.title
     document.dispatchEvent(new CustomEvent('tessurix:navigated', { detail: { url } }))
     const kept = refocus?.()
-    const link = 'link[rel=stylesheet]:not([data-tx-head])'
-    const style = doc.querySelector(link)
-    if (style && !document.querySelector(link)) document.head.append(style)
-    if (!style) document.querySelector(link)?.remove()
+    // The CSS may be a link or be written in the document. It is the same in every page, so the current one stays.
+    for (const sheet of ['link[rel=stylesheet]:not([data-tx-head],[data-tx-fonts]),style[data-tx-css]', '[data-tx-fonts]']) {
+      const next = doc.querySelector(sheet)
+      const current = document.querySelector(sheet)
+      if (next && !current) document.head.append(next)
+      if (!next) current?.remove()
+    }
     if (blocks) {
       page.setAttribute('aria-busy', 'true')
       if (!submitted || !pop) scrollTo(0, 0)

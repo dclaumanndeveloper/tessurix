@@ -1,5 +1,6 @@
 // Texts in MDX, fonts of Google and typed addresses, in an app installed from the packages.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fallback, googleAddress } from './ssr/fonts.mjs'
@@ -110,7 +111,40 @@ const visit = async (url) => {
 await serve('start', async (url) => {
   await visit(url)
   assert.notEqual((await fetch(url + '/privado/nota', { redirect: 'manual' })).status, 200)
-  assert.equal((await fetch(url + '/guia')).headers.get('x-tessurix-cache'), 'SSG')
+  const guide = await fetch(url + '/guia')
+  assert.equal(guide.headers.get('x-tessurix-cache'), 'SSG')
+  // A document has its CSS, allowed by hash. An internal navigation receives only the links.
+  const html = await guide.text()
+  assert(!html.includes('rel="stylesheet"'), html)
+  const sheets = [...html.matchAll(/<style data-tx-(?:css|fonts)>([\s\S]*?)<\/style>/g)]
+  assert.equal(sheets.length, 2)
+  for (const [, css] of sheets)
+    has(guide.headers.get('content-security-policy'), "'sha256-" + createHash('sha256').update(css).digest('base64') + "'")
+  const inside = await (await fetch(url + '/guia', { headers: { 'sec-fetch-dest': 'empty' } })).text()
+  assert(!inside.includes('<style'), inside)
+  assert.equal(inside.match(/rel="stylesheet"/g).length, 2)
+  const browser = await launchBrowser()
+  try {
+    const page = await browser.newPage()
+    const requests = []
+    const problems = []
+    page.on('request', (request) => requests.push(new URL(request.url()).pathname))
+    page.on('console', (message) => message.type() === 'error' && !message.location().url.endsWith('/favicon.ico') && problems.push(message.text() + ' ' + message.location().url))
+    await page.goto(url)
+    const look = () => page.evaluate(() => [document.styleSheets.length, getComputedStyle(document.documentElement).getPropertyValue('--texto')])
+    const before = await look()
+    assert.equal(before[0], 2)
+    has(before[1], 'Inter Tight')
+    await page.evaluate(() => (globalThis.same = true))
+    await page.click('text=Guia')
+    await page.waitForSelector('.titulo')
+    assert(await page.evaluate(() => globalThis.same))
+    assert.deepEqual(await look(), before)
+    assert(!requests.some((path) => path.endsWith('.css')), requests.join())
+    assert.deepEqual(problems, [])
+  } finally {
+    await browser.close()
+  }
 })
 process.env.TESSURIX_GOOGLE_FONTS = mirror.url
 await serve('dev', async (url) => {
@@ -144,5 +178,20 @@ await put('src/pages/index.server.tsx', index.replace('"/guia"', '"/gia"'))
 result = build(env)
 assert.equal(result.status, 0, result.stdout + result.stderr)
 await assert.rejects(readFile(join(app, 'src/tessurix-routes.d.ts')))
+// A relative address in the CSS only works from its own file.
+const links = async (expected) => {
+  result = build(env)
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  await serve('start', async (url) => {
+    const html = await (await fetch(url + '/guia')).text()
+    assert.deepEqual([...html.matchAll(/rel="stylesheet" href="([^"]+)"/g)].map(([, path]) => path), expected)
+  })
+}
+const style = await readFile(join(app, 'src/style.css'), 'utf8')
+await put('src/style.css', style + '\n.relativo{background:url(foto.png)}\n')
+await links(['/style.css'])
+await put('src/style.css', style)
+await put('src/pages/_routes.server.ts', config.replace('typedRoutes = true', 'inlineCss = false'))
+await links(['/style.css', '/_tessurix/fonts.css'])
 await remove()
 console.log('OK content: MDX pages and texts, Google fonts served by the site, and typed addresses')
