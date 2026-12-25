@@ -112,12 +112,15 @@ const pages = {
       {source:'/:path*',headers:[{key:'X-Site',value:'um'}]},
       {source:'/artigo/:slug',headers:[{key:'X-Site',value:'dois'},{key:'X-Slug',value:':slug'}]},
       {source:'/logo.txt',headers:[{key:'Cache-Control',value:'public, max-age=60'}]}]
+    export const cacheLife={instante:{revalidate:1,stale:0},minutes:{revalidate:7}}
     export const protectedPaths=['/restrito']
     export const sitemap=()=>[{path:'/artigo/foto',images:['/logo.txt'],alternates:{en:'/artigo/photo'}},...Array.from({length:50001},(_,i)=>({path:'/artigo/'+i}))]
-    export const site={origin:'https://paridade.example',manifest:{name:'Paridade',icons:[{src:'/logo.txt',sizes:'any'}]}}\n`,
+    export const site={origin:'https://paridade.example',metadata:{viewport:{viewportFit:'cover'},colorScheme:'light dark',themeColor:[{media:'(prefers-color-scheme: dark)',color:'black'},{color:'white'}]},manifest:{name:'Paridade',icons:[{src:'/logo.txt',sizes:'any'}]}}\n`,
   'artigo/[slug].server.tsx':
     rt('h,type ServerProps') +
     `export default function Artigo({params,query}:ServerProps<{slug:string}>){return <main><h1>{params.slug}</h1><p>{query.toString()}</p></main>}\n`,
+  'tela.server.tsx': rt('h,type Metadata') + `export const metadata:Metadata={viewport:{initialScale:undefined,maximumScale:2,userScalable:false}}\nexport default function T(){return <h1>Tela</h1>}\n`,
+  'api/vida.server.ts': rt('cache') + `let n=0\nconst ler=cache(async()=>++n,{key:'vida',life:'instante'})\nconst erro=cache(async()=>1,{key:'erro',life:'nenhuma'})\nexport const GET=async()=>Response.json([await ler(),await erro().catch((e:Error)=>e.message)])\n`,
   '_not-found.server.tsx': rt('h') + `export default function N(){return <h1>Nada</h1>}\n`,
   'restrito.server.tsx': rt('h') + `export default function R(){return <p>restrito</p>}\n`,
   '_forbidden.server.tsx': rt('h') + `export default function F(){return <h1>Sem permissão</h1>}\n`,
@@ -160,6 +163,16 @@ assert.equal(result.status, 0, result.stdout + result.stderr)
 await serve('start', async (base, log) => {
   const get = (path, headers = {}, init = {}) => fetch(base + path, { redirect: 'manual', headers, ...init })
   const text = async (...args) => (await get(...args)).text()
+  // The viewport and the colors of the site, with the fields of the page over them.
+  const screen = await text('/tela')
+  assert.match(screen, /<meta name="viewport" content="width=device-width,viewport-fit=cover,maximum-scale=2,user-scalable=no">/)
+  assert.match(screen, /name="theme-color" media="\(prefers-color-scheme: dark\)" content="black"><meta data-tx-head name="theme-color" content="white"><meta data-tx-head name="color-scheme" content="light dark">/)
+  assert.match(await text('/artigo/a'), /<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">/)
+  // A life of the project.
+  assert.deepEqual(JSON.parse(await text('/api/vida')), [1, 'Invalid life in cache(): nenhuma'])
+  assert.equal(JSON.parse(await text('/api/vida'))[0], 1)
+  await new Promise((done) => setTimeout(done, 1100))
+  assert.equal(JSON.parse(await text('/api/vida'))[0], 2)
   // Redirects and headers.
   let res = await get('/velho/a/b?x=1')
   assert.equal(res.status, 308)
@@ -328,7 +341,7 @@ await rm(join(app, 'src/pages'), { recursive: true })
 const noise = Buffer.from(Array.from({ length: 800 * 400 * 3 }, (_, i) => (i * 7919) % 97 + (i % 2400) / 16))
 await writeFile(join(app, 'public/foto.jpg'), await sharp(noise, { raw: { width: 800, height: 400, channels: 3 } }).jpeg().toBuffer())
 for (const [path, text] of Object.entries({
-  '_routes.server.ts': `export const viewTransitions=true\nexport const images={remote:['http://127.0.0.1:9/f/'],qualities:[75,40],formats:['image/avif','image/webp']}\n`,
+  '_routes.server.ts': `export const viewTransitions=true\nexport const images={remote:['http://127.0.0.1:9/f/'],qualities:[75,40],formats:['image/avif','image/webp'],widths:[700,64,200,400]}\nexport const csp={'img-src':['https://img.example']}\n`,
   '_instrumentation.client.ts': `import type {NavigationStart,WebVital} from '@tessurix/runtime'
     const eventos:unknown[]=[];Object.assign(globalThis,{eventos,antes:!document.querySelector('[data-pronto]')})
     export const reportWebVitals=(v:WebVital)=>{eventos.push(v)}
@@ -342,7 +355,8 @@ for (const [path, text] of Object.entries({
   'campo.client.tsx': rt('h,loadScript') + `export default function Campo(){return <p><input aria-label="Campo"/><button onClick={async()=>{await Promise.all([loadScript('/sob.js'),loadScript('/sob.js')]);document.title='sob '+Reflect.get(globalThis,'sob')}}>Carregar</button></p>}\n`,
   'index.server.tsx': rt('h,Image,Script') + `export default function I(){return <main><h1>Início</h1><Script src="/cedo.js" strategy="afterInteractive"/>
     <div style="position:relative;width:200px;height:100px"><Image fill src="/foto.jpg" alt="Foto" placeholder="blur" priority/></div>
-    <Image src="http://127.0.0.1:9/f/a.jpg" alt="" width={10} height={10} quality={40}/></main>}\n`,
+    <Image src="http://127.0.0.1:9/f/a.jpg" alt="" width={10} height={10} quality={40}/>
+    <Image src="fotos/b.jpg" alt="" width={90} height={10} quality={40} loader={({src,width,quality})=>'https://img.example/w_'+width+',q_'+quality+'/'+src}/></main>}\n`,
 }))
   await put('src/pages/' + path, text)
 for (const name of ['cedo', 'preguicoso', 'sob']) await put('public/' + name + '.js', `globalThis.${name}=(globalThis.${name}??0)+1\n`)
@@ -357,7 +371,10 @@ await serve('start', async (base) => {
   const html = await (await get('/')).text()
   assert.match(html, /<script data-tx-script src="\/cedo\.js" async>/)
   assert.match(html, /image\?url=[^"]*&amp;q=40/)
-  const picture = '/_tessurix/img/640/foto.jpg.webp'
+  assert.match(html, /srcset="https:\/\/img\.example\/w_64,q_40\/fotos\/b\.jpg 64w, https:\/\/img\.example\/w_200,q_40\/fotos\/b\.jpg 200w"/i)
+  assert.match(html, /\/_tessurix\/img\/64\/foto\.jpg\.webp 64w[^"]*\/_tessurix\/img\/700\/foto\.jpg\.webp 700w"/)
+  assert.equal((await get('/_tessurix/image?url=' + encodeURIComponent('http://127.0.0.1:9/f/a.jpg') + '&w=320&q=40')).status, 400, 'only the widths of the project')
+  const picture = '/_tessurix/img/700/foto.jpg.webp'
   res = await get(picture)
   assert.deepEqual([res.headers.get('content-type'), res.headers.get('vary')], ['image/webp', 'Accept'])
   const webp = (await res.arrayBuffer()).byteLength

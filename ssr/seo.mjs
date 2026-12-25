@@ -11,10 +11,11 @@ function absolute(site, path) {
   return url.origin + local
 }
 const known = {
-  '': 'title description keywords canonical robots dir themeColor openGraph twitter icons jsonLd other',
+  '': 'title description keywords canonical robots dir themeColor colorScheme viewport openGraph twitter icons jsonLd other',
   openGraph: 'title description type siteName image imageAlt',
   twitter: 'card site creator title description image',
   icons: 'icon apple',
+  viewport: 'width height initialScale minimumScale maximumScale userScalable viewportFit interactiveWidget',
 }
 /** Name of the first metadata key that would be ignored. */
 export function unknownMetadata(meta = {}) {
@@ -38,6 +39,14 @@ export async function imageList(page, props) {
     ids.add(name)
     return { id: name, alt, size }
   })
+}
+/** Content of <meta name="viewport">. A field with undefined leaves out the default. */
+export function viewportText(view = {}) {
+  const text = (value) => (typeof value === 'boolean' ? (value ? 'yes' : 'no') : String(value))
+  return Object.entries({ width: 'device-width', initialScale: 1, ...view })
+    .filter(([, value]) => value != null)
+    .map(([key, value]) => key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()) + '=' + text(value))
+    .join(',')
 }
 const warned = new Set()
 /** Local path, or an https URL such as an image in a CDN. */
@@ -83,7 +92,11 @@ export async function metadata(route, props) {
   }
   meta('description', m.description)
   meta('keywords', Array.isArray(m.keywords) ? m.keywords.join(', ') : m.keywords)
-  meta('theme-color', m.themeColor)
+  for (const theme of [m.themeColor ?? []].flat()) {
+    const { color, media } = typeof theme === 'string' ? { color: theme } : theme
+    tags.push('<meta data-tx-head name="theme-color"' + (media ? ' media="' + e(media) + '"' : '') + ' content="' + e(color) + '">')
+  }
+  meta('color-scheme', m.colorScheme)
   meta('robots', m.robots ?? (page.identity ? 'noindex' : 'index,follow'))
   for (const [key, value] of Object.entries({
     title: og.title ?? title,
@@ -150,6 +163,7 @@ export async function metadata(route, props) {
   return {
     title,
     locale,
+    viewport: viewportText(merged('viewport')),
     dir: m.dir ?? (/^(ar|he|fa|ur)(-|$)/.test(locale) ? 'rtl' : 'ltr'),
     html: tags.join(''),
   }

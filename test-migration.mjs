@@ -55,6 +55,9 @@ export function useMDXComponents(): MDXComponents {
 export default function Quadro({ children, equipe }: { children: React.ReactNode; equipe: React.ReactNode }) { return <div><Aba /><aside>{equipe}</aside>{children}</div> }`,
   'app/quadro/page.tsx': `import s from './quadro.module.scss'\nexport default function Page() { return <h1 className={s.titulo}>Quadro</h1> }`,
   'app/quadro/quadro.module.scss': "@use 'cores';\n.titulo { color: cores.$azul; padding: $folga }\n",
+  'app/tela/page.tsx': `import type { Viewport } from 'next'
+export const viewport: Viewport = { colorScheme: 'dark', userScalable: false }
+export default function Page() { return <h1>Tela</h1> }`,
   'app/quadro/default.tsx': `export default function Default() { return <h1>Quadro padrão</h1> }`,
   'app/quadro/@equipe/layout.tsx': `export default function Equipe({ children }: { children: React.ReactNode }) { return <section>{children}</section> }`,
   'app/quadro/@equipe/default.tsx': `export default function Default() { return null }`,
@@ -64,7 +67,7 @@ import { useSelectedLayoutSegment } from 'next/navigation'
 export function Aba() { return <i id="aba">{useSelectedLayoutSegment('equipe') ?? 'nada'}</i> }`,
   'app/layout.tsx': `import './globals.css'
 import './extra.scss'
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
 import { NOME } from '@/lib/nome'
 const inter = Inter({ subsets: ['latin'], variable: '--fonte' })
@@ -72,6 +75,7 @@ export const metadata: Metadata = {
   title: { template: '%s | Loja', default: NOME },
   metadataBase: new URL('https://loja.example/x'),
 }
+export const viewport: Viewport = { themeColor: 'navy', width: 900 }
 export default function Root({ children }: { children: React.ReactNode }) {
   return <html lang="pt-BR"><body className={inter.className}>{children}</body></html>
 }`,
@@ -225,6 +229,9 @@ await serve('start', async (base) => {
   assert.match(guide, /<title>Guia[\s\S]*<h1 class="guia">Guia<\/h1>[\s\S]*<strong>forte<\/strong>/)
   assert.match(await (await fetch(base + '/quadro')).text(), /<i id="aba">nada<\/i>[\s\S]*Quadro<\/h1>/)
   assert.match(await (await fetch(base + '/quadro/pessoa/7')).text(), /<i id="aba">pessoa<\/i>[\s\S]*<aside><div class="contents" data-region="equipe"><section><h2>Pessoa (<!--sep-->)?7[\s\S]*<\/aside>[\s\S]*Quadro padrão<\/h1>/)
+  const tela = await (await fetch(base + '/tela')).text()
+  assert.match(tela, /name="viewport" content="width=900,initial-scale=1,user-scalable=no"/)
+  assert.match(tela, /name="theme-color" content="navy"><meta data-tx-head name="color-scheme" content="dark">/)
   const sheet = await (await fetch(base + '/style.css')).text()
   assert.match(sheet, /\.parte \{\s*padding: 9px/)
   assert.match(sheet, /\.extra \{\s*color: rgb\(1, 2, 3\)/)

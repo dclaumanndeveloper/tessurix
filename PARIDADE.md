@@ -34,7 +34,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Next.js | Tessurix | Situação |
 | --- | --- | --- |
 | `metadata`, `generateMetadata` | O mesmo nome | Parcial: as chaves estão em [APLICACOES.md](APLICACOES.md) |
-| `generateViewport` | `themeColor` em `metadata` | Parcial: a largura da tela é fixa |
+| `viewport`, `generateViewport` | `viewport`, `themeColor` e `colorScheme` em `metadata` e `generateMetadata` | Completo |
 | `manifest` | `site.manifest` | Pronto |
 | `robots`, `sitemap` | Gerados, com `site.disallow` e `sitemap()`, inclusive imagens e idiomas | Pronto |
 | `generateSitemaps` | Divisão automática acima de 50 mil endereços | Pronto |
@@ -55,7 +55,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `use cache`, `unstable_cache` | `cache()` | Pronto |
 | `cacheTag`, `revalidatePath`, `updateTag` | `tags`, `revalidatePath`, `revalidateTag` | Pronto |
 | `revalidateTag` com perfil | `revalidateTag` | Parcial: o próximo visitante sempre espera o dado novo |
-| `cacheLife` | `life`, ou `revalidate` e `stale` em segundos | Parcial: sem perfis próprios na configuração |
+| `cacheLife` | `life`, ou `revalidate` e `stale` em segundos | Completo: perfis próprios em `cacheLife` |
 | `refresh` | Uma ação sem resultado traz a página de novo | Pronto |
 | `connection`, `unstable_noStore` | Páginas são dinâmicas por padrão | Não se aplica |
 | `userAgent` | `userAgent` | Pronto |
@@ -68,7 +68,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Next.js | Tessurix | Situação |
 | --- | --- | --- |
 | `Link` | `Link` | Pronto |
-| `Image` | `Image` | Parcial: sem `loader` próprio, e `quality` só em imagens remotas |
+| `Image` | `Image` | Parcial: `quality` só em imagens remotas ou com `loader` |
 | `Form` | `Form` | Parcial: envia ações, sem navegação de busca no cliente |
 | `Script` | `Script`, e `loadScript()` no lugar de `onLoad` | Pronto |
 | `next/font/local` | `localFont` | Pronto |
@@ -91,7 +91,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `trailingSlash` | `/pagina/` leva a `/pagina` | Parcial: sem a opção de manter a barra |
 | `basePath` | `basePath` | Parcial: regras não aceitam `basePath: false` |
 | `assetPrefix` | `assetPrefix` | Sim |
-| `images` | `remote`, `maxBytes`, `maxAge`, `qualities`, `formats` | Parcial: larguras fixas |
+| `images` | `remote`, `maxBytes`, `maxAge`, `qualities`, `formats`, `widths` | Completo para larguras, formatos e origens |
 | `compress` | `compress` | Pronto |
 | `experimental.inlineCss` | `inlineCss`, ligado por padrão | Pronto |
 | `env`, `NEXT_PUBLIC_` | `PUBLIC_` | Pronto |

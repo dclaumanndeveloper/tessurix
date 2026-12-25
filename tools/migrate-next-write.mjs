@@ -556,7 +556,7 @@ export function convertNext(root) {
   }
 
   // ---------------------------------------------------------------- metadata
-  const keep = 'title description keywords canonical robots dir themeColor openGraph twitter icons jsonLd other'.split(' ')
+  const keep = 'title description keywords canonical robots dir themeColor colorScheme viewport openGraph twitter icons jsonLd other'.split(' ')
   function firstImage(value) {
     const list = unwrap(value)
     const first = ts.isArrayLiteralExpression(list) ? unwrap(list.elements[0]) : list
@@ -564,8 +564,8 @@ export function convertNext(root) {
     return object ? isProp(object, 'url')?.initializer?.getText() : first?.getText()
   }
   /** Text of the object with the shape of Tessurix. */
-  function metadata(file, object, template) {
-    const lines = []
+  function metadata(file, object, template, view) {
+    const lines = view ? viewportLines(file, view) : []
     for (const prop of object.properties) {
       if (ts.isSpreadAssignment(prop) || !prop.name) { lines.push(prop.getText()); continue }
       const name = prop.name.getText()
@@ -611,6 +611,22 @@ export function convertNext(root) {
     }
     return '{\n' + lines.map((line) => '  ' + line + ',\n').join('') + '}'
   }
+  /** Lines of `export const viewport` inside metadata. */
+  function viewportLines(file, object) {
+    const own = []
+    const view = []
+    for (const prop of object.properties) {
+      const name = prop.name?.getText()
+      if (/^(themeColor|colorScheme)$/.test(name)) own.push(prop.getText())
+      else if (/^(width|height|(initial|minimum|maximum)Scale|userScalable|viewportFit|interactiveWidget)$/.test(name)) view.push(prop.getText())
+      else note(file, prop, 'metadados', 'viewport: ' + (name ?? prop.getText()) + ' não foi convertido.')
+    }
+    return [...own, ...(view.length ? [`viewport: { ${view.join(', ')} }`] : [])]
+  }
+  const exported = (file, name) => {
+    for (const s of file.source.statements)
+      if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations) if (d.name.getText() === name && objectOf(d.initializer)) return objectOf(d.initializer)
+  }
   const metadataOf = (file) => {
     for (const s of file.source.statements)
       if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations) if (d.name.getText() === 'metadata' && objectOf(d.initializer)) return { statement: s, object: objectOf(d.initializer), declaration: d }
@@ -641,17 +657,24 @@ export function convertNext(root) {
             edit.remove(s)
             if (name === 'dynamic' && /force-static|error/.test(value) && kind === 'page') edit.add(s.getStart(), s.getStart(), 'export const prerender = true\n')
           } else if (name === 'viewport') {
-            edit.remove(s)
-            report(s, 'metadados', 'viewport é fixo. themeColor fica em metadata.')
+            const object = objectOf(d.initializer)
+            // With metadata, the fields go into it. The ones of the first layout go to site.metadata.
+            if (kind === 'page' && object && !metadataOf(file)) {
+              runtime.add('type Metadata')
+              edit.replace(s, 'export const metadata: Metadata = { ' + viewportLines(file, object).join(', ') + ' }')
+            } else {
+              edit.remove(s)
+              if (!object || (kind === 'layout' && parts.length)) report(s, 'metadados', 'Mova viewport para metadata nas páginas ou para site.metadata.')
+            }
           } else if (name === 'revalidate' && !ts.isNumericLiteral(d.initializer)) {
             edit.remove(s)
             report(s, 'cache', 'revalidate aceita só um número de segundos.')
           }
         }
-        if (ts.isFunctionDeclaration(s) && s.name?.text === 'generateViewport') report(s, 'metadados', s.name.text + ' não existe no Tessurix.')
+        if (ts.isFunctionDeclaration(s) && s.name?.text === 'generateViewport') report(s, 'metadados', 'Devolva themeColor, colorScheme e viewport em generateMetadata no lugar de generateViewport.')
       }
       const meta = metadataOf(file)
-      if (meta && kind === 'page') edit.replace(meta.object, metadata(file, meta.object, templateFor(parts)))
+      if (meta && kind === 'page') edit.replace(meta.object, metadata(file, meta.object, templateFor(parts), exported(file, 'viewport')))
       else if (meta && kind === 'layout') {
         edit.remove(meta.statement)
         if (parts.length) note(file, meta.statement, 'metadados', 'Layouts não têm metadata. Os modelos de título foram aplicados às páginas. Mova os demais campos.')
@@ -860,7 +883,9 @@ export const POST = actionHandler(actions, {
   if (icon) site.icons.icon ??= '/' + icon.inside
   const extras = []
   if (Object.keys(site.icons).length && !(meta && isProp(meta.object, 'icons'))) extras.push(`  icons: ${JSON.stringify(site.icons)},`)
-  if (site.themeColor) extras.push(`  themeColor: ${quote(site.themeColor)},`)
+  const screen = rootLayout && exported(rootLayout, 'viewport')
+  if (screen) extras.push(...viewportLines(rootLayout, screen).map((line) => `  ${line},`))
+  if (site.themeColor && !(screen && isProp(screen, 'themeColor'))) extras.push(`  themeColor: ${quote(site.themeColor)},`)
   if (site.other) extras.push(`  other: ${JSON.stringify(site.other)},`)
   if (image && !(meta && isProp(meta.object, 'openGraph'))) extras.push(`  openGraph: { image: '/${image.inside}' },`)
   const metaBlock = metaText.slice(0, -1) + extras.map((line) => line + '\n').join('') + '}'

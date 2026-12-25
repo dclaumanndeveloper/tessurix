@@ -1,5 +1,5 @@
 import { createElement, type ImgHTMLAttributes } from 'react'
-import { checkImage, type ImageLook, imageLook, imageSet, remoteSet, withBase } from '../runtime.js'
+import { checkImage, type ImageLoader, type ImageLook, imageLook, imageSet, imageSizes, withBase } from '../runtime.js'
 
 export interface ImageProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' | 'width' | 'height' | 'placeholder'>, ImageLook {
   src: string
@@ -8,13 +8,15 @@ export interface ImageProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, 's
   height?: number | undefined
   /** For remote images. One of images.qualities. */
   quality?: number | undefined
+  /** Writes the address of each size, for an image service. Its origin goes in csp['img-src']. */
+  loader?: ImageLoader | undefined
   /** For the main image of the page. */
   priority?: boolean | undefined
 }
 /** Image inside a component of React, with the same sizes as the Image of Tessurix. */
-export function Image({ src, alt, width, height, priority, sizes = '100vw', quality, fill, fit, placeholder, style, ...props }: ImageProps) {
+export function Image({ src, alt, width, height, priority, sizes = '100vw', quality, loader, fill, fit, placeholder, style, ...props }: ImageProps) {
   checkImage(alt, fill, [width, height])
-  const remote = remoteSet(src, width ?? 0, quality)
+  const remote = imageSizes(src, width, quality, loader)
   const look = imageLook(src, { fill, fit, placeholder }).map(([name, value]) => [
     name.replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase()),
     value,

@@ -22,7 +22,8 @@ import { compileSass, globalSass } from './sass.mjs'
 import { renderPng } from './images.mjs'
 import { prepareFonts } from './fonts.mjs'
 import { mdxComponents, mdxModule } from './mdx.mjs'
-import { imageSettings, widths } from './images.mjs'
+import { imageSettings } from './images.mjs'
+import { setLives } from './data.mjs'
 import { publicVariables, checkEnvironment, cssModules } from './project.mjs'
 const islands = new Map()
 const routes = []
@@ -39,7 +40,6 @@ const tailwind = spawn(
 const styled = once(tailwind, 'close')
 styled.catch(() => {})
 const bundle = await bundler(process.env.TESSURIX_BUILD_CACHE)
-const images = await buildAssets()
 let site = {}
 const mdx = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.mdx?.md === true ? /\.mdx?$/ : /\.mdx$/
 let remote = 'undefined'
@@ -70,6 +70,8 @@ files.sort((a, b) => Number(b.endsWith('.client.tsx')) - Number(a.endsWith('.cli
 // The configuration and the middleware decide how the pages are built.
 const first = ['_middleware.server.ts', '_routes.server.ts']
 files.sort((a, b) => first.indexOf(b) - first.indexOf(a))
+// images.widths is known only after _routes.server.ts, which is built first.
+let images = files.includes('_routes.server.ts') ? {} : await buildAssets()
 /**
  * React comes from one file, loaded once and shared by every island.
  * Each island imports only the names it uses.
@@ -540,17 +542,19 @@ for (const [path, source] of sources) {
     site = page.site ?? {}
     setBase(page.basePath)
     setAssets(page.assetPrefix)
+    setLives(page.cacheLife)
     transitions = page.viewTransitions === true
+    const { allow, maxAge, qualities, formats, widths } = imageSettings(page.images)
+    images = await buildAssets(page.images?.widths && widths)
     await prepareFonts(site.fonts)
     // Reports a wrong rule here instead of when the server starts.
     await compileRules(page)
     protectedPaths = page.protectedPaths ?? []
     const extra = unknownMetadata(site.metadata)
     if (extra) throw Error('Unknown metadata key: ' + extra)
-    const { allow, maxAge, qualities, formats } = imageSettings(page.images)
     const path = process.env.TESSURIX_TARGET === 'vercel' ? '/_vercel/image' : '/_tessurix/image'
     if (formats.includes('image/avif')) await buildAvif()
-    if (allow.length) remote = JSON.stringify(JSON.stringify({ allow, widths, path, qualities }))
+    if (allow.length || page.images?.widths) remote = JSON.stringify(JSON.stringify({ allow, widths, path, qualities }))
     await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge, qualities, formats }))
   }
   if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher)
@@ -590,7 +594,7 @@ const client = await build({
 const assets = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
 await writeFile('.tessurix/assets.json', JSON.stringify({ ...assets, ...drawings }))
 if (!files.includes('_routes.server.ts'))
-  await writeFile('.tessurix/images.json', JSON.stringify({ allow: [], widths, qualities: [75], formats: ['image/webp'] }))
+  await writeFile('.tessurix/images.json', JSON.stringify({ ...imageSettings(), maxBytes: undefined, maxAge: undefined }))
 await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promise.all(shared.values()))]))
 if (externals.size && process.env.TESSURIX_TARGET === 'vercel')
   throw Error('Pacotes com código nativo não funcionam no build da Vercel: ' + [...externals].join(', '))

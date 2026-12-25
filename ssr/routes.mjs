@@ -1,4 +1,4 @@
-import { metadata, imageList, resources, language, unknownMetadata, sitemapFiles } from './seo.mjs'
+import { metadata, viewportText, imageList, resources, language, unknownMetadata, sitemapFiles } from './seo.mjs'
 import {
   match,
   pathname,
@@ -13,7 +13,7 @@ import { imageCache, imageSettings, remoteImages, renderPng } from './images.mjs
 import { createHash, randomUUID } from 'node:crypto'
 import { renderScheduler } from './scheduler.mjs'
 import { sharedPage } from './store.mjs'
-import { dataCache, installCache, recordTags, tagKey } from './data.mjs'
+import { dataCache, installCache, recordTags, setLives, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { compileRules } from './rules.mjs'
 import { withoutVisitor } from './request.mjs'
@@ -73,7 +73,7 @@ async function documentParts(route, props, meta = {}) {
   const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="' + withVersion('/style.css') + '">'
   const script = serverOnly ? '' : withAssets('/_tessurix/' + route.asset + '.js')
   const preload = script ? '<link rel="modulepreload" href="' + script + '">' : ''
-  let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(meta.title ?? page.title ?? 'Tessurix')}</title>${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${preload}${boot()}</script></head><body><div id="tessurix">`
+  let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"><head><meta charset="utf-8"><meta name="viewport" content="${escape(meta.viewport ?? viewportText())}"><title>${escape(meta.title ?? page.title ?? 'Tessurix')}</title>${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${preload}${boot()}</script></head><body><div id="tessurix">`
   let tail = '</div></body></html>'
   frames.forEach(([before, after, changes], i) => {
     // The browser keeps a layout, and the state inside it, while its HTML is the same.
@@ -397,6 +397,7 @@ export async function loadRoutes(redis, waitUntil) {
   const config = routes.find((r) => r.kind === 'config')?.page ?? {}
   setBase(config.basePath)
   setAssets(config.assetPrefix)
+  setLives(config.cacheLife)
   await loadFonts()
   const version = (body) => createHash('sha256').update(body).digest('hex').slice(0, 12)
   versions['/_tessurix/navigation.js'] = version(scripts.get('/_tessurix/navigation.js'))

@@ -170,8 +170,9 @@ export const csp = { 'script-src': ["'nonce'", 'https://metricas.exemplo.com'] }
 
 ## Metadados
 
-O tipo `Metadata` cobre `title`, `description`, `keywords`, `canonical`, `robots`, `dir`, `themeColor`, `openGraph`, `twitter`, `icons`, `jsonLd` e `other`. Uma chave desconhecida em `metadata` interrompe o build. Em `generateMetadata` ela gera um aviso.
+O tipo `Metadata` cobre `title`, `description`, `keywords`, `canonical`, `robots`, `dir`, `themeColor`, `colorScheme`, `viewport`, `openGraph`, `twitter`, `icons`, `jsonLd` e `other`. Uma chave desconhecida em `metadata` interrompe o build. Em `generateMetadata` ela gera um aviso.
 
+- `viewport` recebe `width`, `height`, `initialScale`, `minimumScale`, `maximumScale`, `userScalable`, `viewportFit` e `interactiveWidget`. Os campos da página completam os do site, e o padrão é `width=device-width,initial-scale=1`. `themeColor` aceita uma cor ou uma lista de `{ color, media }`.
 - `export function openGraphImage(props)` devolve um `<svg>` com largura e altura. Em páginas estáticas o PNG sai no build, nas demais sob demanda. As fontes de `public/fonts` são usadas em Linux e macOS. Páginas protegidas não têm imagem.
 - `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`. Cada item aceita `images` e `alternates` por idioma. Acima de 50 mil endereços, `/sitemap.xml` vira um índice de `/sitemap/1.xml` e seguintes.
 - `export function generateImageMetadata(props)` devolve `[{ id, alt, size }]` quando a página tem mais de uma imagem. `openGraphImage` roda uma vez para cada item e recebe `id`.
@@ -231,6 +232,8 @@ Instale o compilador com `pnpm add -D sass`. `src/style.scss` entra depois de `s
 - `placeholder="blur"` mostra uma cópia pequena das imagens de `public/` até a original chegar.
 - `images.formats: ['image/avif', 'image/webp']` em `_routes.server.ts` acrescenta AVIF, enviado só a quem aceita. O build fica mais lento, e por isso o padrão é WebP.
 - `quality` vale para imagens remotas e aceita os valores de `images.qualities`. O padrão é `[75]`.
+- `images.widths: [320, 640, 1280]` troca as larguras geradas para imagens de `public/` e remotas.
+- `loader` escreve o endereço de cada largura em um serviço próprio: `<Image loader={({ src, width, quality }) => …} />`. A origem precisa estar em `csp['img-src']`.
 
 ## Scripts por etapa
 

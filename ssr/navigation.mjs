@@ -563,6 +563,9 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     document.head.querySelectorAll('[data-tx-head]').forEach((el) => el.remove())
     document.head.append(...doc.head.querySelectorAll('[data-tx-head]'))
     document.title = doc.title
+    const view = 'meta[name=viewport]'
+    const nextView = doc.querySelector(view).content
+    if (document.querySelector(view).content !== nextView) document.querySelector(view).content = nextView
     document.dispatchEvent(new CustomEvent('tessurix:navigated', { detail: { url } }))
     const kept = refocus?.()
     // The CSS may be a link or be written in the document. It is the same in every page, so the current one stays.

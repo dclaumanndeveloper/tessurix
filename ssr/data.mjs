@@ -16,6 +16,17 @@ const lives = {
   weeks: [86400 * 7, month],
   max: [month, month],
 }
+const own = new Map()
+/** Checked `cacheLife` of _routes.server.ts: the names of the project, which may replace the ready ones. */
+export function setLives(profiles = {}) {
+  own.clear()
+  for (const [name, { revalidate, stale = revalidate, ...rest }] of Object.entries(profiles)) {
+    if (Object.keys(rest).length) throw Error('Unknown option in cacheLife.' + name + ': ' + Object.keys(rest)[0])
+    if (!Number.isSafeInteger(revalidate) || revalidate < 1 || !Number.isSafeInteger(stale) || stale < 0)
+      throw Error('cacheLife.' + name + ' needs revalidate and stale in seconds')
+    own.set(name, [revalidate, stale])
+  }
+}
 const local = 1000
 // The page or cached function that is reading, so it is refreshed together with what it read.
 const reader = new AsyncLocalStorage()
@@ -190,8 +201,8 @@ export function dataCache({
   }
   const lifetime = (options) => {
     if (options.life === undefined) return options
-    if (!Object.hasOwn(lives, options.life)) throw Error('Invalid life in cache(): ' + options.life)
-    const [revalidate, stale] = lives[options.life]
+    if (!own.has(options.life) && !Object.hasOwn(lives, options.life)) throw Error('Invalid life in cache(): ' + options.life)
+    const [revalidate, stale] = own.get(options.life) ?? lives[options.life]
     return { revalidate, stale, ...options }
   }
   const cache = {
