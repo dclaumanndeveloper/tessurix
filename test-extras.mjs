@@ -366,10 +366,18 @@ try {
   await put('src/pages/api/fora.server.ts', "import texto from 'de-fora'\nexport const GET = () => new Response(texto)\n")
   await put('src/pages/_routes.server.ts', settings('export const images={unoptimized:true}\nexport const cacheMaxMemorySize=0'))
   result = build({}, '--vercel')
+  const copies = process.platform === 'linux' && process.arch === 'x64'
+  if (!copies) {
+    // The packages of this system would not run there.
+    assert.notEqual(result.status, 0)
+    assert.match(result.stdout + result.stderr, /Linux x64[^\n]*de-fora/)
+    await rm(join(app, 'src/pages/api/fora.server.ts'))
+    result = build({}, '--vercel')
+  }
   assert.equal(result.status, 0, result.stdout + result.stderr)
   const hosted = JSON.parse(await readFile(join(app, '.vercel/output/functions/tessurix.func/.vc-config.json'), 'utf8'))
   assert.deepEqual([hosted.maxDuration, hosted.regions], [60, ['gru1', 'iad1']])
-  if (process.platform === 'linux' && process.arch === 'x64') {
+  if (copies) {
     // Away from the project, so nothing comes from its node_modules.
     const alone = await mkdtemp(join(tmpdir(), 'tessurix-funcao-'))
     await cp(join(app, '.vercel/output/functions/tessurix.func'), alone, { recursive: true })
