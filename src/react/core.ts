@@ -175,7 +175,7 @@ export function bridge({ toHtml, start }: Engine) {
           return html
         },
         attach(el, first) {
-          const server = el.dataset.at
+          let server = el.dataset.at
           let shown = own
           const place: Place = {
             text: () => server ?? here(el),
@@ -208,6 +208,8 @@ export function bridge({ toHtml, start }: Engine) {
           const leave = inside && life?.add({ hide: () => change('hidden'), show: () => change('visible') })
           own.update = (next, from) => {
             const old = shown
+            // Until it enters the page, the address is the one of its HTML.
+            server = from.dataset.at ?? server
             adopt(from, next.parts)
             shown = next
             node = next.tree()

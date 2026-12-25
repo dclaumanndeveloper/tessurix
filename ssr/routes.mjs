@@ -217,7 +217,31 @@ async function output(route, props, regions, frame) {
   let body = route.render(tree, at(props, loading ? 'w' : 'p'))
   if (loading) body = '<div class="contents" data-tx-defer="' + later + '" aria-busy="true"><div role="status">' + body + '</div></div>'
   const whole = arrange([top, body, tail], views.map((view, i) => [regional[i][0], view === undefined ? '' : route.render(view, at(props, 's' + i))]))
+  liftHeads(whole)
   return regions?.length || regions?.head ? [streamed(whole[0]), whole[1], whole[2]] : whole.join('')
+}
+/** What Head of @tessurix/react received inside the page goes to the head of the document. */
+function liftHeads(parts) {
+  if (!parts.some((part) => part.includes('<template data-tx-heads="'))) return
+  const list = []
+  for (const [i, part] of parts.entries())
+    parts[i] = part.replace(/<template data-tx-heads="([^"]*)"><\/template>/g, (_, json) => {
+      list.push(...JSON.parse(json.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code))))
+      return ''
+    })
+  const end = parts[0].indexOf('</head>')
+  let head = parts[0].slice(0, end)
+  for (const [name, about, html] of list) {
+    if (name === 'title') head = head.replace(/<title>[^<]*<\/title>|$/, () => html)
+    else if (name === 'meta' && about === 'viewport') head = head.replace(/(<meta name="viewport" content=")[^"]*/, (_, start) => start + (/ content="([^"]*)"/.exec(html)?.[1] ?? ''))
+    else if (about !== 'charset') {
+      // The page knows more than the settings of the site.
+      if (name === 'meta' && about) head = head.replace(new RegExp('<meta data-tx-head (?:name|property)="' + escape(about).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"[^>]*>', 'g'), '')
+      else if (name === 'link' && about === 'canonical') head = head.replace(/<link data-tx-head rel="canonical"[^>]*>/g, '')
+      head += html
+    }
+  }
+  parts[0] = head + parts[0].slice(end)
 }
 /** The metadata, or an empty head when all the rest is ready before it. Then the metadata goes with the regions. */
 async function headFor(props, job, regions) {

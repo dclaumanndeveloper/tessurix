@@ -147,6 +147,14 @@ export async function endpoint(ctx, entry, origin, router) {
     if (stored) return sendStored(ctx, page, stored, router)
     if (page.dynamicParams === false) return send('text/plain', 'Not found', 404)
   }
+  // nodeHandlers() writes the answer by itself.
+  const raw = handler[Symbol.for('tessurix.node')]
+  if (raw) {
+    ctx.trace.type = 'route'
+    const query = ctx.query ?? ''
+    await raw(req, res, { params, query, address: ctx.path + (query ? '?' + query : '') })
+    return revalidated()
+  }
   const abort = new AbortController()
   res.once('close', () => {
     if (!res.writableFinished) abort.abort()

@@ -62,6 +62,8 @@ Só passam por ele os arquivos do projeto escritos para React. `{ "compilationMo
 
 Os nomes lembram o Next.js para facilitar a conversão, mas os contratos são os do Tessurix.
 
+Para uma aplicação toda em React, com `_app`, `getServerSideProps` e `useRouter().query`, veja [PAGES.md](PAGES.md).
+
 ### Erros dentro do componente
 
 ```tsx

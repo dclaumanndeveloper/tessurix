@@ -2357,10 +2357,12 @@ export function navigate<T extends string>(
     transitionTypes?: readonly string[]
     /** With i18n: another language, or false for the address as it is written. */
     locale?: string | false | undefined
+    /** Changes only the address. The page is not asked again, and useSearchParams() and usePathname() follow it. */
+    shallow?: boolean | undefined
   } = {},
 ): void {
   const url = new URL(path === undefined ? location.href : pageUrl(pagePath(path, options.locale)), location.href)
-  const detail = { url, replace: options.replace || path === undefined, scroll: options.scroll !== false, types: options.transitionTypes }
+  const detail = { url, replace: options.replace || path === undefined, scroll: options.scroll !== false, types: options.transitionTypes, shallow: options.shallow }
   // Without the navigation script, the browser opens the address.
   if (!document.dispatchEvent(new CustomEvent('tessurix:navigate', { detail, cancelable: true }))) return
   if (detail.replace) location.replace(url)

@@ -237,7 +237,7 @@ const adapter = (client, owner, notes) => ({
           JSON.stringify(args.path) +
           ";import {island} from './ssr/renderer.mjs';export default function Island(props){return island(View,'" +
           islands.get(args.path) +
-          "',Reflect.get(Client,'hydrateOn'),props)}",
+          "',Reflect.get(Client,'hydrateOn'),props,Reflect.get(Client,'persist'))}",
       }))
     }
     // These packages of React only mark where a module may run.
@@ -583,9 +583,12 @@ for (const [path, source] of sources) {
       `${JSON.stringify('slot:' + name)}:slotView(${JSON.stringify(slot.from)},[${slot.pages.map((region) => `[${JSON.stringify(region.segments)},${JSON.stringify(region.tree)},${regionFile(region.path)},${levelsOf(region.path, regionFile)}]`)}],${slot.fallback ? `[${regionFile(slot.fallback)},${levelsOf(slot.fallback, regionFile)}]` : 'undefined'},{errorBoundary,Defer})`,
   )
   const showing = shows.map((item, i) => `{name:${JSON.stringify(item.name)},segments:${JSON.stringify(item.segments)},tree:${JSON.stringify(item.tree)},page:Shown${i},View:nested(Shown${i}.default,${levelsOf(item.path, regionFile)},{errorBoundary,Defer})}`)
+  // What an island loads before it starts.
+  const ahead = island && /\bexport\s+(?:(?:async\s+)?(?:const|function)\s+prepare\b|\{[^}]*\bprepare\b[^}]*\})/.test(await readFile(page, 'utf8'))
   for (const client of island ? [true] : serverOnly ? [false] : [true, false]) {
     const contents = island
       ? `import Component from '${page}'
+       ${ahead ? `export {prepare} from '${page}'` : ''}
        import {hydrateIsland} from './ssr/renderer.mjs'
        export function start(root){return hydrateIsland(root,Component)}`
       : client
@@ -645,7 +648,9 @@ for (const [path, source] of sources) {
     if (client) {
       // The map has the name of its file, which is known only now.
       const drawn = result.outputFiles.filter((file) => file.path.endsWith('.map'))
-      result.outputFiles = result.outputFiles.filter((file) => !drawn.includes(file))
+      // The entry comes first. The code of an import() may have a name that is sorted before it.
+      const isEntry = (file) => Number(/(^|[\\/])stdin\.js$/.test(file.path))
+      result.outputFiles = result.outputFiles.filter((file) => !drawn.includes(file)).sort((a, b) => isEntry(b) - isEntry(a))
       const link = (file, name) => {
         const map = drawn.find(({ path }) => path === file.path + '.map')
         if (map) sourceMaps[name + '.map'] = map.text

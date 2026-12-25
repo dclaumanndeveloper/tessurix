@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup, renderToString } from 'react-dom/server'
 import { bridge } from './core.js'
+import { withHead } from './head.js'
 
 // A form with a function in action makes React add this inline script, which the CSP refuses.
 // Without it, a form sent before the page is ready does nothing, the same as with the script refused.
@@ -24,8 +25,10 @@ function withStyles(draw: () => string) {
 }
 
 export const reactComponent = bridge({
-  toHtml: (node, prefix) =>
-    withStyles(() => clean(prefix ? renderToString(node, { identifierPrefix: prefix }) : renderToStaticMarkup(node))),
+  toHtml(node, prefix) {
+    const [html, head] = withHead(() => withStyles(() => clean(prefix ? renderToString(node, { identifierPrefix: prefix }) : renderToStaticMarkup(node))))
+    return head + html
+  },
   start() {
     throw Error('Use the browser version of @tessurix/react')
   },

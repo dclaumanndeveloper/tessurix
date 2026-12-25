@@ -25,6 +25,7 @@ pnpm dev
 | [Paridade](PARIDADE.md) | Cada função do Next.js e sua situação no Tessurix |
 | [Ferramentas](FERRAMENTAS.md) | Biome, testes, OpenTelemetry e registro de erros |
 | [React](REACT.md) | Componentes React dentro do Tessurix |
+| [Aplicação React](PAGES.md) | O equivalente do Pages Router |
 | [Migração](MIGRACAO.md) | Conversão de um projeto Next.js |
 | [Suporte](SUPORTE.md) | Versões, depreciação e Node |
 

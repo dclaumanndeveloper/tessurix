@@ -1,6 +1,6 @@
 # Migração do Next.js
 
-O Tessurix não implementa a API do Next.js. O comando `migrate-next` converte os padrões mais frequentes do App Router e lista o que precisa de decisão. O projeto original não é alterado.
+O Tessurix não implementa a API do Next.js. O comando `migrate-next` converte os padrões mais frequentes do App Router e do Pages Router e lista o que precisa de decisão. O projeto original não é alterado.
 
 ## Passo a passo
 
@@ -84,13 +84,36 @@ As versões 4 e 5 são convertidas para [`createAuth()`](LOGIN.md), sem pacote e
 
 O relatório lista o que não tem par: os outros provedores, `withAuth`, `callbacks.redirect`, `pages.signOut`, `cookies` e `logger`. Um projeto que protege páginas com `next-auth/middleware` só compila depois que você escreve a regra. Adaptadores `@auth/*-adapter` são mantidos, mas não foram testados. Defina `AUTH_SECRET` e confira os endereços de retorno em cada provedor.
 
+### Pages Router
+
+Cada arquivo de `pages/` é separado em dois: a tela vai para `src/views/`, e os dados para `src/pages/`, só no servidor. O resultado usa [uma aplicação React para todas as páginas](PAGES.md), então o estado do `_app` continua entre elas.
+
+| Pages Router | Projeto criado |
+|---|---|
+| `getServerSideProps`, `getStaticProps`, `getStaticPaths`, `getInitialProps` | As mesmas funções, em `servePage()` |
+| Página sem dados | Pronta no build |
+| `revalidate` no resultado, `fallback: false` | `export const revalidate` e `dynamicParams = false` |
+| `_app`, `404`, `500`, `_error` | `pagesApp()`, `_not-found` e `_error` |
+| `_document` | `<html lang>`, partes fixas do `<head>` e do `<body>` |
+| `pages/api/*` | `nodeHandlers()`. Com `runtime: 'edge'`, um handler com `Request` |
+| `next/router`, `next/head`, `next/script`, `next/error`, `next/app` | Os módulos correspondentes de `@tessurix/react` |
+| `i18n` do `next.config` | `i18n` em `_routes.server.ts` e as páginas em `[locale]/` |
+| `pages/` e `app/` juntos | Dois grupos, `(pages)` e `(app)`, cada um com seu layout |
+
+Diferenças para conferir:
+
+- `getInitialProps` roda sempre no servidor. No Next.js, roda no navegador depois do primeiro acesso.
+- `router.isFallback` é sempre `false`.
+- `revalidate` é um só valor por página. O relatório avisa quando ele muda com o resultado.
+- `_document.getInitialProps`, AMP, `next/legacy/image`, `next/config` e textos MDX em `pages/` ficam no relatório ou para você.
+
 ### Idiomas
 
 Um projeto com `app/[lang]`, `proxy` e dicionários em JSON é convertido e continua com as mesmas regras. `<html lang={lang}>` vira `site.localeParam`. Depois, você pode trocar o `proxy` e o prefixo escrito nos links por [`i18n`](IDIOMAS.md). `next-intl` não é convertido.
 
 ### O que fica para você
 
-Ficam para você: `"use cache"` em uma página que lê `searchParams`, o restante do `next.config`, scripts escritos dentro da página, ações do servidor passadas como propriedade e pacotes que dependem de `next/*`. O Pages Router não é convertido.
+Ficam para você: `"use cache"` em uma página que lê `searchParams`, o restante do `next.config`, scripts escritos dentro da página, ações do servidor passadas como propriedade e pacotes que dependem de `next/*`.
 
 ## Resultado em dois projetos
 
@@ -120,5 +143,5 @@ Depois disso o painel passou no navegador por login certo e errado, página prot
 ## Limites conhecidos
 
 - Este guia ainda não foi validado por terceiros. Se você migrar um projeto, [abra uma issue](https://github.com/dclaumanndeveloper/tessurix/issues) com o que faltou, sem dados privados.
-- O estado de um componente React se perde ao mudar de página, exceto em layouts mantidos.
+- O estado de um componente React do App Router se perde ao mudar de página, exceto em layouts mantidos e em ilhas com `persist`.
 - Classes do Tailwind que mudaram de tamanho entre as versões 3 e 4 precisam de conferência visual.

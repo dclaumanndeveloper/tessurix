@@ -49,6 +49,8 @@ if (report.at(-1).status === 'passed') {
     node('test-migration-server.mjs')
     node('test-migration-auth.mjs')
     node('test-migration-i18n.mjs')
+    node('test-pages.mjs')
+    node('test-migration-pages.mjs')
     node('test-tooling.mjs')
     node('test-commands.mjs')
     node('test-details.mjs')

@@ -941,7 +941,7 @@ const slotNode = (slot, items) => finish({ [marker]: true, slot, items })
 function rooted(tree) {
   return tree?.tag ? tree : h('div', { class: 'contents' }, tree)
 }
-export function island(View, id, mode, props) {
+export function island(View, id, mode, props, persist) {
   if (inline) return View(props)
   const data = {},
     slots = []
@@ -959,6 +959,8 @@ export function island(View, id, mode, props) {
     return value
   })
   const attrs = { 'data-island': id, 'data-hydrate': mode ?? 'eager', 'data-props': json }
+  // The next page that has the same island receives it, with its state.
+  if (persist === true) attrs['data-persist'] = ''
   if (slots.length) attrs['data-slots'] = slots.map((s) => s.slot).join(' ')
   const before = asked
   asked = undefined
