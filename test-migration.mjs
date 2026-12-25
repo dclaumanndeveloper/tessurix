@@ -339,7 +339,7 @@ for (const [path, line] of [['avulsa/_layout.server.tsx', 'maxDuration = 120'], 
 const home = await read('src/pages/index.server.tsx')
 assert.match(home, /style="margin-top:4px;line-height:2"/)
 assert.match(home, /prefetch="none"/)
-assert.match(home, /scroll=\{false\}[\s\S]*<Form action="\/produtos\/7" class="busca" +replace>/)
+assert.match(home, /scroll=\{false\}[\s\S]*<Form action="\/produtos\/7" class="busca" prefetch=\{false\} replace>/)
 assert.match(home, /quality=\{80\}/)
 assert.doesNotMatch(home, /Suspense|className="titulo/)
 assert.match(await read('src/components/cartao.react.tsx'), /className=.*htmlFor/s)

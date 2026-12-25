@@ -520,7 +520,6 @@ export function convertNext(root) {
             }
             if (tag === local.form && name === 'action' && prop.initializer && ts.isJsxExpression(prop.initializer) && !ts.isStringLiteralLike(prop.initializer.expression))
               report(prop, 'ação', 'Form do servidor com uma ação. Use defineAction e o nome dela em action, ou mova o formulário para um arquivo "use client".')
-            if (tag === local.form && name === 'prefetch') edit.remove(prop)
             if (tag === local.link && /^(passHref|legacyBehavior|as|shallow)$/.test(name)) {
               edit.remove(prop)
             }

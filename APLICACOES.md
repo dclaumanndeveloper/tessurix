@@ -198,6 +198,8 @@ Com um caminho em `action`, `Form` abre a página com os campos na consulta, sem
 
 Isso abre `/busca?q=…`, e a página lê `query`. `action=""` usa a página atual. `replace` troca a entrada do histórico, e `scroll={false}` mantém a rolagem e o foco. O formulário tem `data-pending` enquanto a página chega. Um botão com `formAction` escolhe outro endereço, e `formMethod` ou `formTarget` devolvem o envio ao navegador. Sem JavaScript, funciona como um formulário comum.
 
+Com `cacheComponents`, a parte estática da página de destino é preparada quando o formulário aparece na tela, e o envio a mostra na hora. `prefetch={false}` desliga.
+
 `scroll={false}` também existe em `Link` e em `navigate()`. Em componentes React, use `Form` de `@tessurix/react/form`.
 
 ## Variáveis de ambiente
@@ -435,7 +437,31 @@ Chame-os no corpo do componente. Em um `.client.tsx` dentro do layout, o menu mu
 
 ### Sem conexão
 
-Quando a rede cai, a página aberta continua na tela. A navegação ou o formulário que estava em andamento espera e segue quando a conexão volta, sem perder o que foi digitado. `useOffline()` devolve um sinal, e `<html>` recebe `data-offline` para o CSS. Abrir ou recarregar o site sem rede ainda depende de um service worker seu, em `public/`.
+Quando a rede cai, a página aberta continua na tela. A navegação ou o formulário que estava em andamento espera e segue quando a conexão volta, sem perder o que foi digitado. `useOffline()` devolve um sinal, e `<html>` recebe `data-offline` para o CSS. Para abrir ou recarregar o site sem rede, use um service worker.
+
+### Aplicativo instalável
+
+`site.manifest` permite instalar o site. O service worker fica em `public/`:
+
+```js
+// public/sw.js
+const cache = 'paginas-1'
+addEventListener('install', (event) =>
+  event.waitUntil(caches.open(cache).then((store) => store.addAll(['/sem-rede', '/style.css']))),
+)
+addEventListener('fetch', (event) => {
+  if (event.request.mode === 'navigate')
+    event.respondWith(fetch(event.request).catch(() => caches.match('/sem-rede')))
+})
+```
+
+```ts
+// src/pages/_instrumentation.client.ts
+navigator.serviceWorker?.register('/sw.js').catch(() => {})
+export {}
+```
+
+`/sem-rede` é uma página sua com `prerender = true`. Troque o nome em `cache` quando ela mudar. Notificações usam `pushManager` do navegador e um handler que guarda a inscrição. O envio precisa de um pacote como `web-push`.
 
 ## CSS Modules
 
@@ -542,6 +568,46 @@ export const basePath = '/loja'
 ```
 
 Com `basePath` em `_routes.server.ts`, o aplicativo responde só em `/loja`. Continue escrevendo os endereços sem o prefixo: `Link`, `<a>`, `Image`, `navigate()`, `redirect()`, regras, sitemap e metadados o recebem sozinhos, e `path` e `usePathname()` chegam sem ele. Dois casos ficam com você: em `fetch()` use `basePath + '/api/…'`, importado de `@tessurix/runtime`, e em `src/style.css` escreva o endereço completo em `url()`. Em componentes React, use `Link` e `Image`: um `<a>` comum não recebe o prefixo. `/_tessurix/live` e `/_tessurix/ready` também respondem na raiz, para a verificação do servidor. A troca exige novo build.
+
+## Várias aplicações no mesmo domínio
+
+Cada aplicação cuida de uma parte do site e tem o próprio build. A aplicação que fica em `/blog` usa `basePath` e aceita formulários enviados pelo domínio do site:
+
+```ts
+// blog/src/pages/_routes.server.ts
+export const basePath = '/blog'
+export const allowedOrigins = ['https://loja.exemplo.com']
+```
+
+A principal entrega a ela esses endereços:
+
+```ts
+// loja/src/pages/_routes.server.ts
+import type { Rewrites } from '@tessurix/runtime'
+
+export const rewrites: Rewrites = [
+  { source: '/blog/:path*', destination: process.env.BLOG + '/blog/:path*' },
+]
+```
+
+Dentro de uma aplicação, a navegação não recarrega o documento. De uma para a outra, recarrega. Para sair de `/blog`, escreva o endereço completo, como `https://loja.exemplo.com/`, porque os outros recebem o prefixo.
+
+## Vários domínios na mesma aplicação
+
+O middleware escolhe a pasta pelo domínio, e o endereço que o visitante vê não muda:
+
+```ts
+// src/pages/_middleware.server.ts
+import type { MiddlewareContext } from '@tessurix/runtime'
+
+export default function middleware(request: Request, { rewrite }: MiddlewareContext) {
+  const loja = /^([\w-]+)\.exemplo\.com$/.exec(request.headers.get('host') ?? '')?.[1]
+  const { pathname, search } = new URL(request.url)
+  if (loja && loja !== 'www') rewrite('/lojas/' + loja + pathname.replace(/\/$/, '') + search)
+}
+```
+
+As páginas ficam em `src/pages/lojas/[loja]/` e recebem `params.loja`. `generateStaticParams` e `revalidate` guardam cada loja separada. Para formulários e ações, use `allowedOrigins = ['https://*.exemplo.com']`. Confira a loja em `authorize`, porque `/lojas/ana` também abre pelo endereço direto.
 
 ## Arquivos em uma CDN
 

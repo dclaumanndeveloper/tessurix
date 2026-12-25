@@ -100,7 +100,9 @@ await put('src/pages/titulo/saida.server.tsx', `${rt('Defer, cookies, redirect')
 await put('src/pages/titulo/lento.server.tsx', `${rt('cookies')}export const generateMetadata=async()=>{await new Promise(r=>setTimeout(r,300));return {title:'Lento'}}
   export default ()=><h1 id="lento">{cookies().get('nome')??'ninguém'}</h1>\n`)
 // What a link shows before the server answers.
-await put('src/pages/antes/_layout.server.tsx', `${rt('Link, type Child')}export default ({children}:{children?:Child})=><main><Link id="i-casa" href="/antes">casa</Link><Link id="i-comum" href="/antes/comum">comum</Link><Link id="i-toda" href="/antes/toda">toda</Link><Link id="i-minha" href="/antes/minha" prefetch="full">minha</Link><Link id="i-nunca" href="/antes/nunca">nunca</Link><Link id="i-cookie" href="/antes/solta" prefetch="full">solta</Link><Link id="i-nenhum" href="/antes/nenhum" prefetch="none">nenhum</Link>{children}</main>\n`)
+await put('src/pages/antes/_layout.server.tsx', `${rt('Form, Link, type Child')}export default ({children}:{children?:Child})=><main><Link id="i-casa" href="/antes">casa</Link><Link id="i-comum" href="/antes/comum">comum</Link><Link id="i-toda" href="/antes/toda">toda</Link><Link id="i-minha" href="/antes/minha" prefetch="full">minha</Link><Link id="i-nunca" href="/antes/nunca">nunca</Link><Link id="i-cookie" href="/antes/solta" prefetch="full">solta</Link><Link id="i-nenhum" href="/antes/nenhum" prefetch="none">nenhum</Link><Form id="f-busca" action="/antes/busca"><input name="q"/><button>Buscar</button></Form><Form action="/antes/quieta" prefetch={false}><button>Quieta</button></Form>{children}</main>\n`)
+await put('src/pages/antes/busca.server.tsx', `${rt('Defer')}export default ({query}:{query:URLSearchParams})=><section><h1 id="busca">Busca</h1><Defer fallback={<i id="procurando">.</i>}>{()=><p id="achou">{query.get('q')}</p>}</Defer></section>\n`)
+await put('src/pages/antes/quieta.server.tsx', `export default ()=><h1>Quieta</h1>\n`)
 await put('src/pages/antes/index.server.tsx', `export default ()=><h1 id="casa">Casa</h1>\n`)
 await put('src/pages/antes/comum.server.tsx', `${rt('Defer, cache, cookies')}import {count,counts} from '../../count.js'
   const versao=cache(async()=>count('versao-comum'),{key:'versao-comum',tags:['comum'],life:'hours'})
@@ -405,11 +407,12 @@ try {
             await new Promise((resolve) => setTimeout(resolve, 25))
           }
         })
-        for (const name of ['shell comum', 'shell toda', 'full minha', 'shell nunca', 'full solta']) await seen(name)
+        for (const name of ['shell comum', 'shell toda', 'full minha', 'shell nunca', 'full solta', 'shell busca']) await seen(name)
         await page.waitForTimeout(200)
         assert.deepEqual([...answers].sort(), [
           ['full minha', [200, 'PARTIAL', undefined]],
           ['full solta', [200, undefined, undefined]],
+          ['shell busca', [200, 'SHELL', undefined]],
           ['shell comum', [200, 'SHELL', undefined]],
           ['shell nunca', [204, undefined, undefined]],
           ['shell toda', [200, 'SSG', undefined]],
@@ -428,6 +431,17 @@ try {
         await page.waitForSelector('#quem')
         assert.equal(await page.textContent('#quem'), 'Bia 0')
         assert.deepEqual(answers.get('pedido comum'), [200, 'PARTIAL', 'same'])
+        // A form shows the same part, whatever the visitor typed.
+        await page.fill('#f-busca input', 'chá')
+        hold()
+        await page.click('#f-busca button')
+        await page.waitForSelector('#procurando')
+        assert.equal(await page.locator('#achou').count(), 0)
+        free()
+        await page.waitForSelector('#achou')
+        assert.equal(await page.textContent('#achou'), 'chá')
+        assert.equal(new URL(page.url()).search, '?q=ch%C3%A1')
+        assert.deepEqual(answers.get('pedido busca'), [200, 'PARTIAL', 'same'])
         await open('toda')
         free()
         await page.waitForFunction(() => document.title === 'Toda' && document.activeElement?.id === 'toda')

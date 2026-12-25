@@ -55,6 +55,10 @@ test('o painel exige sessão', async () => {
 
 As duas funções aceitam `{ method, headers, cookies }`. `runMiddleware` devolve `response`, `redirect`, `rewrite`, `headers`, `locals` e `request`, com os cabeçalhos que a página receberia. Ela não consulta `redirectOrigins`.
 
+### Cache no CI
+
+`tessurix build` sempre parte do código, então não há um cache de build para guardar. Guarde o do gerenciador de pacotes e, com `googleFont`, a pasta `.tessurix-releases/fonts`, que evita baixar as fontes de novo.
+
 ### O que aparece antes dos dados
 
 Com `cacheComponents`, `instant()` segura os dados de cada visita enquanto o teste do Playwright confere a parte que aparece na hora:

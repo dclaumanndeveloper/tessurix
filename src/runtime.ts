@@ -1695,6 +1695,8 @@ type FormProps<A> = Omit<Attrs, 'action' | 'method' | 'enctype'> & {
   replace?: boolean
   /** With a path: false keeps the scroll and the focus where they are. */
   scroll?: boolean
+  /** With a path and cacheComponents: false does not prepare the page when the form is on the screen. */
+  prefetch?: boolean
   children?: Child
 }
 export function makeForm(create: typeof h) {
@@ -1703,6 +1705,7 @@ export function makeForm(create: typeof h) {
     enhance = true,
     replace = false,
     scroll = true,
+    prefetch = true,
     children,
     ...rest
   }: FormProps<A>) {
@@ -1714,6 +1717,7 @@ export function makeForm(create: typeof h) {
           action: action || undefined,
           'data-navigate': enhance ? '' : undefined,
           'data-replace': replace ? '' : undefined,
+          'data-prefetch': prefetch ? undefined : 'none',
           'data-scroll': scroll ? undefined : 'false',
         },
         children,
