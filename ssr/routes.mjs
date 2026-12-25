@@ -16,10 +16,10 @@ import { sharedPage } from './store.mjs'
 import { dataCache, installCache, recordTags, setLives, softEnd, softToken, staleWindow, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { compileRules } from './rules.mjs'
-import { installFetch, oneRender } from './fetch.mjs'
+import { installFetch, locate, oneRender } from './fetch.mjs'
 import { withoutVisitor } from './request.mjs'
 import { escape } from './renderer.mjs'
-import { fillVersions, setAssets, setBase, versions, withAssets, withVersion } from './base.mjs'
+import { fillVersions, setAssets, setBase, setSlash, versions, withAssets, withVersion } from './base.mjs'
 import { fonts, loadFonts } from './fonts.mjs'
 import { selected } from './slots.mjs'
 
@@ -142,6 +142,7 @@ const withoutMarks = (html) => html.replace(/<!--tx-region:[\w-]+-->/g, '')
 /** regions: receives the parts of the page that are sent later. Without it, the page is complete.
  * frame: the document, when it is known. */
 async function output(route, props, regions, frame) {
+  locate(at(props, 'p'))
   const regional = auxiliary(route, props, regions)
   // As in the other pages, the loading file covers only the page.
   const loading = regions && route.serverOnly && route.boundaries?.loading
@@ -402,6 +403,7 @@ export async function loadRoutes(redis, waitUntil) {
   }
   const config = routes.find((r) => r.kind === 'config')?.page ?? {}
   setBase(config.basePath)
+  setSlash(config.trailingSlash)
   setAssets(config.assetPrefix)
   setLives(config.cacheLife)
   await loadFonts()
@@ -410,6 +412,7 @@ export async function loadRoutes(redis, waitUntil) {
   versions['/style.css'] = version(await readFile('dist/style.css'))
   versions['/_tessurix/fonts.css'] = version(fonts().css)
   const rules = await compileRules(config)
+  const outer = await compileRules(config, true)
   const draftSecret = await readFile('.tessurix/draft', 'utf8').catch(() => undefined)
   const origins = redirectOrigins(config.redirectOrigins)
   const pages = routes.filter((r) => r.kind === 'page')
@@ -766,6 +769,7 @@ export async function loadRoutes(redis, waitUntil) {
   return {
     release: id,
     rules,
+    outside: outer,
     draftSecret,
     waitUntil,
     /** How an address is answered, to choose between the application and a rewrite. */
@@ -825,6 +829,7 @@ export async function loadRoutes(redis, waitUntil) {
     const { segments, tree, page, View } = route.intercepts[i]
     const params = match(segments, path)
     const props = { params, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
+    locate(at(props, 'i'))
     try {
       const { title, locale } = await metadata({ site: route.site, page, segments }, props)
       const view = await route.settle(await View(props))
@@ -845,6 +850,7 @@ export async function loadRoutes(redis, waitUntil) {
       const locale = language(route.site, params)
       if (!locale) return { status: 404, body: 'Locale unavailable' }
       const props = { locale, params, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
+      locate(at(props, 'p'))
       try {
         if (route.files && !live) {
           const result = await serveStatic(route, params)

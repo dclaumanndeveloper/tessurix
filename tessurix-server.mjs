@@ -14,7 +14,7 @@ import { submit } from './ssr/forms.mjs'
 import { compression } from './ssr/compress.mjs'
 import { background, draft, requests } from './ssr/request.mjs'
 import { forward } from './ssr/proxy.mjs'
-import { assetPrefix, basePath, insideBase, prefixLocations, versions } from './ssr/base.mjs'
+import { assetPrefix, basePath, insideBase, prefixLocations, slashed, trailingSlash, versions } from './ssr/base.mjs'
 import { once } from 'node:events'
 import { pipeline as pipe } from 'node:stream/promises'
 import { createServer } from 'node:http'
@@ -83,16 +83,35 @@ export function createApp({
   let builtins
   const later = background(router?.waitUntil)
   const server = createServer((req, res) => {
+    const [whole, search] = req.url.split(/\?(.*)/s)
+    const outer = router?.outside
+    if (outer) {
+      const query = new URLSearchParams(search)
+      for (const [key, value] of outer.headers(whole, req, query)) res.setHeader(key, value)
+      const moved = outer.redirect(whole, req, query)
+      if (moved) return res.writeHead(moved.status, { 'X-Content-Type-Options': 'nosniff', Location: moved.location }).end()
+      const external = outer.rewrite(whole, req, query, () => undefined)?.external
+      if (external) return ops.traced(req, res, (req, res) => answer(req, res, external))
+    }
     // The probes of the machine and the image service of Vercel do not know the base.
     if (basePath() && !/^\/(_tessurix\/(live|ready)|_vercel\/image)(\?|$)/.test(req.url)) {
       const url = insideBase(req.url)
       if (url === undefined) return res.writeHead(404, { 'X-Content-Type-Options': 'nosniff' }).end()
       req.url = url
-      prefixLocations(res)
     }
-    return ops.traced(req, res, answer)
+    if (basePath() || trailingSlash()) prefixLocations(res)
+    let bare = false
+    if (trailingSlash()) {
+      // Inside, the addresses have no slash. One that came without it moves to the one with it.
+      const [path, query] = req.url.split(/\?(.*)/s)
+      const own = /^\/(?![/\\]).*[^/]\/$/.test(path) ? path.slice(0, -1) : path
+      bare = !whole.endsWith('/') && slashed(own)
+      if (own !== path && slashed(own)) req.url = own + (query === undefined ? '' : '?' + query)
+    }
+    return ops.traced(req, res, (req, res) => answer(req, res, undefined, bare))
   })
-  async function answer(req, res) {
+  /** outer: another server that a rule with basePath: false chose. bare: the address needs a slash at the end. */
+  async function answer(req, res, outer, bare) {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     // Pages read it from props.nonce. Without "'nonce'" in the configuration there is none.
     const nonce = policy.nonce ? randomBytes(16).toString('base64') : undefined
@@ -108,9 +127,9 @@ export function createApp({
       asked || (original === '/_tessurix/og.png' && router) ? (new URLSearchParams(query).get('path') ?? '') : undefined
     if (asked) query = asked.get('search') || undefined
     let path = target ?? rewrites.get(original) ?? original
-    let moved, external
+    let moved, external = outer
     const extra = new Set()
-    if (rules && target === undefined) {
+    if (rules && !outer && target === undefined) {
       const search = new URLSearchParams(query)
       for (const [key, value] of rules.headers(original, req, search)) {
         res.setHeader(key, value)
@@ -126,6 +145,8 @@ export function createApp({
         }
       }
     }
+    if (bare && !moved && !external && router && target === undefined && ['GET', 'HEAD'].includes(req.method) && !router.api?.(original) && router.known(original))
+      moved = { status: 308, location: original + (query ? '?' + query : '') }
     // One address per page. No route ends with a slash, so this never hides one.
     if (!moved && !external && router && target === undefined && ['GET', 'HEAD'].includes(req.method) && /^\/(?![/\\]).*[^/]\/$/.test(original)) {
       const location = original.slice(0, -1) + (query ? '?' + query : '')

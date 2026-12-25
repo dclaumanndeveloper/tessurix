@@ -6,6 +6,15 @@ export function setBase(value = '') {
   base = value
 }
 export const basePath = () => base
+let slash = false
+/** trailingSlash of _routes.server.ts: the addresses of pages end with a slash. */
+export function setSlash(value = false) {
+  if (typeof value !== 'boolean') throw Error('trailingSlash needs true or false')
+  slash = value
+}
+export const trailingSlash = () => slash
+/** Addresses that receive the slash. Files and what the server answers by itself do not. */
+export const slashed = (path) => slash && !/^\/(_tessurix|_actions|_vercel|api|auth|\.well-known)(\/|$)|\.[^/]*$/.test(path)
 let assets = ''
 /** assetPrefix of _routes.server.ts: a CDN that asks this server for the files it does not have. */
 export function setAssets(value = '') {
@@ -27,6 +36,13 @@ export const fillVersions = (html) =>
   assets ? html.replaceAll(/\?v=(tx-(?:style|fonts|navigation))(?=")/g, (_, name) => '?v=' + versions[names[name]]) : html
 /** /a becomes /loja/a. Other addresses do not change. */
 export const withBase = (url) => (base && /^\/(?![\\/])/.test(url) ? base + url.replace(/^\/(?=[?#]|$)/, '') : url)
+/** The same for an address that opens a page, which may end with a slash. */
+export function pageUrl(url) {
+  const full = withBase(url)
+  if (!slash || !/^\/(?![\\/])/.test(url)) return full
+  const [path, rest] = full.split(/(?=[?#])(.*)/s)
+  return path.endsWith('/') || !slashed(url.split(/[?#]/)[0]) ? full : path + '/' + (rest ?? '')
+}
 /** Address inside the app, or undefined outside of basePath. */
 export function insideBase(url) {
   if (!base) return url
@@ -39,11 +55,11 @@ export function prefixLocations(res) {
   const { writeHead } = res
   const names = ['location', 'x-tessurix-location']
   res.writeHead = function (status, ...rest) {
-    for (const name of names) if (typeof res.getHeader(name) === 'string') res.setHeader(name, withBase(res.getHeader(name)))
+    for (const name of names) if (typeof res.getHeader(name) === 'string') res.setHeader(name, pageUrl(res.getHeader(name)))
     const last = rest.at(-1)
     if (last && typeof last === 'object' && !Array.isArray(last))
       rest[rest.length - 1] = Object.fromEntries(
-        Object.entries(last).map(([name, value]) => [name, names.includes(name.toLowerCase()) ? withBase(value) : value]),
+        Object.entries(last).map(([name, value]) => [name, names.includes(name.toLowerCase()) ? pageUrl(value) : value]),
       )
     return writeHead.call(this, status, ...rest)
   }

@@ -1,5 +1,5 @@
 import { createElement, type FormHTMLAttributes, type ReactNode, type Ref } from 'react'
-import { withBase } from '../runtime.js'
+import { pageUrl } from '../runtime.js'
 
 export interface FormProps extends Omit<FormHTMLAttributes<HTMLFormElement>, 'action' | 'method' | 'encType' | 'target'> {
   /** A path opens with the fields in the query, and '' is the current page. A function runs as in a form of React. */
@@ -16,7 +16,7 @@ export function Form({ action, replace, scroll, ...props }: FormProps) {
   if (typeof action === 'function') return createElement('form', { ...props, action })
   return createElement('form', {
     ...props,
-    action: action ? withBase(action) : undefined,
+    action: action ? pageUrl(action) : undefined,
     'data-navigate': '',
     'data-replace': replace ? '' : undefined,
     'data-scroll': scroll === false ? 'false' : undefined,

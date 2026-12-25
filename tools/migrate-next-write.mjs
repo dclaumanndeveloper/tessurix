@@ -446,7 +446,7 @@ export function convertNext(root) {
           if (name === 'suppressHydrationWarning') { edit.remove(prop); continue }
           if (known) {
             if (name === 'className') edit.replace(prop.name, 'class')
-            if (tag === local.image && !['src', 'alt', 'width', 'height', 'priority', 'sizes', 'className', 'fill'].includes(name)) {
+            if (tag === local.image && !['src', 'alt', 'width', 'height', 'priority', 'sizes', 'className', 'fill', 'quality'].includes(name)) {
               if (name === 'placeholder' && /blur/.test(prop.getText())) continue
               edit.remove(prop)
             }
@@ -1013,6 +1013,10 @@ function nextRules(base, general) {
       }
       return
     }
+    if (name === 'trailingSlash' && ts.isPropertyAssignment(node)) {
+      if (node.initializer.kind === K.TrueKeyword) text += 'export const trailingSlash = true\n'
+      return
+    }
     if (name === 'assetPrefix' && ts.isPropertyAssignment(node)) {
       if (ts.isStringLiteralLike(node.initializer) && /^https?:/.test(node.initializer.text)) text += 'export const assetPrefix = ' + quote(node.initializer.text.replace(/\/$/, '')) + '\n'
       else general(file, 'configuração', 'assetPrefix: exporte o endereço completo em _routes.server.ts.')
@@ -1043,7 +1047,7 @@ function nextRules(base, general) {
     if (missing) return void general(file, 'configuração', name + ' usa outros valores do arquivo. Copie a função para _routes.server.ts: a sintaxe é a mesma.')
     const body = run.body.getText()
     text += 'export const ' + name + ' = async () => ' + body + '\n'
-    general(file, 'conferir', name + ' foi copiado para _routes.server.ts. basePath: false, locale e destinos com partes variáveis no domínio não são aceitos.')
+    general(file, 'conferir', name + ' foi copiado para _routes.server.ts. locale e destinos com partes variáveis no domínio não são aceitos.')
   })
   return { text, base: prefix, sass }
 }

@@ -1,9 +1,9 @@
 import { pathname, localPath } from './patterns.mjs'
 import { escape as e } from './renderer.mjs'
-import { withAssets, withBase, withVersion } from './base.mjs'
+import { pageUrl, withAssets, withBase, withVersion } from './base.mjs'
 import { fonts } from './fonts.mjs'
 function absolute(site, path) {
-  const local = withBase(localPath(path))
+  const local = pageUrl(localPath(path))
   if (!site.origin) return local
   const url = new URL(site.origin)
   if (!['https:', 'http:'].includes(url.protocol) || url.origin !== site.origin)

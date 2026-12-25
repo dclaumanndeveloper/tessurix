@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -116,5 +117,101 @@ const output = join(app, '.vercel/output')
 assert((await readdir(join(output, 'static/loja/_tessurix'))).some((name) => name.endsWith('.js')))
 const { routes } = JSON.parse(await readFile(join(output, 'config.json'), 'utf8'))
 assert.match('/loja/_tessurix/' + 'a'.repeat(24) + '.js', new RegExp(routes[0].src))
+// Addresses that end with a slash, rules outside of the base, qualities of local images and the address as signals.
+await rm(join(app, 'src/pages'), { recursive: true })
+const far = createServer((req, res) => res.end('longe ' + req.url))
+far.listen(0, '127.0.0.1')
+await once(far, 'listening')
+for (const [path, text] of Object.entries({
+  '_routes.server.ts': `export const basePath='/loja'\nexport const trailingSlash=true
+    export const images={qualities:[30,90],formats:['image/avif','image/webp']}
+    export const site={origin:'https://site.example'}
+    export const redirects=[{source:'/velho',destination:'/item/9',permanent:false},{source:'/raiz/:x',destination:'/outro/:x',permanent:true,basePath:false}]
+    export const rewrites=[{source:'/fora/:p*',destination:'http://127.0.0.1:${far.address().port}/:p*',basePath:false}]
+    export const headers=[{source:'/loja/item/:id',basePath:false,headers:[{key:'x-fora',value:':id'}]}]\n`,
+  '_layout.server.tsx': rt('h,Link,type LayoutProps') + `import Menu from './menu.client.js'\nexport default function L({children}:LayoutProps){return <div><Menu/><Link href="/">Início</Link> <Link href="/item/1?q=1#x">Um</Link> <Link href="/item/2">Dois</Link> <a href="/foto.jpg">Arquivo</a> <a href="/api/ola">API</a>{children}</div>}\n`,
+  'menu.client.tsx': rt('h,signal,usePathname,useSearchParams,useParams,useSelectedLayoutSegments,useSelectedLayoutSegment') + `export default function M(){const n=signal(0);const path=usePathname();const busca=useSearchParams();const params=useParams<{id?:string}>();const partes=useSelectedLayoutSegments();const parte=useSelectedLayoutSegment()
+    return <p><button onClick={()=>n.set(n.get()+1)}>{n.bind(String)}</button><b class={path.bind((p)=>p==='/'?'inicio':'outra')}>{path.bind((p)=>p)}</b><u>{busca.bind((q)=>q.get('q')??'-')}</u><s>{params.bind((p)=>p.id??'-')}</s><em>{partes.bind((p)=>p.join('/'))}|{parte.bind((p)=>p??'-')}</em></p>}\n`,
+  'corpo.client.tsx': rt('h,usePathname,useSearchParams') + `export default function C(){const p=usePathname().get();return useSearchParams().get().has('q')?<h2>com busca</h2>:<h3>{p}</h3>}\n`,
+  'index.server.tsx': rt('h,Image,usePathname') + `import Corpo from './corpo.client.js'\nexport const prerender=true
+    export default async function I(){await 0;return <main><h1>Início</h1><i>{usePathname().get()}</i><Corpo/><Image src="/foto.jpg" alt="Foto" width={80} height={40} quality={35}/><Image src="/foto.jpg" alt="Padrão" width={80} height={40}/></main>}\n`,
+  'item/[id].server.tsx': rt('h,type ServerProps') + `export default function I({params,path}:ServerProps<{id:string}>){return <main><h1>Item {params.id}</h1><i>{path}</i></main>}\n`,
+  'api/ola.server.ts': `export const GET=()=>new Response('olá')\n`,
+}))
+  await put('src/pages/' + path, text)
+const slashes = build()
+assert.equal(slashes.status, 0, slashes.stdout + slashes.stderr)
+await serve('start', async (url) => {
+  const get = (path) => fetch(url + path, { redirect: 'manual' })
+  const go = async (path) => {
+    const res = await get(path)
+    return [res.status, res.headers.get('location')]
+  }
+  assert.deepEqual(await go('/loja'), [308, '/loja/'])
+  assert.deepEqual(await go('/loja/item/1?a=1'), [308, '/loja/item/1/?a=1'])
+  assert.deepEqual(await go('/loja/velho/'), [307, '/loja/item/9/'])
+  assert.deepEqual(await go('/loja/foto.jpg/'), [308, '/loja/foto.jpg'])
+  assert.deepEqual(await go('/loja/nada'), [404, null])
+  for (const path of ['/loja/', '/loja/item/1/', '/loja/foto.jpg', '/loja/api/ola', '/loja/api/ola/', '/loja/style.css']) assert.equal((await get(path)).status === 308 ? (await go(path))[1] : path, path.replace(/ola\/$/, 'ola'), path)
+  // The rules outside of the base.
+  assert.deepEqual(await go('/raiz/a?b=1'), [308, '/outro/a?b=1'])
+  assert.equal(await (await get('/fora/x/y?z=1')).text(), 'longe /x/y?z=1')
+  assert.equal((await get('/nada')).status, 404)
+  assert.equal((await get('/loja/item/7')).headers.get('x-fora'), '7')
+  const html = await (await get('/loja/')).text()
+  assert.match(html, /rel="canonical" href="https:\/\/site\.example\/loja\/"/)
+  assert.match(html, /<a href="\/loja\/item\/1\/\?q=1#x"/)
+  assert.match(html, /<a href="\/loja\/foto\.jpg">/)
+  assert.match(html, /<a href="\/loja\/api\/ola">/)
+  assert.match(html, /<i>\/<\/i>/)
+  assert.match(html, /<h3>\/<\/h3>/)
+  assert.match(await (await get('/loja/sitemap.xml')).text(), /<loc>https:\/\/site\.example\/loja\/<\/loc>/)
+  assert.match(await (await get('/loja/item/5/?q=z')).text(), /<b class="outra">\/item\/5<\/b><u>z<\/u><s>5<\/s><em>item\/5(<!--sep-->)?\|(<!--sep-->)?item<\/em>/)
+  // The closest quality has its own files.
+  const [small, normal] = [...html.matchAll(/srcset="([^" ]+)/g)].map(([, address]) => address)
+  assert.match(small, /\/img\/\d+q30\/foto\.jpg\.webp$/)
+  assert.match(normal, /\/img\/\d+\/foto\.jpg\.webp$/)
+  const size = async (address, accept) => {
+    const res = await fetch(url + address, { headers: { accept } })
+    assert.equal(res.headers.get('content-type'), accept)
+    return (await res.arrayBuffer()).byteLength
+  }
+  assert((await size(small, 'image/webp')) < (await size(normal, 'image/webp')))
+  assert((await size(small, 'image/avif')) < (await size(normal, 'image/webp')))
+  const browser = await launchBrowser()
+  try {
+    const page = await browser.newPage()
+    const errors = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    page.on('console', (message) => message.type() === 'error' && !/favicon|404/.test(message.text()) && errors.push(message.text()))
+    // A stored page does not know the query. The island starts as in the server.
+    await page.goto(url + '/loja/?q=z')
+    await page.waitForFunction(() => document.querySelector('u').textContent === 'z')
+    await page.waitForSelector('h3')
+    await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+    await page.click('button')
+    const menu = () => page.evaluate(() => [location.pathname, ...['button', 'b', 'u', 's', 'em'].map((tag) => document.querySelector(tag).textContent), document.querySelector('b').className])
+    await page.click('text=Um')
+    await page.waitForSelector('text=Item 1')
+    assert.deepEqual(await menu(), ['/loja/item/1/', '1', '/item/1', '1', '1', 'item/1|item', 'outra'])
+    await page.click('text=Dois')
+    await page.waitForSelector('text=Item 2')
+    assert.deepEqual(await menu(), ['/loja/item/2/', '1', '/item/2', '-', '2', 'item/2|item', 'outra'])
+    await page.goBack()
+    await page.goBack()
+    await page.waitForSelector('h3')
+    assert.deepEqual(await menu(), ['/loja/', '1', '/', 'z', '-', '|-', 'inicio'])
+    assert.deepEqual(errors, [])
+  } finally {
+    await browser.close()
+  }
+})
+far.close()
+await rm(join(app, 'src/pages/item'), { recursive: true })
+await rm(join(app, 'src/pages/api'), { recursive: true })
+await put('src/pages/sobre.server.tsx', rt('h') + `export const prerender=true\nexport default function S(){return <h1>Sobre</h1>}\n`)
+const written = build({}, '--export', 'saida')
+assert.equal(written.status, 0, written.stdout + written.stderr)
+assert.match(await readFile(join(app, 'saida/sobre/index.html'), 'utf8'), /Sobre/)
 await remove()
-console.log('OK hosting: basePath in the server and in the browser, and a standalone folder')
+console.log('OK hosting: basePath, trailingSlash, rules outside of the base, qualities, address as signals and a standalone folder')

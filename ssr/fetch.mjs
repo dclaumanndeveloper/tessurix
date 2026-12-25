@@ -4,11 +4,21 @@ import { createHash } from 'node:crypto'
 
 const store = Symbol.for('tessurix.cache')
 const mark = Symbol.for('tessurix.fetch')
-// Requests that the current render already made.
+// The current render: the requests that it already made, and the address of its page.
 const made = new AsyncLocalStorage()
+globalThis[Symbol.for('tessurix.rendering')] = {
+  at: () => made.getStore()?.at,
+  /** A layout knows the parts of the address below it. */
+  run: (at, view) => made.run({ ...made.getStore(), at }, view),
+}
+/** Tells the components of this render where they are. */
+export function locate(at) {
+  const store = made.getStore()
+  if (store) store.at = at
+}
 /** The same GET of one render runs once. What answers in parts keeps the same memory until the end. */
 export async function oneRender(run) {
-  const memory = new Map()
+  const memory = { requests: new Map() }
   const result = await made.run(memory, run)
   if (!result?.chunks) return result
   return {
@@ -129,7 +139,7 @@ export function installFetch() {
   const original = globalThis.fetch
   if (original[mark]) return
   const extended = function fetch(input, init) {
-    const memory = made.getStore()
+    const memory = made.getStore()?.requests
     if (!memory && !init?.next && init?.cache !== 'force-cache') return original(input, init)
     return answer(original, memory, input, init ?? {})
   }

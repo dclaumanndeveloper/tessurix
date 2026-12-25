@@ -16,7 +16,7 @@ import { generateStatic, pathMatcher } from './routes.mjs'
 import { parseSegments, isGroup, canonicalPath } from './patterns.mjs'
 import { imageList, unknownMetadata } from './seo.mjs'
 import { compileRules } from './rules.mjs'
-import { assetPrefix, basePath, setAssets, setBase } from './base.mjs'
+import { assetPrefix, basePath, setAssets, setBase, setSlash, trailingSlash } from './base.mjs'
 import { bySegments, intercepted, markPart, shape, slotPart } from './slots.mjs'
 import { compileSass, globalSass } from './sass.mjs'
 import { renderPng } from './images.mjs'
@@ -229,6 +229,7 @@ const defines = (client, track) => ({
   __TX_BROWSER__: String(client),
   __TX_REMOTE__: remote,
   __TX_BASE__: JSON.stringify(basePath()),
+  __TX_SLASH__: String(trailingSlash()),
   __TX_ASSETS__: JSON.stringify(assetPrefix()),
   // The classes of a Sass file may come from another file, which the bundles do not read.
   ...(sassClasses && { __TX_SASS__: sassClasses }),
@@ -565,11 +566,14 @@ for (const [path, source] of sources) {
     const { page } = await import('../.tessurix/' + route.id + '.mjs')
     site = page.site ?? {}
     setBase(page.basePath)
+    setSlash(page.trailingSlash)
     setAssets(page.assetPrefix)
     setLives(page.cacheLife)
     transitions = page.viewTransitions === true
     const { allow, maxAge, qualities, formats, widths } = imageSettings(page.images)
-    images = await buildAssets(page.images?.widths && widths)
+    images = await buildAssets(page.images?.widths && widths, page.images?.qualities)
+    // No file of public/ has this name.
+    if (page.images?.qualities) images[''] = qualities
     await prepareFonts(site.fonts)
     // Reports a wrong rule here instead of when the server starts.
     await compileRules(page)
@@ -577,7 +581,7 @@ for (const [path, source] of sources) {
     const extra = unknownMetadata(site.metadata)
     if (extra) throw Error('Unknown metadata key: ' + extra)
     const path = process.env.TESSURIX_TARGET === 'vercel' ? '/_vercel/image' : '/_tessurix/image'
-    if (formats.includes('image/avif')) await buildAvif()
+    if (formats.includes('image/avif')) await buildAvif(page.images?.qualities)
     if (allow.length || page.images?.widths) remote = JSON.stringify(JSON.stringify({ allow, widths, path, qualities }))
     await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge, qualities, formats }))
   }
@@ -623,7 +627,7 @@ await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promis
 if (externals.size && process.env.TESSURIX_TARGET === 'vercel')
   throw Error('Pacotes com código nativo não funcionam no build da Vercel: ' + [...externals].join(', '))
 await writeFile('.tessurix/externals.json', JSON.stringify([...externals]))
-await writeFile('.tessurix/base.json', JSON.stringify([basePath(), assetPrefix()]))
+await writeFile('.tessurix/base.json', JSON.stringify([basePath(), assetPrefix(), trailingSlash()]))
 await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
 // Signs the cookie of draftMode(). A new build ends the drafts that were open.
 await writeFile('.tessurix/draft', randomBytes(32).toString('hex'), { mode: 0o600 })

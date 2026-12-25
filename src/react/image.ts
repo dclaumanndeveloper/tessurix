@@ -6,7 +6,7 @@ export interface ImageProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, 's
   alt: string
   width?: number | undefined
   height?: number | undefined
-  /** For remote images. One of images.qualities. */
+  /** The closest one of images.qualities is used. */
   quality?: number | undefined
   /** Writes the address of each size, for an image service. Its origin goes in csp['img-src']. */
   loader?: ImageLoader | undefined
@@ -32,7 +32,7 @@ export function Image({ src, alt, width, height, priority, sizes = '100vw', qual
     width,
     height,
     sizes,
-    srcSet: (remote?.set ?? imageSet(src)).split(', ').map(withBase).join(', ') || undefined,
+    srcSet: (remote?.set ?? imageSet(src, quality)).split(', ').map(withBase).join(', ') || undefined,
     src: withBase(remote?.src ?? src),
   })
 }

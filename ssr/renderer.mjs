@@ -7,8 +7,8 @@ import { h as dom, mount as domMount, focusSnapshot } from '../dist/runtime.js'
 import { eachAttribute, activateAttributes, svgTags, withBase } from '../dist/runtime.js'
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
 import { effect as domEffect, superviseView, keepContext, read } from '../dist/runtime.js'
-import { signal as createSignal } from '../dist/runtime.js'
-export { basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, loadScript, imageSizes } from '../dist/runtime.js'
+import { signal as createSignal, computed as derive, here as whereabouts } from '../dist/runtime.js'
+export { basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, loadScript, imageSizes, pageUrl, here } from '../dist/runtime.js'
 export { computed, batch, untrack, createContext, defineAction, navigate, isBinding, read } from '../dist/runtime.js'
 
 let collecting
@@ -134,7 +134,8 @@ export function h(tag, props, ...children) {
 export async function frame(Layout, props, at, regions = []) {
   const changes = []
   const places = Object.fromEntries(regions.filter((name) => !(name in props)).map((name) => [name, { [marker]: true, region: name }]))
-  const tree = await settle(Layout({ ...props, ...places, children: outlet }))
+  const view = () => settle(Layout({ ...props, ...places, children: outlet }))
+  const tree = await (at && globalThis[rendering] ? globalThis[rendering].run(at, view) : view())
   const html = render(tree, at && { ...at, changes })
   for (const name of regions)
     if (html.split(regionMark(name)).length > 2) throw Error('Layout must render the region "' + name + '" only once')
@@ -145,6 +146,8 @@ export async function frame(Layout, props, at, regions = []) {
 
 // The address being rendered. Rendering is synchronous, so one value for the process is enough.
 const place = Symbol.for('tessurix.location')
+// The same while the components still run, which may be asynchronous.
+const rendering = Symbol.for('tessurix.rendering')
 /** at: address and scope of the tree, for the libraries that draw their own part. */
 export function render(node, at) {
   if (at) {
@@ -177,7 +180,10 @@ export function render(node, at) {
   if (voids.has(tag)) return html
   html += inside ?? renderItems(items)
   if (node.unused) html += renderUnused(node.unused)
-  return html + '</' + tag + '>'
+  html += '</' + tag + '>'
+  // An island that follows the address does not identify its layout. Its props and children do.
+  if (node.follows) globalThis[place]?.changes?.push([html, node.follows + (node.unused ?? []).map((slot) => slot.html).join('')])
+  return html
 }
 
 // Effects declared while a view is built run only after its HTML was validated.
@@ -218,7 +224,7 @@ function hydrateItems(root, { tree, effects: declared }) {
 }
 /** A shared page may return one element, a fragment or text. */
 export function hydratePage(root, view) {
-  return hydrateItems(root, collect(view))
+  return hydrateItems(root, starting(root, () => collect(view)))
 }
 function visit(el, node, effects) {
   if (el?.localName !== node.tag) throw Error('Hydration mismatch: ' + node.tag)
@@ -557,6 +563,44 @@ export function cache(run, options) {
   }
 }
 
+// Address read by the island that is being rendered, and the region that is starting in the browser.
+let asked, region
+function starting(el, run) {
+  const previous = region
+  region = el
+  try {
+    return run()
+  } finally {
+    region = previous
+  }
+}
+/** Address of the page as text. In the browser it follows the navigation. */
+function usePlace() {
+  if (typeof document === 'undefined') {
+    const at = globalThis[place] ?? globalThis[rendering]?.at()
+    return createSignal((asked = at?.text ?? '["/","",{},[],{}]'))
+  }
+  const el = region
+  const text = createSignal(el?.dataset.at ?? whereabouts(el))
+  effect(() => {
+    const follow = () => (!el || el.isConnected) && text.set(whereabouts(el))
+    follow()
+    document.addEventListener('tessurix:navigated', follow)
+    return () => document.removeEventListener('tessurix:navigated', follow)
+  })
+  return text
+}
+const fromPlace = (pick) => {
+  const text = usePlace()
+  return derive(() => pick(JSON.parse(text.get())))
+}
+export const usePathname = () => fromPlace(([path]) => path)
+export const useSearchParams = () => fromPlace(([, search]) => new URLSearchParams(search))
+export const useParams = () => fromPlace(([, , params]) => params)
+const segmentsOf = ([, , , segments, regions], name) => (name === undefined ? segments : (regions[name] ?? []))
+export const useSelectedLayoutSegments = (name) => fromPlace((at) => segmentsOf(at, name))
+export const useSelectedLayoutSegment = (name) => fromPlace((at) => segmentsOf(at, name)[0] ?? null)
+
 // Client boundaries. JSON props travel in an attribute. Elements stay in the HTML as
 // named slots, delimited by comments, and the browser reuses those same nodes.
 let inline = false
@@ -595,6 +639,8 @@ export function island(View, id, mode, props) {
   })
   const attrs = { 'data-island': id, 'data-hydrate': mode ?? 'eager', 'data-props': json }
   if (slots.length) attrs['data-slots'] = slots.map((s) => s.slot).join(' ')
+  const before = asked
+  asked = undefined
   const view = hydrated(() => {
     const tree = View({ ...JSON.parse(json), ...Object.fromEntries(slots.map((s) => [s.slot, s])) })
     if (thenable(tree)) throw Error('Async components only work in .server.tsx pages and layouts')
@@ -603,7 +649,11 @@ export function island(View, id, mode, props) {
   // A component of React takes the place of its own elements in a flex or grid parent.
   // One that waits to be visible needs a box to be observed.
   if (view.element && mode !== 'visible') attrs.class = 'contents'
+  // The first render of the browser starts from the same address.
+  if (asked !== undefined) attrs['data-at'] = asked
   const root = h('div', attrs, view)
+  if (asked !== undefined) root.follows = json
+  asked = before
   root.unused = slots
   if (slots.some((slot) => slot.pending)) root.pending = true
   return root
@@ -621,14 +671,15 @@ function renderItems(items) {
 function renderSlot(node) {
   if (node.used) throw Error('Render the "' + node.slot + '" prop only once in a client component')
   node.used = true
-  return '<!--tx:' + node.slot + '-->' + renderItems(node.items) + '<!--/tx-->'
+  node.html = renderItems(node.items)
+  return '<!--tx:' + node.slot + '-->' + node.html + '<!--/tx-->'
 }
 // Children hidden in the first render still have to reach the browser.
 function renderUnused(slots) {
   let html = ''
   for (const node of slots) {
     if (node.used) continue
-    const content = renderItems(node.items)
+    const content = (node.html = renderItems(node.items))
     if (/<!--(outlet|tx-region:[\w-]+)-->/.test(content))
       throw Error('A client component around the layout children must render them on the server')
     html += '<template data-slot="' + node.slot + '">' + content + '</template>'
@@ -665,8 +716,8 @@ export function hydrateIsland(root, View) {
     node.template = [...root.children].find((el) => el.localName === 'template' && el.dataset.slot === name)
     return [name, node]
   })
-  const { tree, effects } = collect(() =>
-    rooted(View({ ...JSON.parse(root.dataset.props), ...Object.fromEntries(slots) })),
+  const { tree, effects } = starting(root, () =>
+    collect(() => rooted(View({ ...JSON.parse(root.dataset.props), ...Object.fromEntries(slots) }))),
   )
   return hydrate(root.firstElementChild, tree, effects)
 }

@@ -37,6 +37,9 @@
 - Mudança: a compressão fica ligada por padrão em produção, como no Next.js. `compress = false` desliga.
 - Em produção, o CSS de até 40 KiB vai dentro do documento, liberado por hash na CSP. `inlineCss = false` desliga.
 - Rotas interceptadas com as pastas `(.)`, `(..)`, `(..)(..)` e `(...)`, em uma região ou no lugar da página. O conversor mantém essas pastas.
+- `usePathname`, `useSearchParams`, `useParams`, `useSelectedLayoutSegment` e `useSelectedLayoutSegments` em `@tessurix/runtime`, como sinais, sem React.
+- `trailingSlash`, e `basePath: false` em `redirects`, `rewrites` e `headers`.
+- `quality` em imagens de `public/`, com `images.qualities`. Mudança: um valor fora da lista usa o mais próximo, em vez de interromper a página.
 - `fetch` no servidor aceita `cache`, `next.revalidate` e `next.tags`, como no Next.js, e `GET` iguais da mesma página viram uma só requisição.
 - `Form` com um caminho em `action` abre a página de busca sem recarregar o documento, e `@tessurix/react/form` faz o mesmo em React. `scroll={false}` em `Link`, `Form` e `navigate()`. O conversor leva `next/form`.
 - Mudança: uma página guardada é renovada no menor prazo entre o dela e o dos dados que leu. Antes valia só o da página.

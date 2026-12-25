@@ -6,7 +6,10 @@ import { match } from './patterns.mjs'
 const base = __TX_BASE__
 const assets = __TX_ASSETS__ + base
 /** Path inside the app, or undefined for another app of the same domain. */
-const local = (path) => (!base ? path : (path + '/').startsWith(base + '/') ? path.slice(base.length) || '/' : undefined)
+const local = (path) => {
+  const own = !base ? path : (path + '/').startsWith(base + '/') ? path.slice(base.length) || '/' : undefined
+  return __TX_SLASH__ && own?.length > 1 ? own.replace(/\/$/, '') : own
+}
 /** Addresses that only the server answers. */
 const foreign = (url) => url.origin !== location.origin || /^\/(api|auth)\/|^$/.test(local(url.pathname) ?? '')
 if (hooks.reportWebVitals) vitals(hooks.reportWebVitals)
