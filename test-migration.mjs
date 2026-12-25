@@ -60,6 +60,7 @@ export const viewport: Viewport = { colorScheme: 'dark', userScalable: false }
 export default function Page() { return <h1>Tela</h1> }`,
   'app/quadro/default.tsx': `export default function Default() { return <h1>Quadro padrão</h1> }`,
   'app/quadro/@equipe/layout.tsx': `export default function Equipe({ children }: { children: React.ReactNode }) { return <section>{children}</section> }`,
+  'app/quadro/@equipe/(..)recados/page.tsx': `import { Aba } from '@/components/aba'\nexport default function Page() { return <h2>Recados aqui <Aba /></h2> }`,
   'app/quadro/@equipe/default.tsx': `export default function Default() { return null }`,
   'app/quadro/@equipe/pessoa/[id]/page.tsx': `export default async function Page({ params }: { params: Promise<{ id: string }> }) { return <h2>Pessoa {(await params).id}</h2> }`,
   'components/aba.tsx': `'use client'
@@ -227,6 +228,7 @@ await serve('start', async (base) => {
   assert.equal((await fetch(base + '/')).headers.get('x-loja'), 'sim')
   const guide = await (await fetch(base + '/guia')).text()
   assert.match(guide, /<title>Guia[\s\S]*<h1 class="guia">Guia<\/h1>[\s\S]*<strong>forte<\/strong>/)
+  assert.match(await (await fetch(base + '/_tessurix/region?name=equipe&path=/recados&from=/quadro')).text(), /<section><h2>Recados aqui/)
   assert.match(await (await fetch(base + '/quadro')).text(), /<i id="aba">nada<\/i>[\s\S]*Quadro<\/h1>/)
   assert.match(await (await fetch(base + '/quadro/pessoa/7')).text(), /<i id="aba">pessoa<\/i>[\s\S]*<aside><div class="contents" data-region="equipe"><section><h2>Pessoa (<!--sep-->)?7[\s\S]*<\/aside>[\s\S]*Quadro padrão<\/h1>/)
   const tela = await (await fetch(base + '/tela')).text()

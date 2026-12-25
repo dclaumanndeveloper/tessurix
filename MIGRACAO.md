@@ -33,6 +33,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `Suspense` | `Defer` |
 | `className`, `htmlFor`, `style` com objeto | Atributos HTML |
 | Rotas paralelas em `@nome` e `default` | `_slot-nome/` e `_default.server.tsx`. O layout recebe as regiões com o mesmo nome |
+| Rotas interceptadas em `(.)foto`, `(..)foto` e `(...)foto` | As mesmas pastas, com `index.server.tsx` |
 | Sass, `sassOptions` e `assetPrefix` | Os mesmos arquivos, `tessurix.sass` no `package.json` e `assetPrefix` |
 | Tailwind 3 com `@tailwind` | Tailwind 4 |
 | `NEXT_PUBLIC_` | `PUBLIC_` |

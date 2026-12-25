@@ -35,10 +35,10 @@ for (const [path, body] of Object.entries({
     export default function L({children}:LayoutProps){return <div><Ativo nome="raiz"/><nav><Link href="/">Início</Link> <Link href="/painel">Painel</Link> <Link href="/painel/visitas">Visitas</Link> <Link href="/painel/ajustes">Ajustes</Link> <Link href="/painel/membro/7">Membro</Link> <Link href="/loja/a/b">Loja</Link></nav>{children}</div>}\n`,
   'ativo.tsx': `/** @jsxRuntime automatic */\n/** @jsxImportSource react */
     import {useSelectedLayoutSegment,useSelectedLayoutSegments} from '@tessurix/react/navigation'
-    export function A({nome}:{nome:string}){const um=useSelectedLayoutSegment();const equipe=useSelectedLayoutSegments('equipe');return <i id={nome}>{JSON.stringify([um,useSelectedLayoutSegments(),equipe])}</i>}\n`,
+    export function A({nome,regiao='equipe'}:{nome:string;regiao?:string}){const um=useSelectedLayoutSegment();const equipe=useSelectedLayoutSegments(regiao);return <i id={nome}>{JSON.stringify([um,useSelectedLayoutSegments(),equipe])}</i>}\n`,
   'pages/ativo.client.tsx': rt('h') + `import {reactComponent} from '@tessurix/react'\nimport {A} from '../ativo.js'
     const View=reactComponent(A)
-    export default function Ativo({nome}:{nome:string}){return <View nome={nome}/>}\n`,
+    export default function Ativo({nome,regiao='equipe'}:{nome:string;regiao?:string}){return <View nome={nome} regiao={regiao}/>}\n`,
   'pages/conta.client.tsx': rt('h,signal') + `export default function C(){const n=signal(0);return <button id="conta" onClick={()=>n.set(n.get()+1)}>{n.bind((x)=>'cliques '+x)}</button>}\n`,
   'pages/index.server.tsx': rt('h') + `import s from '../tema.module.scss'\nexport default function I(){return <main class={s.caixa}><h1 class="titulo">Início</h1></main>}\n`,
   'tema.module.scss': `@use 'cores';\n.caixa { color: cores.$base; .titulo & { margin: 0 } &:hover { color: $extra } }\n`,
@@ -71,6 +71,16 @@ for (const [path, body] of Object.entries({
   'pages/quadro/_slot-lista/index.server.tsx': rt('h') + `import C from '../../conta.client.js'\nexport default async function P(){await new Promise((ok)=>setTimeout(ok,60));return <div><b>Lista</b><C/></div>}\n`,
   'pages/quadro/_slot-lista/b.server.tsx': rt('h') + `export default async function P():Promise<HTMLElement>{await null;throw Error('sem lista')}\n`,
   'pages/quadro/_slot-aviso.server.tsx': rt('h,type ServerProps') + `export default function P({path}:ServerProps){return <small>{path}</small>}\n`,
+  // Photos open above the gallery, and the whole page opens by the address.
+  'pages/voltar.client.tsx': rt('h,signal') + `export default function V(){const n=signal(0);return <span><button id="fechar" onClick={()=>history.back()}>Fechar</button><button id="mais" onClick={()=>n.set(n.get()+1)}>{n.bind((x)=>'curtidas '+x)}</button></span>}\n`,
+  'pages/galeria/_layout.server.tsx': rt('h,Link,type LayoutProps') + `import Ativo from '../ativo.client.js'\nexport default function L({children,modal}:LayoutProps&{modal:HTMLElement}){return <div><nav id="fotos"><Link href="/foto/1?cor=azul">Um</Link> <Link href="/foto/2">Dois</Link> <Link href="/galeria/filtro">Filtro</Link> <Link href="/galeria/outra">Outra</Link> <Link href="/galeria">Galeria</Link> <Link href="/">Sair</Link></nav><Ativo nome="onde" regiao="modal"/>{children}<div id="modal">{modal}</div></div>}\n`,
+  'pages/galeria/index.server.tsx': rt('h') + `import C from '../conta.client.js'\nexport default function P(){return <main style="height:3000px"><h1>Galeria</h1><C/></main>}\n`,
+  'pages/galeria/outra.server.tsx': rt('h') + text('h1', 'Outra'),
+  'pages/galeria/filtro.server.tsx': rt('h') + text('h1', 'Filtro inteiro'),
+  'pages/galeria/_slot-modal/(..)foto/_layout.server.tsx': rt('h,type LayoutProps') + `export default function L({children}:LayoutProps){return <section role="dialog">{children}</section>}\n`,
+  'pages/galeria/_slot-modal/(..)foto/[id].server.tsx': rt('h,Link,type ServerProps') + `import V from '../../../voltar.client.js'\nlet vezes=0\nexport const metadata={title:'Foto aberta'}\nexport default function M({params,query,notFound}:ServerProps<{id:string}>){if(params.id==='9')notFound();return <div><h2>Foto {params.id} {query.get('cor')??''}</h2><i>{++vezes}</i><V/><Link href="/foto/3">Três</Link></div>}\n`,
+  'pages/galeria/(.)filtro.server.tsx': rt('h') + `export const metadata={title:'Filtro aqui'}\n` + text('h1', 'Filtro na galeria'),
+  'pages/foto/[id].server.tsx': rt('h,Link,type ServerProps') + `export const metadata={title:'Foto'}\nexport default function P({params}:ServerProps<{id:string}>){return <main><h1>Página da foto {params.id}</h1><Link href="/">Início</Link></main>}\n`,
   'pages/fixa.server.tsx': rt('h') + `export const prerender=true
     export const generateImageMetadata=()=>[{id:'um',alt:'Um'},{id:'dois',alt:'Dois'}]
     export function openGraphImage({id}:{id?:string}){return <svg viewBox="0 0 4 2" width={id==='um'?4:8} height={2}><rect width={4} height={2} fill="#00f"/></svg>}
@@ -82,7 +92,7 @@ const done = build()
 assert.equal(done.status, 0, done.stdout + done.stderr)
 const types = await readFile(join(app, 'src/tessurix-routes.d.ts'), 'utf8')
 for (const path of ['"/painel/ajustes"', '`/painel/membro/$' + '{string}`']) has(types, path)
-assert(!types.includes('_slot'))
+assert(!types.includes('_slot') && !types.includes('(.'))
 
 async function pages(url) {
   const get = async (path) => (await fetch(url + path)).text()
@@ -105,6 +115,18 @@ async function pages(url) {
   has(plain, 'Lista padrão')
   assert(!plain.includes('data-parallel="') && !plain.includes('tx-region'), plain.replace(/<style[\s\S]*?<\/style>/g, ''))
   has(await get('/quadro/b'), 'A lista falhou')
+  // The part of an address that opens inside another page.
+  const part = (query) => fetch(url + '/_tessurix/region?' + new URLSearchParams(query))
+  const photo = await part({ name: 'modal', path: '/foto/5', from: '/galeria', search: 'cor=rosa' })
+  assert.match((await photo.text()).replace(/<!--.*?-->/g, ''), /<title>Foto aberta<\/title>.*data-params="{&quot;id&quot;:&quot;5&quot;}" data-segments="\[&quot;foto&quot;,&quot;5&quot;\]"><section role="dialog"><div><h2>Foto 5 rosa/)
+  for (const [query, status] of [
+    [{ name: 'modal', path: '/foto/5', from: '/painel' }, 404],
+    [{ name: 'modal', path: '/foto/9', from: '/galeria' }, 404],
+    [{ name: 'outra', path: '/foto/5', from: '/galeria' }, 404],
+    [{ name: 'modal', path: '//evil.example', from: '/galeria' }, 400],
+    [{ name: 'modal', path: '/foto/5' }, 400],
+  ])
+    assert.equal((await part(query)).status, status, JSON.stringify(query))
   const css = await get('/style.css')
   has(css, '.titulo span')
   has(css, 'rgb(7, 8, 9)')
@@ -130,6 +152,75 @@ async function pages(url) {
   assert.equal((await fetch(url + '/_tessurix/og.png?path=/loja/a/b&id=c')).status, 404)
   assert.equal((await fetch(url + '/_tessurix/og.png?path=/loja/a/b')).status, 404)
   assert.deepEqual((await images('/fixa'))[1], [4, 8])
+}
+async function gallery(page, url) {
+  const heading = (text, selector = 'h1') => page.waitForFunction(([text, selector]) => [...document.querySelectorAll(selector)].find((el) => el.checkVisibility())?.textContent.replace(/\s+$/, '') === text, [text, selector])
+  const link = (name) => page.click(`#fotos >> text="${name}"`)
+  const place = () => page.evaluate((base) => [location.pathname.slice(base.length) + location.search, document.title, JSON.parse(document.querySelector('[data-page]').dataset.params).id ?? null, document.querySelectorAll('[role=dialog]').length], new URL(url).pathname.replace(/\/$/, ''))
+  await page.goto(url + '/galeria')
+  await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+  await page.evaluate(() => (globalThis.mesma = true))
+  const title = await page.title()
+  await page.click('#conta')
+  await page.waitForFunction(() => document.querySelector('#conta').textContent === 'cliques 1')
+  await page.evaluate(() => scrollTo(0, 500))
+  await page.evaluate(() => [...document.querySelectorAll('#fotos a')].find((a) => a.textContent === 'Um').click())
+  await heading('Foto 1 azul', 'h2')
+  assert.deepEqual(await place(), ['/foto/1?cor=azul', 'Foto aberta', '1', 1])
+  assert.equal(await page.evaluate(() => scrollY), 500)
+  assert.deepEqual(JSON.parse(await page.textContent('#onde')), [null, [], ['foto', '1']])
+  assert.equal(await page.textContent('#conta'), 'cliques 1')
+  await page.click('#mais')
+  assert.equal(await page.textContent('#mais'), 'curtidas 1')
+  // A link of the region changes only the region. Back and forward follow each address.
+  await page.click('[role=dialog] a')
+  await heading('Foto 3', 'h2')
+  assert.deepEqual(await place(), ['/foto/3', 'Foto aberta', '3', 1])
+  await page.goBack()
+  await heading('Foto 1 azul', 'h2')
+  await page.click('#fechar')
+  await page.waitForFunction(() => !document.querySelector('[role=dialog]'))
+  assert.deepEqual(await place(), ['/galeria', title, null, 0])
+  assert.equal(await page.textContent('#conta'), 'cliques 1')
+  await page.goForward()
+  await heading('Foto 1 azul', 'h2')
+  // The same address again brings new data to the region, and the page keeps its state.
+  const times = await page.textContent('[role=dialog] i')
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('tessurix:navigate', { detail: { url: new URL(location.href), replace: true }, cancelable: true })))
+  await page.waitForFunction((times) => ![undefined, times].includes(document.querySelector('[role=dialog] i')?.textContent), times)
+  assert.deepEqual(await place(), ['/foto/1?cor=azul', 'Foto aberta', '1', 1])
+  // The page of the gallery changes too, while the modal stays above it.
+  await page.evaluate(() => [...document.querySelectorAll('#fotos a')].find((a) => a.textContent === 'Filtro').click())
+  await heading('Filtro na galeria')
+  assert.deepEqual(await place(), ['/galeria/filtro', 'Filtro aqui', '1', 1])
+  assert.equal(await page.evaluate(() => scrollY), 0)
+  await page.goBack()
+  await heading('Galeria')
+  assert.equal((await place())[3], 1)
+  // Another page of the folder closes the regions. Going back opens the page of the address.
+  await link('Outra')
+  await heading('Outra')
+  assert.deepEqual((await place()).slice(2), [null, 0])
+  await link('Dois')
+  await heading('Foto 2', 'h2')
+  await link('Outra')
+  await page.waitForFunction(() => !document.querySelector('[role=dialog]'))
+  assert.equal((await place())[0], '/galeria/outra')
+  await link('Dois')
+  await heading('Foto 2', 'h2')
+  await link('Galeria')
+  await heading('Galeria')
+  assert.deepEqual(await place(), ['/galeria', title, null, 0])
+  await page.goBack()
+  await heading('Página da foto 2')
+  assert.equal(await page.evaluate(() => globalThis.mesma), true, 'one document')
+  await page.goBack()
+  await heading('Outra')
+  await link('Dois')
+  await heading('Foto 2', 'h2')
+  await page.reload()
+  await heading('Página da foto 2')
+  assert.equal(await page.title(), 'Foto')
 }
 async function browse(url) {
   const browser = await launchBrowser()
@@ -206,7 +297,8 @@ async function browse(url) {
     assert.equal(await page.textContent('[data-parallel=equipe]'), 'Equipe padrão')
     await page.reload()
     assert.equal(await page.textContent('[data-parallel=equipe]'), 'Equipe padrão')
-    await go('Início', 'Início')
+    await gallery(page, url)
+    await page.goto(url + '/')
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('main')).color), 'rgb(1, 2, 3)')
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('h1')).color), 'rgb(1, 2, 3)')
     assert.deepEqual(errors, [])

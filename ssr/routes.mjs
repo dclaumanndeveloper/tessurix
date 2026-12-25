@@ -107,6 +107,7 @@ async function documentParts(route, props, meta = {}) {
     escape(meta.locale ?? 'pt-BR') +
     '" data-page="' +
     script +
+    (route.intercepts?.length ? '" data-intercepts="' + escape(JSON.stringify(route.intercepts.map(({ name, segments }) => [name, segments]))) : '') +
     '" data-params="' +
     escape(JSON.stringify(props.params)) +
     (parts.length ? '" data-segments="' + escape(JSON.stringify(parts)) : '') +
@@ -785,6 +786,24 @@ export async function loadRoutes(redis, waitUntil) {
     instrumentation,
     drawing,
     image: settings.allow.length ? remoteImages(settings) : undefined,
+    /** The part that shows an address inside another page. Without an answer, the browser opens the whole page. */
+    async region({ path, from, name, query, user, ssoEnabled, context }) {
+      if (!user && closed(from)) return
+      const route = pages.find((item) => match(item.segments, from))
+      const i = route?.intercepts?.findIndex((item) => item.name === name && match(item.segments, path)) ?? -1
+      if (i < 0) return
+      const { segments, tree, page, View } = route.intercepts[i]
+      const params = match(segments, path)
+      const props = { params, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
+      try {
+        const { title, locale } = await metadata({ site: route.site, page, segments }, props)
+        const view = await route.settle(await View(props))
+        const inside = view == null || view === false ? '' : route.render(view, at(props, 'i' + i))
+        return `<!doctype html><html lang="${escape(locale ?? 'pt-BR')}"><title>${escape(title ?? '')}</title><body><div class="contents" data-intercepted="${name}" data-params="${escape(JSON.stringify(params))}" data-segments="${escape(JSON.stringify(selected(tree, { ...match(route.segments, from), ...params })))}">${inside}</div>`
+      } catch (error) {
+        if (!error?.txRedirect && !error?.txNotFound && !error?.txDenied) throw error
+      }
+    },
     /** The page that receives a form, with the action chosen by the form. */
     form(path, name) {
       for (const route of pages) {

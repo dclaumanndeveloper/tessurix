@@ -216,6 +216,28 @@ Coloque cada região uma só vez. A que o layout não usa aparece depois da pág
 
 Em componentes React de um layout, `useSelectedLayoutSegment()` de `@tessurix/react/navigation` devolve a parte ativa do endereço abaixo dele, e `useSelectedLayoutSegments('equipe')` devolve as partes ativas de uma região.
 
+## Rotas interceptadas
+
+Um link pode abrir outro endereço dentro da página atual, como uma foto em um modal acima da galeria. Quem abre o endereço direto, ou recarrega, vê a página inteira:
+
+```text
+src/pages/foto/[id].server.tsx
+src/pages/galeria/_layout.server.tsx
+src/pages/galeria/index.server.tsx
+src/pages/galeria/_slot-modal/(..)foto/[id].server.tsx
+```
+
+- `(.)` procura o endereço no mesmo nível, `(..)` um nível acima, `(..)(..)` dois e `(...)` na raiz. `_slot-modal` e grupos como `(site)` não contam como nível.
+- O link precisa estar em uma página da pasta. Vindo de outro lugar, ele abre a página inteira.
+- Sem a região, como em `galeria/(..)foto/[id].server.tsx`, o conteúdo entra no lugar da página e o layout continua.
+- O endereço, o título de `metadata` e `useParams()` passam a ser os da foto. Voltar fecha, com o estado e a rolagem da galeria, e Avançar abre de novo. Para um botão de fechar, use `history.back()` ou um link para a galeria.
+- Várias regiões podem ficar abertas ao mesmo tempo. Ir para outra página fecha todas. No Next.js, é preciso criar uma página vazia na região para isso.
+- Uma região que só tem essas pastas dispensa `_default`. `_layout`, `_error` e `_loading` funcionam nelas, mas o conteúdo chega de uma vez, sem mostrar `_loading`.
+- O servidor confere o acesso pelo endereço da foto, não pelo da galeria. Só `protectedPaths` vale para os dois. Se o conteúdo é restrito, confira o usuário no próprio arquivo.
+- Um site exportado como arquivos não tem servidor, então o link abre a página inteira.
+
+`export const interceptFrom = '/galeria'` na página de destino é um caminho mais curto: ela abre em um `<dialog>` pronto, sem outro arquivo.
+
 ## Sass
 
 Instale o compilador com `pnpm add -D sass`. `src/style.scss` entra depois de `src/style.css`, e `*.module.scss` funciona como CSS Modules. As opções ficam no `package.json`:

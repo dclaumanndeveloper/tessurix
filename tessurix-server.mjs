@@ -102,8 +102,11 @@ export function createApp({
 
     let [original, query] = req.url.split(/\?(.*)/s)
     // The social image of a page passes the same checks as the page.
+    // So does the part of a page that opens inside another one.
+    const asked = original === '/_tessurix/region' && router && ['GET', 'HEAD'].includes(req.method) ? new URLSearchParams(query) : undefined
     const target =
-      original === '/_tessurix/og.png' && router ? (new URLSearchParams(query).get('path') ?? '') : undefined
+      asked || (original === '/_tessurix/og.png' && router) ? (new URLSearchParams(query).get('path') ?? '') : undefined
+    if (asked) query = asked.get('search') || undefined
     let path = target ?? rewrites.get(original) ?? original
     let moved, external
     const extra = new Set()
@@ -184,6 +187,7 @@ export function createApp({
       if (target !== undefined) {
         try {
           localPath(target)
+          if (asked) localPath(asked.get('from'))
         } catch {
           return res.writeHead(400).end()
         }
@@ -226,7 +230,7 @@ export function createApp({
             return res.writeHead(304).end()
           return finish(type, body, 200, tag)
         }
-        if (target !== undefined) {
+        if (target !== undefined && !asked) {
           const body = await router.drawing(path, new URLSearchParams(query).get('id') ?? undefined)
           return body ? cached('image/png', body, 0) : res.writeHead(404).end()
         }
@@ -256,6 +260,13 @@ export function createApp({
           notFound() {
             throw Object.assign(Error('not found'), { txNotFound: true })
           },
+        }
+        if (asked) {
+          // An address that a rule sends elsewhere opens as a whole page.
+          const html =
+            !(rules?.redirects && rules.redirect(path, req, new URLSearchParams(query))) &&
+            (await router.region({ path, from: asked.get('from'), name: asked.get('name'), query, user: ctx.user, ssoEnabled: session.ssoEnabled, context }))
+          return html ? send('text/html', html) : res.writeHead(404).end()
         }
         const name = req.method === 'POST' && query ? new URLSearchParams(query).get('_action') : null
         const form = name ? router?.form?.(path, name) : undefined
