@@ -603,7 +603,10 @@ try {
         })
         await page.waitForSelector('#quem')
         // A page without a static part does not appear, and the check of the test fails.
-        await assert.rejects(instant(page, () => page.goto('/antes/solta', { timeout: 700 })), /Timeout/)
+        // The navigation that gave up may still arrive, so it stays in its own tab.
+        const other = await context.newPage()
+        await assert.rejects(instant(other, () => other.goto('/antes/solta', { timeout: 700 }), { baseURL: base }), /Timeout/)
+        await other.close()
         await page.goto('/antes/solta')
         assert.equal(await page.textContent('#solta'), 'Ana')
         assert.equal((await fetch(base + '/_tessurix/instant?hold=x', { method: 'POST' })).status, 400)
