@@ -75,6 +75,112 @@ let dispose,
   pending,
   version = 0,
   overlay
+// Regions that show another address above the page: what is in each one, and what the page had there.
+const opened = new Map()
+const bare = (url) => url.href.split('#')[0]
+/** Address of the page that is in the document. The one in the browser may belong to a region. */
+let shown = bare(new URL(location.href))
+const current = () => container.querySelector('[data-page]')
+/** The region that shows this address without leaving the page. */
+function regionFor(url) {
+  const { intercepts } = current().dataset
+  const path = local(url.pathname)
+  if (!intercepts || path === local(new URL(shown).pathname)) return
+  return JSON.parse(intercepts).find(([, segments]) => match(segments, path))?.[0]
+}
+async function loadRegion(name, href, signal) {
+  const url = new URL(href)
+  const search = new URLSearchParams({ name, path: local(url.pathname), from: local(new URL(shown).pathname), search: url.search.slice(1) })
+  const response = await fetch(base + '/_tessurix/region?' + search, { signal, redirect: 'error' })
+  if (!response.ok) throw Error('No region')
+  const html = await response.text()
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const part = doc.querySelector('[data-intercepted]')
+  if (!part || needsLoad(part)) throw Error('No region')
+  return { name, href, html, part, title: doc.title }
+}
+/** The islands start before the part enters the page. */
+const wakeRegion = async (view) => ({ ...view, release: await hydrateIslands(view.part) })
+/** What the page had stays in the document, hidden, with its state and what still arrives for it. */
+function cover(view) {
+  const page = current()
+  const old = opened.get(view.name)
+  if (old?.part.isConnected) {
+    old.part.replaceWith(view.part)
+    opened.set(view.name, { ...old, ...view })
+  } else {
+    const el = view.name === 'children' ? page : (region(container, view.name) ?? page.querySelector(':scope > [data-parallel="' + view.name + '"]'))
+    const under = document.createElement('div')
+    under.hidden = true
+    under.append(...el.childNodes)
+    el.append(under, view.part)
+    opened.set(view.name, { trigger: document.activeElement, ...view, under })
+  }
+  own(view.part, view.release)
+}
+function uncover(name) {
+  const { part, under, trigger } = opened.get(name)
+  opened.delete(name)
+  const focus = part.contains(document.activeElement)
+  part.remove()
+  under.replaceWith(...under.childNodes)
+  if (focus || document.activeElement === document.body) trigger?.focus({ preventScroll: true })
+}
+/** Title, parameters and segments follow the regions that are open. */
+let original
+function describe() {
+  const { dataset } = current()
+  original ??= { title: document.title, params: dataset.params, segments: dataset.segments, regions: dataset.regions }
+  const params = JSON.parse(original.params)
+  const regions = JSON.parse(original.regions ?? '{}')
+  let { title, segments } = original
+  for (const [name, view] of opened) {
+    Object.assign(params, JSON.parse(view.part.dataset.params))
+    title = view.title
+    if (name === 'children') segments = view.part.dataset.segments
+    else regions[name] = [regions[name][0], JSON.parse(view.part.dataset.segments), 0]
+  }
+  document.title = title
+  dataset.params = JSON.stringify(params)
+  if (segments) dataset.segments = segments
+  else delete dataset.segments
+  if (original.regions) dataset.regions = JSON.stringify(regions)
+  if (!opened.size) original = undefined
+}
+/** list: the address that each region shows. The page stays. */
+async function showRegions(list, url, pop, seq) {
+  const { signal } = pending
+  const found = await Promise.all(
+    Object.entries(list).filter(([name, href]) => opened.get(name)?.href !== href).map(async ([name, href]) => wakeRegion(await loadRegion(name, href, signal))),
+  )
+  if (seq !== version) return found.forEach(({ release }) => release())
+  const whole = found.some(({ name }) => name === 'children')
+  const mark = Object.keys(list).length ? { page: shown, regions: list } : {}
+  if (!pop) {
+    history.replaceState({ ...regionState(), y: scrollY }, '')
+    history.pushState({ y: whole ? 0 : scrollY, ...mark }, '', url)
+  } else if (pop === 'replace') history.replaceState({ y: scrollY, ...mark }, '', url)
+  const back = opened.has('children') && !list.children
+  for (const name of [...opened.keys()]) if (!list[name]) uncover(name)
+  found.forEach(cover)
+  sweep()
+  describe()
+  visibleLinks()
+  document.dispatchEvent(new CustomEvent('tessurix:navigated', { detail: { url } }))
+  if (whole || back) scrollTo(0, pop ? (history.state?.y ?? 0) : 0)
+  found.at(-1)?.part.querySelector('[autofocus]')?.focus()
+  performance.mark('tessurix:navigation')
+}
+/** The part of the state of the history that opens the same regions again. */
+const regionState = () => (history.state?.regions ? { page: history.state.page, regions: history.state.regions } : {})
+/** The regions that an address opens in the page that is in the document. {} closes all of them. */
+function regionsOf(url, pop) {
+  const here = bare(url) === shown
+  if (here) return opened.size ? {} : undefined
+  if (pop === true) return history.state?.page === shown ? history.state.regions : undefined
+  const name = regionFor(url)
+  return name && { ...Object.fromEntries([...opened].map(([key, { href }]) => [key, href])), [name]: url.href }
+}
 const hints = new Map()
 function hint(link) {
   if (
@@ -93,6 +199,7 @@ function hint(link) {
     url.hash ||
     url.href === location.href ||
     hints.has(url.href) ||
+    regionFor(url) ||
     hints.size >= 8
   )
     return
@@ -478,15 +585,27 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       return
     }
   }
+  // The same address again: the page under the regions, and each region, get new data.
+  const again = !provided && !submitted && opened.size > 0 && (refresh || (pop === 'replace' && bare(url) === bare(location)))
+  if (!provided && !submitted && !again && !refresh) {
+    const list = regionsOf(url, pop)
+    if (list)
+      try {
+        return await showRegions(list, url, pop, seq)
+      } catch {
+        if (seq !== version) return
+        // The whole page answers instead.
+      }
+  }
   try {
-    const hintResponse = !provided && !submitted && !document.cookie ? hints.get(url.href) : undefined
+    const hintResponse = !again && !provided && !submitted && !document.cookie ? hints.get(url.href) : undefined
     hints.clear()
     const saved = await hintResponse
     if (seq !== version) return
     const response =
       provided ??
       (saved?.expires > performance.now() ? saved.response : undefined) ??
-      (await fetch(url, {
+      (await fetch(again ? shown : url, {
         signal: pending.signal,
         redirect: 'error',
         headers: { Accept: window.TextDecoderStream ? streamType : 'text/html' },
@@ -504,6 +623,23 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     if (pop === 'replace' && !refresh) keepIslands(next)
     else moving.clear()
     staying.clear()
+    const views = again ? await Promise.all([...opened].map(([name, { href }]) => loadRegion(name, href, pending.signal))) : []
+    const fresh = await Promise.all(views.filter((view) => view.html !== opened.get(view.name).html).map(wakeRegion))
+    if (seq !== version) return fresh.forEach(({ release }) => release())
+    if (again) {
+      // The regions of the layouts keep what they show. The others enter the new page after it.
+      Object.assign(current().dataset, { params: original.params, ...(original.regions && { regions: original.regions }) })
+      for (const name of opened.keys())
+        if (region(container, name) && region(next, name)) {
+          staying.add(name)
+          region(next, name).replaceChildren()
+        }
+      original = undefined
+    } else if (opened.size) {
+      for (const name of [...opened.keys()]) uncover(name)
+      sweep()
+      describe()
+    }
     if (!canIntercept(next.querySelector('[data-page]'), local(location.pathname))) keepRegions(next)
     const cleanup = await activate(next, url, state)
     if (seq !== version) {
@@ -524,9 +660,10 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       return
     }
     if (!pop) {
-      history.replaceState({ y: scrollY }, '')
+      history.replaceState({ ...regionState(), y: scrollY }, '')
       history.pushState({ y: 0 }, '', url)
-    } else if (pop === 'replace') history.replaceState({ ...history.state, y: scrollY }, '', url)
+    } else if (pop === 'replace') history.replaceState({ ...history.state, ...(!again && { page: undefined, regions: undefined }), y: scrollY }, '', url)
+    if (!again) shown = bare(url)
     const refocus = pop === 'replace' ? keepField() : undefined
     dispose?.()
     const releases = [cleanup]
@@ -566,6 +703,12 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     const view = 'meta[name=viewport]'
     const nextView = doc.querySelector(view).content
     if (document.querySelector(view).content !== nextView) document.querySelector(view).content = nextView
+    if (again) {
+      for (const view of await Promise.all(views.map((view) => fresh.find(({ name }) => name === view.name) ?? (opened.get(view.name).part.isConnected ? undefined : wakeRegion(view)))))
+        if (view) cover(view)
+      sweep()
+      describe()
+    }
     document.dispatchEvent(new CustomEvent('tessurix:navigated', { detail: { url } }))
     const kept = refocus?.()
     // The CSS may be a link or be written in the document. It is the same in every page, so the current one stays.

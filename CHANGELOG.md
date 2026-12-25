@@ -36,6 +36,8 @@
 - `typedRoutes` confere os endereços de `Link`, `navigate()` e `redirect()`.
 - Mudança: a compressão fica ligada por padrão em produção, como no Next.js. `compress = false` desliga.
 - Em produção, o CSS de até 40 KiB vai dentro do documento, liberado por hash na CSP. `inlineCss = false` desliga.
+- Rotas interceptadas com as pastas `(.)`, `(..)`, `(..)(..)` e `(...)`, em uma região ou no lugar da página. O conversor mantém essas pastas.
+- `revalidateTag(tag, perfil)` envia o conteúdo antigo enquanto o novo é produzido.
 - `viewport`, `colorScheme` e `themeColor` por condição em `metadata`. Perfis próprios em `cacheLife`. `images.widths` e `loader` em `Image`.
 - Regiões com páginas próprias em `_slot-nome/`, com `_default.server.tsx`, que continuam na tela quando o novo endereço não tem conteúdo para elas. O layout escolhe onde cada região aparece. Veja [APLICACOES.md](APLICACOES.md#regiões-com-páginas).
 - `generateImageMetadata` para várias imagens por página, e ícones desenhados em `_icon.server.tsx` e `_apple-icon.server.tsx`.

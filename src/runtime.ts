@@ -970,7 +970,8 @@ export interface RouteContext<P = RouteParams> {
   locals: Locals
   redirect(path: string, status?: 301 | 302 | 303 | 307 | 308): Response
   revalidatePath(path: string): Promise<void>
-  revalidateTag(tag: string): Promise<void>
+  /** profile: the old content is still sent for that time, such as 'max' or { expire: 60 }, while the new one is made. */
+  revalidateTag(tag: string, profile?: string | { expire?: number }): Promise<void>
 }
 /** Values set by _middleware.server.ts. Extend it with declare module '@tessurix/runtime'. */
 export interface Locals {
@@ -991,7 +992,8 @@ export interface ActionContext<P = RouteParams>
   user: string | null
   requestId: string
   revalidatePath(path: string): Promise<void>
-  revalidateTag(tag: string): Promise<void>
+  /** profile: the old content is still sent for that time, such as 'max' or { expire: 60 }, while the new one is made. */
+  revalidateTag(tag: string, profile?: string | { expire?: number }): Promise<void>
   /** Reject after a rule that needs data, such as an address already in use. */
   invalid(errors: Record<string, string>): never
 }

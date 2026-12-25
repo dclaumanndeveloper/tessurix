@@ -20,9 +20,9 @@ export function revalidatePath(path: string): void {
   const { work, context } = current('revalidatePath')
   work.push(context.revalidatePath(path))
 }
-export function revalidateTag(tag: string): void {
+export function revalidateTag(tag: string, profile?: string | { expire?: number }): void {
   const { work, context } = current('revalidateTag')
-  work.push(context.revalidateTag(tag))
+  work.push(context.revalidateTag(tag, profile))
 }
 /** User, cookies and values of the middleware, inside an action. */
 export const actionContext = (): Context => current('actionContext').context

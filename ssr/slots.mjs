@@ -1,7 +1,19 @@
 // Parallel regions with pages of their own: src/pages/painel/_slot-equipe/ajustes.server.tsx.
-import { match, rank } from './patterns.mjs'
+import { isGroup, match, rank } from './patterns.mjs'
 
 export const slotPart = /^_slot-([\w-]+)$/
+/** (.)foto, (..)foto, (..)(..)foto and (...)foto show another address inside the page that has the link. */
+export const markPart = /^(\(\.\)|\(\.\.\.\)|(?:\(\.\.\))+)(.+)$/
+/** Parts of the address that a file with one of these marks takes. */
+export function intercepted(parts) {
+  const at = parts.findIndex((part) => markPart.test(part))
+  const plain = (list) => list.filter((part) => !isGroup(part) && !slotPart.test(part))
+  const before = plain(parts.slice(0, at))
+  const [, mark, name] = markPart.exec(parts[at])
+  const up = mark === '(.)' ? 0 : mark === '(...)' ? before.length : mark.length / 4
+  if (up > before.length) throw Error(parts.join('/') + ': ' + mark + ' passa da raiz')
+  return { before, target: [...before.slice(0, before.length - up), name, ...plain(parts.slice(at + 1))] }
+}
 /** Names of the parameters do not change which addresses a pattern answers. */
 export const shape = (segments) => segments.map((s) => s.replace(/^:([?*]*)\w+$/, ':$1')).join('/')
 export function bySegments(a, b) {
@@ -32,11 +44,11 @@ export function slotView(from, options, [Fallback, around] = [], tools) {
       const params = match(segments, path)
       if (params) return { View: nested(View, levels, tools), params, from, segments: selected(tree, params), missed: false }
     }
-    return { View: nested(Fallback, around, tools), params: {}, from, segments: [], missed: true }
+    return { View: Fallback ? nested(Fallback, around, tools) : () => null, params: {}, from, segments: [], missed: true }
   }
   return { pick }
 }
-function nested(View, levels = [], { errorBoundary, Defer } = {}) {
+export function nested(View, levels = [], { errorBoundary, Defer } = {}) {
   if (!levels.length) return View
   return (props) =>
     levels.reduceRight(

@@ -76,6 +76,15 @@ try{
   assert.equal(await stock(a,'centro'),fresh)
   assert.equal(await stock(b,'centro'),fresh)
   assert.equal(await stock(b,'norte'),norte)
+  // With a profile, both processes still send the old page while the new one is made.
+  await router.revalidateTag('estoque:centro','max')
+  assert.deepEqual([await stock(a,'centro'),await stock(b,'centro')],[fresh,fresh])
+  let late=fresh
+  for(let i=0;i<40&&(late=await stock(a,'centro'))===fresh;i++) await delay(50)
+  assert.notEqual(late,fresh)
+  for(let i=0;i<40&&(await stock(b,'centro'))!==late;i++) await delay(50)
+  assert.equal(await stock(b,'centro'),late)
+  assert.equal(await stock(b,'norte'),norte)
   console.log('OK · invalidação distribuída por caminho e tag')
   const post=(base,action,input,cookie='')=>fetch(base+'/_actions/'+action,{method:'POST',
     headers:{origin:base,'x-tessurix-action':'1','content-type':'application/json',cookie},body:JSON.stringify(input)})

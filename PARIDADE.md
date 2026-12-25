@@ -20,7 +20,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Rotas dinâmicas, opcionais e grupos | `[id]`, `[...resto]`, `[[...resto]]`, `(grupo)` | Pronto |
 | Rotas paralelas | `_slot-nome.server.tsx`, ou a pasta `_slot-nome/` com páginas | Completo: o layout escolhe o lugar de cada região, que aceita layout, erro e carregamento próprios |
 | `default` | `_default.server.tsx` | Sim |
-| Rotas interceptadas | `interceptFrom` | Parcial: um diálogo por vez |
+| Rotas interceptadas | `(.)`, `(..)`, `(..)(..)` e `(...)` em `_slot-nome/` ou na pasta da página. `interceptFrom` abre um diálogo pronto | Completo |
 | `template` | `_template` | Pronto |
 | `global-error` | `_error` na raiz, mostrado sem o layout que falhou | Pronto |
 | `instrumentation` | `_instrumentation.server.ts` | Pronto |
@@ -54,7 +54,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `generateStaticParams` | `generateStaticParams` | Pronto |
 | `use cache`, `unstable_cache` | `cache()` | Pronto |
 | `cacheTag`, `revalidatePath`, `updateTag` | `tags`, `revalidatePath`, `revalidateTag` | Pronto |
-| `revalidateTag` com perfil | `revalidateTag` | Parcial: o próximo visitante sempre espera o dado novo |
+| `revalidateTag` com perfil | `revalidateTag` | Completo: `'max'`, os nomes de `life` ou `{ expire }` |
 | `cacheLife` | `life`, ou `revalidate` e `stale` em segundos | Completo: perfis próprios em `cacheLife` |
 | `refresh` | Uma ação sem resultado traz a página de novo | Pronto |
 | `connection`, `unstable_noStore` | Páginas são dinâmicas por padrão | Não se aplica |

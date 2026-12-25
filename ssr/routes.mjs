@@ -13,7 +13,7 @@ import { imageCache, imageSettings, remoteImages, renderPng } from './images.mjs
 import { createHash, randomUUID } from 'node:crypto'
 import { renderScheduler } from './scheduler.mjs'
 import { sharedPage } from './store.mjs'
-import { dataCache, installCache, recordTags, setLives, tagKey } from './data.mjs'
+import { dataCache, installCache, recordTags, setLives, softEnd, softToken, staleWindow, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { compileRules } from './rules.mjs'
 import { withoutVisitor } from './request.mjs'
@@ -107,6 +107,7 @@ async function documentParts(route, props, meta = {}) {
     escape(meta.locale ?? 'pt-BR') +
     '" data-page="' +
     script +
+    (route.intercepts?.length ? '" data-intercepts="' + escape(JSON.stringify(route.intercepts.map(({ name, segments }) => [name, segments]))) : '') +
     '" data-params="' +
     escape(JSON.stringify(props.params)) +
     (parts.length ? '" data-segments="' + escape(JSON.stringify(parts)) : '') +
@@ -510,7 +511,10 @@ export async function loadRoutes(redis, waitUntil) {
       throw Error('Invalid tags')
     return tags
   }
-  async function invalidate(type, value) {
+  // Old pages whose new version was being produced when a tag changed again.
+  const late = new Map()
+  let starts = 0
+  async function invalidate(type, value, window = 0) {
     if (type === 'path') {
       if (typeof value !== 'string' || /[?#\\\s]/.test(value)) throw Error('Expected canonical local path')
       value = localPath(canonicalPath(value))
@@ -519,11 +523,17 @@ export async function loadRoutes(redis, waitUntil) {
       throw Error('Invalid revalidation target')
     generation++
     if (value === '/sitemap.xml') sitemap = undefined
-    if (redis) await redis.set(key(type, value), randomUUID(), 'EX', 86400 * 30)
-    if (type === 'tag') data.invalidate(value)
+    const until = window && Date.now() + window
+    if (redis) await redis.set(key(until ? 'soft' : type, value), until ? softToken(until) : randomUUID(), 'EX', 86400 * 30)
+    if (type === 'tag') data.invalidate(value, until)
     for (const [path, entry] of [...cache]) {
       if (type === 'path' ? path !== value : !entry.tags.includes(value) && !used(entry.route, path).has(value)) continue
-      if (entry.indirect || !entry.ttl) {
+      if (until) {
+        // With Redis, the mark of the tag tells every process.
+        if (redis) continue
+        entry.until = Math.min(entry.until ?? Infinity, until)
+        if (pending.has(path + '|')) late.set(path, until)
+      } else if (entry.indirect || !entry.ttl) {
         cache.delete(path)
         if (!redis) await initialize(entry.route, path, entry.params, true)
       } else await entry.get.invalidate()
@@ -560,8 +570,9 @@ export async function loadRoutes(redis, waitUntil) {
       (part(path) ? { type: 'application/xml', body: async () => (await files()).parts[part(path) - 1] } : undefined)
   }
   const revalidatePath = (path) => invalidate('path', path)
-  const revalidateTag = (tag) => invalidate('tag', tag)
+  const revalidateTag = async (tag, profile) => invalidate('tag', tag, staleWindow(profile))
   async function initialize(route, path, params, force = false, epoch = '') {
+    const begun = ++starts
     const file = route.files.get(path)
     const seen = used(route, path)
     const produce = async () => {
@@ -592,6 +603,7 @@ export async function loadRoutes(redis, waitUntil) {
       get,
       tags,
       epoch,
+      begun,
       indirect: route.dynamic || tags.length > 0 || seen.size > 0 || !ttl,
     }
     if (route.dynamic && cache.size >= 512) {
@@ -601,7 +613,8 @@ export async function loadRoutes(redis, waitUntil) {
           break
         }
     }
-    cache.set(path, entry)
+    // A version that started before the one in place is older.
+    if ((cache.get(path)?.begun ?? 0) < begun) cache.set(path, entry)
     return entry
   }
   for (const route of pages)
@@ -613,7 +626,9 @@ export async function loadRoutes(redis, waitUntil) {
     const path = pathname(route.segments, params)
     if (!route.files.has(path) && (!route.page.revalidate || route.page.dynamicParams === false)) return
     let entry = cache.get(path)
-    let epoch = ''
+    let epoch = '',
+      hard = '',
+      until = entry?.until
     if (redis && (entry?.indirect ?? true)) {
       const own = labels(route, params)
       const seen = used(route, path)
@@ -622,31 +637,50 @@ export async function loadRoutes(redis, waitUntil) {
           const names = [...new Set([...own, ...seen])]
           const [[failed, tokens], [, others]] = await redis
             .pipeline()
-            .mget(key('path', path), ...names.map((t) => key('tag', t)))
+            .mget(key('path', path), ...names.flatMap((t) => [key('tag', t), key('soft', t)]))
             .smembers(usedKey(route, path))
             .exec()
           if (failed) throw failed
           const extra = (others ?? []).filter((tag) => !names.includes(tag))
           extra.forEach((tag) => seen.add(tag))
-          if (extra.length) tokens.push(...(await redis.mget(...extra.map((t) => key('tag', t)))))
-          const marks = ['', ...names, ...extra]
-            .map((tag, i) => [tag, tokens[i]])
-            .filter(([, token]) => token)
-            .sort(([a], [b]) => (a < b ? -1 : 1))
-          if (marks.length) epoch = JSON.stringify(marks)
+          if (extra.length) tokens.push(...(await redis.mget(...extra.flatMap((t) => [key('tag', t), key('soft', t)]))))
+          const all = [...names, ...extra]
+          const marks = (list) => list.filter(([, token]) => token).sort(([a], [b]) => (a < b ? -1 : 1))
+          const fixed = marks([['', tokens[0]], ...all.map((tag, i) => [tag, tokens[1 + 2 * i]])])
+          const soft = marks(all.map((tag, i) => [tag, tokens[2 + 2 * i]]))
+          if (fixed.length) hard = JSON.stringify(fixed)
+          epoch = soft.length ? JSON.stringify([hard, soft]) : hard
+          // Only marks that let the old page be sent changed.
+          if (entry && entry.epoch !== epoch && (entry.hard ?? '') === hard)
+            until = Math.min(...soft.filter(([, token]) => !entry.epoch.includes(token)).map(([, token]) => softEnd(token)))
         } catch {
           return { body: await shared(route, params, path), cache: 'BYPASS' }
         }
       } else return { body: await shared(route, params, path), cache: 'BYPASS' }
     }
-    if (!entry || entry.epoch !== epoch) {
+    if (!entry || entry.epoch !== epoch || entry.until) {
       const id = path + '|' + epoch
       if (!pending.has(id))
         pending.set(
           id,
-          initialize(route, path, params, false, epoch).finally(() => pending.delete(id)),
+          initialize(route, path, params, !!entry?.until, epoch)
+            .then((next) => {
+              next.hard = hard
+              if (late.has(path)) next.until = late.get(path)
+              return next
+            })
+            .finally(() => {
+              pending.delete(id)
+              late.delete(path)
+            }),
         )
-      entry = await pending.get(id)
+      const job = pending.get(id)
+      if (entry && until < Infinity && Date.now() < until) {
+        const refresh = job.catch((error) => console.error('Page refresh failed; retaining the last version', error))
+        waitUntil?.(refresh)
+        return entry.get()
+      }
+      entry = await job
     }
     return entry.get()
   }
@@ -752,6 +786,24 @@ export async function loadRoutes(redis, waitUntil) {
     instrumentation,
     drawing,
     image: settings.allow.length ? remoteImages(settings) : undefined,
+    /** The part that shows an address inside another page. Without an answer, the browser opens the whole page. */
+    async region({ path, from, name, query, user, ssoEnabled, context }) {
+      if (!user && closed(from)) return
+      const route = pages.find((item) => match(item.segments, from))
+      const i = route?.intercepts?.findIndex((item) => item.name === name && match(item.segments, path)) ?? -1
+      if (i < 0) return
+      const { segments, tree, page, View } = route.intercepts[i]
+      const params = match(segments, path)
+      const props = { params, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
+      try {
+        const { title, locale } = await metadata({ site: route.site, page, segments }, props)
+        const view = await route.settle(await View(props))
+        const inside = view == null || view === false ? '' : route.render(view, at(props, 'i' + i))
+        return `<!doctype html><html lang="${escape(locale ?? 'pt-BR')}"><title>${escape(title ?? '')}</title><body><div class="contents" data-intercepted="${name}" data-params="${escape(JSON.stringify(params))}" data-segments="${escape(JSON.stringify(selected(tree, { ...match(route.segments, from), ...params })))}">${inside}</div>`
+      } catch (error) {
+        if (!error?.txRedirect && !error?.txNotFound && !error?.txDenied) throw error
+      }
+    },
     /** The page that receives a form, with the action chosen by the form. */
     form(path, name) {
       for (const route of pages) {

@@ -17,7 +17,7 @@ import { parseSegments, isGroup, canonicalPath } from './patterns.mjs'
 import { imageList, unknownMetadata } from './seo.mjs'
 import { compileRules } from './rules.mjs'
 import { assetPrefix, basePath, setAssets, setBase } from './base.mjs'
-import { bySegments, shape, slotPart } from './slots.mjs'
+import { bySegments, intercepted, markPart, shape, slotPart } from './slots.mjs'
 import { compileSass, globalSass } from './sass.mjs'
 import { renderPng } from './images.mjs'
 import { prepareFonts } from './fonts.mjs'
@@ -329,17 +329,31 @@ for (const path of files) {
 }
 /** Pages of the regions: folder of the region, name, file and address. */
 const regionPages = []
+/** Files that show another address inside the current page. */
+const interceptors = []
+const isInner = (part) => slotPart.test(part) || markPart.test(part)
 /** Layout, error and loading files of the folders of a region. */
 const regionLevels = {}
 for (const path of files) {
   const parts = path.split('/')
-  const at = parts.findIndex((part) => slotPart.test(part))
+  const at = parts.findIndex(isInner)
   if (at < 0 || path.endsWith('.client.tsx')) continue
   const leaf = parts.at(-1)
   if (!/\.(tsx|mdx?)$/.test(leaf)) continue
   const [, level] = /^_(layout|error|loading)\.server\.tsx$/.exec(leaf) ?? []
   if (level) {
     ;(regionLevels[parts.slice(0, -1).join('/')] ??= {})[level] = path
+    continue
+  }
+  const names = [...parts.slice(0, -1), leaf.replace(/\.server\.tsx$/, '')]
+  const mark = names.findIndex((part) => markPart.test(part))
+  if (mark >= 0 && leaf.endsWith('.server.tsx') && !leaf.startsWith('_')) {
+    if (names.at(-1) === 'index') names.pop()
+    const { before, target } = intercepted(names)
+    const [, name = 'children'] = slotPart.exec(parts[at]) ?? []
+    // The parts below the layout of the region, or the whole address when the page itself changes.
+    const below = [...names.slice(name === 'children' ? 0 : at + 1, mark), markPart.exec(names[mark])[2], ...names.slice(mark + 1)]
+    interceptors.push({ from: parts.slice(0, at).join('/'), before: shape(parseSegments(before)), name, path, segments: parseSegments(target), tree: treeOf(below) })
     continue
   }
   if (!leaf.endsWith('.server.tsx') || (leaf.startsWith('_') && (leaf !== '_default.server.tsx' || parts.length !== at + 2)))
@@ -358,13 +372,13 @@ function treeOf(parts) {
 function levelsOf(path, imports) {
   const parts = path.split('/')
   const list = []
-  for (let i = parts.findIndex((part) => slotPart.test(part)) + 1; i < parts.length; i++) {
+  for (let i = parts.findIndex(isInner) + 1; i < parts.length; i++) {
     const level = regionLevels[parts.slice(0, i).join('/')]
     if (level) list.push('{' + Object.entries(level).map(([name, file]) => name + ':' + imports(file)).join(',') + '}')
   }
   return '[' + list + ']'
 }
-const inRegion = (path) => path.split('/').some((part) => slotPart.test(part))
+const inRegion = (path) => path.split('/').some(isInner)
 const isPage = (path) => !inRegion(path) && /\.(tsx|mdx?)$/.test(path) && !path.endsWith('.client.tsx') && (!/\.mdx?$/.test(path) || mdx.test(path)) && !path.split('/').at(-1).startsWith('_')
 const addressOf = (path) => {
   const parts = path.replace(/(\.server)?\.(tsx|mdx?)$/, '').split('/').filter((part) => !isGroup(part))
@@ -422,18 +436,25 @@ for (const [path, source] of sources) {
         if (slots[name]?.file && slots[name].from === from) throw Error('Use _slot-' + name + '.server.tsx ou a pasta _slot-' + name + ', não os dois')
         slots[name] = { from }
       }
+    for (const { from, name } of interceptors) if (name !== 'children' && from === folder.join('/')) slots[name] ??= { from }
   }
   const kind = island ? 'island' : api ? 'api' : config ? 'config' : middleware ? 'middleware' : instrumentation ? 'instrumentation' : 'page'
   if (kind === 'page' && parts.at(-1).includes('.') && !parts.at(-1).startsWith('['))
     throw Error('Invalid route ' + path + '. Use a folder with route.server.ts for names with a dot')
   if (parts.at(-1) === 'index' || (api && parts.at(-1) === 'route')) parts.pop()
-  const segments = parseSegments(parts.filter((part) => !isGroup(part)))
+  const segments = island ? [] : parseSegments(parts.filter((part) => !isGroup(part)))
+  const shows = kind !== 'page' ? [] : interceptors
+    .filter(({ from, name, before }) =>
+      (name === 'children' ? !from || path.startsWith(from + '/') : slots[name]?.from === from) &&
+      (!before || (shape(segments) + '/').startsWith(before + '/')))
+    .sort((a, b) => bySegments(a.segments, b.segments))
   for (const [name, slot] of Object.entries(slots)) {
     if (slot.file) continue
     const own = regionPages.filter((region) => region.from === slot.from && region.name === name)
     slot.fallback = own.find((region) => !region.own)?.path
     slot.pages = own.filter((region) => region.own).sort((a, b) => bySegments(a.segments, b.segments))
-    if (!slot.fallback && !slot.pages.some((region) => shape(region.segments) === shape(segments)))
+    // A region that only shows other addresses starts empty.
+    if (!slot.fallback && slot.pages.length && !slot.pages.some((region) => shape(region.segments) === shape(segments)))
       throw Error('A região _slot-' + name + ' não tem página para /' + parts.join('/') + '. Crie ' + (slot.from ? slot.from + '/' : '') + '_slot-' + name + '/_default.server.tsx')
   }
   // A page and a handler cannot answer the same address. Client components have no address.
@@ -477,6 +498,7 @@ for (const [path, source] of sources) {
     ([name, slot]) =>
       `${JSON.stringify('slot:' + name)}:slotView(${JSON.stringify(slot.from)},[${slot.pages.map((region) => `[${JSON.stringify(region.segments)},${JSON.stringify(region.tree)},${regionFile(region.path)},${levelsOf(region.path, regionFile)}]`)}],${slot.fallback ? `[${regionFile(slot.fallback)},${levelsOf(slot.fallback, regionFile)}]` : 'undefined'},{errorBoundary,Defer})`,
   )
+  const showing = shows.map((item, i) => `{name:${JSON.stringify(item.name)},segments:${JSON.stringify(item.segments)},tree:${JSON.stringify(item.tree)},page:Shown${i},View:nested(Shown${i}.default,${levelsOf(item.path, regionFile)},{errorBoundary,Defer})}`)
   for (const client of island ? [true] : serverOnly ? [false] : [true, false]) {
     const contents = island
       ? `import Component from '${page}'
@@ -497,8 +519,10 @@ for (const [path, source] of sources) {
        ${Object.values(auxiliaries)
          .map((file, i) => 'import Aux' + i + " from '" + compiled(file) + "'")
          .join('\n')}
-       ${regions.length ? "import {slotView} from './ssr/slots.mjs'\nimport {errorBoundary,Defer} from './ssr/renderer.mjs'" : ''}
+       ${regions.length || shows.length ? "import {nested,slotView} from './ssr/slots.mjs'\nimport {errorBoundary,Defer} from './ssr/renderer.mjs'" : ''}
        ${[...regionFiles].map(([file, name]) => `import ${name} from '${compiled(file)}'`).join('\n')}
+       ${shows.map((item, i) => `import * as Shown${i} from '${compiled(item.path)}'`).join('\n')}
+       export const intercepts=[${showing}]
        export const boundaries={${[
          ...Object.keys(auxiliaries).map((name, i) => JSON.stringify(name) + ':Aux' + i),
          ...regionViews,

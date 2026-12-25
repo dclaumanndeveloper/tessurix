@@ -1,7 +1,7 @@
 // cache(): keys, periods, tags, concurrency, nesting and limits. With Redis, two processes share results.
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { dataCache, installCache, recordTags, stable } from './ssr/data.mjs'
+import { dataCache, installCache, recordTags, setLives, stable, staleWindow } from './ssr/data.mjs'
 import { h, cache, Defer, render, settle } from './ssr/renderer.mjs'
 
 let time = 1e12
@@ -95,6 +95,30 @@ at(dataCache({ now }))
   assert.equal(await outer(), 'v2')
   assert.equal(await outer(), 'v2')
 }
+// With a window, the old result is still sent while a new one is produced. A stored page waits for the new one.
+{
+  let runs = 0
+  const store = () => globalThis[Symbol.for('tessurix.cache')]
+  const get = cache(async () => ++runs, { key: 'janela', tags: ['janela'] })
+  assert.equal(await get(), 1)
+  store().invalidate('janela', now() + 5000)
+  assert.equal(await get(), 1)
+  await sleep(5)
+  assert.equal(await get(), 2)
+  store().invalidate('janela', now() + 5000)
+  assert.equal(await recordTags(new Set(), get), 3)
+  store().invalidate('janela', now() + 5000)
+  time += 5000
+  assert.equal(await get(), 4, 'after the window the reader waits')
+  store().invalidate('janela', now() + 5000)
+  store().invalidate('janela')
+  assert.equal(await get(), 5, 'without a window nothing old is sent')
+  setLives({ curta: { revalidate: 2, stale: 3 } })
+  assert.deepEqual(['curta', 'minutes', { expire: 0 }, undefined, 'max'].map(staleWindow), [5000, 3660000, 0, 0, 2592000000])
+  assert.throws(() => staleWindow('outra'), /Invalid profile/)
+  assert.throws(() => staleWindow({ expire: -1 }), /in seconds/)
+  setLives()
+}
 // Components keep their HTML. Elements and unstable values are refused as arguments.
 {
   let runs = 0
@@ -133,7 +157,7 @@ at(dataCache({ now }))
 }
 if (process.env.TESSURIX_REDIS_URL) {
   const { connectStore } = await import('./ssr/store.mjs')
-  const { tagKey } = await import('./ssr/data.mjs')
+  const { softToken, tagKey } = await import('./ssr/data.mjs')
   const clients = [0, 1].map(() => connectStore(process.env.TESSURIX_REDIS_URL))
   for (const client of clients) while (client.status !== 'ready') await sleep(10)
   const namespace = 'teste-' + Math.random()
@@ -159,9 +183,20 @@ if (process.env.TESSURIX_REDIS_URL) {
   assert.deepEqual([(await from(0)).n, (await from(1)).n], [3, 3])
   await sleep(50)
   assert.deepEqual([(await from(0)).n, (await from(1)).n, runs], [4, 4, 4])
+  // An old mark: each process sends its copy, and one of them produces the new result.
+  await clients[0].set(tagKey(namespace, 'soft', 't'), softToken(time + 60000))
+  stores[0].invalidate('t', time + 60000)
+  time += 1001
+  assert.deepEqual([(await from(1)).n, (await from(0)).n], [4, 4])
+  await sleep(50)
+  time += 1001
+  assert.deepEqual([(await from(0)).n, (await from(1)).n, runs], [5, 5, 5])
+  await clients[0].set(tagKey(namespace, 'soft', 't'), softToken(time + 500))
+  time += 1001
+  assert.equal((await from(1)).n, 6, 'after the window the reader waits')
   // Without Redis every read executes, because nobody can tell what is still valid.
   clients.forEach((client) => client.disconnect())
   while (clients[0].status === 'ready') await sleep(5)
-  assert.deepEqual([(await from(0)).n, (await from(0)).n], [5, 6])
+  assert.deepEqual([(await from(0)).n, (await from(0)).n], [7, 8])
 }
 console.log('OK · cache, tags, nesting, limits' + (process.env.TESSURIX_REDIS_URL ? ' and two processes on Redis' : ''))

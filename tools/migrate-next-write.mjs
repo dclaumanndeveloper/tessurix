@@ -750,8 +750,9 @@ export function convertNext(root) {
   const parallel = new Set(routes.flatMap(({ parts }) => parts.flatMap((part, i) => (part.startsWith('@') ? [parts.slice(0, i).join('/')] : []))))
   for (const route of routes) {
     const { kind, parts, file } = route
-    if (parts.some((part) => /^\(\.+\)/.test(part))) {
-      note(file, undefined, 'rota', 'Rotas interceptadas usam interceptFrom na página de destino. Converta à mão.')
+    const shows = parts.some((part) => /^\(\.+\)/.test(part))
+    if (shows && !['page', 'layout', 'error', 'loading'].includes(kind)) {
+      note(file, undefined, 'rota', 'Uma rota interceptada aceita páginas, layout, error e loading. Mova o conteúdo de ' + kind + ' para a página.')
       continue
     }
     const region = parts.findIndex((part) => part.startsWith('@'))
