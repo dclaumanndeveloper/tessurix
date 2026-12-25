@@ -648,7 +648,8 @@ function waitForClick(name) {
 /** What comes after it is never part of <Link prefetch="full">. The shared part of the page may have it. */
 export async function navigation() {
   serverOnly('navigation()')
-  if (current()?.early) waitForClick('navigation()')
+  const early = current()?.early
+  if (early && early !== 'navigation') waitForClick('navigation()')
 }
 // use() of React reads a promise with this shape at once.
 const arrived = () => Object.assign(Promise.resolve(), { status: 'fulfilled', value: undefined })
@@ -711,13 +712,13 @@ export function after(task) {
 /** A PNG drawn from HTML with CSS. The drawing starts when someone reads the answer. */
 export const ImageResponse = /* @__PURE__ */ (() =>
   class ImageResponse extends Response {
-    constructor(element, { width, height, fonts, status, statusText, headers } = {}) {
+    constructor(element, { width, height, fonts, emoji, debug, status, statusText, headers } = {}) {
       serverOnly('ImageResponse')
       const draw = globalThis[Symbol.for('tessurix.image')]
       const body = new ReadableStream({
         async pull(controller) {
           try {
-            controller.enqueue(new Uint8Array(await draw(await settle(element), { width, height, fonts }, render)))
+            controller.enqueue(new Uint8Array(await draw(await settle(element), { width, height, fonts, emoji, debug }, render)))
             controller.close()
           } catch (error) {
             console.error('[tessurix] ImageResponse', error)

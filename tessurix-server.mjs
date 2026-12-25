@@ -182,6 +182,7 @@ export function createApp({
     let jar
     const ctx = {
       path,
+      trace,
       original: target ?? original,
       get query() {
         return query
@@ -247,7 +248,7 @@ export function createApp({
           !router?.middleware?.matches(path)
         if (age) res.setHeader('Vary', 'Cookie, Authorization')
         // What a link shows before the click: the shared part, or also the data of this visitor that the browser may keep.
-        const early = ['shell', 'full'].includes(req.headers['x-tessurix-prefetch']) && req.method === 'GET' ? req.headers['x-tessurix-prefetch'] : undefined
+        const early = ['shell', 'full', 'navigation'].includes(req.headers['x-tessurix-prefetch']) && req.method === 'GET' ? req.headers['x-tessurix-prefetch'] : undefined
         const nothing = () => res.writeHead(204, { 'Cache-Control': 'no-store' }).end()
         if (req.headers['x-tessurix-prefetch'] && !early && (!share || req.method !== 'GET')) return res.writeHead(204).end()
         if (early && (!router || external || ctx.external || redirects.has(original) || Object.hasOwn(api, path) || router.api?.(path) || router.assets?.get(path) || /^\/(_|(login|conta|style\.css)$)/.test(path)))
@@ -291,8 +292,10 @@ export function createApp({
         if (outside) return forward(outside, req, res)
         if (redirects.has(original))
           return res.writeHead(307, { Location: redirects.get(original) }).end()
-        if (path.startsWith('/_actions/'))
+        if (path.startsWith('/_actions/')) {
+          trace.type = 'action'
           return await dispatch(req, res, actions, path.slice(10), origin, router, ctx.locals)
+        }
         const handler = router?.api?.(path)
         if (handler) return endpoint(ctx, handler, origin, router)
         const context = {
@@ -322,9 +325,11 @@ export function createApp({
         }
         const name = req.method === 'POST' && query ? new URLSearchParams(query).get('_action') : null
         const form = name ? router?.form?.(path, name) : undefined
+        if (form) trace.type = 'action'
         const posted =
           form && (await submit(ctx, form, { origin, router, context, query, ssoEnabled: session.ssoEnabled }))
         if (form && !posted) return
+        trace.type = 'render'
         if (!posted && !['GET', 'HEAD'].includes(req.method))
           return res.writeHead(405, { Allow: 'GET, HEAD' }).end()
         if (!posted && Object.hasOwn(api, path)) {

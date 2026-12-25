@@ -7,6 +7,8 @@ const letters = (text) => [...graphemes.segment(text)].map(({ segment }) => segm
 const wide = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}'
 // A line may end after a hyphen and between these letters, but never before the marks that close a phrase.
 const turns = new RegExp(`(?<=[${wide}、。，．！？」』）])(?![、。，．！？」』）ーっッ])|(?<![「『（])(?=[${wide}])(?![、。，．！？」』）ーっッ])|(?<=\\p{L}[-–—])(?=\\p{L})`, 'u')
+/** The ones that are drawn as pictures. The signs that are also letters, such as ©, stay with the font. */
+export const emojis = /(\p{RGI_Emoji})/v
 const names = { normal: 400, bold: 700, lighter: 300, bolder: 700 }
 const warned = new Set()
 const round = (value) => Math.round(value * 100) / 100
@@ -32,7 +34,7 @@ const corner = ['top-left', 'top-right', 'bottom-right', 'bottom-left']
 
 /**
  * tools.measure(text, font) gives the width for a font of 1px, and tools.metrics(font) { ascent, descent }.
- * tools.load(address) gives { href, width, height } of an image.
+ * tools.load(address) gives { href, width, height } of an image, and tools.emoji(text) the address of the picture of an emoji.
  */
 export async function drawing(element, { width, height }, tools) {
   const view = { vw: width, vh: height }
@@ -98,8 +100,15 @@ export async function drawing(element, { width, height }, tools) {
       if (!line) box.kids.push((line = { kind: 'text', style: { ...style, 'background-image': undefined }, tokens: [], cache: new Map(), kids: [], clamp: style['line-clamp'], dots: style['text-overflow'] === 'ellipsis' && style.overflow === 'hidden' }))
       line.tokens.push(token)
     }
+    const write = (text, own) => {
+      for (const [i, part] of (tools.emoji ? text.split(emojis) : [text]).entries()) {
+        const src = i % 2 ? tools.emoji(part) : undefined
+        if (src) add({ box: build({ tag: 'img', attrs: { src, style: 'width:1em;height:1em' }, items: [] }, own), style: own, emoji: true })
+        else if (part) add({ text: part, style: own })
+      }
+    }
     const inline = (item, own) => {
-      if (isText(item)) return add({ text: String(item), style: own })
+      if (isText(item)) return write(String(item), own)
       if (item?.tag === 'br') return add({ end: true, style: own })
       const next = styleOf(item, own)
       const display = displayOf(item, next)
@@ -110,7 +119,7 @@ export async function drawing(element, { width, height }, tools) {
     for (const item of flat(node.items)) {
       if (isText(item)) {
         if (flex && !String(item).trim()) continue
-        add({ text: String(item), style })
+        write(String(item), style)
         continue
       }
       if (!item?.tag) throw Error('An image accepts only elements and text')
@@ -139,13 +148,14 @@ export async function drawing(element, { width, height }, tools) {
     const keep = /^pre/.test(box.style['white-space'])
     let space
     let glued = false
+    let emoji = false
     const push = (token) => {
       if (glued && !space) groups.at(-1).parts.push(token)
       else groups.push({ space, parts: [token] })
       space = undefined
       glued = true
     }
-    for (const { text, end, box: atom, style } of box.tokens) {
+    for (const { text, end, box: atom, style, emoji: drawn } of box.tokens) {
       if (end) {
         groups.push({ end: true, parts: [], style })
         space = undefined
@@ -153,9 +163,10 @@ export async function drawing(element, { width, height }, tools) {
         continue
       }
       if (atom) {
-        glued = false
-        push({ atom, style })
-        glued = false
+        // An emoji stays with the mark that opens before it, and with the one that closes after it.
+        glued = !!drawn && glued && /[\p{Ps}\p{Pi}¿¡]$/u.test(groups.at(-1)?.parts.at(-1)?.text ?? '')
+        push({ atom, style, emoji: drawn })
+        glued = emoji = !!drawn
         continue
       }
       const cased = { uppercase: () => text.toUpperCase(), lowercase: () => text.toLowerCase(), capitalize: () => text.replaceAll(/(?<![\p{L}\p{N}'’])\p{L}/gu, (letter) => letter.toUpperCase()) }[style['text-transform']]?.() ?? text
@@ -172,7 +183,8 @@ export async function drawing(element, { width, height }, tools) {
         } else {
           const pieces = style['word-break'] === 'break-all' ? letters(part) : style['word-break'] === 'keep-all' ? [part] : part.split(turns)
           for (const [i, piece] of pieces.entries()) {
-            if (i) glued = false
+            if (i || (emoji && !/^[\p{Pe}\p{Pf}!?.,;:…]/u.test(piece))) glued = false
+            emoji = false
             want(piece, fontOf(style))
             push({ text: piece, style })
           }
@@ -195,6 +207,8 @@ export async function drawing(element, { width, height }, tools) {
     const above = ascent + (full - natural) / 2
     return { above, below: full - above }
   }
+  /** An emoji goes a little below the line of the letters. */
+  const lowered = ({ emoji, style }) => (emoji ? style['font-size'] / 10 : 0)
   const tokenWidth = (token) => (token.atom ? outer(token.atom).w : widthOf(token.text, token.style))
   const spaceWidth = (space) => (space ? widthOf(' ', space.style) * space.count : 0)
   function lines(box, limit) {
@@ -287,7 +301,7 @@ export async function drawing(element, { width, height }, tools) {
     for (const line of list) {
       let { above, below } = base
       for (const token of line.parts) {
-        const own = token.atom ? { above: outer(token.atom).h, below: 0 } : heights(token.style)
+        const own = token.atom ? { above: outer(token.atom).h - lowered(token), below: lowered(token) } : heights(token.style)
         above = Math.max(above, own.above)
         below = Math.max(below, own.below)
       }
@@ -555,7 +569,7 @@ export async function drawing(element, { width, height }, tools) {
           const { atom } = token
           const { w, h } = size(atom, { aw: Infinity })
           const full = outer(atom)
-          Object.assign(atom, { w, h, x: token.x + (len(atom, 'margin-left') ?? 0), y: line.base - full.h + (len(atom, 'margin-top') ?? 0) })
+          Object.assign(atom, { w, h, x: token.x + (len(atom, 'margin-left') ?? 0), y: line.base - full.h + lowered(token) + (len(atom, 'margin-top') ?? 0) })
           settle(atom, x + atom.x, y + atom.y, frame)
         }
       }
@@ -872,6 +886,7 @@ export async function drawing(element, { width, height }, tools) {
   Object.assign(main, { w: width, h: height, pw: width, ph: height, x: 0, y: 0 })
   settle(main, 0, 0, { x: 0, y: 0, w: width, h: height })
   tools.placed?.(boxes.slice(1).map(({ node, ax, ay, w, h }) => ({ node, x: ax, y: ay, w, h })))
-  const body = paint(main, 0, 0)
+  let body = paint(main, 0, 0)
+  if (tools.debug) for (const { ax, ay, w, h } of boxes.slice(1)) body += '<rect fill="none" stroke="red"' + attr({ x: round(ax), y: round(ay), width: round(w), height: round(h) }) + '/>'
   return '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"' + attr({ width, height, viewBox: '0 0 ' + width + ' ' + height }) + '>' + (defs.length ? '<defs>' + defs.join('') + '</defs>' : '') + body + '</svg>'
 }

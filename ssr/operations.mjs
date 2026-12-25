@@ -55,6 +55,9 @@ export function operations({ router, store, logger, requests, timeoutMs = 30000,
       started = performance.now()
     res.setHeader('X-Request-Id', id)
     const route = router?.label?.(path) ?? 'other'
+    const trace = { type: 'render' }
+    // A copy: the middleware may change the headers of the request.
+    const about = () => ({ id, method: req.method, route, path: req.url, headers: { ...req.headers }, type: trace.type })
     let failure,
       logged,
       ended = false
@@ -64,7 +67,7 @@ export function operations({ router, store, logger, requests, timeoutMs = 30000,
       const late = failure === 'timeout' || res.destroyed
       if (error !== undefined && error !== logged && !late) {
         logged = error
-        notify(error, { id, method: req.method, route })
+        notify(error, about())
         if (process.env.TESSURIX_ERRORS !== 'off') {
           spans.get(res)?.recordException(error instanceof Error ? error : String(error))
           watch?.error(id, route, describe(error))
@@ -151,11 +154,11 @@ export function operations({ router, store, logger, requests, timeoutMs = 30000,
     res.once('close', finish)
     /** A task of after() failed. The visitor already has the answer. */
     const background = (error) => {
-      notify(error, { id, method: req.method, route })
+      notify(error, about())
       if (process.env.TESSURIX_ERRORS !== 'off')
         console.error('[tessurix] ' + id + ' after() ' + route + '\n' + describe(error))
     }
-    return { record, background, reject: draining || active > maxActive }
+    return Object.assign(trace, { record, background, reject: draining || active > maxActive })
   }
   function snapshot() {
     const routes = Object.fromEntries(buckets)

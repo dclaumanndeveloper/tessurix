@@ -193,6 +193,8 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ q: new URL(request.url).searchParams.get('q') })
 }`,
   'app/antigo.ts': 'export const semUso = 1',
+  'app/recados/opengraph-image.png': Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'),
+  'app/recados/opengraph-image.alt.txt': 'O mural',
   'app/produtos/[id]/opengraph-image.tsx': `import { ImageResponse } from 'next/og'
 import { NOME } from '@/lib/nome'
 export const runtime = 'nodejs'
@@ -365,6 +367,8 @@ await serve('start', async (base) => {
   const moved = await fetch(base + '/antigo/7', { redirect: 'manual' })
   assert.deepEqual([moved.status, moved.headers.get('location')], [308, '/produtos/7'], 'rules of next.config')
   const late = (await (await fetch(base + '/tarde')).text()).replaceAll(/<!--.*?-->/g, '')
+  const pictured = (await (await fetch(base + '/recados')).text()).split('</head>')[0]
+  assert.match(pictured, /og:image" content="https:\/\/loja\.example\/_tessurix\/icon\/[a-f0-9]+\.png"[\s\S]*og:image:alt" content="O mural"/, 'opengraph-image.png')
   for (const name of ['dentro', 'fora']) assert.match(late, new RegExp('<u id="' + name + '">mapa ' + name + '</u>'), 'next/dynamic')
   const head = async (path) => (await (await fetch(base + path)).text()).split('</head>')[0]
   const wall = await head('/recados')

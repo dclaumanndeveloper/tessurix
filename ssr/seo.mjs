@@ -121,6 +121,8 @@ export async function metadata(route, props) {
       const address = file ? '/_tessurix/og/' + file + '.png' : '/_tessurix/og.png'
       return { url: absolute(site, address) + (file ? '' : '?' + Object.entries(query).map(([key, value]) => key + '=' + encodeURIComponent(value)).join('&')), alt: alt ?? (kind === 'og' ? og.imageAlt : undefined), size }
     }), { near })
+  for (const [kind, { list, near }] of Object.entries(route.banners ?? {}))
+    drawn[kind] ??= Object.assign(list.map(({ path, width, height, type, alt }) => ({ url: absolute(site, path), type, alt, size: { width, height } })), { near })
   const flat = (list) => list.map(({ size, ...image }) => ({ ...image, ...size }))
   // The file of a folder wins over metadata, except over the one of a page further inside.
   const pick = (kind, name, set) => (drawn[kind] && (drawn[kind].near || (drawn[kind].near === false && !(all.at(-1)[name]?.images ?? all.at(-1)[name]?.image))) || !set.length ? flat(drawn[kind] ?? []) : set)
@@ -157,10 +159,10 @@ export async function metadata(route, props) {
     ['apple-touch-icon', icons.apple],
     ['', icons.other],
   ]) {
-    // Icons drawn by _icon.server.tsx and _apple-icon.server.tsx.
+    // _icon and _apple-icon: drawn by code, or files.
     const own = route.icons?.[rel] ?? drawn[rel]?.map(({ url: href, size: { width, height } = iconSize(rel) }) => ({ href: href.slice(new URL(href).origin.length), sizes: width + 'x' + height }))
-    for (const { path, href = withBase(path), sizes } of own ?? [])
-      tags.push('<link data-tx-head rel="' + rel + '" type="image/png" sizes="' + sizes + '" href="' + e(href) + '">')
+    for (const { path, href = withBase(path), sizes, type = 'image/png' } of own ?? [])
+      tags.push('<link data-tx-head rel="' + rel + '" type="' + type + '" sizes="' + sizes + '" href="' + e(href) + '">')
     if (own) continue
     for (const item of [list ?? []].flat()) {
       const { url: href, rel: chosen, fetchPriority, ...rest } = typeof item === 'string' || item instanceof URL ? { url: item } : item
@@ -260,12 +262,48 @@ export function resources(config, pages, files) {
   map.paths = paths
   map.set('/robots.txt', {
     type: 'text/plain',
-    body:
-      'User-agent: *\n' +
-      denied.map((p) => 'Disallow: ' + withBase(p) + '\n').join('') +
-      (site.origin ? 'Sitemap: ' + absolute(site, '/sitemap.xml') + '\n' : ''),
+    body: robotsFile(site, denied.map(withBase)),
   })
   return map
+}
+/** robots.txt. site.robots adds rules for each robot, and the private paths are in the rules of all of them. */
+function robotsFile(site, denied) {
+  const { rules = [], sitemap = site.origin ? '/sitemap.xml' : [], host, ...rest } = site.robots ?? {}
+  if (Object.keys(rest).length) throw Error('site.robots accepts rules, sitemap and host, not ' + Object.keys(rest)[0])
+  const line = (name, value) => {
+    if (!/^[\w-]+$/.test(name) || /[\r\n]/.test(String(value))) throw Error('Invalid line in site.robots: ' + name)
+    return name + ': ' + value + '\n'
+  }
+  const lines = (name, value) => [value ?? []].flat().map((item) => line(name, item)).join('')
+  const groups = [rules].flat().flatMap(({ userAgent = '*', ...rule }) => [userAgent].flat().map((agent) => ({ agent, ...rule })))
+  // A robot without rules of its own follows the ones of *.
+  if (!groups.some(({ agent }) => agent === '*')) groups.unshift({ agent: '*' })
+  return (
+    groups
+      .map(({ agent, allow, disallow, crawlDelay, other = {}, ...rest }) => {
+        if (Object.keys(rest).length) throw Error('Unknown key in the rules of site.robots: ' + Object.keys(rest)[0])
+        const closed = new Set([...[disallow ?? []].flat(), ...denied])
+        return line('User-agent', agent) + lines('Allow', allow) + lines('Disallow', [...closed]) + lines('Crawl-delay', crawlDelay) + Object.entries(other).map(([name, value]) => lines(name, value)).join('')
+      })
+      .join('\n') +
+    lines('Host', host) +
+    lines('Sitemap', [sitemap].flat().map((path) => (/^https?:/i.test(path) ? path : absolute(site, path))))
+  )
+}
+/** Elements of <video:video>, with the names of the format. The true ones are addresses. */
+const videoTags = { title: 0, thumbnail_loc: 1, description: 0, content_loc: 1, player_loc: 1, duration: 0, expiration_date: 0, rating: 0, view_count: 0, publication_date: 0, family_friendly: 0, restriction: 0, platform: 0, requires_subscription: 0, uploader: 0, live: 0, tag: 0 }
+function videoTag(site, video) {
+  for (const name of ['title', 'thumbnail_loc', 'description']) if (!video[name]) throw Error('A video of the sitemap needs ' + name)
+  const extra = Object.keys(video).find((name) => !Object.hasOwn(videoTags, name))
+  if (extra) throw Error('Unknown key in a video of the sitemap: ' + extra)
+  const write = (name, value) => {
+    if (videoTags[name]) return '<video:' + name + '>' + e(absolute(site, String(value))) + '</video:' + name + '>'
+    if (value instanceof Date) value = value.toISOString()
+    if (typeof value === 'boolean') value = value ? 'yes' : 'no'
+    const { content, ...attributes } = Object(value) === value ? value : { content: value }
+    return '<video:' + name + Object.entries(attributes).map(([key, text]) => ' ' + key.replace(/[^\w]/g, '') + '="' + e(String(text)) + '"').join('') + '>' + e(String(content)) + '</video:' + name + '>'
+  }
+  return '<video:video>' + Object.keys(videoTags).flatMap((name) => [video[name] ?? []].flat().map((value) => write(name, value))).join('') + '</video:video>'
 }
 const frequencies = new Set(['always', 'hourly', 'daily', 'weekly', 'monthly', 'yearly', 'never'])
 /** Later entries replace earlier ones, so data can add a date to an automatic path. */
@@ -274,7 +312,7 @@ function addresses(site, ...lists) {
   for (const list of lists)
     for (const entry of list) {
       const item = typeof entry === 'string' ? { path: entry } : entry
-      const { path, lastModified, changeFrequency, priority, images, alternates } = item
+      const { path, lastModified, changeFrequency, priority, images, videos, alternates } = item
       let tags = '<loc>' + e(absolute(site, path)) + '</loc>'
       if (lastModified != null) tags += '<lastmod>' + new Date(lastModified).toISOString() + '</lastmod>'
       if (changeFrequency != null) {
@@ -288,6 +326,7 @@ function addresses(site, ...lists) {
       for (const [language, address] of Object.entries(alternates ?? {}))
         tags += '<xhtml:link rel="alternate" hreflang="' + e(language) + '" href="' + e(absolute(site, address)) + '"/>'
       for (const image of images ?? []) tags += '<image:image><image:loc>' + e(absolute(site, image)) + '</image:loc></image:image>'
+      for (const video of videos ?? []) tags += videoTag(site, video)
       urls.set(path, '<url>' + tags + '</url>')
     }
   return [...urls.values()]
@@ -315,6 +354,7 @@ export function sitemapFiles(site, ...lists) {
       schema +
       (body.includes('<xhtml:link') ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : '') +
       (body.includes('<image:image') ? ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"' : '') +
+      (body.includes('<video:video') ? ' xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"' : '') +
       '>' +
       body +
       '</urlset>'

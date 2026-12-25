@@ -71,12 +71,14 @@ import type { RequestErrorHandler } from '@tessurix/runtime'
 export async function register() {
   // executada uma vez, quando o servidor inicia
 }
-export const onRequestError: RequestErrorHandler = async (error, { id, method, route }) => {
-  await enviarParaMonitoramento({ error, id, method, route })
+export const onRequestError: RequestErrorHandler = async (error, { id, method, route, type }) => {
+  await enviarParaMonitoramento({ error, id, method, route, type })
 }
 ```
 
-`route` é o padrão, como `/pedidos/:id`, sem os valores. O erro pode conter dados da aplicação: remova o que for privado antes de enviar. Uma falha nessa função não altera a resposta. `id` é o mesmo do cabeçalho `X-Request-Id`.
+`route` é o padrão, como `/pedidos/:id`, sem os valores. `type` diz o que rodava: `render`, `route`, `action` ou `middleware`. `path` e `headers` trazem o endereço completo e os cabeçalhos, com cookies e outros dados do visitante. `revalidate: 'stale'` marca uma página ou um `cache()` que falhou ao se atualizar sem ninguém esperando. Nesse caso `id` fica vazio.
+
+O erro pode conter dados da aplicação: remova o que for privado antes de enviar. Uma falha nessa função não altera a resposta. `id` é o mesmo do cabeçalho `X-Request-Id`.
 
 ### Navegador
 

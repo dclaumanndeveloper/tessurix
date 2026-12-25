@@ -1015,19 +1015,36 @@ export function focusSnapshot(root: HTMLElement) {
   }
 }
 export type RouteParams = Record<string, string | string[] | undefined>
+export interface CookieOptions {
+  /** Default: '/'. */
+  path?: string
+  /** Also for the subdomains. Without it, only this host receives the cookie. */
+  domain?: string
+  /** Seconds. */
+  maxAge?: number
+  expires?: Date | number
+  /** Default: true. false lets the JavaScript of the page read it. */
+  httpOnly?: boolean
+  /** Default: true when the site has HTTPS. */
+  secure?: boolean
+  /** Default: 'lax'. true is 'strict', and false leaves the attribute out. */
+  sameSite?: boolean | 'lax' | 'strict' | 'none' | 'Lax' | 'Strict' | 'None'
+  priority?: 'low' | 'medium' | 'high'
+  /** One jar for each site that embeds this one (CHIPS). */
+  partitioned?: boolean
+}
 export interface ServerCookies {
   get(name: string): string | undefined
-  set(
-    name: string,
-    value: string,
-    options?: {
-      path?: string
-      maxAge?: number
-      httpOnly?: boolean
-      sameSite?: 'Strict' | 'Lax' | 'None'
-    },
-  ): void
-  delete(name: string, options?: { path?: string }): void
+  /** All of them, or the ones with this name. */
+  getAll(name?: string): { name: string; value: string }[]
+  has(name: string): boolean
+  set(name: string, value: string, options?: CookieOptions): void
+  set(cookie: CookieOptions & { name: string; value: string }): void
+  /** Needs the same path and domain of the cookie. */
+  delete(name: string, options?: Pick<CookieOptions, 'path' | 'domain' | 'secure' | 'sameSite' | 'partitioned'>): void
+  delete(cookie: Pick<CookieOptions, 'path' | 'domain' | 'secure' | 'sameSite' | 'partitioned'> & { name: string }): void
+  /** The form of the Cookie header. */
+  toString(): string
 }
 export interface RouteContext<P = RouteParams> {
   params: P
@@ -1080,7 +1097,20 @@ export function defineAction<I, R>(action: PageAction<I, R>): PageAction<I, R> {
 /** onRequestError of src/pages/_instrumentation.server.ts. */
 export type RequestErrorHandler = (
   error: unknown,
-  request: { id: string; method: string; route: string },
+  request: {
+    /** The one of X-Request-Id. Empty when no visitor was waiting. */
+    id: string
+    method: string
+    /** The pattern, such as /pedidos/:id. */
+    route: string
+    /** The address with its values and its query. */
+    path: string
+    headers: Record<string, string | string[] | undefined>
+    /** What was running: a page, a handler, an action or the middleware. */
+    type: 'render' | 'route' | 'action' | 'middleware'
+    /** 'stale': a stored page or a result of cache() was being made again, and the old one stays. */
+    revalidate?: 'stale'
+  },
 ) => void | Promise<void>
 export interface MiddlewareContext {
   path: string
@@ -1294,6 +1324,49 @@ type OpenGraph = NonNullable<Metadata['openGraph']>
 export type ResolvingMetadata = Promise<
   Omit<Metadata, 'openGraph'> & { openGraph: Omit<OpenGraph, 'images'> & { images: readonly (MetaUrl | MetaMedia)[] } }
 >
+export interface SitemapVideo {
+  title: string
+  thumbnail_loc: string
+  description: string
+  content_loc?: string
+  player_loc?: string
+  /** Seconds. */
+  duration?: number
+  expiration_date?: string | Date
+  rating?: number
+  view_count?: number
+  publication_date?: string | Date
+  family_friendly?: boolean | 'yes' | 'no'
+  restriction?: { relationship: 'allow' | 'deny'; content: string }
+  platform?: { relationship: 'allow' | 'deny'; content: string }
+  requires_subscription?: boolean | 'yes' | 'no'
+  uploader?: { info?: string; content: string }
+  live?: boolean | 'yes' | 'no'
+  tag?: string | readonly string[]
+}
+/** site.robots of _routes.server.ts. */
+export interface Robots {
+  rules?: Many<{
+    /** Default: '*'. */
+    userAgent?: Many<string>
+    allow?: Many<string>
+    /** The private paths of the site are always added. */
+    disallow?: Many<string>
+    crawlDelay?: number
+    /** Other lines, as they are: { 'Request-Rate': '10/1m' }. */
+    other?: Record<string, Many<string | number>>
+  }>
+  /** Default: '/sitemap.xml'. */
+  sitemap?: Many<string>
+  host?: string
+}
+/** An item of matcher in _middleware.server.ts. */
+export interface Matcher {
+  /** With the patterns of the rules, such as '/painel/:resto*' and '/((?!api).*)'. */
+  source: string
+  has?: readonly RuleCondition[]
+  missing?: readonly RuleCondition[]
+}
 export interface SitemapEntry {
   path: string
   lastModified?: string | Date
@@ -1301,6 +1374,8 @@ export interface SitemapEntry {
   priority?: number
   /** Images of the page, in public/. */
   images?: readonly string[]
+  /** Videos of the page, with the names of the format of Google. */
+  videos?: readonly SitemapVideo[]
   /** The same page in other languages: { 'pt-BR': '/pt-BR/sobre' }. */
   alternates?: Record<string, string>
 }
@@ -1577,9 +1652,9 @@ export function makeLink(create: typeof h) {
     href: Route<T>
     /**
      * When the page is prepared: 'intent' when the visitor points at the link, 'visible' when it is on the screen, or 'none'.
-     * 'full' is like 'visible', and also brings the data of the visitor. 'auto' is 'intent', or 'visible' with partialPrefetching.
+     * 'full' is like 'visible', and also brings the data of the visitor. 'navigation' is like 'full', and also brings what waits for navigation(). 'auto' is 'intent', or 'visible' with partialPrefetching.
      */
-    prefetch?: 'auto' | 'intent' | 'visible' | 'full' | 'none'
+    prefetch?: 'auto' | 'intent' | 'visible' | 'full' | 'navigation' | 'none'
     /** Takes the place of the current page in the history. */
     replace?: boolean
     /** With viewTransitions: names for the CSS, in :active-view-transition-type(name). */
@@ -1943,6 +2018,13 @@ export interface ImageOptions {
   status?: number
   statusText?: string
   headers?: HeadersInit
+  /**
+   * Pictures of the emojis. Default: 'twemoji'. They come from cdn.jsdelivr.net, and the font of the system takes their place when they do not arrive.
+   * A function gives other addresses: (code) => '/emoji/' + code + '.svg'. false always uses the font.
+   */
+  emoji?: 'twemoji' | 'openmoji' | 'blobmoji' | 'noto' | ((code: string, text: string) => string) | false
+  /** Draws the outline of each box. */
+  debug?: boolean
 }
 /** A PNG drawn from HTML with CSS, for openGraphImage, for icons and for endpoints. */
 export class ImageResponse extends Response {
@@ -2088,9 +2170,17 @@ export function navigate<T extends string>(
   if (detail.replace) location.replace(url)
   else location.assign(url)
 }
-/** Prepares a page before the visitor asks for it, such as the next step of a form. full: also with the data of the visitor. */
-export function prefetch<T extends string>(path: Route<T>, { full = false }: { full?: boolean } = {}): void {
-  document.dispatchEvent(new CustomEvent('tessurix:prefetch', { detail: { url: new URL(pageUrl(path), location.href), full } }))
+export interface PrefetchOptions {
+  /** Also with the data of the visitor. The same as kind: 'full'. */
+  full?: boolean
+  /** How much comes: 'shell', the part that is equal for everyone, 'full', or 'navigation', also with what waits for navigation(). */
+  kind?: 'auto' | 'shell' | 'full' | 'prefetch' | 'navigation'
+  /** Runs once, when what came gets old and the page can be prepared again. Needs cacheComponents. */
+  onInvalidate?: () => void
+}
+/** Prepares a page before the visitor asks for it, such as the next step of a form. */
+export function prefetch<T extends string>(path: Route<T>, { full = false, kind = full ? 'full' : 'auto', onInvalidate }: PrefetchOptions = {}): void {
+  document.dispatchEvent(new CustomEvent('tessurix:prefetch', { detail: { url: new URL(pageUrl(path), location.href), kind, ended: onInvalidate } }))
 }
 /** True while the server cannot be reached. Pages asked meanwhile, and forms, wait for the connection. */
 export function useOffline(): Readable<boolean> {

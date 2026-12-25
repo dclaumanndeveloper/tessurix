@@ -16,7 +16,7 @@ import { renderScheduler } from './scheduler.mjs'
 import { handlerStore, sharedPage } from './store.mjs'
 import { dataCache, installCache, recordTags, setLives, softEnd, softToken, staleWindow, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
-import { compileRules } from './rules.mjs'
+import { compileRule, compileRules } from './rules.mjs'
 import { development } from './logging.mjs'
 import { keepAnswers } from './hmr.mjs'
 import { senders } from './origins.mjs'
@@ -415,18 +415,24 @@ function deferred(route, props, [head, body, tail], regions) {
 const publicProps = (params = {}, path = '/') => ({ params, path, query: new URLSearchParams(), locals: {} })
 const shared = (route, params, path) => withoutVisitor('page', () => oneRender(() => output(route, publicProps(params, path))))
 const covers = (paths = [], path) => paths.some((p) => path === p || path.startsWith(p + '/'))
-/** Paths that go through _middleware.server.ts. Without a matcher, every page and handler does. */
+/**
+ * Paths that go through _middleware.server.ts. Without a matcher, every page and handler does.
+ * Each item has the form of the folders, such as /painel/[[...resto]], the one of the rules, such as /painel/:resto*,
+ * or is { source, has, missing }.
+ */
 export function pathMatcher(matcher) {
-  if (matcher === undefined) return () => true
-  if (!Array.isArray(matcher)) throw Error('matcher must be a list of paths')
-  const patterns = matcher.map((path) => {
-    if (typeof path !== 'string' || !path.startsWith('/')) throw Error('Invalid matcher: ' + path)
-    return path === '/' ? [] : parseSegments(path.slice(1).split('/'))
+  if (matcher === undefined) return Object.assign(() => true, { covers: () => true })
+  const patterns = [matcher].flat().map((item) => {
+    if (typeof item === 'object' || /[:(]/.test(item)) return compileRule(typeof item === 'object' ? item : { source: item }, [])
+    if (typeof item !== 'string' || !item.startsWith('/')) throw Error('Invalid matcher: ' + item)
+    const segments = item === '/' ? [] : parseSegments(item.slice(1).split('/'))
+    const covers = (path) => !!(match(segments, path) || match(segments, canonicalPath(path)))
+    return { covers, match: covers }
   })
-  return (path) => {
-    const canonical = canonicalPath(path)
-    return patterns.some((segments) => match(segments, path) || match(segments, canonical))
-  }
+  return Object.assign((path, req, query) => patterns.some((item) => item.match(path, req, query)), {
+    /** Some request to this path goes through it. */
+    covers: (path) => patterns.some((item) => item.covers(path)),
+  })
 }
 async function draw(route, { kind, view }, props, { id, size = kind.endsWith('icon') ? iconSize(kind) : undefined }) {
   props.locale = language(route.site, props.params)
@@ -576,7 +582,7 @@ export async function generateStatic(route, site, closed = () => false, config =
   }
 }
 
-export function cachedPage(body, created, seconds, produce, now = Date.now, waitUntil) {
+export function cachedPage(body, created, seconds, produce, now = Date.now, waitUntil, failed = (error) => console.error('ISR regeneration failed', error)) {
   let pending,
     retryAt = 0
   const get = () => {
@@ -590,7 +596,7 @@ export function cachedPage(body, created, seconds, produce, now = Date.now, wait
         })
         .catch((error) => {
           retryAt = now() + 1000
-          console.error('ISR regeneration failed', error)
+          failed(error)
         })
         .finally(() => {
           pending = undefined
@@ -725,11 +731,12 @@ export async function loadRoutes(redis, waitUntil) {
   const matches = file && pathMatcher(file.matcher)
   const middleware = file && {
     run: file.default,
-    matches: (path) =>
+    /** Without a request: whether some request to this path goes through it. */
+    matches: (path, req, query) =>
       !path.startsWith('/_tessurix/') &&
       path !== '/style.css' &&
       (!assets.has(path) || !!api(path)) &&
-      matches(path),
+      !!(req ? matches(path, req, query) : matches.covers(path)),
   }
   const settings = imageSettings(config.images)
   const drawings = imageCache()
@@ -770,7 +777,15 @@ export async function loadRoutes(redis, waitUntil) {
   }
   const admit = renderScheduler()
   const namespace = process.env.TESSURIX_CACHE_NAMESPACE ?? 'local'
-  const data = installCache(dataCache({ redis, namespace, waitUntil, release: () => id, maxBytes: size }))
+  /** Work that no visitor waited for. onRequestError knows, and the old content stays. */
+  function lateFailure(message, error, route, path = '') {
+    console.error(message, error)
+    const name = typeof route === 'string' ? route : '/' + route.segments.join('/')
+    Promise.resolve()
+      .then(() => instrumentation?.onRequestError?.(error, { id: '', method: 'GET', route: name, path, headers: {}, type: 'render', revalidate: 'stale' }))
+      .catch(() => {})
+  }
+  const data = installCache(dataCache({ redis, namespace, waitUntil, release: () => id, maxBytes: size, failed: (key, error) => lateFailure('cache("' + key + '") refresh failed; retaining the last value', error, 'cache("' + key + '")') }))
   let id = ''
   const cache = new Map(),
     pending = new Map()
@@ -884,7 +899,7 @@ export async function loadRoutes(redis, waitUntil) {
     const get =
       redis && ttl
         ? sharedPage(redis, identity, body, stamp, ttl, produce, { waitUntil })
-        : cachedPage(body, stamp, ttl, produce, Date.now, waitUntil)
+        : cachedPage(body, stamp, ttl, produce, Date.now, waitUntil, (error) => lateFailure('ISR regeneration failed', error, route, path))
     const tags = labels(route, params)
     const entry = {
       route,
@@ -966,7 +981,7 @@ export async function loadRoutes(redis, waitUntil) {
         )
       const job = pending.get(id)
       if (entry && until < Infinity && Date.now() < until) {
-        const refresh = job.catch((error) => console.error('Page refresh failed; retaining the last version', error))
+        const refresh = job.catch((error) => lateFailure('Page refresh failed; retaining the last version', error, route, path))
         waitUntil?.(refresh)
         return entry.get()
       }
@@ -993,7 +1008,7 @@ export async function loadRoutes(redis, waitUntil) {
       if (!warming) {
         warming = true
         const job = serveStatic(route, params)
-          .catch((error) => console.error('The shared part of ' + path + ' failed', error))
+          .catch((error) => lateFailure('The shared part of ' + path + ' failed', error, route, path))
           .finally(() => {
             warming = false
           })

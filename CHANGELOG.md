@@ -37,6 +37,13 @@
 - Pacotes com código nativo e os de `tessurix.external` funcionam no pacote da Vercel, com build em Linux x64.
 - `onLoad` e `onError` de uma imagem funcionam mesmo quando ela chega antes do código da página.
 - `attribution` em LCP, CLS e INP.
+- `cookies()` com `getAll`, `has`, `domain`, `expires`, `secure`, `priority` e `partitioned`.
+- `matcher` aceita os padrões das regras, como `/((?!api).*)`, e condições em `has` e `missing`.
+- `site.robots` com regras por robô, e vídeos no sitemap.
+- `_opengraph-image.png`, `_icon.svg` e outras imagens prontas em `src/pages`, com `.alt.txt`.
+- `ImageResponse` desenha emojis e aceita `debug`.
+- `onRequestError` recebe o endereço, os cabeçalhos e o tipo do que falhou, e também sabe das atualizações em segundo plano.
+- `prefetch()` com `kind` e `onInvalidate`, e `<Link prefetch="navigation">`.
 - `tessurix migrate-next` converte essas funções e opções.
 - O build do servidor usa a versão em módulos dos pacotes, como o do navegador. Corrige pacotes como `styled-components`, que chegavam sem a exportação padrão.
 - A CSP padrão aceita um `<style>` vazio, pelo hash dele.

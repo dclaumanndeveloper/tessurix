@@ -13,13 +13,23 @@ export function cookies(req, res, secure) {
       if (!values.has(name)) values.set(name, decodeURIComponent(part.slice(i + 1)))
     } catch {}
   }
-  function set(name, value, { maxAge, path = '/', sameSite = 'Lax', httpOnly = true } = {}) {
+  /** set('nome', 'valor', { … }) or set({ name, value, … }). */
+  function set(name, value, options) {
+    if (typeof name === 'object') ({ name, value, ...options } = name)
+    const { maxAge, expires, domain, path = '/', httpOnly = true, partitioned = false, priority } = options ?? {}
+    const safe = options?.secure ?? !!secure
+    // true is Strict, as in the other libraries, and false leaves it out.
+    const sameSite = { true: 'Strict', false: '', lax: 'Lax', strict: 'Strict', none: 'None' }[String(options?.sameSite ?? 'lax').toLowerCase()]
+    const end = expires === undefined ? undefined : new Date(expires)
     if (
-      !/^[\w-]+$/.test(name) ||
-      !/^\/[\w/-]*$/.test(path) ||
-      !['Lax', 'Strict', 'None'].includes(sameSite) ||
-      (sameSite === 'None' && !secure) ||
-      (maxAge !== undefined && !Number.isSafeInteger(maxAge))
+      !/^[!#$%&'*+.^`|~\w-]+$/.test(name) ||
+      !/^\/[\x20-\x3a\x3c-\x7e]*$/.test(path) ||
+      (domain !== undefined && !/^\.?[a-z\d]([a-z\d.-]*[a-z\d])?$/i.test(domain)) ||
+      sameSite === undefined ||
+      ((sameSite === 'None' || partitioned) && !safe) ||
+      (priority !== undefined && !/^(low|medium|high)$/i.test(priority)) ||
+      (maxAge !== undefined && !Number.isSafeInteger(maxAge)) ||
+      (end && Number.isNaN(end.getTime()))
     )
       throw Error('Invalid cookie')
     res.appendHeader(
@@ -29,20 +39,27 @@ export function cookies(req, res, secure) {
         encodeURIComponent(value) +
         '; Path=' +
         path +
-        '; SameSite=' +
-        sameSite +
-        (secure ? '; Secure' : '') +
+        (domain === undefined ? '' : '; Domain=' + domain) +
+        (sameSite ? '; SameSite=' + sameSite : '') +
+        (safe ? '; Secure' : '') +
         (httpOnly ? '; HttpOnly' : '') +
+        (partitioned ? '; Partitioned' : '') +
+        (priority === undefined ? '' : '; Priority=' + priority[0].toUpperCase() + priority.slice(1).toLowerCase()) +
+        (end ? '; Expires=' + end.toUTCString() : '') +
         (maxAge === undefined ? '' : '; Max-Age=' + maxAge),
     )
     // A page rendered in the same request sees the new value.
-    if (maxAge === undefined || maxAge > 0) values.set(name, String(value))
+    if (maxAge === undefined ? !end || end > new Date() : maxAge > 0) values.set(name, String(value))
     else values.delete(name)
   }
+  const all = (name) => [...values].filter(([key]) => name === undefined || key === name).map(([name, value]) => ({ name, value }))
   return {
     get: (key) => values.get(key),
+    getAll: all,
+    has: (key) => values.has(key),
     set,
-    delete: (key, opts) => set(key, '', { ...opts, maxAge: 0 }),
+    delete: (key, options) => set({ ...options, ...(typeof key === 'object' ? key : { name: key }), value: '', expires: undefined, maxAge: 0 }),
+    toString: () => all().map(({ name, value }) => name + '=' + encodeURIComponent(value)).join('; '),
   }
 }
 export async function endpoint(ctx, entry, origin, router) {
@@ -77,6 +94,7 @@ export async function endpoint(ctx, entry, origin, router) {
   url.pathname = ctx.path
   url.search = ctx.query ?? ''
   const request = new Request(url, init)
+  ctx.trace.type = 'route'
   const response = await handler(request, {
     requestId: ctx.requestId,
     params,

@@ -74,6 +74,7 @@ export default async function middleware(request: Request, ctx: MiddlewareContex
 }
 ```
 
+- Cada item do `matcher` segue as pastas, como `/painel/[[...resto]]`, ou as regras de redirecionamento, como `/painel/:resto*` e `/((?!api|entrar).*)`. Para exigir um cabeçalho, cookie ou parâmetro, use `{ source, has, missing }`, com o tipo `Matcher`.
 - Roda antes de páginas, handlers e ações dos caminhos do `matcher`. Sem `matcher`, vale para todos. Arquivos públicos e o JavaScript da página não passam por ele.
 - Retornar uma `Response` encerra a requisição. `rewrite('/outra')` responde com outra página sem mudar o endereço, e `headers` entra na resposta final. `rewrite('https://…')` responde com outro servidor, que precisa estar em `redirectOrigins`.
 - O que o middleware muda em `request.headers` é o que páginas, handlers e o outro servidor leem.
@@ -90,6 +91,16 @@ import { headers, userAgent } from '@tessurix/runtime'
 export const idioma = () => headers().get('accept-language')
 export const noCelular = () => userAgent().device.type === 'mobile'
 ```
+
+`cookies()` tem `get`, `getAll`, `has`, `set` e `delete`. `get` devolve o texto do cookie:
+
+```ts
+cookies().set('tema', 'escuro', { maxAge: 31536000, httpOnly: false })
+cookies().set({ name: 'sessao', value: codigo, domain: 'site.example', sameSite: 'strict', priority: 'high' })
+cookies().delete('sessao', { domain: 'site.example' })
+```
+
+Sem opções, o cookie vale para o site inteiro, com `HttpOnly`, `SameSite=Lax` e, em HTTPS, `Secure`. `expires`, `secure` e `partitioned` também são aceitos. `SameSite=None` e `partitioned` exigem HTTPS.
 
 Páginas estáticas, páginas com `revalidate` e funções em `cache()` são iguais para todos os visitantes. Nelas, as três causam um erro em vez de guardar os dados de uma pessoa para as outras. O visitante pode alterar o `User-Agent`: não o use para segurança.
 
@@ -208,7 +219,8 @@ O tipo `Metadata` aceita todas as chaves do Next.js, mais `canonical`, `dir`, `t
 - Endereços relativos usam `site.origin`, no lugar de `metadataBase`. `./` parte do endereço da página.
 - `openGraph.title` de um layout vale mais que o `title` da página. Para trocar, defina `openGraph.title` na página.
 - `viewport` recebe `width`, `height`, `initialScale`, `minimumScale`, `maximumScale`, `userScalable`, `viewportFit` e `interactiveWidget`. Os campos da página completam os do site, e o padrão é `width=device-width,initial-scale=1`. `themeColor` aceita uma cor ou uma lista de `{ color, media }`.
-- `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`. Cada item aceita `images` e `alternates` por idioma. Acima de 50 mil endereços, `/sitemap.xml` vira um índice de `/sitemap/1.xml` e seguintes.
+- `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`. Cada item aceita `images`, `alternates` por idioma e `videos`, com os nomes do formato do Google: `title`, `thumbnail_loc`, `description`, `duration` e os demais. Acima de 50 mil endereços, `/sitemap.xml` vira um índice de `/sitemap/1.xml` e seguintes.
+- `site.robots` em `_routes.server.ts` acrescenta regras por robô ao `/robots.txt`: `{ rules: [{ userAgent: 'Googlebot', allow: '/', disallow: '/busca', crawlDelay: 5, other: { 'Request-Rate': '10/1m' } }], sitemap, host }`. Os caminhos privados e `site.disallow` entram nas regras de todos os robôs.
 - `site.manifest` em `_routes.server.ts` cria `/manifest.webmanifest` e o endereço dele em todas as páginas.
 
 ### Imagens e ícones
@@ -231,12 +243,15 @@ export default async function Imagem({ params }: ServerProps) {
 }
 ```
 
+- Um arquivo pronto usa o mesmo nome: `_opengraph-image.png`, `_twitter-image.jpg`, `_icon.svg`, `_icon.ico` ou `_apple-icon.png`. O texto alternativo vai em `_opengraph-image.alt.txt`. Vários ícones levam um número, como `_icon1.png` e `_icon2.png`. O limite é 8 MB para Open Graph e 5 MB para Twitter.
 - A função recebe as propriedades da página. Ela pode devolver uma `ImageResponse`, HTML ou um `<svg>`.
 - `_twitter-image.server.tsx`, `_icon.server.tsx` e `_apple-icon.server.tsx` seguem as mesmas regras. Sem `size`, os ícones têm 32 e 180 pixels de lado. Um ícone dentro de uma pasta com parâmetro, como `[slug]`, é desenhado para cada página.
 - `export function openGraphImage(props)` faz o mesmo para uma só página, no arquivo dela.
 - `export function generateImageMetadata(props)` devolve `[{ id, alt, size }]` quando há mais de uma imagem. O desenho roda uma vez para cada item e recebe `id`.
 - `ImageResponse` também funciona em handlers. Para escrever HTML em um handler, use o nome `route.server.tsx`.
 - O CSS vai em `style`: blocos, flexbox, posição, margens, bordas, sombras, gradientes, transformações e texto. `display: grid`, `calc()` e gradientes cônicos interrompem o desenho com uma mensagem.
+- Emojis viram desenhos do Twemoji, baixados de `cdn.jsdelivr.net` quando a imagem é feita. `emoji: 'openmoji'`, `'blobmoji'` ou `'noto'` troca o conjunto. `emoji: (codigo) => '/emoji/' + codigo + '.svg'` usa arquivos de `public/`, e `emoji: false` usa a fonte do sistema. Se o desenho não chegar em 5 segundos, a fonte do sistema entra no lugar.
+- `debug: true` mostra o contorno de cada caixa.
 - `fonts` recebe `[{ name, data, weight, style }]`, em TTF, OTF, WOFF ou WOFF2. As fontes de `public/fonts` já são conhecidas pelo nome da família. Sem nenhuma, o texto usa Inter, que acompanha o pacote só no peso normal.
 - Em páginas estáticas o PNG sai no build. Nas demais, sob demanda, com o prazo de `revalidate`. Páginas protegidas não têm imagem.
 
@@ -564,9 +579,12 @@ export const partialPrefetching = true
 | `intent` | Prepara quando o visitante aponta para o link |
 | `visible` | Prepara quando o link aparece na tela |
 | `full` | Como `visible`, e traz também as regiões com `privateCache()` |
+| `navigation` | Como `full`, e traz também o que espera por `navigation()` |
 | `none` | Não prepara |
 
 Uma página sem parte estática só é preparada com `full`. Nesse caso ela vem inteira e vale por 5 minutos.
+
+`prefetch('/pagina', { kind, onInvalidate })` faz o mesmo no código do navegador, com `kind` igual a `'shell'`, `'full'` ou `'navigation'`. `onInvalidate` roda uma vez, quando o que chegou envelhece e vale preparar de novo.
 
 Use `navigation()` para deixar uma região cara fora do `full`:
 

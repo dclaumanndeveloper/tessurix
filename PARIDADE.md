@@ -16,7 +16,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `page`, `layout`, `loading`, `error`, `not-found` | `index` e demais páginas, `_layout`, `_loading`, `_error`, `_not-found` | Pronto |
 | `forbidden`, `unauthorized` | `_forbidden`, `_unauthorized` | Pronto |
 | `route` | `route.server.ts` ou `api/*.server.ts` | Pronto |
-| `middleware`, `proxy` | `_middleware.server.ts`. Muda os cabeçalhos da requisição e responde com outra página ou outro servidor | Pronto |
+| `middleware`, `proxy` | `_middleware.server.ts`. Muda os cabeçalhos da requisição e responde com outra página ou outro servidor. `matcher` com os mesmos padrões e condições | Pronto |
 | Rotas dinâmicas, opcionais e grupos | `[id]`, `[...resto]`, `[[...resto]]`, `(grupo)` | Pronto |
 | Rotas paralelas | `_slot-nome.server.tsx`, ou a pasta `_slot-nome/` com páginas | Pronto: o layout escolhe o lugar de cada região, que aceita layout, erro e carregamento próprios |
 | `default` | `_default.server.tsx` | Pronto |
@@ -37,11 +37,11 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Metadados enviados depois da página, `htmlLimitedBots` | O mesmo comportamento e o mesmo nome | Pronto |
 | `viewport`, `generateViewport` | `viewport`, `themeColor` e `colorScheme` em `metadata` e `generateMetadata` | Pronto |
 | `manifest` | `site.manifest` | Pronto |
-| `robots`, `sitemap` | Gerados, com `site.disallow` e `sitemap()`, inclusive imagens e idiomas | Pronto |
+| `robots`, `sitemap` | Gerados, com `site.robots`, `site.disallow` e `sitemap()`, inclusive imagens, vídeos e idiomas | Pronto |
 | `generateSitemaps` | Divisão automática acima de 50 mil endereços | Pronto |
-| `opengraph-image`, `twitter-image`, `ImageResponse` | `_opengraph-image.server.tsx`, `_twitter-image.server.tsx`, `ImageResponse`, ou `openGraphImage` na página | Pronto: HTML com CSS em `style`. O atributo experimental `tw` não existe |
+| `opengraph-image`, `twitter-image`, `ImageResponse` | `_opengraph-image.server.tsx`, `_twitter-image.server.tsx`, `ImageResponse`, ou `openGraphImage` na página. Imagens prontas: `_opengraph-image.png` e `.alt.txt` | Pronto: HTML com CSS em `style` e emojis. O atributo experimental `tw` não existe |
 | `generateImageMetadata` | O mesmo nome, na página ou no ícone | Pronto |
-| `icon`, `apple-icon` | `icons` em `metadata`, `_icon.server.tsx`, `_apple-icon.server.tsx` | Pronto: HTML ou SVG, no build ou por página |
+| `icon`, `apple-icon` | `icons` em `metadata`, `_icon.server.tsx`, `_apple-icon.server.tsx`, `_icon.svg`, `_apple-icon.png` | Pronto: HTML ou SVG, no build ou por página |
 
 ## Funções do servidor
 
@@ -87,7 +87,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `next/font/google` | `googleFont` | Pronto |
 | `usePathname`, `useSearchParams`, `useParams`, `useRouter` | Os mesmos nomes, como sinais, e `navigate()`. Em React, `@tessurix/react/navigation` | Pronto |
 | `useOffline` | `useOffline`, como sinal, e `data-offline`. Em React, `@tessurix/react/navigation` | Pronto |
-| `router.prefetch` | `prefetch()`, com `full` no lugar de `kind: 'full'` | Pronto |
+| `router.prefetch` | `prefetch()`, com `kind` e `onInvalidate` | Pronto |
 | `catchError` | `errorBoundary`. Em React, `catchError` em `@tessurix/react/error` | Pronto |
 | `useServerInsertedHTML` | O mesmo nome em `@tessurix/react/navigation` | Pronto: um registro por ilha |
 | `@next/third-parties` | Os mesmos nomes em `@tessurix/runtime` e `@tessurix/react/google` | Pronto |

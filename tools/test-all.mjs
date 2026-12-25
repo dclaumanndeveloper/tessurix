@@ -48,6 +48,7 @@ if (report.at(-1).status === 'passed') {
     node('test-migration.mjs')
     node('test-tooling.mjs')
     node('test-commands.mjs')
+    node('test-details.mjs')
     node('test-parity.mjs')
     node('test-drawing.mjs')
     node('test-hosting.mjs')

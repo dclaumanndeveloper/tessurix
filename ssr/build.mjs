@@ -1,3 +1,4 @@
+import { metadataImages } from './build-metadata.mjs'
 import { browserLevel, indicator } from './logging.mjs'
 import { buildAssets, buildAvif } from './assets.mjs'
 import { bundler } from './build-cache.mjs'
@@ -347,8 +348,9 @@ function sharedModule(path, owner) {
   return shared.get(path)
 }
 if (!files.includes('_routes.server.ts')) await prepareFonts()
-/** Icons drawn by code, for the pages of the folder and the ones inside it. */
-const icons = {}
+/** Icons drawn by code and images as files, for the pages of the folder and the ones inside it. */
+const { lists: icons, published } = await metadataImages(files)
+Object.assign(drawings, published)
 for (const path of files) {
   const [, name] = /^_(icon|apple-icon)\.server\.tsx$/.exec(path.split('/').at(-1)) ?? []
   // With a parameter in the address, each page has its own icon.
@@ -387,7 +389,7 @@ for (const path of files) {
     // The header of a PNG starts with its size.
     list.push({ path: address, sizes: png.readUInt32BE(16) + 'x' + png.readUInt32BE(20) })
   }
-  icons[rel + ':' + folder] = list
+  icons[rel + ':' + folder] = [...(icons[rel + ':' + folder] ?? []), ...list]
 }
 /** Pages of the regions: folder of the region, name, file and address. */
 const regionPages = []
@@ -534,7 +536,8 @@ for (const [path, source] of sources) {
       for (let i = folders.length; i >= 0; i--) {
         const list = icons[kind + ':' + folders.slice(0, i).join('/')]
         const file = [...folders.slice(0, i), '_' + name + '.server.tsx'].join('/')
-        if (list) route.icons = { ...route.icons, [kind]: list }
+        if (list && /^(og|twitter)$/.test(kind)) route.banners = { ...route.banners, [kind]: { list, near: i === folders.length } }
+        else if (list) route.icons = { ...route.icons, [kind]: list }
         else if (files.includes(file)) pictures.push({ kind, file, near: i === folders.length })
         else continue
         break
@@ -685,7 +688,7 @@ for (const [path, source] of sources) {
     if (allow.length || (page.images?.widths && !unoptimized)) remote = JSON.stringify(JSON.stringify({ allow: allow.map(({ whole }) => whole), widths, path, qualities, svg: allowSVG }))
     await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge, qualities, formats, allowSVG }))
   }
-  if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher)
+  if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher).covers
   // The module runs in the build only when it has something to say.
   const levels = [source, ...(kind === 'page' ? [...layouts].reverse() : [])]
   if (!config && !middleware && !island && (await Promise.all(levels.map((file) => readFile(compiled(file), 'utf8')))).some((text) => /\b(maxDuration|preferredRegion)\b/.test(text))) {

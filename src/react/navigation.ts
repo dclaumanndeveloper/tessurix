@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo, useSyncExternalStore } from 'react'
-import { asksRequest, navigate, prefetch, type Route } from '../runtime.js'
+import { asksRequest, navigate, prefetch, type PrefetchOptions, type Route } from '../runtime.js'
 import { usePlace, useVisit } from './core.js'
 
 /** Path of the page. On the server and after each navigation it is the address of the browser. */
@@ -46,7 +46,7 @@ const router = {
   back: () => history.back(),
   forward: () => history.forward(),
   /** Prepares a page before the visitor asks for it. kind: 'full' also brings the data of the visitor. */
-  prefetch: <T extends string>(href: Route<T>, { kind }: { kind?: 'auto' | 'full' } = {}) => prefetch(href, { full: kind === 'full' }),
+  prefetch: <T extends string>(href: Route<T>, options?: PrefetchOptions) => prefetch(href, options),
 }
 /** bfcacheId: changes each time the page opens, and stays the same with back and forward. As a key, it starts a component again. */
 export function useRouter(): typeof router & { bfcacheId: string } {

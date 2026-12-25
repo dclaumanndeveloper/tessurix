@@ -12,7 +12,7 @@ export interface LinkProps<T extends string = string> extends Omit<AnchorHTMLAtt
   /** false keeps the scroll and the focus where they are. */
   scroll?: boolean | undefined
   /** Prepares the page before the click: with the intention, when visible, with the data of the visitor (true), or never. */
-  prefetch?: boolean | 'auto' | 'intent' | 'visible' | 'full' | 'none' | null | undefined
+  prefetch?: boolean | 'auto' | 'intent' | 'visible' | 'shell' | 'full' | 'prefetch' | 'navigation' | 'none' | null | undefined
   /** With viewTransitions: names for the CSS, in :active-view-transition-type(name). */
   transitionTypes?: readonly string[] | undefined
   /** Runs when the link opens a page of the site without loading it whole. preventDefault() stays in the page. */
@@ -51,7 +51,7 @@ function useNavigate(onNavigate: LinkProps['onNavigate'], ref: Ref<HTMLAnchorEle
 }
 /** Link inside a component of React. The navigation of Tessurix follows it. */
 export function Link<T extends string>({ href, replace, scroll, prefetch, transitionTypes, onNavigate, ref, ...props }: LinkProps<T>) {
-  const mode = prefetch === false ? 'none' : typeof prefetch === 'string' ? prefetch : prefetch ? 'full' : 'auto'
+  const mode = prefetch === false ? 'none' : prefetch === 'shell' ? 'auto' : prefetch === 'prefetch' ? 'full' : typeof prefetch === 'string' ? prefetch : prefetch ? 'full' : 'auto'
   return createElement('a', {
     ...props,
     ref: useNavigate(onNavigate, ref),

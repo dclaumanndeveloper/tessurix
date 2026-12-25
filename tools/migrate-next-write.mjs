@@ -891,12 +891,12 @@ export const POST = actionHandler(actions, {
   const csp = googleSources(google)
   const embedded = !!(project.dependencies['@tailwindcss/forms'] || [...styles].some((path) => /url\(\s*['"]?data:image/.test(readFileSync(path, 'utf8'))))
   if (embedded) (csp['img-src'] ??= []).push('data:')
-  const icon = project.other.find((o) => /^(favicon\.ico|icon\.\w+)$/.test(o.inside))
+  const icon = project.other.find((o) => /^favicon\.ico$/.test(o.inside))
   for (const { path, name, inside } of project.other) {
-    if (/\.(ico|png|jpe?g|svg|webp)$/.test(name) && !inside.includes('/')) copies.set('public/' + basename(path), path)
-    else general(name, 'metadados', /robots|sitemap/.test(name) ? 'robots.txt e sitemap.xml são gerados. Use site.disallow e sitemap() em _routes.server.ts.' : /\d\.[jt]sx?$/.test(name) ? 'Junte os arquivos numerados em um só, com generateImageMetadata.' : 'Arquivo de metadados sem conversão.')
+    if (/^((opengraph-image|twitter-image|apple-icon|icon)\d*\.(ico|png|jpe?g|gif|svg)|(opengraph|twitter)-image\d*\.alt\.txt)$/.test(basename(path))) copies.set(folder(inside.split('/').slice(0, -1)) + '/_' + basename(path), path)
+    else if (/\.(ico|png|jpe?g|svg|webp)$/.test(name) && !inside.includes('/')) copies.set('public/' + basename(path), path)
+    else general(name, 'metadados', /robots|sitemap/.test(name) ? 'robots.txt e sitemap.xml são gerados. Use site.robots, com o mesmo formato, e sitemap() em _routes.server.ts.' : /\d\.[jt]sx?$/.test(name) ? 'Junte os arquivos numerados em um só, com generateImageMetadata.' : 'Arquivo de metadados sem conversão.')
   }
-  const image = project.other.find((o) => /^opengraph-image\.(png|jpe?g)$/.test(o.inside))
   if (icon) site.icons.icon ??= '/' + icon.inside
   const extras = []
   if (Object.keys(site.icons).length && !(meta && isProp(meta.object, 'icons'))) extras.push(`  icons: ${JSON.stringify(site.icons)},`)
@@ -904,7 +904,6 @@ export const POST = actionHandler(actions, {
   if (screen) extras.push(...viewportLines(rootLayout, screen).map((line) => `  ${line},`))
   if (site.themeColor && !(screen && isProp(screen, 'themeColor'))) extras.push(`  themeColor: ${quote(site.themeColor)},`)
   if (site.other) extras.push(`  other: ${JSON.stringify(site.other)},`)
-  if (image && !(meta && isProp(meta.object, 'openGraph'))) extras.push(`  openGraph: { image: '/${image.inside}' },`)
   const metaBlock = metaText.slice(0, -1) + extras.map((line) => line + '\n').join('') + '}'
   const rules = nextRules(base, general)
   const fontNames = ['googleFont', 'localFont'].filter((name) => webfonts.some((line) => line.startsWith(name)))
@@ -948,7 +947,7 @@ ${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = tru
 
   for (const name of ['middleware', 'proxy'])
     for (const path of [name, 'src/' + name].flatMap((p) => [p + '.ts', p + '.js'])) if (existsSync(join(base, path)))
-      general(path, 'middleware', 'Reescreva em src/pages/_middleware.server.ts. O matcher usa os mesmos padrões das pastas, como /painel/[[...resto]].')
+      general(path, 'middleware', 'Reescreva em src/pages/_middleware.server.ts. O matcher aceita os mesmos padrões e condições do Next.js, em export const matcher.')
   const next = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
   if (next) {
     const text = readFileSync(join(base, next), 'utf8')

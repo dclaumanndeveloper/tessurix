@@ -117,6 +117,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     await copy('ssr/build.mjs')
     await copy('ssr/build-cache.mjs')
     await copy('ssr/build-analysis.mjs')
+    await copy('ssr/build-metadata.mjs')
     await copy('ssr/mdx.mjs')
     await copy('ssr/sass.mjs')
     await copy('tools/build-vercel.mjs')

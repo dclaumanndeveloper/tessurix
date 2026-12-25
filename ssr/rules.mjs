@@ -154,7 +154,7 @@ function compileDestination(text, names) {
     },
   }
 }
-function compileRule(rule, keys) {
+export function compileRule(rule, keys) {
   const extra = Object.keys(rule).find((key) => !['source', 'has', 'missing', ...keys].includes(key))
   if (extra) throw Error('Unsupported key in a rule: ' + extra)
   const { start, test, names } = compileSource(rule.source)

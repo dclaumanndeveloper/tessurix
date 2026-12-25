@@ -95,6 +95,7 @@ export function dataCache({
   waitUntil,
   now = Date.now,
   maxBytes = 64 * 1024 * 1024,
+  failed = (key, error) => console.error('cache("' + key + '") refresh failed; retaining the last value', error),
 } = {}) {
   const entries = new Map()
   const running = new Map()
@@ -263,7 +264,7 @@ export function dataCache({
     if (age >= settings.revalidate + settings.stale || now() >= end || (parent && old)) entry = undefined
     if (entry && old && !running.has(id)) {
       const job = refresh(id, settings, run).catch((error) =>
-        console.error('cache("' + key + '") refresh failed; retaining the last value', error),
+        failed(key, error),
       )
       waitUntil?.(job)
     }

@@ -17,7 +17,9 @@ const fixed = new Set(['host', 'cookie', 'connection', 'content-length', 'transf
 export function fileMiddleware(router, origin, guard) {
   return async function middleware(ctx, next) {
     const { req, res, locals } = ctx
-    if (!router?.middleware?.matches(ctx.path) && !router?.middleware?.matches(ctx.original)) return next()
+    const search = new URLSearchParams(req.url.split('?').slice(1).join('?'))
+    if (![ctx.path, ctx.original].some((path) => router?.middleware?.matches(path, req, search))) return next()
+    ctx.trace.type = 'middleware'
     const url = new URL(origin ?? 'http://127.0.0.1:' + req.socket.localPort)
     url.pathname = ctx.original
     url.search = req.url.split('?').slice(1).join('?')
@@ -40,6 +42,7 @@ export function fileMiddleware(router, origin, guard) {
         ctx.external = outside
       },
     })
+    ctx.trace.type = 'render'
     copyHeaders(headers, res, router)
     if (response !== undefined) return writeResponse(response, req, res, router, ctx.zip)
     // What it changed in request.headers is what the page, the handler or the other server reads.
