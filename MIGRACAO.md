@@ -14,7 +14,7 @@ pnpm exec tessurix build
 ```
 
 1. Leia `MIGRACAO-NEXT.md`, criado no destino. Cada item tem arquivo, linha e orientação.
-2. Escreva `authorize` nas rotas de `src/pages/api/actions/`. Até lá todas as ações respondem 403.
+2. Escreva `authorize` nas rotas de `src/pages/api/actions/`. Faça o mesmo em cada `formAction()`. Até lá todas as ações respondem 403.
 3. Corrija os erros do build. Eles costumam repetir os itens da lista.
 4. Teste cada página no navegador. A conversão não garante o mesmo comportamento.
 
@@ -27,6 +27,8 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `app/**/page.tsx`, `layout`, `loading`, `error`, `not-found` | `src/pages/**` com os nomes do Tessurix |
 | `"use client"` | Componente React mantido, com uma ilha em `src/pages/react/` |
 | `"use server"` em um arquivo | Módulo `.server.ts`, rota com `authorize` e chamada para o componente |
+| `"use server"` dentro de um componente do servidor | `formAction` fora do componente, com os valores usados em `with()` |
+| `<form action={acao}>`, `formAction={acao}` e `acao.bind(null, id)` no servidor | `Form` e `formAction`, com `authorize` |
 | `metadata`, `generateMetadata`, `generateStaticParams` | Metadados e parâmetros da página |
 | `opengraph-image.tsx`, `twitter-image.tsx`, `icon.tsx`, `apple-icon.tsx` | Os mesmos nomes, com `_` na frente e `.server.tsx` |
 | `opengraph-image.png`, `opengraph-image.alt.txt`, `icon.svg` e as demais imagens | O mesmo arquivo, com `_` na frente |
@@ -66,7 +68,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `allowedDevOrigins` | `tessurix.devHosts` no `package.json` |
 | Arquivos lidos de `process.cwd()` | `tessurix.files` no `package.json` |
 
-Ficam para você: NextAuth ([LOGIN.md](LOGIN.md) tem a tabela de equivalências), `"use cache"` em uma página que lê `searchParams`, o restante do `next.config`, scripts escritos dentro da página, internacionalização, ações declaradas dentro de componentes e pacotes que dependem de `next/*`. O Pages Router não é convertido.
+Ficam para você: NextAuth ([LOGIN.md](LOGIN.md) tem a tabela de equivalências), `"use cache"` em uma página que lê `searchParams`, o restante do `next.config`, scripts escritos dentro da página, internacionalização, ações do servidor passadas como propriedade e pacotes que dependem de `next/*`. O Pages Router não é convertido.
 
 ## Resultado em dois projetos
 

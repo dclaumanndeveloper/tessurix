@@ -16,6 +16,7 @@ const sourceMaps = {}
 import { build } from 'esbuild'
 import { readdir, mkdir, writeFile, appendFile } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
+import { setActionKeys } from './form-actions.mjs'
 import { generateAnswers, generateStatic } from './routes.mjs'
 
 import { parseSegments, isGroup, canonicalPath } from './patterns.mjs'
@@ -32,6 +33,10 @@ import { imageSettings } from './images.mjs'
 import { reactCompiler } from './react-compiler.mjs'
 import { setLives } from './data.mjs'
 import { publicVariables, checkEnvironment, cssModules } from './project.mjs'
+
+// Signs the cookie of draftMode() and closes the values of formAction(). A new build ends the drafts that were open.
+const secret = randomBytes(32).toString('hex')
+setActionKeys(process.env.TESSURIX_ACTION_KEY, secret)
 /** Options of the build in the package.json of the project. */
 const options = JSON.parse(await readFile('package.json', 'utf8')).tessurix ?? {}
 if (options.hashSalt !== undefined && typeof options.hashSalt !== 'string') throw Error('tessurix.hashSalt needs a text')
@@ -755,8 +760,7 @@ await writeFile('.tessurix/externals.json', JSON.stringify([...externals]))
 await writeFile('.tessurix/base.json', JSON.stringify([basePath(), assetPrefix(), trailingSlash()]))
 await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
 await writeFile('.tessurix/maps.json', JSON.stringify(sourceMaps))
-// Signs the cookie of draftMode(). A new build ends the drafts that were open.
-await writeFile('.tessurix/draft', randomBytes(32).toString('hex'), { mode: 0o600 })
+await writeFile('.tessurix/draft', secret, { mode: 0o600 })
 await writeFile('.tessurix/navigation.js', client.outputFiles[0].contents)
 await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
 analysis?.browser(client.metafile, () => 'navigation.js', () => client.outputFiles[0].contents)

@@ -721,6 +721,23 @@ export function updateTag(tag) {
 export function refresh() {
   changes('refresh()').refresh = true
 }
+/** ssr/form-actions.mjs opens and closes the addresses. */
+export function formAction(run, { key, authorize, maxBytes } = {}) {
+  if (typeof run !== 'function' || typeof authorize !== 'function') throw Error('formAction() needs a function and authorize()')
+  if (typeof key !== 'string' || !key) throw Error('formAction() needs a key')
+  if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1)) throw Error('Invalid maxBytes in formAction()')
+  // The bundles of pages and of server modules have separate copies of this file.
+  const shared = (globalThis[Symbol.for('tessurix.form-actions')] ??= { actions: new Map() })
+  shared.actions.set(key, { run, authorize, maxBytes })
+  const bound = (values) => ({
+    with: (...more) => bound([...values, ...more]),
+    toString() {
+      if (!shared.address) throw Error('formAction() needs the Tessurix server')
+      return shared.address(key, values)
+    },
+  })
+  return bound([])
+}
 export const userAgent = (source = headers()) => parseAgent((source.headers ?? source).get('user-agent'))
 /** Runs a task when the answer ends. In the build, it runs right after the page. */
 export function after(task) {

@@ -358,14 +358,235 @@ export function entryRules({ file, edit, report, entries }) {
   }
 }
 
+const useServer = (node) => {
+  const [first] = node.body && ts.isBlock(node.body) ? node.body.statements : []
+  return first && ts.isExpressionStatement(first) && ts.isStringLiteral(first.expression) && first.expression.text === 'use server' ? first : undefined
+}
+const bare = (node) => (node && (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)) ? bare(node.expression) : node)
+const formTag = /^(form|button|input|Form)$/
+const actionAttr = (node) => ts.isJsxAttribute(node) && /^(action|formAction)$/.test(node.name.getText()) && formTag.test(node.parent.parent.tagName.getText())
+/** The place where an identifier with an action is used: { bind } or { value }, inside action={…} or in a const that goes there. */
+function useOf(node) {
+  const access = node.parent
+  const call = access.parent
+  const bind = ts.isPropertyAccessExpression(access) && access.expression === node && access.name.text === 'bind' && ts.isCallExpression(call) && call.expression === access ? call : undefined
+  let up = (bind ?? node).parent
+  while (ts.isParenthesizedExpression(up) || ts.isAsExpression(up) || ts.isConditionalExpression(up)) up = up.parent
+  return { bind, up }
+}
+/** Names imported from "use server" files that the file only puts in forms. undefined: some use needs the browser or a call. */
+export function onlyForms(file, names) {
+  let fine = true
+  const visit = (name) =>
+    walk(file.source, (node) => {
+      if (!ts.isIdentifier(node) || node.text !== name || ts.isImportSpecifier(node.parent) || ts.isImportClause(node.parent)) return
+      if ((ts.isVariableDeclaration(node.parent) || isFunction(node.parent)) && node.parent.name === node) return
+      const { up } = useOf(node)
+      if (ts.isJsxExpression(up) && actionAttr(up.parent)) return
+      if (ts.isVariableDeclaration(up) && ts.isIdentifier(up.name) && up.name.text !== name) return visit(up.name.text)
+      fine = false
+    })
+  names.forEach(visit)
+  return fine
+}
+/** Type written in the code for a name of the functions around, or undefined. */
+function typeOf(name, from) {
+  const file = from.getSourceFile()
+  const literal = (type) => {
+    if (!type) return
+    if (ts.isTypeReferenceNode(type) && type.typeName.getText() === 'Promise') return literal(type.typeArguments?.[0])
+    if (ts.isTypeLiteralNode(type)) return type
+    if (!ts.isTypeReferenceNode(type)) return
+    const found = file.statements.find((node) => (ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node)) && node.name.text === type.typeName.getText())
+    return found && (ts.isInterfaceDeclaration(found) ? found : literal(found.type))
+  }
+  const member = (type, key) => literal(type)?.members.find((item) => item.name?.getText() === key)?.type
+  const valueType = (node) => {
+    const value = ts.isAwaitExpression(bare(node)) ? bare(node).expression : bare(node)
+    if (ts.isIdentifier(value)) return find(value.text)
+    if (ts.isPropertyAccessExpression(value)) return member(valueType(value.expression), value.name.text)
+  }
+  const inside = (pattern, type) => {
+    if (ts.isIdentifier(pattern)) return pattern.text === wanted ? type : undefined
+    if (!ts.isObjectBindingPattern(pattern)) return
+    for (const item of pattern.elements) {
+      const found = inside(item.name, member(type, (item.propertyName ?? item.name).getText()))
+      if (found) return found
+    }
+  }
+  let wanted
+  function find(text) {
+    const before = wanted
+    wanted = text
+    try {
+      for (let up = from.parent; up; up = up.parent) {
+        if (isFunction(up)) for (const param of up.parameters) {
+          const found = inside(param.name, param.type)
+          if (found) return found
+        }
+        if (ts.isBlock(up)) for (const node of up.statements) if (ts.isVariableStatement(node)) for (const item of node.declarationList.declarations) {
+          const names = new Set()
+          bound(item.name, names)
+          if (!names.has(text) || !item.initializer) continue
+          const found = inside(item.name, item.type ?? valueType(item.initializer))
+          if (found) return found
+        }
+      }
+    } finally {
+      wanted = before
+    }
+  }
+  const type = find(name)
+  if (!type) return
+  const text = type.getText()
+  // Only what has the same meaning outside the component.
+  return /^(string|number|boolean|Date|bigint)(\[\])?( \| (string|number|boolean|null|undefined))*$/.test(text) ? text : undefined
+}
+const comment = '  // Este formulário é um endereço público. Decida quem pode enviar, pelo usuário e pelo contexto.\n'
+/** Actions in forms of the server: the ones declared inside components and the ones of "use server" files. */
+export function formRules({ file, edit, runtime, extra, report, place }) {
+  if (file.actions) return
+  const targets = new Map() // name in the file -> { form, values }
+  const done = new Set()
+  const top = new Set()
+  walk(file.source, (node) => ts.isIdentifier(node) && top.add(node.text))
+  const fresh = (name) => {
+    let text = name
+    for (let i = 2; top.has(text); i++) text = name + i
+    top.add(text)
+    return text
+  }
+  const declare = (name, run) => {
+    extra.push(`const ${name} = formAction(${run}, {\n  key: ${quote(place + '#' + name)},\n${comment}  authorize: () => false,\n})`)
+    runtime.add('formAction')
+  }
+  const wall = (node) => report(node, 'autorização', 'O formulário está bloqueado até você escrever authorize em formAction().')
+  const isForm = (type) => /\bFormData\b/.test(type?.getText() ?? '')
+
+  // Declared inside a component.
+  const inline = []
+  walk(file.source, (node) => {
+    if (isFunction(node) && useServer(node)) inline.push(node)
+  })
+  for (const fn of inline) {
+    const holder = ts.isVariableDeclaration(fn.parent) ? fn.parent : undefined
+    const label = fn.name?.getText() ?? holder?.name.getText()
+    const outside = captured(fn)
+    const functions = [...outside].filter(([, plain]) => !plain).map(([name]) => name)
+    if (functions.length || (!label && !ts.isJsxExpression(fn.parent))) {
+      report(fn, 'ação', functions.length ? 'A ação usa ' + functions.join(', ') + ', de dentro do componente. Mova essa função para fora e use formAction().' : 'Ação declarada dentro do componente. Use formAction() fora dele.')
+      continue
+    }
+    if (label && !onlyForms(file, [label])) {
+      report(fn, 'ação', 'Ação declarada dentro do componente e enviada a outro. Mova-a para um arquivo "use server".')
+      continue
+    }
+    edit.remove(useServer(fn))
+    // post.id goes alone, without the rest of post.
+    const values = new Map()
+    walk(fn.body, (node) => {
+      if (!ts.isIdentifier(node) || !outside.has(node.text)) return
+      const up = node.parent
+      if ((ts.isPropertyAccessExpression(up) && up.name === node) || (ts.isPropertyAssignment(up) && up.name === node) || ts.isJsxAttribute(up) || ts.isTypeReferenceNode(up) || ts.isPropertySignature(up)) return
+      let whole = node
+      while (ts.isPropertyAccessExpression(whole.parent) && whole.parent.expression === whole && !(ts.isCallExpression(whole.parent.parent) && whole.parent.parent.expression === whole.parent)) whole = whole.parent
+      const text = whole.getText()
+      const name = values.get(text)?.name ?? (whole === node ? node.text : fresh(text.replace(/\??\.(\w)/g, (_, letter) => letter.toUpperCase())))
+      values.set(text, { name, type: whole === node ? typeOf(node.text, fn) : undefined })
+      if (whole === node) return
+      if (ts.isShorthandPropertyAssignment(up)) return
+      edit.replace(whole, name)
+    })
+    const loose = [...values].filter(([, { type }]) => !type).map(([text]) => text)
+    if (loose.length) report(fn, 'conferir', 'Escreva o tipo de ' + loose.join(', ') + ' em formAction(). Ele vem do componente.')
+    const params = [...values.values()].map(({ name, type }) => name + ': ' + (type ?? 'any'))
+    params.push(...fn.parameters.map((param) => edit.result(param.getStart(), param.end)))
+    if (params.length && !isForm(fn.parameters.at(-1)?.type)) params.push((top.has('_form') ? fresh('_form') : '_form') + ': FormData')
+    const name = fresh((label ?? 'enviar') + 'Form')
+    declare(name, `async (${params.join(', ')}) => ${edit.result(fn.body.getStart(), fn.body.end)}`)
+    wall(fn)
+    const given = [...values.keys()]
+    if (label) targets.set(label, { form: name, given })
+    else edit.replace(fn, name + (given.length ? `.with(${given.join(', ')})` : ''))
+    done.add(fn)
+    if (!label) done.add(fn.parent)
+    if (label) edit.remove(holder ? holder.parent.parent : fn)
+  }
+
+  // Imported from a "use server" file.
+  for (const item of file.imports) {
+    const list = item.file?.actions && item.node.importClause?.namedBindings
+    if (!list || !ts.isNamedImports(list)) continue
+    for (const el of list.elements) {
+      const name = el.name.text
+      if (el.isTypeOnly || item.file.exports.get((el.propertyName ?? el.name).text) !== 'value' || !onlyForms(file, [name])) continue
+      let params
+      for (const node of item.file.source.statements) {
+        if (ts.isFunctionDeclaration(node) && node.name?.text === (el.propertyName ?? el.name).text) params = node.parameters
+        if (ts.isVariableStatement(node)) for (const one of node.declarationList.declarations) if (one.name.getText() === (el.propertyName ?? el.name).text && one.initializer && isFunction(one.initializer)) params = one.initializer.parameters
+      }
+      const form = fresh(name + 'Form')
+      const plain = !params?.length || isForm(params.at(-1).type)
+      const args = plain ? [] : params.map((param, i) => (ts.isIdentifier(param.name) ? param.name.text : 'valor' + i))
+      declare(form, plain ? name : `(${args.map((arg, i) => `${arg}: Parameters<typeof ${name}>[${i}]`).join(', ')}, _form: FormData) => ${name}(${args.join(', ')})`)
+      wall(el)
+      targets.set(name, { form, given: [] })
+    }
+  }
+
+  // Where they are used.
+  const holders = new Set()
+  walk(file.source, (node) => {
+    if (!ts.isIdentifier(node) || !targets.has(node.text)) return
+    if (ts.isImportSpecifier(node.parent) || (ts.isVariableDeclaration(node.parent) && node.parent.name === node) || (isFunction(node.parent) && node.parent.name === node)) return
+    if (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) return
+    const { form, given } = targets.get(node.text)
+    const { bind, up } = useOf(node)
+    const args = [...given, ...(bind ? bind.arguments.slice(1).map((arg) => edit.result(arg.getStart(), arg.end)) : [])]
+    edit.replace(bind ?? node, form + (args.length ? `.with(${args.join(', ')})` : ''))
+    if (ts.isJsxExpression(up)) done.add(up)
+    else if (ts.isVariableDeclaration(up)) holders.add(up.name.text)
+  })
+  for (const name of holders)
+    walk(file.source, (node) => {
+      if (!ts.isIdentifier(node) || node.text !== name) return
+      const { up } = useOf(node)
+      if (ts.isJsxExpression(up)) done.add(up)
+    })
+  let tag
+  walk(file.source, (node) => {
+    if (!ts.isJsxAttribute(node) || !node.initializer) return
+    if (!done.has(node.initializer)) {
+      const value = ts.isJsxExpression(node.initializer) && node.initializer.expression
+      if (actionAttr(node) && value && !ts.isStringLiteralLike(value) && !ts.isTemplateExpression(value))
+        report(node, 'ação', 'O formulário recebe a ação de outro lugar. Declare-a com formAction() e use Form, ou mova o formulário para um arquivo "use client".')
+      return
+    }
+    const opening = node.parent.parent
+    if (opening.tagName.getText() === 'form' && node.name.getText() === 'action') {
+      tag ??= top.has('Form') ? fresh('ActionForm') : 'Form'
+      runtime.add(tag === 'Form' ? tag : 'Form as ' + tag)
+      edit.replace(opening.tagName, tag)
+      if (ts.isJsxOpeningElement(opening)) edit.replace(opening.parent.closingElement.tagName, tag)
+      for (const prop of opening.attributes.properties) if (/^(method|encType)$/.test(prop.name?.getText())) edit.remove(prop)
+    } else if (node.name.getText() === 'formAction') {
+      let up = opening.parent
+      while (up && !(ts.isJsxElement(up) && up.openingElement.tagName.getText() === 'form')) up = up.parent
+      const own = up?.openingElement.attributes.properties.find((prop) => prop.name?.getText() === 'action')
+      // Without an action in the form, the button says how to send.
+      if (!own || !done.has(own.initializer)) edit.add(node.end, node.end, ' formmethod="post" formenctype="multipart/form-data"')
+    }
+  })
+  return done
+}
+
 const cacheNames = {
   cacheLife: 'cacheLife', cacheTag: 'cacheTag', revalidatePath: 'revalidatePath', revalidateTag: 'revalidateTag', updateTag: 'updateTag', refresh: 'refresh',
   unstable_cacheLife: 'cacheLife', unstable_cacheTag: 'cacheTag', unstable_expirePath: 'revalidatePath', unstable_expireTag: 'revalidateTag',
   io: 'io', unstable_noStore: 'io', navigation: 'navigation', unstable_cache: undefined,
 }
-/** Lines of `import … from 'next/cache'`. Actions have their own functions, because the page is read again after them. */
-export function cacheImports(file, values, runtime, report, node) {
-  const kept = []
+/** Lines of `import … from 'next/cache'`. */
+export function cacheImports(values, runtime, report, node) {
   for (const el of values) {
     const from = (el.propertyName ?? el.name).text
     if (!Object.hasOwn(cacheNames, from)) {
@@ -376,10 +597,9 @@ export function cacheImports(file, values, runtime, report, node) {
     if (!name) continue
     const text = el.name.text === name || /^cache(Life|Tag)$/.test(name) ? name : name + ' as ' + el.name.text
     if (/^cache(Life|Tag)$/.test(name) && el.name.text !== name) report(node, 'cache', el.name.text + ' agora é ' + name + '. Troque o nome onde ele é usado.')
-    if (file.actions && /^(revalidate|updateTag|refresh)/.test(name)) kept.push(text)
-    else runtime.add(text)
+    runtime.add(text)
   }
-  return kept.length ? [`import { ${kept.join(', ')} } from '@tessurix/react/actions-server'`] : []
+  return []
 }
 
 const usesServer = new WeakMap()

@@ -8,6 +8,8 @@
 - `revalidatePath` também renova os dados que a página leu e aceita `'page'` e `'layout'`, com `[slug]` no endereço.
 - `revalidatePath`, `revalidateTag`, `updateTag` e `refresh` em `@tessurix/runtime`, para usar em qualquer função chamada por um handler ou ação.
 - `@tessurix/runtime/server`: `AppRequest`, `AppResponse`, `middleware()` e `handler()`, com cookies e endereço editável.
+- `formAction()`: uma ação em qualquer componente do servidor, com valores cifrados em `with()` e `formaction` em botões. `TESSURIX_ACTION_KEY` mantém os formulários abertos válidos entre publicações.
+- `migrate-next` converte ações declaradas dentro de componentes e formulários do servidor.
 - No middleware, `rewrite('/outra?a=1')` troca também a consulta.
 - `migrate-next` converte `"use cache"`, `unstable_cache`, `next/cache`, `middleware.ts`, `proxy.ts`, `NextRequest`, `NextResponse` e a leitura de cookies. Uma página que repassa `params` ou `searchParams` como promessa agora compila.
 - Correção: `@tessurix/react/actions-server` compila em projetos sem `@types/node`.

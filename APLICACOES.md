@@ -204,6 +204,34 @@ export default function Novo({ action }: ServerProps) {
 }
 ```
 
+### Ações em qualquer componente
+
+`actions` pertence a uma página. Para um botão no layout, em uma lista ou em um componente usado por várias páginas, declare a ação com `formAction`, fora do componente e em um arquivo do servidor:
+
+```tsx
+import { h, Form, formAction, revalidatePath } from '@tessurix/runtime'
+
+const apagar = formAction(
+  async (id: string, form: FormData) => {
+    await banco.apagar(id, form.get('motivo'))
+    revalidatePath('/projetos')
+  },
+  { key: 'projetos/apagar', authorize: ({ locals }) => !!locals.conta },
+)
+export function Projeto({ id, nome }: { id: string; nome: string }) {
+  return <Form action={apagar.with(id)}>{nome} <input name="motivo" /> <button>Apagar</button></Form>
+}
+```
+
+- `with()` envia valores do servidor junto com o formulário. Eles vão cifrados: o visitante não lê nem altera, mas pode repetir um envio que já recebeu. Prefira um identificador a um objeto inteiro. O limite é de cerca de 4 KB.
+- `key` identifica a ação e precisa ser única no projeto.
+- `authorize` é obrigatório. A ação responde no endereço de qualquer página, então a proteção da página em que o formulário aparece não vale para ela: confira o usuário em `authorize`.
+- `<button formaction={outra.with(id)}>`, dentro do mesmo `Form`, envia para outra ação.
+- Depois do envio a página volta com dados novos. O retorno da função é ignorado. Para mostrar erros por campo, use `defineAction`.
+- Os valores são fechados com um segredo criado a cada build. Para que um formulário aberto antes de uma publicação continue valendo depois dela, defina `TESSURIX_ACTION_KEY` com um texto longo e aleatório, igual em todas as instâncias.
+
+### Regras das ações da página
+
 - `authorize`, `parse` e `run` são obrigatórios. O tipo de `run` vem do retorno de `parse`. As ações só existem em `.server.tsx`.
 - Um erro com a lista `issues`, como os do Zod, vira mensagens por campo. `invalid` também está no contexto de `run`, para regras que dependem do banco.
 - Com erro, a página volta com status 422 e `action` preenchido. Senhas e campos com nome de segredo não voltam em `values`. Arquivos precisam ser escolhidos de novo.

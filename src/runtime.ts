@@ -399,7 +399,8 @@ export type Attrs = Partial<Record<SvgAttribute, Text>> & {
   allowfullscreen?: boolean
   sandbox?: string
   form?: string
-  formaction?: string
+  formaction?: string | FormAction
+  formenctype?: string
   formmethod?: string
   formnovalidate?: boolean
   novalidate?: boolean
@@ -1096,6 +1097,27 @@ export interface PageAction<I = unknown, R = unknown> {
 export function defineAction<I, R>(action: PageAction<I, R>): PageAction<I, R> {
   return action
 }
+/** An action that any server component may put in a form. B: values that with() still has to receive. */
+export interface FormAction<B extends unknown[] = []> {
+  /** Values of this form, such as an id. The visitor cannot read or change them. */
+  with: (...values: B) => FormAction
+  toString(): string
+}
+export interface FormActionOptions {
+  /** The name of this action, different from the others of the project. */
+  key: string
+  /** Mandatory, so that every action decides who may call it. */
+  authorize: (context: ActionContext) => boolean | Promise<boolean>
+  /** Limit of the whole request, files included. Default: 1 MiB. */
+  maxBytes?: number
+}
+/**
+ * Declares an action outside the page: const apagar = formAction(async (id: string, form: FormData) => {…}, { key, authorize }),
+ * then <Form action={apagar.with(id)}> or <button formaction={apagar.with(id)}>.
+ */
+export function formAction<B extends unknown[] = []>(_run: (...args: [...B, FormData]) => unknown, _options: FormActionOptions): FormAction<B> {
+  throw Error('formAction() only works in .server files')
+}
 /** onRequestError of src/pages/_instrumentation.server.ts. */
 export type RequestErrorHandler = (
   error: unknown,
@@ -1690,7 +1712,7 @@ export function makeLink(create: typeof h) {
 }
 type FormProps<A> = Omit<Attrs, 'action' | 'method' | 'enctype'> & {
   /** Name of an action exported by this page. A path, such as /busca, opens it with the fields in the query. '' is the current page. */
-  action: (keyof A & string) | `/${string}` | ''
+  action: (keyof A & string) | `/${string}` | '' | FormAction
   /** false sends the form with a full page load. */
   enhance?: boolean
   /** With a path: takes the place of the current page in the history. */
@@ -1711,7 +1733,8 @@ export function makeForm(create: typeof h) {
     children,
     ...rest
   }: FormProps<A>) {
-    if (action === '' || action.startsWith('/'))
+    const own = typeof action === 'object' ? String(action) : undefined
+    if (typeof action === 'string' && (action === '' || action.startsWith('/')))
       return create(
         'form',
         {
@@ -1724,12 +1747,12 @@ export function makeForm(create: typeof h) {
         },
         children,
       )
-    if (!/^[\w-]+$/.test(action)) throw Error('Invalid action name: ' + action)
+    if (own === undefined && !/^[\w-]+$/.test(String(action))) throw Error('Invalid action name: ' + action)
     return create(
       'form',
       {
         ...rest,
-        action: '?_action=' + action,
+        action: own ?? '?_action=' + action,
         method: 'post',
         enctype: 'multipart/form-data',
         'data-enhance': enhance ? '' : undefined,

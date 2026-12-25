@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { installedApp } from './tools/installed-app.mjs'
+import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 import { AppResponse, RequestCookies, ResponseCookies } from './dist/server.js'
 
 // Cookies, without a server.
@@ -125,6 +125,32 @@ const acoes = {
   ler: () => conta('fixa'),
 }
 export const POST = actionHandler(acoes, { authorize: () => true })`,
+  'src/pages/_layout.server.tsx': `
+import { h, Form, type LayoutProps } from '@tessurix/runtime'
+import { sair } from '../lib/formularios.server.js'
+export default function Layout({ children }: LayoutProps) { return <div>{children}<Form action={sair}><button>Sair</button></Form></div> }`,
+  'src/lib/formularios.server.ts': `
+import { cookies, formAction, redirect, revalidatePath, updateTag } from '@tessurix/runtime'
+export const lista: string[] = ((globalThis as { lista?: string[] }).lista ??= [])
+export const sair = formAction(async () => { cookies().set('saiu', 'sim'); redirect('/lido?de=sair') }, { key: 'sair', authorize: () => true })
+export const guardar = formAction(async (dono: string, quando: Date, form: FormData) => {
+  lista.push([dono, quando.getUTCFullYear(), form.get('texto')].join(':'))
+  void updateTag('conta:notas')
+  revalidatePath('/notas')
+}, { key: 'guardar', authorize: () => true, maxBytes: 2000 })
+export const apagar = formAction(async (item: string, _form: FormData) => { lista.splice(lista.indexOf(item), 1); revalidatePath('/notas') }, { key: 'apagar', authorize: () => true })
+export const fechada = formAction(() => { lista.push('nunca') }, { key: 'fechada', authorize: ({ user }) => user === 'ninguem' })
+`,
+  'src/pages/notas.server.tsx': `
+import { h, Form } from '@tessurix/runtime'
+import { apagar, fechada, guardar, lista } from '../lib/formularios.server.js'
+import { conta } from '../lib/dados.server.js'
+export const prerender = true
+export default async function Page() {
+  return <main><h1>Notas</h1><i>{await conta('notas')}</i><ul>{lista.map((item) => <li>{item}<Form action={apagar.with(item)}><button>Apagar {item}</button></Form></li>)}</ul>
+    <Form action={guardar.with('ana', new Date(0))} id="nova"><input name="texto" aria-label="Texto" /><button>Guardar</button><button formaction={guardar.with('bia', new Date(0))}>Guardar como Bia</button></Form>
+    <Form action={fechada} id="fechada"><button>Fechada</button></Form></main>
+}`,
   'src/pages/api/volta.server.ts': `export const GET = (request: Request) => Response.redirect(new URL('/lido?a=1', request.url), 302)`,
 }
 for (const [path, text] of Object.entries(files)) {
@@ -234,6 +260,50 @@ async function both(base, log) {
   assert.equal((await fetch(base + '/api/renovar?path=/x&type=outro', { method: 'POST' })).status, 500)
 }
 await serve('start', both)
+// Forms: formAction() in pages and layouts, with and without JavaScript.
+const browser = await launchBrowser()
+await serve('start', async (base) => {
+  const html = await (await fetch(base + '/notas')).text()
+  const at = (id) => new RegExp('<form[^>]*' + id + '[^>]*>').exec(html)[0].match(/action="([^"]+)"/)[1]
+  assert.match(html, /<form action="\?_action=tx-[a-f0-9]{24}" method="post" enctype="multipart\/form-data"/)
+  assert.doesNotMatch(html, /\?_action=[^"]*ana/)
+  const post = (action, texto = 'x', headers = {}) => {
+    const body = new FormData()
+    body.append('texto', texto)
+    return fetch(base + '/notas' + action, { method: 'POST', body, redirect: 'manual', headers: { origin: base, ...headers } })
+  }
+  const created = await post(at('nova'), 'um')
+  assert.deepEqual([created.status, created.headers.get('location')], [303, '/notas'])
+  assert.match(await (await fetch(base + '/notas')).text(), /<li>ana:1970:um/)
+  const good = at('nova')
+  const flipped = good.slice(0, -8) + (good.at(-8) === 'A' ? 'B' : 'A') + good.slice(-7)
+  assert.equal((await post(flipped)).status, 404, 'an altered value')
+  assert.equal((await post(good.replace(/tx-[a-f0-9]{24}/, /tx-[a-f0-9]{24}/.exec(at('fechada'))[0]))).status, 404, 'the value of another action')
+  assert.equal((await post(at('fechada'))).status, 403)
+  assert.equal((await post(good, 'x', { origin: 'https://outro.example' })).status, 403)
+  assert.equal((await post(good, 'x'.repeat(3000))).status, 413)
+  for (const javaScriptEnabled of [true, false]) {
+    const page = await browser.newPage({ javaScriptEnabled })
+    page.setDefaultTimeout(10000)
+    await page.goto(base + '/notas')
+    if (javaScriptEnabled) {
+      await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+      await page.evaluate(() => (globalThis.mesma = true))
+    }
+    const name = javaScriptEnabled ? 'com' : 'sem'
+    await page.fill('#nova input', name)
+    await page.getByRole('button', { name: 'Guardar como Bia' }).click()
+    await page.locator('li', { hasText: 'bia:1970:' + name }).waitFor()
+    await page.getByRole('button', { name: 'Apagar bia:1970:' + name }).click()
+    await page.locator('li', { hasText: 'bia:1970:' + name }).waitFor({ state: 'detached' })
+    if (javaScriptEnabled) assert(await page.evaluate(() => globalThis.mesma), 'one document')
+    await page.getByRole('button', { name: 'Sair' }).click()
+    await page.waitForURL('**/lido?de=sair')
+    assert((await page.context().cookies()).some(({ name, value }) => name === 'saiu' && value === 'sim'))
+    await page.close()
+  }
+})
+await browser.close()
 // A tag renewed before the first visit.
 await serve('start', async (base) => {
   await fetch(base + '/api/renovar?tag=conta:blog', { method: 'POST' })
@@ -241,5 +311,26 @@ await serve('start', async (base) => {
   await fetch(base + '/api/renovar?tag=conta:blog', { method: 'POST' })
   assert.notEqual(plain(await (await fetch(base + '/blog/dois')).text()), first)
 })
+// Another build has another secret. With a key of the project, both open the same forms.
+{
+  const { openedAction, setActionKeys } = await import('./ssr/form-actions.mjs')
+  const { formAction } = await import('./ssr/renderer.mjs')
+  const seen = []
+  const form = formAction((...values) => seen.push(values), { key: 'unidade', authorize: () => true })
+  const sent = () => String(form.with('a', { b: [1] })).slice('?_action='.length)
+  setActionKeys('projeto', 'build-1')
+  const kept = sent()
+  assert.equal(sent(), kept)
+  setActionKeys(undefined, 'build-1')
+  const lost = sent()
+  setActionKeys('projeto', 'build-2')
+  await openedAction(kept).run('dados')
+  assert.deepEqual(seen, [['a', { b: [1] }, 'dados']])
+  assert.equal(openedAction(lost), undefined)
+  assert.equal(openedAction('tx-' + '0'.repeat(24)), undefined)
+  assert.equal(openedAction('criar'), undefined)
+  assert.throws(() => String(form.with('x'.repeat(5000))), /4 KB/)
+  assert.throws(() => formAction(() => {}, { key: 'sem' }), /authorize/)
+}
 await remove()
-console.log('OK server API: requests, answers, cookies, middleware, revalidatePath and tags')
+console.log('OK server API: requests, answers, cookies, middleware, revalidatePath, tags and forms')

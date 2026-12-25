@@ -114,6 +114,37 @@ export default async function Page({ params }: Props) {
   return <p>{slug}:{(await produto(slug)).vez}</p>
 }
 `,
+  'lib/acoes.ts': `'use server'
+import { revalidatePath, updateTag } from 'next/cache'
+import { redirect } from 'next/navigation'
+import { vistos } from './registro'
+export async function limpar(_form: FormData) { vistos.length = 0; updateTag('nada'); revalidatePath('/mural') }
+export async function remover(texto: string) { vistos.splice(vistos.indexOf(texto), 1); revalidatePath('/mural'); if (texto === 'ir') redirect('/entrar') }`,
+  'components/remover.tsx': `import { remover } from '@/lib/acoes'
+export function Remover({ texto }: { texto: string }) {
+  const agora = remover.bind(null, texto)
+  return <form action={agora}><button type="submit">remover {texto}</button></form>
+}`,
+  'app/mural/[sala]/page.tsx': `import { revalidatePath } from 'next/cache'
+import { cookies } from 'next/headers'
+import { connection } from 'next/server'
+import { limpar } from '@/lib/acoes'
+import { vistos } from '@/lib/registro'
+import { Remover } from '@/components/remover'
+export default async function Page({ params }: { params: Promise<{ sala: string }> }) {
+  await connection()
+  const { sala } = await params
+  const dono = { id: 7, nome: 'ana', senha: 'segredo' }
+  async function criar(form: FormData) {
+    'use server'
+    const quem = (await cookies()).get('quem')?.value
+    vistos.push([sala, dono.id, dono.nome.toUpperCase(), quem, form.get('texto')].join('-'))
+    revalidatePath('/mural/[sala]', 'page')
+  }
+  return <main><h1>{sala}</h1><ul>{vistos.map((texto) => <li key={texto}>{texto}<Remover texto={texto} /></li>)}</ul>
+    <form action={criar} className="nova"><input name="texto" /><button>criar</button><button formAction={limpar}>limpar</button></form>
+    <form action={async () => { 'use server'; vistos.push('direto') }}><button>direto</button></form></main>
+}`,
   'app/painel/page.tsx': `export default function Page() { return <p>painel</p> }`,
   'app/entrar/page.tsx': `import { Suspense } from 'react'
 async function De({ searchParams }: { searchParams: Promise<{ de?: string }> }) { return <p>de {(await searchParams).de}</p> }
@@ -148,7 +179,7 @@ for (const [path, text] of Object.entries(files)) {
 const done = spawnSync(process.execPath, [cli, 'migrate-next', next, '--write', '.'], { cwd: app, encoding: 'utf8' })
 assert.equal(done.status, 0, done.stderr)
 const read = (path) => readFile(join(app, path), 'utf8')
-if (process.env.VER) for (const path of ['MIGRACAO-NEXT.md', 'src/pages/_middleware.server.ts', 'src/lib/dados.ts', 'src/lib/arquivo.ts', 'src/pages/index.server.tsx', 'src/pages/post/[slug]/index.server.tsx', 'src/pages/api/renovar/route.server.ts', 'src/pages/api/simples/route.server.ts', 'src/pages/_routes.server.ts'])
+if (process.env.VER) for (const path of ['MIGRACAO-NEXT.md', 'src/pages/_middleware.server.ts', 'src/lib/dados.ts', 'src/lib/arquivo.ts', 'src/pages/index.server.tsx', 'src/pages/post/[slug]/index.server.tsx', 'src/pages/api/renovar/route.server.ts', 'src/pages/api/simples/route.server.ts', 'src/pages/_routes.server.ts', 'src/pages/mural/[sala]/index.server.tsx', 'src/components/remover.tsx', 'src/lib/acoes.server.ts'])
   console.log('=====', path + '\n' + (await read(path).catch((error) => error.message)))
 
 const report = await read('MIGRACAO-NEXT.md')
@@ -192,6 +223,12 @@ await serve('start', async (base) => {
   assert.notEqual(renewed, post)
   await renew('tag=post-um')
   assert.equal(await body('/post/um'), renewed, 'the product inside has another tag')
+  // Forms of the server start closed.
+  const wall = await (await fetch(base + '/mural/azul')).text()
+  const action = (text) => wall.split('<form').find((part) => part.includes(text)).match(/action="([^"]+)"/)[1]
+  const fields = new FormData()
+  fields.append('texto', 'oi')
+  assert.equal((await fetch(base + '/mural/azul' + action('>criar<'), { method: 'POST', body: fields, headers: { origin: base } })).status, 403)
   const closed = await fetch(base + '/painel?x=1', { redirect: 'manual' })
   assert.deepEqual([closed.status, closed.headers.get('location')], [307, '/entrar?x=1&de=%2Fpainel'])
   assert.equal(await body('/painel', 'p', { cookie: 'sessao=1' }), 'painel')
@@ -199,6 +236,26 @@ await serve('start', async (base) => {
   const hello = await fetch(base + '/api/renovar')
   assert.deepEqual([hello.status, await hello.text()], [201, 'ola /api/renovar0'])
   assert.deepEqual(await (await fetch(base + '/api/simples')).json(), { url: '/api/simples' })
+})
+for (const path of ['src/pages/mural/[sala]/index.server.tsx', 'src/components/remover.tsx']) await writeFile(join(app, path), (await read(path)).replaceAll('() => false', '() => true'))
+assert.equal(build().status, 0)
+await serve('start', async (base) => {
+  const open = async () => (await (await fetch(base + '/mural/azul')).text()).replaceAll(/<!--.*?-->/g, '')
+  const send = async (label, fields = {}) => {
+    const part = (await open()).split('<form').find((text) => text.includes('>' + label + '<'))
+    const own = new RegExp('<button[^>]*formaction="([^"]+)"[^>]*>' + label).exec(part)?.[1]
+    const body = new FormData()
+    for (const [name, value] of Object.entries(fields)) body.append(name, value)
+    return fetch(base + '/mural/azul' + (own ?? /action="([^"]+)"/.exec(part)[1]), { method: 'POST', body, redirect: 'manual', headers: { origin: base, cookie: 'quem=eu' } })
+  }
+  assert.equal((await send('criar', { texto: 'oi' })).status, 303)
+  assert.match(await open(), /<li>azul-7-ANA-eu-oi/)
+  await send('direto')
+  assert.match(await open(), /<li>direto/)
+  await send('remover direto')
+  assert.doesNotMatch(await open(), /<li>direto/)
+  await send('limpar')
+  assert.doesNotMatch(await open(), /<li>azul-7/)
 })
 await rm(root, { recursive: true, force: true })
 console.log('OK migration of the server: "use cache", unstable_cache, proxy, next/server and next/headers')

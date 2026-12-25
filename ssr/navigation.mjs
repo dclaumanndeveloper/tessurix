@@ -1487,7 +1487,8 @@ document.addEventListener('submit', async (event) => {
     form.target
   )
     return
-  const action = form.getAttribute('action') ?? ''
+  // A button may have its own action.
+  const action = event.submitter?.getAttribute('formaction') ?? form.getAttribute('action') ?? ''
   const page = /^\?_action=([\w-]+)$/.exec(action)?.[1]
   if (!page && !/^\/_actions\/[\w-]+$/.test(local(action))) return
   const data = new FormData(form, event.submitter)
@@ -1532,7 +1533,7 @@ document.addEventListener('submit', async (event) => {
       if (![200, 422].includes(code)) throw Error('Submission failed')
       return await navigate(new URL(location.href), true, res, false, true)
     }
-    const res = await fetch(form.action, {
+    const res = await fetch(new URL(action, document.baseURI), {
       method: 'POST',
       body: new URLSearchParams(data),
       mode: 'same-origin',

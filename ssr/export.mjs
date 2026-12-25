@@ -46,7 +46,9 @@ const base = 'http://127.0.0.1:' + server.address().port + basePath()
 const read = async (path, expected = 200) => {
   const answer = await fetch(base + path, { redirect: 'manual' })
   if (answer.status !== expected) throw Error(path + ' respondeu ' + answer.status)
-  return { body: Buffer.from(await answer.arrayBuffer()), policy: answer.headers.get('content-security-policy') }
+  const body = Buffer.from(await answer.arrayBuffer())
+  if (body.includes('action="?_action=tx-')) throw Error(path + ': formAction() precisa de um servidor')
+  return { body, policy: answer.headers.get('content-security-policy') }
 }
 if (await exists(target)) await rm(target, { recursive: true })
 async function put(name, body) {

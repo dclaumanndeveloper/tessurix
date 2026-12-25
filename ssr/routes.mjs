@@ -1,3 +1,4 @@
+import { openedAction, setActionKeys } from './form-actions.mjs'
 import { metadata, laterHead, viewportText, imageList, picturesOf, pictureKey, iconSize, resources, language, unknownMetadata, sitemapFiles } from './seo.mjs'
 import {
   match,
@@ -690,6 +691,8 @@ export async function loadRoutes(redis, waitUntil) {
   const rules = await compileRules(config)
   const outer = await compileRules(config, true)
   const draftSecret = await readFile('.tessurix/draft', 'utf8').catch(() => undefined)
+  // With a key of the project, the forms of the previous build still work.
+  setActionKeys(process.env.TESSURIX_ACTION_KEY, draftSecret)
   const origins = redirectOrigins(config.redirectOrigins)
   globalThis[Symbol.for('tessurix.activity')] = config.cacheComponents === true
   const bots = config.htmlLimitedBots ?? limitedBots
@@ -1238,7 +1241,7 @@ export async function loadRoutes(redis, waitUntil) {
         const params = match(route.segments, path)
         if (!params) continue
         const { actions } = route.page
-        const action = actions && Object.hasOwn(actions, name) ? actions[name] : undefined
+        const action = actions && Object.hasOwn(actions, name) ? actions[name] : openedAction(name)
         return { path, name, params, action }
       }
     },

@@ -77,6 +77,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `next/root-params` | `useParams()`, em qualquer componente do servidor | Pronto |
 | Login com NextAuth (pacote à parte no Next.js) | `createAuth` em `@tessurix/runtime/auth`: [LOGIN.md](LOGIN.md) | Parcial: faltam Apple, WebAuthn e provedores menos comuns prontos. `oidc()` e `oauth()` aceitam os demais |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
+| Ação dentro de um componente do servidor, `bind` e `formAction` em botões | `formAction()` e `with()`, com valores cifrados | Pronto |
+| `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` | `TESSURIX_ACTION_KEY` | Pronto |
 
 ## Componentes e navegação
 

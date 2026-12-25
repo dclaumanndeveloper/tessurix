@@ -2,7 +2,7 @@
 // Edits the source text in place, so names, comments and format are kept. What needs a decision goes to a report.
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
-import { cacheImports, cacheRules, cookieRules, entriesOf, entryRules, numberOf, periodOf, richServer, serverRules } from './next-rules.mjs'
+import { cacheImports, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, periodOf, richServer, serverRules } from './next-rules.mjs'
 import { placeOf, readProject, slash, ts, walk } from './next-source.mjs'
 
 const K = ts.SyntaxKind
@@ -294,7 +294,7 @@ export function convertNext(root) {
       if (spec === 'next/offline') return [`import { ${values.map(text).join(', ')} } from '@tessurix/react/navigation'`]
       if (spec === 'next/error' && !clause.name && values.every((el) => (el.propertyName ?? el.name).text === 'catchError'))
         return [`import { ${named.map((el) => (values.includes(el) ? '' : 'type ') + text(el)).join(', ')} } from '@tessurix/react/error'`]
-      if (spec === 'next/cache' && server) return cacheImports(file, values, runtime, report, node)
+      if (spec === 'next/cache' && server) return cacheImports(values, runtime, report, node)
       if (spec === 'next/root-params' && server && values.length) {
         runtime.add('useParams')
         return values.map((el) => `const ${el.name.text} = async () => useParams().get()['${(el.propertyName ?? el.name).text}'] as string`)
@@ -442,8 +442,6 @@ export function convertNext(root) {
     function serverCode() {
       let fragment = false
       walk(file.source, (node) => {
-        if (ts.isExpressionStatement(node) && ts.isStringLiteral(node.expression) && node.expression.text === 'use server' && !ts.isSourceFile(node.parent))
-          report(node, 'ação', 'Ação declarada dentro do componente. Use defineAction e Form na página, ou um handler com um formulário comum.')
         if (ts.isJsxFragment(node)) fragment = true
         if (ts.isTypeReferenceNode(node)) typeName(node)
         if (ts.isJsxElement(node)) element(node, node.openingElement, node)
@@ -506,8 +504,6 @@ export function convertNext(root) {
               if (/auto|shell|null/.test(value)) edit.remove(prop)
               else edit.replace(prop, /false/.test(value) ? 'prefetch="none"' : 'prefetch="full"')
             }
-            if (tag === local.form && name === 'action' && prop.initializer && ts.isJsxExpression(prop.initializer) && !ts.isStringLiteralLike(prop.initializer.expression))
-              report(prop, 'ação', 'Form do servidor com uma ação. Use defineAction e o nome dela em action, ou mova o formulário para um arquivo "use client".')
             if (tag === local.link && /^(passHref|legacyBehavior|as|shallow)$/.test(name)) {
               edit.remove(prop)
             }
@@ -518,8 +514,6 @@ export function convertNext(root) {
           }
           if (!intrinsic) continue
           if (name === 'style') style(prop)
-          else if (tag === 'form' && name === 'action' && prop.initializer && ts.isJsxExpression(prop.initializer) && !ts.isStringLiteralLike(prop.initializer.expression))
-            report(prop, 'ação', 'Formulário do servidor com uma ação. Use defineAction e Form, ou mova o formulário para um arquivo "use client".')
           else if (/^on[A-Z]/.test(name)) report(prop, 'evento', name + ' em um componente do servidor não funciona. Mova-o para um componente do cliente.')
           else if (attribute(name) !== name) edit.replace(prop.name, attribute(name))
         }
@@ -575,6 +569,7 @@ export function convertNext(root) {
       cacheRules({ file, edit, runtime, report, kind, place: placeOf(file).replace(/^src\//, '') })
       serverRules({ file, edit, heads, report, kind, rich: richServer(file, kind === 'middleware') })
       cookieRules({ file, edit, report })
+      formRules({ file, edit, runtime, extra, report, place: placeOf(file).replace(/^src\//, '') })
     }
     let drawn = false
     if (views) walk(file.source, (node) => { if (ts.isJsxOpeningLikeElement(node) || ts.isJsxFragment(node)) drawn = true })
