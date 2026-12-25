@@ -64,7 +64,11 @@ async function documentParts(route, props, meta = {}) {
     Object.fromEntries(Object.entries(regions).filter(([, [from]]) => from === folder).map(([name, [, segments]]) => [name, segments])),
   ]
   const frames = await Promise.all(
-    wrappers.map((Layout, i) => route.frame(Layout, props, at(props, 'l' + i, below(layouts[i].split('/').slice(0, -1).join('/'))))),
+    wrappers.map((Layout, i) => {
+      const folder = layouts[i].split('/').slice(0, -1).join('/')
+      const own = Object.keys(regions).filter((name) => regions[name][0] === folder)
+      return route.frame(Layout, props, at(props, 'l' + i, below(folder)), own)
+    }),
   )
   const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="' + withVersion('/style.css') + '">'
   const script = serverOnly ? '' : withAssets('/_tessurix/' + route.asset + '.js')
@@ -121,33 +125,45 @@ function slots(route, props) {
     slot.pick?.(path) ?? { View: slot, params: {}, from: route.slots?.[key.slice(5)] ?? '', segments: [], missed: false },
   ])
 }
-function auxiliary(route, props) {
+function auxiliary(route, props, regions) {
   return slots(route, props).map(([name, { View, params }]) => [
     name,
     Promise.resolve()
       .then(() => View({ ...props, params: { ...props.params, ...params } }))
       // A region may have nothing to show.
-      .then((tree) => (tree == null || tree === false ? undefined : route.settle(tree))),
+      .then((tree) => (tree == null || tree === false ? undefined : route.settle(tree, regions))),
   ])
 }
-/** regions: receives the parts of the page that are sent later. Without it, the page is complete. */
-async function output(route, props, regions) {
-  const regional = auxiliary(route, props)
+const regionMark = (name) => '<!--tx-region:' + name + '-->'
+const withoutMarks = (html) => html.replace(/<!--tx-region:[\w-]+-->/g, '')
+/** regions: receives the parts of the page that are sent later. Without it, the page is complete.
+ * frame: the document, when it is known. */
+async function output(route, props, regions, frame) {
+  const regional = auxiliary(route, props, regions)
+  // As in the other pages, the loading file covers only the page.
+  const loading = regions && route.serverOnly && route.boundaries?.loading
+  const later = loading && regions.push({ view: () => route.page.default(props) }) - 1
   const jobs = await Promise.allSettled([
-    metadata(route, props).then((meta) => documentParts(route, props, meta)),
+    frame ?? metadata(route, props).then((meta) => documentParts(route, props, meta)),
     (async () =>
-      route.serverOnly ? route.settle(await route.page.default(props), regions) : route.hydrated(() => route.page.default(props)))(),
+      loading ? route.settle(await loading(props)) : route.serverOnly ? route.settle(await route.page.default(props), regions) : route.hydrated(() => route.page.default(props)))(),
     ...regional.map(([, p]) => p),
   ])
   // A redirect in the layout must win over an error in the page it protects.
   const failed = jobs.find((job) => job.status === 'rejected')
   if (failed) throw failed.reason
-  const [[head, tail], tree, ...views] = jobs.map((job) => job.value)
-  const body =
-    route.render(tree, at(props, 'p')) +
-    views
-      .map((view, i) => '<div data-parallel="' + regional[i][0] + '">' + (view === undefined ? '' : route.render(view, at(props, 's' + i))) + '</div>')
-      .join('')
+  let [[head, tail], tree, ...views] = jobs.map((job) => job.value)
+  let body = route.render(tree, at(props, loading ? 'w' : 'p'))
+  if (loading) body = '<div class="contents" data-tx-defer="' + later + '" aria-busy="true"><div role="status">' + body + '</div></div>'
+  views.forEach((view, i) => {
+    const [name] = regional[i]
+    const inside = view === undefined ? '' : route.render(view, at(props, 's' + i))
+    const placed = '<div class="contents" data-region="' + name + '">' + inside + '</div>'
+    // Only the HTML of the layouts has these marks. A region that no layout places goes after the page.
+    if (head.includes(regionMark(name))) head = head.replace(regionMark(name), () => placed)
+    else if (tail.includes(regionMark(name))) tail = tail.replace(regionMark(name), () => placed)
+    else body += '<div data-parallel="' + name + '">' + inside + '</div>'
+  })
   return regions?.length ? [streamed(head), body, tail] : head + body + tail
 }
 // The page becomes interactive before the last region arrives.
@@ -637,16 +653,16 @@ export async function loadRoutes(redis, waitUntil) {
     const view = route.boundaries[name]
     if (!view) return { status, body: plainText[status] ?? 'Erro interno' }
     const plain = { ...route, serverOnly: true }
-    const [head, tail] = await documentParts(plain, props).catch((error) => {
+    const [head, tail] = (await documentParts(plain, props).catch((error) => {
       if (error?.txRedirect) throw error
       // The layout itself may be what failed or called notFound().
       if (!error?.txNotFound && !error?.txDenied) props.reportFailure?.('render', error)
       return documentParts({ ...plain, wrappers: [], layouts: [] }, props)
-    })
+    })).map(withoutMarks)
     return { status, body: head + route.render(await route.settle(await view(props)), at(props, 'b')) + tail }
   }
-  async function streaming(route, props) {
-    const [head, tail] = await documentParts(route, props, await metadata(route, props))
+  async function streaming(route, props, frame) {
+    const [head, tail] = (frame ?? (await documentParts(route, props, await metadata(route, props)))).map(withoutMarks)
     return {
       progressive: !route.page.interceptFrom,
       async *chunks(progressive = false) {
@@ -666,7 +682,7 @@ export async function loadRoutes(redis, waitUntil) {
                   .then(() => route.page.default(props))
                   .then((tree) => route.settle(tree, regions)),
               ],
-              ...auxiliary(route, props),
+              ...auxiliary(route, props, regions),
             ]) {
               if (jobs.has(name)) throw Error('Duplicate slot')
               jobs.set(
@@ -775,18 +791,19 @@ export async function loadRoutes(redis, waitUntil) {
         }
         if (route.page.exists && !(await route.page.exists(props)))
           return boundary(route, props, 'not-found', 404)
-        if (
-          route.shell !== undefined ||
-          route.page.stream ||
-          (route.serverOnly &&
-            (route.boundaries.loading ||
-              Object.keys(route.boundaries).some((k) => k.startsWith('slot:'))))
-        )
-          return { status, ...(await streaming(route, props)) }
+        const parallel = route.serverOnly && Object.keys(route.boundaries).some((k) => k.startsWith('slot:'))
+        let frame
+        if (parallel && !route.page.stream && route.shell === undefined && !route.placed) {
+          // The layouts decide whether the regions are inside them. It is learned once for each page.
+          frame = await documentParts(route, props, await metadata(route, props))
+          route.placed = frame.some((part) => part.includes('<!--tx-region:'))
+        }
+        if (!route.placed && (route.shell !== undefined || route.page.stream || parallel || (route.serverOnly && route.boundaries.loading)))
+          return { status, ...(await streaming(route, props, frame)) }
         await admit()
         if (response?.destroyed) return
         const regions = []
-        const body = await output(route, props, regions)
+        const body = await output(route, props, regions, frame)
         return { status, ...(regions.length ? deferred(route, props, body, regions) : { body }) }
       } catch (error) {
         if (error?.txRedirect) throw error

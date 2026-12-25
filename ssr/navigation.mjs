@@ -165,6 +165,9 @@ function keepIslands(next) {
       if (taken.has(prefix(other))) changed = moving.delete(el)
   }
 }
+/** Regions that a layout places. They outlive pages, and change inside the layouts that stay. */
+const staying = new Set()
+const region = (root, name) => root.querySelector('[data-region="' + name + '"]')
 /** A region without a page for the new address keeps the one it shows, as long as both addresses have the region. */
 function keepRegions(next) {
   const now = container.querySelector('[data-page]')
@@ -174,6 +177,14 @@ function keepRegions(next) {
   const after = JSON.parse(page.dataset.regions)
   const find = (root, name) => root.querySelector(':scope > [data-parallel="' + name + '"]')
   for (const [name, [from, , missed]] of Object.entries(after)) {
+    const inside = region(container, name)
+    // What did not arrive yet would never arrive after this navigation.
+    if (missed && inside && before[name]?.[0] === from && !inside.querySelector('[data-tx-defer]') && region(next, name)) {
+      staying.add(name)
+      region(next, name).replaceChildren()
+      after[name] = [from, before[name][1], 1]
+      continue
+    }
     const old = find(now, name)
     if (!missed || !old || before[name]?.[0] !== from) continue
     // The copy marks the place. The islands that already run move to it.
@@ -273,7 +284,7 @@ async function hydrateAll(islands, saved) {
 }
 // Layouts outlive pages. Their islands are released only when the layout leaves the document.
 const owners = new Map()
-const boundary = '[data-layout],[data-page],dialog'
+const boundary = '[data-layout],[data-region],[data-page],dialog'
 function own(el, release) {
   owners.set(el, [...(owners.get(el) ?? []), release])
 }
@@ -284,10 +295,10 @@ function sweep(all = false) {
       releases.forEach((release) => release())
     }
 }
-async function hydrateLayouts(root, saved) {
+async function hydrateLayouts(root, saved, others = []) {
   const ready = []
   try {
-    for (const layout of root.querySelectorAll('[data-layout]')) {
+    for (const layout of new Set([...root.querySelectorAll('[data-layout],[data-region]'), ...others])) {
       const islands = [...layout.querySelectorAll('[data-island]')].filter(
         (el) => el.closest(boundary) === layout,
       )
@@ -380,6 +391,12 @@ function needsLoad(root) {
 }
 function swap(next) {
   const [old, fresh] = outlets(next)
+  for (const el of next.querySelectorAll('[data-region]')) {
+    const current = region(container, el.dataset.region)
+    if (!staying.has(el.dataset.region)) {
+      if (!fresh.contains(el)) current?.replaceWith(el)
+    } else if (fresh.contains(el)) el.replaceWith(current)
+  }
   old.replaceChildren(...fresh.childNodes)
 }
 // One JSON string per complete HTML fragment. Network reads may split UTF-8 or join frames.
@@ -482,10 +499,11 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     const next = doc.getElementById('tessurix')
     if (!next || seq !== version) throw Error()
     // The scripts of a page that answers its own form already ran.
-    if (!(submitted && provided) && needsLoad(outlets(next)[1])) throw Error('Scripts need a full load')
+    if (!(submitted && provided) && (needsLoad(outlets(next)[1]) || [...next.querySelectorAll('[data-region]')].some(needsLoad))) throw Error('Scripts need a full load')
     const state = __TX_DEV__ && refresh ? snapshot(container) : undefined
     if (pop === 'replace' && !refresh) keepIslands(next)
     else moving.clear()
+    staying.clear()
     if (!canIntercept(next.querySelector('[data-page]'), local(location.pathname))) keepRegions(next)
     const cleanup = await activate(next, url, state)
     if (seq !== version) {
@@ -499,7 +517,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       if (submitted) focusInvalid(overlay.dialog)
       return
     }
-    const layouts = await hydrateLayouts(outlets(next)[1], state)
+    const layouts = await hydrateLayouts(outlets(next)[1], state, next.querySelectorAll('[data-region]'))
     if (seq !== version) {
       cleanup?.()
       layouts.forEach(([, release]) => release())
@@ -573,8 +591,10 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
             release()
             return
           }
-          releases.push(release)
           const fills = template.content.querySelectorAll('[data-tx-fill]')
+          const holder = fills[0] && document.querySelector('[data-tx-defer="' + fills[0].dataset.txFill + '"]')?.closest(boundary)
+          if (holder?.matches('[data-region]')) own(holder, release)
+          else releases.push(release)
           // A region may hold the place of another one that comes later.
           if (fills.length) fills.forEach((fill) => place(fill))
           else page.append(template.content)
@@ -622,7 +642,12 @@ if (arriving) {
       place(fill)
       if (target)
         hydrateIslands(target)
-          .then((release) => (live ? releases.push(release) : release()))
+          .then((release) => {
+            const holder = target.closest(boundary)
+            if (holder?.matches('[data-region]')) own(holder, release)
+            else if (live) releases.push(release)
+            else release()
+          })
           .catch((error) => console.error('Hydration failed', error))
     }
   }).then(visibleLinks)

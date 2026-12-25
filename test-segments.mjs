@@ -59,6 +59,18 @@ for (const [path, body] of Object.entries({
     export const generateImageMetadata=({params}:ServerProps)=>(params.partes as string[]).map((id,i)=>({id,alt:'Foto '+id,size:{width:40+i,height:20}}))
     export function openGraphImage({params,id}:ServerProps&{id?:string}){const w=40+(params.partes as string[]).indexOf(id!);return <svg viewBox="0 0 40 20" width={w} height={20}><rect width={40} height={20} fill="#00f"/></svg>}
     export default function P({params}:ServerProps){return <main><h1>{(params.partes as string[]).join(' ')}</h1></main>}\n`,
+  'pages/quadro/_layout.server.tsx': rt('h,Link,type LayoutProps') + `export default function L({children,lista,aviso}:LayoutProps&{lista:HTMLElement;aviso:HTMLElement}){return <div id="quadro"><nav id="menu"><Link href="/quadro">Quadro</Link> <Link href="/quadro/a">A</Link> <Link href="/quadro/b">B</Link> <Link href="/">Sair</Link></nav><aside id="lado">{lista}</aside><div id="meio">{children}</div><footer>{aviso}</footer></div>}\n`,
+  'pages/quadro/_loading.server.tsx': rt('h') + text('p', 'Abrindo página'),
+  'pages/quadro/_default.server.tsx': rt('h') + text('h1', 'Quadro padrão'),
+  'pages/quadro/index.server.tsx': rt('h') + `export default async function P(){await new Promise((ok)=>setTimeout(ok,150));return <h1>Quadro</h1>}\n`,
+  'pages/quadro/a.server.tsx': rt('h') + text('h1', 'Página A'),
+  'pages/quadro/_slot-lista/_layout.server.tsx': rt('h,type LayoutProps') + `export default function L({children}:LayoutProps){return <section class="lista">{children}</section>}\n`,
+  'pages/quadro/_slot-lista/_error.server.tsx': rt('h') + text('em', 'A lista falhou'),
+  'pages/quadro/_slot-lista/_loading.server.tsx': rt('h') + text('em', 'Abrindo lista'),
+  'pages/quadro/_slot-lista/_default.server.tsx': rt('h') + text('b', 'Lista padrão'),
+  'pages/quadro/_slot-lista/index.server.tsx': rt('h') + `import C from '../../conta.client.js'\nexport default async function P(){await new Promise((ok)=>setTimeout(ok,60));return <div><b>Lista</b><C/></div>}\n`,
+  'pages/quadro/_slot-lista/b.server.tsx': rt('h') + `export default async function P():Promise<HTMLElement>{await null;throw Error('sem lista')}\n`,
+  'pages/quadro/_slot-aviso.server.tsx': rt('h,type ServerProps') + `export default function P({path}:ServerProps){return <small>{path}</small>}\n`,
   'pages/fixa.server.tsx': rt('h') + `export const prerender=true
     export const generateImageMetadata=()=>[{id:'um',alt:'Um'},{id:'dois',alt:'Dois'}]
     export function openGraphImage({id}:{id?:string}){return <svg viewBox="0 0 4 2" width={id==='um'?4:8} height={2}><rect width={4} height={2} fill="#00f"/></svg>}
@@ -87,6 +99,12 @@ async function pages(url) {
   }
   assert.equal((await fetch(url + '/painel/nada')).status, 404)
   assert.equal((await fetch(url + '/painel/_slot-equipe/ajustes')).status, 404)
+  // The layout places the regions, each with its own layout, error and loading files.
+  const plain = (await get('/quadro/a')).replace(/<!--.*?-->/g, '')
+  assert.match(plain, /<aside id="lado"><div class="contents" data-region="lista"><section class="lista">[\s\S]*<footer><div class="contents" data-region="aviso"><small>\/quadro\/a<\/small><\/div><\/footer>/)
+  has(plain, 'Lista padrão')
+  assert(!plain.includes('data-parallel="') && !plain.includes('tx-region'), plain.replace(/<style[\s\S]*?<\/style>/g, ''))
+  has(await get('/quadro/b'), 'A lista falhou')
   const css = await get('/style.css')
   has(css, '.titulo span')
   has(css, 'rgb(7, 8, 9)')
@@ -147,6 +165,37 @@ async function browse(url) {
     await page.click('nav >> text="Membro"')
     await page.waitForFunction(() => document.querySelector('[data-parallel=equipe]')?.textContent === 'Membro 7')
     assert.deepEqual((await read('painel'))[2], ['membro', '7'])
+    await page.goto(url + '/quadro')
+    await page.evaluate(() => (globalThis.mesma = true))
+    await page.waitForFunction(() => document.querySelector('#meio h1')?.textContent === 'Quadro' && document.querySelector('#lado b')?.textContent === 'Lista')
+    await page.waitForFunction(() => {
+      document.querySelector('#lado #conta').click()
+      return document.querySelector('#lado #conta').textContent !== 'cliques 0'
+    })
+    const count = await page.textContent('#lado #conta')
+    const inside = async (name, title, address) => {
+      await page.click(`#menu >> text="${name}"`)
+      await page.waitForFunction(([title, address]) => document.querySelector('#meio h1')?.textContent === title && document.querySelector('footer small')?.textContent === address, [title, address])
+    }
+    await page.evaluate(() => (document.querySelector('#quadro').marca = 1))
+    await inside('A', 'Página A', '/quadro/a')
+    assert.equal(await page.textContent('#lado #conta'), count, 'the region stays with its state')
+    await page.click('#lado #conta')
+    assert.notEqual(await page.textContent('#lado #conta'), count)
+    await inside('B', 'Quadro padrão', '/quadro/b')
+    await page.waitForFunction(() => document.querySelector('#lado em')?.textContent === 'A lista falhou')
+    await inside('Quadro', 'Quadro', '/quadro')
+    await page.waitForFunction(() => document.querySelector('#lado #conta')?.textContent === 'cliques 0')
+    await page.waitForFunction(() => {
+      document.querySelector('#lado #conta').click()
+      return document.querySelector('#lado #conta').textContent !== 'cliques 0'
+    })
+    assert.equal(await page.evaluate(() => document.querySelector('#quadro').marca), 1, 'the layout stays')
+    assert.equal(await page.locator('[data-region]').count(), 2)
+    await page.click('#menu >> text="Sair"')
+    await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Início')
+    assert.equal(await page.locator('[data-region]').count(), 0)
+    assert(await page.evaluate(() => globalThis.mesma), 'one document')
     await go('Loja', 'a b')
     assert.deepEqual(await read('raiz'), ['loja', ['loja', 'a/b'], []])
     await go('Visitas', 'Visitas')
@@ -207,7 +256,7 @@ try {
   }
   await wrong('pages/painel/_slot-equipe/_default.server.tsx', undefined, /_slot-equipe não tem página para \/painel\/.*Crie painel\/_slot-equipe\/_default\.server\.tsx/)
   await wrong('pages/painel/_slot-equipe.server.tsx', rt('h') + text('h2', 'x'), /não os dois/)
-  await wrong('pages/painel/_slot-equipe/_loading.server.tsx', rt('h') + text('h2', 'x'), /uma região aceita/)
+  await wrong('pages/painel/_slot-equipe/_template.server.tsx', rt('h') + text('h2', 'x'), /uma região aceita/)
   await wrong('pages/painel/_slot-equipe/outra.tsx', rt('h') + text('h2', 'x'), /uma região aceita/)
   await wrong('tema.module.scss', '.caixa {\n  color: $nada;\n}\n', /src\/tema\.module\.scss:\d+:\d+ Undefined variable/)
   await wrong('pages/_routes.server.ts', "export const assetPrefix='cdn.example'\n", /assetPrefix needs an address/)

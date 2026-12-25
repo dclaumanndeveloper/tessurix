@@ -194,7 +194,24 @@ src/pages/painel/_slot-equipe/_default.server.tsx
 - Em `/painel/membro/7`, a região mostra `membro/[id]` e o lugar da página mostra `painel/_default.server.tsx`.
 - Em `/painel/visitas`, a região não tem página. Ao chegar por um link, ela continua como estava, com o estado dos componentes. Ao abrir o endereço direto, mostra `_slot-equipe/_default.server.tsx`.
 - Sem `_default` na região, o build aponta o endereço que ficou sem conteúdo. Uma página da região sem `_default` na pasta não cria um endereço.
-- A região aparece depois da página, em `<div data-parallel="equipe">`. Ela aceita páginas `.server.tsx`, sem layouts próprios, e devolver `null` a deixa vazia.
+- Uma região aceita `_layout`, `_error` e `_loading` em qualquer pasta dela. Devolver `null` a deixa vazia.
+
+O layout da pasta recebe cada região em uma propriedade com o nome dela e escolhe onde ela aparece:
+
+```tsx
+import { h, type LayoutProps } from '@tessurix/runtime'
+
+export default function Painel({ children, equipe }: LayoutProps & { equipe: HTMLElement }) {
+  return (
+    <div class="painel">
+      <main>{children}</main>
+      <aside>{equipe}</aside>
+    </div>
+  )
+}
+```
+
+Coloque cada região uma só vez. A que o layout não usa aparece depois da página, em `<div data-parallel="equipe">`. Com a região no layout, o início da página espera por ela; `_loading` na região envia o restante antes.
 
 Em componentes React de um layout, `useSelectedLayoutSegment()` de `@tessurix/react/navigation` devolve a parte ativa do endereço abaixo dele, e `useSelectedLayoutSegments('equipe')` devolve as partes ativas de uma região.
 

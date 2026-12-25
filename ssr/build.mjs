@@ -327,14 +327,21 @@ for (const path of files) {
 }
 /** Pages of the regions: folder of the region, name, file and address. */
 const regionPages = []
+/** Layout, error and loading files of the folders of a region. */
+const regionLevels = {}
 for (const path of files) {
   const parts = path.split('/')
   const at = parts.findIndex((part) => slotPart.test(part))
   if (at < 0 || path.endsWith('.client.tsx')) continue
   const leaf = parts.at(-1)
   if (!/\.(tsx|mdx?)$/.test(leaf)) continue
+  const [, level] = /^_(layout|error|loading)\.server\.tsx$/.exec(leaf) ?? []
+  if (level) {
+    ;(regionLevels[parts.slice(0, -1).join('/')] ??= {})[level] = path
+    continue
+  }
   if (!leaf.endsWith('.server.tsx') || (leaf.startsWith('_') && (leaf !== '_default.server.tsx' || parts.length !== at + 2)))
-    throw Error(path + ': uma região aceita páginas .server.tsx e _default.server.tsx')
+    throw Error(path + ': uma região aceita páginas .server.tsx, _layout, _error, _loading e, na raiz dela, _default')
   const folder = parts.slice(0, at)
   const tree = [...parts.slice(at + 1, -1), leaf.replace(/\.server\.tsx$/, '')]
   if (tree.at(-1) === 'index') tree.pop()
@@ -344,6 +351,16 @@ for (const path of files) {
 /** Parts of a file address with the groups. The parameters have the form of the segments. */
 function treeOf(parts) {
   return parts.map((part) => (isGroup(part) ? part : parseSegments([part])[0]))
+}
+/** Code of the levels around a page of a region. */
+function levelsOf(path, imports) {
+  const parts = path.split('/')
+  const list = []
+  for (let i = parts.findIndex((part) => slotPart.test(part)) + 1; i < parts.length; i++) {
+    const level = regionLevels[parts.slice(0, i).join('/')]
+    if (level) list.push('{' + Object.entries(level).map(([name, file]) => name + ':' + imports(file)).join(',') + '}')
+  }
+  return '[' + list + ']'
 }
 const inRegion = (path) => path.split('/').some((part) => slotPart.test(part))
 const isPage = (path) => !inRegion(path) && /\.(tsx|mdx?)$/.test(path) && !path.endsWith('.client.tsx') && (!/\.mdx?$/.test(path) || mdx.test(path)) && !path.split('/').at(-1).startsWith('_')
@@ -449,6 +466,15 @@ for (const [path, source] of sources) {
     ...Object.fromEntries(Object.entries(slots).flatMap(([k, v]) => (v.file ? [['slot:' + k, v.file]] : []))),
   }
   const regions = Object.entries(slots).filter(([, slot]) => !slot.file)
+  const regionFiles = new Map()
+  const regionFile = (file) => {
+    if (!regionFiles.has(file)) regionFiles.set(file, 'Region' + regionFiles.size)
+    return regionFiles.get(file)
+  }
+  const regionViews = regions.map(
+    ([name, slot]) =>
+      `${JSON.stringify('slot:' + name)}:slotView(${JSON.stringify(slot.from)},[${slot.pages.map((region) => `[${JSON.stringify(region.segments)},${JSON.stringify(region.tree)},${regionFile(region.path)},${levelsOf(region.path, regionFile)}]`)}],${slot.fallback ? `[${regionFile(slot.fallback)},${levelsOf(slot.fallback, regionFile)}]` : 'undefined'},{errorBoundary,Defer})`,
+  )
   for (const client of island ? [true] : serverOnly ? [false] : [true, false]) {
     const contents = island
       ? `import Component from '${page}'
@@ -469,19 +495,11 @@ for (const [path, source] of sources) {
        ${Object.values(auxiliaries)
          .map((file, i) => 'import Aux' + i + " from '" + compiled(file) + "'")
          .join('\n')}
-       ${regions.length ? "import {slotView} from './ssr/slots.mjs'" : ''}
-       ${regions
-         .flatMap(([, slot], i) => [
-           ...slot.pages.map((region, j) => `import Region${i}_${j} from '${compiled(region.path)}'`),
-           ...(slot.fallback ? [`import Region${i} from '${compiled(slot.fallback)}'`] : []),
-         ])
-         .join('\n')}
+       ${regions.length ? "import {slotView} from './ssr/slots.mjs'\nimport {errorBoundary,Defer} from './ssr/renderer.mjs'" : ''}
+       ${[...regionFiles].map(([file, name]) => `import ${name} from '${compiled(file)}'`).join('\n')}
        export const boundaries={${[
          ...Object.keys(auxiliaries).map((name, i) => JSON.stringify(name) + ':Aux' + i),
-         ...regions.map(
-           ([name, slot], i) =>
-             `${JSON.stringify('slot:' + name)}:slotView(${JSON.stringify(slot.from)},[${slot.pages.map((region, j) => `[${JSON.stringify(region.segments)},${JSON.stringify(region.tree)},Region${i}_${j}]`)}]${slot.fallback ? ',Region' + i : ''})`,
-         ),
+         ...regionViews,
        ].join(',')}}
        export {page,render,frame,hydrated,settle}
        export const wrappers=[${layouts.map((_, i) => 'Layout' + i).join(',')}]`

@@ -183,7 +183,7 @@ function here(el?: HTMLElement) {
   const { params = '{}', segments = '[]', regions = '{}' } =
     document.querySelector<HTMLElement>('#tessurix [data-page]')?.dataset ?? {}
   // Only a component of a layout has parts of the address below it.
-  const layout = el?.closest<HTMLElement>('[data-layout],[data-page],dialog')?.dataset.layout
+  const layout = el?.closest<HTMLElement>('[data-layout],[data-region],[data-page],dialog')?.dataset.layout
   const folders = layout?.split('/').slice(0, -1)
   const own = Object.entries(JSON.parse(regions) as Record<string, [string, string[]]>).filter(([, [from]]) => from === folders?.join('/'))
   return JSON.stringify([

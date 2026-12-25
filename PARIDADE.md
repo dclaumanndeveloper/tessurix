@@ -18,7 +18,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `route` | `route.server.ts` ou `api/*.server.ts` | Pronto |
 | `middleware`, `proxy` | `_middleware.server.ts` | Pronto |
 | Rotas dinâmicas, opcionais e grupos | `[id]`, `[...resto]`, `[[...resto]]`, `(grupo)` | Pronto |
-| Rotas paralelas | `_slot-nome.server.tsx`, ou a pasta `_slot-nome/` com páginas | Parcial: as regiões aparecem depois da página, sem layouts próprios |
+| Rotas paralelas | `_slot-nome.server.tsx`, ou a pasta `_slot-nome/` com páginas | Completo: o layout escolhe o lugar de cada região, que aceita layout, erro e carregamento próprios |
 | `default` | `_default.server.tsx` | Sim |
 | Rotas interceptadas | `interceptFrom` | Parcial: um diálogo por vez |
 | `template` | `_template` | Pronto |

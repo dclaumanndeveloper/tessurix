@@ -732,8 +732,8 @@ export function convertNext(root) {
       continue
     }
     const region = parts.findIndex((part) => part.startsWith('@'))
-    if (region >= 0 && (!['page', 'default'].includes(kind) || (kind === 'default' && region < parts.length - 1) || parts.lastIndexOf(parts.findLast((part) => part.startsWith('@'))) !== region)) {
-      note(file, undefined, 'rota', 'Uma região _slot-<nome> aceita páginas e _default.server.tsx na raiz dela. Mova o conteúdo de ' + kind + ' para as páginas.')
+    if (region >= 0 && (!['page', 'default', 'layout', 'error', 'loading'].includes(kind) || (kind === 'default' && region < parts.length - 1) || parts.lastIndexOf(parts.findLast((part) => part.startsWith('@'))) !== region)) {
+      note(file, undefined, 'rota', 'Uma região _slot-<nome> aceita páginas, layout, error, loading e, na raiz dela, default. Mova o conteúdo de ' + kind + ' para as páginas.')
       continue
     }
     if (kind === 'global-error') {
@@ -741,8 +741,8 @@ export function convertNext(root) {
       continue
     }
     if (kind === 'default' && region < 0 && !parallel.has(parts.join('/'))) continue
-    if (kind === 'layout' && parallel.has(parts.join('/')))
-      note(file, undefined, 'layout', 'As regiões aparecem depois da página, em <div data-parallel="nome">. Retire do layout as propriedades delas e posicione com CSS.')
+    if (kind === 'layout' && file.client && parallel.has(parts.join('/')))
+      note(file, undefined, 'layout', 'Um layout com "use client" não recebe as regiões, que aparecem depois da página. Coloque-as em um layout do servidor.')
     usedFiles.add(file)
     if (kind === 'route') {
       const out = folder(parts) + '/route.server.ts'

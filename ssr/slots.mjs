@@ -22,16 +22,31 @@ export function selected(tree, params) {
 }
 /**
  * The view of a region, chosen by the address of the page.
- * from: folder of the region. options: [segments, tree, component]. Fallback: _default.server.tsx.
+ * from: folder of the region. options: [segments, tree, component, levels]. fallback: [component, levels] of _default.server.tsx.
+ * levels: the layout, error and loading files of each folder of the region, from the outside.
  */
-export function slotView(from, options, Fallback) {
+export function slotView(from, options, [Fallback, around] = [], tools) {
   const list = options.toSorted(([a], [b]) => bySegments(a, b))
   const pick = (path) => {
-    for (const [segments, tree, View] of list) {
+    for (const [segments, tree, View, levels] of list) {
       const params = match(segments, path)
-      if (params) return { View, params, from, segments: selected(tree, params), missed: false }
+      if (params) return { View: nested(View, levels, tools), params, from, segments: selected(tree, params), missed: false }
     }
-    return { View: Fallback, params: {}, from, segments: [], missed: true }
+    return { View: nested(Fallback, around, tools), params: {}, from, segments: [], missed: true }
   }
   return { pick }
+}
+function nested(View, levels = [], { errorBoundary, Defer } = {}) {
+  if (!levels.length) return View
+  return (props) =>
+    levels.reduceRight(
+      (inner, { layout, loading }, i) => {
+        // The error file covers what arrives later too, which has left the levels around it.
+        const error = levels.slice(0, i + 1).findLast((level) => level.error)?.error
+        const safe = error && (loading || levels[i].error) ? () => errorBoundary(inner, () => error(props)) : inner
+        const view = loading ? () => Defer({ fallback: loading(props), children: safe }) : safe
+        return layout ? () => layout({ ...props, children: view() }) : view
+      },
+      () => View(props),
+    )()
 }
