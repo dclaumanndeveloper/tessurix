@@ -54,7 +54,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `generateStaticParams` | `generateStaticParams` | Pronto |
 | `use cache`, `unstable_cache` | `cache()` | Pronto |
 | `cacheTag`, `revalidatePath`, `updateTag` | `tags`, `revalidatePath`, `revalidateTag` | Pronto |
-| `revalidateTag` com perfil | `revalidateTag` | Parcial: o próximo visitante sempre espera o dado novo |
+| `revalidateTag` com perfil | `revalidateTag` | Completo: `'max'`, os nomes de `life` ou `{ expire }` |
 | `cacheLife` | `life`, ou `revalidate` e `stale` em segundos | Completo: perfis próprios em `cacheLife` |
 | `refresh` | Uma ação sem resultado traz a página de novo | Pronto |
 | `connection`, `unstable_noStore` | Páginas são dinâmicas por padrão | Não se aplica |

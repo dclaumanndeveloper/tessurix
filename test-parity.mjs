@@ -119,6 +119,8 @@ const pages = {
   'artigo/[slug].server.tsx':
     rt('h,type ServerProps') +
     `export default function Artigo({params,query}:ServerProps<{slug:string}>){return <main><h1>{params.slug}</h1><p>{query.toString()}</p></main>}\n`,
+  'preco.server.tsx': rt('h') + `import {preco} from '../lib/preco.server.js'\nexport const prerender=true\nexport default async function P(){return <b>preço {await preco()}</b>}\n`,
+  'api/preco.server.ts': rt('type RouteContext') + `export const GET=async(r:Request,c:RouteContext)=>{const p=new URL(r.url).searchParams.get('perfil');await c.revalidateTag('preco',p==='zero'?{expire:0}:p??undefined);return new Response('ok')}\n`,
   'tela.server.tsx': rt('h,type Metadata') + `export const metadata:Metadata={viewport:{initialScale:undefined,maximumScale:2,userScalable:false}}\nexport default function T(){return <h1>Tela</h1>}\n`,
   'api/vida.server.ts': rt('cache') + `let n=0\nconst ler=cache(async()=>++n,{key:'vida',life:'instante'})\nconst erro=cache(async()=>1,{key:'erro',life:'nenhuma'})\nexport const GET=async()=>Response.json([await ler(),await erro().catch((e:Error)=>e.message)])\n`,
   '_not-found.server.tsx': rt('h') + `export default function N(){return <h1>Nada</h1>}\n`,
@@ -156,6 +158,7 @@ const pages = {
 for (const [path, text] of Object.entries(pages)) await put('src/pages/' + path, text)
 await put('src/lib/estado.server.ts', rt('cache') + `export const estado={eventos:[] as string[],leituras:0}\nexport const lista=cache(async()=>'leitura '+ ++estado.leituras,{key:'lista'})\n`)
 await put('src/lib/visita.server.ts', rt('headers,cache') + `export const idioma=()=>headers().get('accept-language')??''\nexport const guardado=cache(async()=>idioma(),{key:'g',life:'hours'})\n`)
+await put('src/lib/preco.server.ts', rt('cache') + `let n=0\nexport const preco=cache(async()=>{await new Promise((ok)=>setTimeout(ok,150));return ++n},{key:'preco',tags:['preco']})\n`)
 await put('public/logo.txt', 'logo')
 await rm(join(app, 'src/pages/index.tsx'))
 let result = build()
@@ -173,6 +176,24 @@ await serve('start', async (base, log) => {
   assert.equal(JSON.parse(await text('/api/vida'))[0], 1)
   await new Promise((done) => setTimeout(done, 1100))
   assert.equal(JSON.parse(await text('/api/vida'))[0], 2)
+  // With a profile the old page is still sent, and the next version is ready soon after.
+  const price = async () => /preço (?:<!--.*?-->)?(\d+)/.exec(await text('/preco'))[1]
+  await price()
+  await get('/api/preco')
+  const second = await price()
+  assert.equal(await price(), second)
+  await get('/api/preco?perfil=minutes')
+  assert.equal(await price(), second)
+  let third = second
+  for (let i = 0; i < 40 && third === second; i++) {
+    await new Promise((done) => setTimeout(done, 50))
+    third = await price()
+  }
+  assert.notEqual(third, second)
+  assert.equal(await price(), third)
+  await get('/api/preco?perfil=zero')
+  assert.notEqual(await price(), third)
+  assert.equal((await get('/api/preco?perfil=nenhum')).status, 500)
   // Redirects and headers.
   let res = await get('/velho/a/b?x=1')
   assert.equal(res.status, 308)

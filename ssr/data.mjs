@@ -27,6 +27,21 @@ export function setLives(profiles = {}) {
     own.set(name, [revalidate, stale])
   }
 }
+/** Milliseconds in which old content may still be sent after revalidateTag(tag, profile). */
+export function staleWindow(profile) {
+  if (profile === undefined) return 0
+  let expire = profile?.expire
+  if (typeof profile === 'string') {
+    if (!own.has(profile) && !Object.hasOwn(lives, profile)) throw Error('Invalid profile in revalidateTag(): ' + profile)
+    const [revalidate, stale] = own.get(profile) ?? lives[profile]
+    expire = revalidate + stale
+  }
+  if (!Number.isSafeInteger(expire) || expire < 0) throw Error('revalidateTag() needs a profile or { expire } in seconds')
+  return Math.min(expire, month) * 1000
+}
+/** Mark of a tag that is old but may still be sent, and when that ends. */
+export const softToken = (until) => randomUUID() + ':' + until
+export const softEnd = (token) => Number(token.split(':')[1])
 const local = 1000
 // The page or cached function that is reading, so it is refreshed together with what it read.
 const reader = new AsyncLocalStorage()
@@ -81,6 +96,7 @@ export function dataCache({
   let clock = 0,
     floor = 0
   const invalidated = new Map()
+  const softened = new Map()
 
   function remove(id) {
     bytes -= entries.get(id)?.payload.length ?? 0
@@ -99,9 +115,21 @@ export function dataCache({
   }
   const current = (entry) =>
     entry.clock >= floor && entry.tags.every((tag) => (invalidated.get(tag) ?? 0) <= entry.clock)
-  const tokens = async (tags) =>
-    tags.length ? await redis.mget(...tags.map((tag) => tagKey(namespace, 'tag', tag))) : []
-  const matches = (entry, found) => entry.tags.every((_, i) => (entry.tokens[i] ?? null) === found[i])
+  /** The marks of each tag: the ones that discard the result, then the ones that only make it old. */
+  const tokens = async (tags) => {
+    if (!tags.length) return [[], []]
+    const found = await redis.mget(...['tag', 'soft'].flatMap((type) => tags.map((tag) => tagKey(namespace, type, tag))))
+    return [found.slice(0, tags.length), found.slice(tags.length)]
+  }
+  const matches = (entry, [found]) => entry.tags.every((_, i) => (entry.tokens[i] ?? null) === found[i])
+  /** When an entry with an old mark can no longer be sent. */
+  const ending = (entry, [, found]) =>
+    Math.min(...found.map((token, i) => (token && token !== entry.softs[i] ? softEnd(token) : Infinity)))
+  const until = (entry) =>
+    Math.min(
+      entry.until ?? Infinity,
+      ...entry.tags.map((tag) => (softened.get(tag)?.clock > entry.clock ? softened.get(tag).until : Infinity)),
+    )
 
   /** exact: a stored page is being built, so this process asks Redis again instead of trusting its copy. */
   async function lookup(id, exact, fresh) {
@@ -120,19 +148,22 @@ export function dataCache({
     if (entry && now() - entry.created >= fresh) entry = undefined
     if (entry && !exact && now() - entry.checked < local) return entry
     const start = now()
-    if (entry && !matches(entry, await tokens(entry.tags))) {
+    if (entry) {
+      const found = await tokens(entry.tags)
       // This copy is old, but another process may already have stored a new one.
-      remove(id)
-      entry = undefined
-    } else if (entry) {
-      entry.checked = start
-      return entry
+      if (!matches(entry, found)) remove(id)
+      else if (ending(entry, found) === Infinity) {
+        entry.checked = start
+        return entry
+      }
     }
     const started = clock
     const saved = await redis.getBuffer('tessurix:data:' + id)
     if (!saved) return
     entry = { ...deserialize(saved), clock: started }
-    if (!matches(entry, await tokens(entry.tags))) return
+    const found = await tokens(entry.tags)
+    if (!matches(entry, found)) return
+    entry.until = ending(entry, found)
     entry.checked = start
     keep(id, entry)
     return entry
@@ -142,7 +173,10 @@ export function dataCache({
     const found = new Set(tags)
     // Read the tokens first. An invalidation that happens meanwhile leaves this result old.
     const known = new Map()
-    if (redis) (await tokens(tags)).forEach((token, i) => known.set(tags[i], token))
+    if (redis) {
+      const [hard, soft] = await tokens(tags)
+      tags.forEach((tag, i) => known.set(tag, [hard[i], soft[i]]))
+    }
     const inner = []
     const parent = {
       add(names, entry) {
@@ -152,7 +186,7 @@ export function dataCache({
     }
     const payload = serialize(await withoutVisitor('cache', () => reader.run(parent, run)))
     for (const entry of inner)
-      entry.tags.forEach((tag, i) => known.has(tag) || known.set(tag, entry.tokens?.[i] ?? null))
+      entry.tags.forEach((tag, i) => known.has(tag) || known.set(tag, [entry.tokens?.[i], entry.softs?.[i]]))
     const list = [...found]
     const entry = {
       payload,
@@ -160,17 +194,18 @@ export function dataCache({
       checked: now(),
       clock: started,
       tags: list,
-      tokens: redis ? list.map((tag) => known.get(tag) ?? null) : undefined,
+      tokens: redis ? list.map((tag) => known.get(tag)?.[0] ?? null) : undefined,
+      softs: redis ? list.map((tag) => known.get(tag)?.[1] ?? null) : undefined,
     }
     if (!current(entry)) return entry
     if (redis) {
       const life = revalidate + stale
-      const { payload, created, tags, tokens } = entry
+      const { payload, created, tags, tokens, softs } = entry
       if (payload.length <= maxBytes / 8)
         await redis
           .set(
             'tessurix:data:' + id,
-            serialize({ payload, created, tags, tokens }),
+            serialize({ payload, created, tags, tokens, softs }),
             'PX',
             Math.min(life, month * 1000),
           )
@@ -195,8 +230,10 @@ export function dataCache({
     if (redis) {
       const claimed = await redis.set('tessurix:data:' + id + ':lock', randomUUID(), 'PX', 15000, 'NX')
       if (!claimed) return
-    }
-    await share(id, options, run)
+      // Another process may have finished between the read and the lock.
+      const saved = await lookup(id, true, options.revalidate).catch(() => undefined)
+      if (!saved || now() - saved.created >= options.revalidate || until(saved) < Infinity) await share(id, options, run)
+    } else await share(id, options, run)
     if (redis) await redis.del('tessurix:data:' + id + ':lock')
   }
   const lifetime = (options) => {
@@ -228,8 +265,10 @@ export function dataCache({
         bytes = 0
       } else entry = await lookup(id, !!parent, settings.revalidate).catch(() => undefined)
       const age = entry ? now() - entry.created : Infinity
-      if (age >= settings.revalidate + settings.stale || (parent && age >= settings.revalidate)) entry = undefined
-      if (entry && age >= settings.revalidate && !running.has(id)) {
+      const end = entry ? until(entry) : Infinity
+      const old = age >= settings.revalidate || end < Infinity
+      if (age >= settings.revalidate + settings.stale || now() >= end || (parent && old)) entry = undefined
+      if (entry && old && !running.has(id)) {
         const job = refresh(id, settings, run).catch((error) =>
           console.error('cache("' + key + '") refresh failed; retaining the last value', error),
         )
@@ -239,12 +278,15 @@ export function dataCache({
       parent?.add(entry.tags, entry)
       return deserialize(entry.payload)
     },
-    invalidate(tag) {
-      invalidated.set(tag, ++clock)
+    /** until: the old result may be sent until then, while a new one is produced. */
+    invalidate(tag, until) {
+      if (until) softened.set(tag, { clock: ++clock, until })
+      else invalidated.set(tag, ++clock)
       // Keep the list bounded. Everything stored before this point counts as old.
-      if (invalidated.size > 10000) {
+      if (invalidated.size + softened.size > 10000) {
         floor = clock
         invalidated.clear()
+        softened.clear()
       }
     },
   }
