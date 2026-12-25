@@ -239,6 +239,7 @@ function place(fill, root = document) {
   }
   target?.replaceChildren(...fill.childNodes)
   target?.removeAttribute('aria-busy')
+  if (target && !target.dataset.txLive) target.dataset.txAt = fill.dataset.txFill
   target?.removeAttribute('data-tx-defer')
   fill.remove()
 }
@@ -513,26 +514,55 @@ visibleLinks()
 // Islands of React that pass to the next version of the same page, with their state.
 const live = new Map()
 const moving = new Map()
-const islandsOf = (root, all = '[data-island]') => [...root.querySelectorAll(all)].filter((el) => !el.dataset.slots && !el.parentElement?.closest('[data-island]'))
-/** Pairs each new island with the one it repeats: same component, same props and no children. */
-function keepIslands(next) {
-  pair(islandsOf(container, '[data-page] [data-island]'), islandsOf(next, '[data-page] [data-island]'))
+const islandsOf = (root) => {
+  const around = root.closest?.('[data-island]') ?? null
+  return [...root.querySelectorAll('[data-island]')].filter((el) => (el.parentElement?.closest('[data-island]') ?? null) === around)
+}
+/** The same page again: what is in the place that changes, except in the regions that wait for their own answer. */
+function keepIslands(next, waiting) {
+  const [old, fresh] = outlets(next)
+  const inPage = (root) => islandsOf(root).filter((el) => !el.closest(boundary)?.matches('[data-region]') && !waiting.some(([, region]) => region.contains(el)))
+  pair(inPage(old), inPage(fresh))
+}
+const updates = (el) => !!live.get(el)?.update
+const keyOf = (el) => JSON.parse(el.dataset.props).key
+/** Pairs each new island with the one it repeats: the same component with the same props or, in React, with others. */
+function repeat(before, fresh) {
+  const old = before.filter((el) => live.has(el))
+  const take = (test) => {
+    for (const el of fresh) {
+      const i = moving.has(el) ? -1 : old.findIndex((other) => other.dataset.island === el.dataset.island && test(other, el))
+      if (i >= 0) moving.set(el, old.splice(i, 1)[0])
+    }
+  }
+  take((a, b) => a.dataset.props === b.dataset.props && (updates(a) || (!a.dataset.slots && !b.dataset.slots)))
+  take((a, b) => updates(a) && keyOf(a) === keyOf(b))
+  // The children that came from the server may have islands too.
+  for (const el of fresh) if (el.dataset.slots && moving.has(el)) repeat(islandsOf(moving.get(el)), islandsOf(el))
 }
 function pair(before, fresh) {
   moving.clear()
-  const old = before.filter((el) => live.has(el))
-  for (const el of fresh) {
-    const i = old.findIndex((other) => other.dataset.island === el.dataset.island && other.dataset.props === el.dataset.props)
-    if (i >= 0) moving.set(el, old.splice(i, 1)[0])
-  }
+  repeat(before, fresh)
+  const all = fresh.flatMap((el) => [el, ...el.querySelectorAll('[data-island]')])
   // Two regions with the same prefix would repeat the ids of React.
   const prefix = (el) => el.firstElementChild?.dataset.foreign ?? el
   for (let changed = true; changed; ) {
     changed = false
-    const taken = new Set(fresh.filter((el) => !moving.has(el)).map(prefix))
-    for (const [el, other] of moving)
-      if (taken.has(prefix(other))) changed = moving.delete(el)
+    const taken = new Set(all.filter((el) => !moving.has(el)).map(prefix))
+    for (const [el, other] of moving) {
+      const parent = el.parentElement?.closest('[data-island]')
+      if (taken.has(prefix(other)) || (parent && !moving.has(parent))) changed = moving.delete(el)
+    }
   }
+}
+/** The regions of the page that wait for their data, each one with what it shows now. */
+function waitingRegions(next) {
+  const list = []
+  for (const hole of next.querySelectorAll('[data-tx-defer]:not([data-tx-live])')) {
+    const old = container.querySelector('[data-tx-at="' + hole.dataset.txDefer + '"]')
+    if (old && !list.some(([, other]) => other.contains(old))) list.push([hole, old])
+  }
+  return list
 }
 /** cacheComponents: the last pages that were left, out of the document, with their elements and state. */
 const parked = new Map()
@@ -649,6 +679,7 @@ function revive(entry, url) {
   return true
 }
 const fieldKey = (el) => [el.localName, el.type, el.name, el.id, el.type === 'radio' ? el.value : '', el.localName === 'details' ? el.querySelector('summary')?.textContent : '', el.getAttribute('src')].join('|')
+const fieldsOf = (root) => [...root.querySelectorAll('input,textarea,select,details,video,audio')].filter((el) => !el.closest('[data-island]'))
 /** What the visitor typed, opened or played outside the islands goes to the new version of the page. Each one is used once. */
 function carry(fields, next) {
   for (const el of next.querySelectorAll('input,textarea,select,details,video,audio')) {
@@ -674,8 +705,7 @@ function returning(url) {
   if (!entry) return
   const box = document.createDocumentFragment()
   box.append(...entry.nodes)
-  const fields = [...box.querySelectorAll('input,textarea,select,details,video,audio')].filter((el) => !el.closest('[data-island]'))
-  return { ...entry, box, fields }
+  return { ...entry, box, fields: fieldsOf(box) }
 }
 /** Regions that a layout places. They outlive pages, and change inside the layouts that stay. */
 const staying = new Set()
@@ -760,14 +790,21 @@ function claim(el) {
   }
 }
 /** Puts the islands that go on in their new places. */
-function settle(next, releases, layouts = []) {
-  for (const [el, old] of moving) {
-    const holder = el.closest(boundary)
-    // An island inside another one that moved is already in place.
-    if (next.contains(el)) el.replaceWith(old)
+function settle(releases, layouts = []) {
+  const pairs = [...moving].map(([el, old]) => [el, old, el.closest(boundary)])
+  for (const [el, old, holder] of pairs) {
+    el.replaceWith(old)
     if (holder?.matches('[data-layout],[data-region]')) layouts.push([holder, claim(old)])
     else releases.push(claim(old))
   }
+  // The ones inside others are already in the new children.
+  for (const [el, old] of pairs.reverse())
+    if (el.dataset.slots || el.dataset.props !== old.dataset.props)
+      try {
+        live.get(old).update?.(el)
+      } catch (error) {
+        console.error('A component failed', error)
+      }
 }
 async function hydrateAll(islands, saved) {
   let active = true
@@ -1106,7 +1143,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     if (!(submitted && provided) && (needsLoad(outlets(next)[1]) || [...next.querySelectorAll('[data-region]')].some(needsLoad))) throw Error('Scripts need a full load')
     const state = __TX_DEV__ && refresh ? snapshot(container) : undefined
     if (__TX_ACTIVITY__ && !same) back = returning(url)
-    if ((pop === 'replace' || same) && !refresh) keepIslands(next)
+    const waiting = same && !refresh ? waitingRegions(next) : []
+    if ((pop === 'replace' || same) && !refresh) keepIslands(next, waiting)
     else if (back) pair(islandsOf(back.box), islandsOf(outlets(next)[1]))
     else moving.clear()
     const page = next.querySelector('[data-page]')
@@ -1164,10 +1202,13 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     } else if (pop === 'replace') history.replaceState({ ...history.state, visit, ...(!again && { page: undefined, regions: undefined }), y: scrollY }, '', url)
     if (!again) shown = bare(url)
     const refocus = pop === 'replace' || still ? keepField() : undefined
+    // What a region shows stays until the new data arrives.
+    const held = [...live.keys()].filter((el) => waiting.some(([, old]) => old.contains(el))).map(claim)
+    const typed = same && !refresh && !submitted && !provided ? fieldsOf(outlets(next)[0]).filter((el) => !waiting.some(([, old]) => old.contains(el))) : []
     if (!hide) dispose?.()
     complete = false
     pageLife = whole ? back.life : cleanup
-    const releases = [cleanup]
+    const releases = [cleanup, ...held]
     // Once mounted, the stream belongs to the page. A modal may open above it.
     const controller = pending
     pending = undefined
@@ -1175,12 +1216,13 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       controller.abort()
       releases.splice(0).forEach((release) => release?.())
     }
-    settle(next, releases, layouts)
+    settle(releases, layouts)
     const awake = [...moving.values()]
     moving.clear()
-    if (back) carry(back.fields, next)
+    carry(back?.fields ?? typed, next)
     const change = () => {
       hide?.()
+      for (const [hole, old] of waiting) hole.replaceChildren(...old.childNodes)
       swap(next)
     }
     if (__TX_TRANSITIONS__ && !refresh && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -1254,7 +1296,10 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
             continue
           }
           for (const fill of template.content.querySelectorAll('[data-tx-fill]')) if (repeated(placeOf(fill.dataset.txFill), fill.innerHTML)) fill.remove()
-          if (back) pair(islandsOf(back.box), islandsOf(template.content))
+          const fills = [...template.content.querySelectorAll('[data-tx-fill]')]
+          // The same region of the page before, or what it showed until now.
+          const before = fills.map((fill) => placeOf(fill.dataset.txFill)).filter(Boolean)
+          pair([...(back ? islandsOf(back.box) : []), ...before.flatMap(islandsOf)], islandsOf(template.content))
           const release = await hydrateIslands(template.content, state)
           if (controller.signal.aborted) {
             release()
@@ -1262,19 +1307,17 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
           }
           const more = [release]
           const awake = back ? [...moving.values()] : []
-          if (back) {
-            for (const [el, old] of moving) {
-              el.replaceWith(old)
-              more.push(claim(old))
-            }
-            moving.clear()
-            carry(back.fields, template.content)
-          }
-          const fills = template.content.querySelectorAll('[data-tx-fill]')
+          settle(more)
+          moving.clear()
+          carry(back?.fields ?? before.filter((target) => !target.dataset.txLive).flatMap(fieldsOf), template.content)
+          const left = [...live.keys()].filter((el) => before.some((target) => target.contains(el))).map(claim)
+          const focused = before.some((target) => target.contains(document.activeElement)) ? keepField() : undefined
           const holder = fills[0] && holderOf(placeOf(fills[0].dataset.txFill))
           // A region may hold the place of another one that comes later.
           if (fills.length) fills.forEach((fill) => place(fill))
           else page.append(template.content)
+          left.forEach((stop) => stop())
+          focused?.()
           for (const release of more)
             if (holder) own(holder, release)
             else releases.push(release)

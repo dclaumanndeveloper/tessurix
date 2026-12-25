@@ -938,16 +938,25 @@ function slotNodes(node) {
   }
   return node.nodes
 }
-export function hydrateIsland(root, View) {
+const viewOf = (root, View) => {
   const slots = (root.dataset.slots?.split(' ') ?? []).map((name) => {
     const node = slotNode(name, [])
     node.template = [...root.children].find((el) => el.localName === 'template' && el.dataset.slot === name)
     return [name, node]
   })
+  return starting(root, () => collect(() => rooted(View({ ...JSON.parse(root.dataset.props), ...Object.fromEntries(slots) }))))
+}
+export function hydrateIsland(root, View) {
   return living((life) => {
-    const { tree, effects } = starting(root, () =>
-      collect(() => rooted(View({ ...JSON.parse(root.dataset.props), ...Object.fromEntries(slots) }))),
-    )
-    return withLife(hydrate(root.firstElementChild, tree, effects), life)
+    const { tree, effects } = viewOf(root, View)
+    const release = withLife(hydrate(root.firstElementChild, tree, effects), life)
+    const { element } = tree
+    // A component of React takes the props and the children of its next version, and keeps its state.
+    if (element?.update)
+      release.update = (fresh) => {
+        element.update(viewOf(fresh, View).tree.element, fresh.firstElementChild)
+        root.dataset.props = fresh.dataset.props
+      }
+    return release
   })
 }

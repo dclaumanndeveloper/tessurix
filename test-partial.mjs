@@ -320,16 +320,16 @@ try {
       assert.equal(await menu(), 'Ana0')
       await press('#menu')
       assert.equal(await menu(), 'Ana1')
-      // The layout stays, with the state of its islands. Its region starts again only when it changes.
+      // The layout stays, with the state of its islands, also in the region whose data changed.
       await page.click('#ir-produto')
       await page.waitForSelector('#idioma')
       assert.deepEqual([await page.textContent('#moldura'), await menu()], ['1', 'Ana1'])
       await context.addCookies([{ name: 'nome', value: 'Bia', url: base }])
       await page.click('#ir-inicio')
       await page.waitForSelector('#consulta')
-      await page.waitForFunction(() => document.querySelector('.menu').textContent === 'Bia0')
+      await page.waitForFunction(() => document.querySelector('.menu').textContent === 'Bia1')
       await press('#menu')
-      assert.deepEqual([await page.textContent('#moldura'), await menu()], ['1', 'Bia1'])
+      assert.deepEqual([await page.textContent('#moldura'), await menu()], ['1', 'Bia2'])
       // Leaving before the region arrives does not lose the one of the layout.
       await context.addCookies([{ name: 'vez', value: '2', url: base }])
       await page.click('#ir-lenta')
@@ -337,7 +337,7 @@ try {
       await page.click('#ir-produto')
       await page.waitForSelector('#idioma')
       await release()
-      assert.equal(await menu(), 'Bia1')
+      assert.equal(await menu(), 'Bia2')
       await page.goto(base + '/painel?q=azul')
       await page.waitForSelector('#equipe')
       await page.waitForFunction(() => document.querySelector('#filtro')?.textContent === 'azul')

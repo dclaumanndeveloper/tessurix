@@ -162,6 +162,39 @@ await put('src/pages/busca/index.server.tsx', page('../'))
 await put('src/pages/item/[id].server.tsx', page('../'))
 await put('src/pages/sobre.server.tsx', `import { h } from '@tessurix/runtime'
 export default function Page() { return <main><h1>Sobre</h1></main> }`)
+// New data for components that are already in the page.
+await put('src/components/ficha.tsx', react + `import { useId, useState, type ReactNode } from 'react'
+export function Ficha({ nome, preco, children }: { nome: string; preco: number; children?: ReactNode }) {
+  const [n, mudar] = useState(0)
+  const [primeiro] = useState(preco)
+  return <article id={nome} data-id={useId()}>
+    <button onClick={() => mudar(n + 1)}>{nome} {n}</button>
+    <data value={preco}>{primeiro}</data>
+    <input aria-label={nome} />
+    {children}
+  </article>
+}`)
+await put('src/pages/ficha.client.tsx', `import { reactComponent } from '@tessurix/react'
+import { Ficha } from '../components/ficha.js'
+export default reactComponent(Ficha)`)
+await put('src/pages/clique.client.tsx', `import { h, signal } from '@tessurix/runtime'
+export default function Clique({ nome }: { nome: string }) {
+  const n = signal(0)
+  return <button onClick={() => n.set(n.get() + 1)}>{nome} {n.bind(String)}</button>
+}`)
+await put('src/pages/precos.server.tsx', `import { h, Defer, Link, type ServerProps } from '@tessurix/runtime'
+import Ficha from './ficha.client.js'
+import Clique from './clique.client.js'
+export default function Precos({ query }: ServerProps) {
+  const v = Number(query.get('v') ?? 1)
+  return <main><h1>Preços {v}</h1>
+    <Link href={'/precos?v=' + (v + 1)}>mais</Link>
+    <Ficha nome="fora" preco={v}><p>texto {v}</p><Clique nome="interno" /></Ficha>
+    <Ficha nome="chave" preco={v} key={v} />
+    <label>Nota <input id="nota" /></label>
+    <Defer fallback={<i>esperando</i>}>{async () => { await new Promise((ok) => setTimeout(ok, 300)); return <section><Ficha nome="tarde" preco={v}><b>junto {v}</b></Ficha></section> }}</Defer>
+  </main>
+}`)
 // Packages in CommonJS that load modules of Node, and packages with compiled code.
 await put('src/pages/api/pacotes.server.ts', `import comum from 'pacote-comum'
 import nativo from 'pacote-nativo'
@@ -304,6 +337,44 @@ try {
     await slow.reload()
     await named('raro').click()
     await slow.locator('strong', { hasText: 'raro' }).waitFor()
+    assert.deepEqual(problems, [])
+    // A new version of the same page: the components take the new data and keep their state.
+    const same = await context.newPage()
+    same.on('pageerror', (error) => problems.push(error.message))
+    same.on('console', (message) => message.type() === 'error' && problems.push(message.text()))
+    await same.goto(url + '/precos')
+    const button = (name) => same.getByRole('button', { name, exact: true })
+    await same.locator('#tarde').waitFor()
+    for (const name of ['fora', 'interno', 'tarde', 'chave'])
+      await same.waitForFunction((name) => {
+        const el = [...document.querySelectorAll('button')].find(({ textContent }) => textContent.startsWith(name))
+        if (el.textContent === name + ' 0') el.click()
+        return el.textContent === name + ' 1'
+      }, name)
+    for (const name of ['fora', 'tarde']) await same.getByLabel(name, { exact: true }).fill('meu ' + name)
+    await same.fill('#nota', 'minha nota')
+    await same.evaluate(() => (globalThis.antes = [...document.querySelectorAll('#fora, #tarde, #fora button')]))
+    for (const v of [2, 3]) {
+      await same.getByRole('link', { name: 'mais' }).click()
+      await same.getByRole('heading', { name: 'Preços ' + v }).waitFor()
+      // What the region showed stays there until the new data arrives.
+      assert.equal(await same.locator('#tarde').count(), 1)
+      assert.equal(await same.getByText('esperando').count(), 0)
+      await same.getByText('junto ' + v).waitFor()
+      assert.deepEqual(
+        await same.evaluate(() => [...document.querySelectorAll('article')].map((el) => [el.querySelector('button').textContent, el.querySelector('data').value, el.querySelector('data').textContent, el.querySelector('input').value])),
+        [['fora 1', String(v), '1', 'meu fora'], ['chave 0', String(v), String(v), ''], ['tarde 1', String(v), '1', 'meu tarde']],
+      )
+      assert.equal(await same.getByText('texto ' + v).count(), 1)
+      assert.equal(await button('interno 1').count(), 1)
+      assert.equal(await same.inputValue('#nota'), 'minha nota')
+      assert(await same.evaluate(() => globalThis.antes.every((el) => el.isConnected)))
+      assert.equal(new Set(await same.locator('article').evaluateAll((all) => all.map((el) => el.dataset.id))).size, 3)
+    }
+    for (const name of ['fora', 'interno', 'tarde']) {
+      await button(name + ' 1').click()
+      await button(name + ' 2').waitFor()
+    }
     assert.deepEqual(problems, [])
     await context.close()
     const plain = await (await browser.newContext({ javaScriptEnabled: false })).newPage()
