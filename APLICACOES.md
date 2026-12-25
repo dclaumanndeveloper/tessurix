@@ -202,7 +202,24 @@ Isso abre `/busca?q=…`, e a página lê `query`. `action=""` usa a página atu
 
 ## Variáveis de ambiente
 
-`tessurix` lê `.env.local` e depois `.env`. Variáveis já definidas no processo prevalecem. No código do navegador só existem nomes com o prefixo `PUBLIC_`, escritos por extenso como `process.env.PUBLIC_NOME`, com o valor do momento do build. Qualquer outro nome interrompe o build. Reinicie `tessurix dev` depois de editar esses arquivos.
+`tessurix` lê estes arquivos na raiz do projeto. O primeiro que define um nome vence, e as variáveis já definidas no processo vencem todos:
+
+1. `.env.development.local`, `.env.production.local` ou `.env.test.local`
+2. `.env.local`, que os testes não leem
+3. `.env.development`, `.env.production` ou `.env.test`
+4. `.env`
+
+`tessurix dev` usa `development`, `tessurix test` usa `test`, e `build` e `start` usam `production`. Um valor pode usar outro com `$NOME`, `${NOME}` ou `${NOME:-padrão}`. Escreva `\$` para um cifrão comum.
+
+Ferramentas que rodam fora dos comandos, como a do banco de dados, leem os mesmos arquivos:
+
+```ts
+import { loadEnvironment } from '@tessurix/cli/env'
+
+loadEnvironment()
+```
+
+No código do navegador só existem nomes com o prefixo `PUBLIC_`, escritos por extenso como `process.env.PUBLIC_NOME`, com o valor do momento do build. Qualquer outro nome interrompe o build. `tessurix dev` percebe quando esses arquivos mudam.
 
 ## Scripts e CSP
 
@@ -216,6 +233,14 @@ export const csp = { 'script-src': ["'nonce'", 'https://metricas.exemplo.com'] }
 ```
 
 `nonce` chega nas propriedades de páginas e layouts e muda a cada resposta. Páginas estáticas não têm nonce e aceitam somente `src`. `Script` existe apenas em `.server.tsx`. Ao navegar para uma página com script embutido ou ainda não carregado, o documento é carregado por inteiro.
+
+### Integridade dos scripts
+
+```ts
+export const sri = { algorithm: 'sha384' }
+```
+
+O build calcula o hash de cada script, e o navegador recusa um arquivo que mudou no caminho, como em uma CDN. Vale também para os scripts das próximas páginas e para os que outros scripts importam. Aceita `sha256`, `sha384` e `sha512`. Navegadores que não conhecem `integrity` em mapas de importação carregam os scripts sem essa conferência.
 
 ## Metadados
 
@@ -706,6 +731,27 @@ CMD ["node", "server.mjs"]
 ```
 
 Faça o build no mesmo sistema do contêiner quando houver pacotes nativos, como `sharp`. O arquivo `.env` não é copiado: configure `TESSURIX_ORIGIN` e as demais variáveis no servidor.
+
+## Servidor próprio
+
+Para usar WebSocket ou outro framework na mesma porta, coloque a aplicação dentro do seu servidor:
+
+```ts
+import { createServer } from 'node:http'
+import { application } from '@tessurix/cli/server'
+
+const dev = process.argv.includes('--dev')
+const app = await application({ dev, origin: 'http://127.0.0.1:3000' })
+const server = createServer((req, res) => app.handle(req, res))
+server.listen(3000, '127.0.0.1')
+```
+
+- Sem `dev`, ele usa o último `tessurix build`. Com `dev`, compila e recarrega como `tessurix dev`.
+- `origin` é o endereço que os visitantes usam. `TESSURIX_ORIGIN` vence essa opção.
+- Escreva cabeçalhos seus antes de chamar `app.handle`.
+- Sem `dev`, a pasta atual do processo passa a ser a do build. Para ler arquivos seus, use `import.meta.dirname`.
+- Ao encerrar, feche o seu servidor e espere `app.close()`.
+- `--standalone` e a Vercel não usam esse arquivo.
 
 ## Vercel
 

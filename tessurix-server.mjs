@@ -3,7 +3,7 @@ import { endpoint, cookies } from './ssr/http.mjs'
 import { localPath, destination } from './ssr/patterns.mjs'
 import { contentSecurityPolicy } from './ssr/csp.mjs'
 import { pauses } from './ssr/instant.mjs'
-import { inlineStyles } from './ssr/inline.mjs'
+import { inlineStyles, scriptHashes } from './ssr/inline.mjs'
 import { describe, errorPage } from './ssr/errors.mjs'
 import { auth } from './ssr/auth.mjs'
 import { connectStore } from './ssr/store.mjs'
@@ -75,8 +75,8 @@ export function createApp({
     fixed(config.redirects).map(([a, b]) => [localPath(a), destination(b, router?.origins)]),
   )
   const zip = compression(compress)
-  const styles = inlineStyles(router ? config.inlineCss : false)
-  const policy = contentSecurityPolicy(config.csp, router?.origins, styles.hashes, router && assetPrefix())
+  const styles = inlineStyles(router ? config.inlineCss : false, scriptHashes(config.sri, router?.scripts))
+  const policy = contentSecurityPolicy(config.csp, router?.origins, styles.hashes, router && assetPrefix(), styles.scripts)
   const session = auth({
     ...identity,
     origin,

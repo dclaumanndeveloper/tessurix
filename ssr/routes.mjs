@@ -16,7 +16,8 @@ import { renderScheduler } from './scheduler.mjs'
 import { handlerStore, sharedPage } from './store.mjs'
 import { dataCache, installCache, recordTags, setLives, softEnd, softToken, staleWindow, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
-import { compileRule, compileRules } from './rules.mjs'
+import { storedAnswer } from './http.mjs'
+import { compileRules, pathMatcher } from './rules.mjs'
 import { development } from './logging.mjs'
 import { keepAnswers } from './hmr.mjs'
 import { senders } from './origins.mjs'
@@ -413,27 +414,8 @@ function deferred(route, props, [head, body, tail], regions) {
   }
 }
 const publicProps = (params = {}, path = '/') => ({ params, path, query: new URLSearchParams(), locals: {} })
-const shared = (route, params, path) => withoutVisitor('page', () => oneRender(() => output(route, publicProps(params, path))))
+const shared = (route, params, path) => withoutVisitor('page', () => oneRender(() => (route.kind === 'api' ? storedAnswer(route, params, path) : output(route, publicProps(params, path)))))
 const covers = (paths = [], path) => paths.some((p) => path === p || path.startsWith(p + '/'))
-/**
- * Paths that go through _middleware.server.ts. Without a matcher, every page and handler does.
- * Each item has the form of the folders, such as /painel/[[...resto]], the one of the rules, such as /painel/:resto*,
- * or is { source, has, missing }.
- */
-export function pathMatcher(matcher) {
-  if (matcher === undefined) return Object.assign(() => true, { covers: () => true })
-  const patterns = [matcher].flat().map((item) => {
-    if (typeof item === 'object' || /[:(]/.test(item)) return compileRule(typeof item === 'object' ? item : { source: item }, [])
-    if (typeof item !== 'string' || !item.startsWith('/')) throw Error('Invalid matcher: ' + item)
-    const segments = item === '/' ? [] : parseSegments(item.slice(1).split('/'))
-    const covers = (path) => !!(match(segments, path) || match(segments, canonicalPath(path)))
-    return { covers, match: covers }
-  })
-  return Object.assign((path, req, query) => patterns.some((item) => item.match(path, req, query)), {
-    /** Some request to this path goes through it. */
-    covers: (path) => patterns.some((item) => item.covers(path)),
-  })
-}
 async function draw(route, { kind, view }, props, { id, size = kind.endsWith('icon') ? iconSize(kind) : undefined }) {
   props.locale = language(route.site, props.params)
   return imageOf(view({ ...props, id }), route, size)
@@ -467,6 +449,29 @@ const canShare = ({ page, serverOnly }) =>
   serverOnly && !page.stream && !page.identity && page.staticShell === undefined && !page.prerender && page.revalidate === undefined && page.cdn === undefined
 /** The nonce of the policy is different on each request. */
 const usesNonce = (config) => !!config.csp?.['script-src']?.includes("'nonce'")
+/** A handler whose GET says that its answer is the same for everyone. */
+const keeps = (page) => typeof page.GET === 'function' && page.prerender !== false && (page.prerender === true || !!page.generateStaticParams || page.revalidate !== undefined)
+/** Answers of a handler that are made in the build. */
+export async function generateAnswers(route, site, closed = () => false, config = {}) {
+  const mod = await load(route)
+  const { page } = mod
+  if (!keeps(page)) return
+  if (page.revalidate !== undefined && (!Number.isSafeInteger(page.revalidate) || page.revalidate < 1)) throw Error('Invalid revalidate interval')
+  const many = route.segments.some((s) => s.startsWith(':'))
+  if (many && !page.generateStaticParams && !page.revalidate) throw Error('prerender needs generateStaticParams() in a handler with parameters')
+  Object.assign(mod, { site, origins: redirectOrigins(config.redirectOrigins) })
+  route.dynamic = true
+  route.entries = []
+  for (const given of many ? ((await page.generateStaticParams?.()) ?? []) : [{}]) {
+    const path = pathname(route.segments, given)
+    if (route.entries.some((entry) => entry.path === path)) throw Error('Duplicate static params ' + path)
+    if (closed(path)) throw Error(path + ' is in protectedPaths, so its answer cannot be stored')
+    const file = route.id + '-' + route.entries.length + '.answer'
+    const tags = new Set()
+    await writeFile('.tessurix/' + file, await recordTags(tags, () => shared(mod, match(route.segments, path), path)))
+    route.entries.push({ file, path, ...(tags.size && { tags: [...tags] }), ...(tags.life && { life: tags.life }) })
+  }
+}
 /** config: what _routes.server.ts exports. */
 export async function generateStatic(route, site, closed = () => false, config = {}) {
   const mod = await load(route)
@@ -690,6 +695,7 @@ export async function loadRoutes(redis, waitUntil) {
   const bots = config.htmlLimitedBots ?? limitedBots
   if (!(bots instanceof RegExp) || bots.global || bots.sticky) throw Error('htmlLimitedBots needs a regular expression, without g and y')
   const pages = routes.filter((r) => r.kind === 'page')
+  for (const r of routes) if (r.kind === 'api') Object.assign(r, { site: config.site, origins })
   const cdn = new Map()
   const closed = (path) => covers(config.protectedPaths, canonicalPath(path))
   for (const r of pages) {
@@ -723,7 +729,8 @@ export async function loadRoutes(redis, waitUntil) {
     if (!outside && path !== '/api' && !path.startsWith('/api/')) return
     for (const route of answers) {
       const params = match(route.segments, path)
-      if (params) return route.kind === 'api' ? { page: route.page, params } : undefined
+      if (params)
+        return route.kind === 'api' ? { page: route.page, params, stored: route.files && !closed(path) ? () => serveStatic(route, params) : undefined } : undefined
     }
   }
   const file = routes.find((r) => r.kind === 'middleware')?.page

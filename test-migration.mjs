@@ -38,7 +38,7 @@ const config: NextConfig = {
   productionBrowserSourceMaps: true,
   allowedDevOrigins: ['*.tunel.example'],
   logging: { fetches: { fullUrl: true }, incomingRequests: { ignore: [/^\\/saude/] }, browserToTerminal: 'warn' },
-  experimental: { staleTimes: { dynamic: 0, static: 60 }, serverActions: { allowedOrigins: ['proxy.example'], bodySizeLimit: '2mb' } },
+  experimental: { sri: { algorithm: 'sha512' }, staleTimes: { dynamic: 0, static: 60 }, serverActions: { allowedOrigins: ['proxy.example'], bodySizeLimit: '2mb' } },
   sassOptions: { includePaths: [path.join(process.cwd(), 'estilos')], additionalData: '$folga: 9px;' },
   async redirects() {
     return [{ source: '/antigo/:id', destination: '/produtos/:id', permanent: true }]
@@ -192,6 +192,10 @@ import { NextResponse, type NextRequest } from 'next/server'
 export async function GET(request: NextRequest) {
   return NextResponse.json({ q: new URL(request.url).searchParams.get('q') })
 }`,
+  'app/api/pronto/route.ts': `export const dynamic = 'force-static'
+export async function GET() {
+  return Response.json({ pronto: true })
+}`,
   'app/antigo.ts': 'export const semUso = 1',
   'app/recados/opengraph-image.png': Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'),
   'app/recados/opengraph-image.alt.txt': 'O mural',
@@ -321,6 +325,7 @@ assert.match(report, /"use cache" não guarda nada aqui/)
   assert.deepEqual([distDir, hashSalt, external, agentRules, typescript], ['saida/site', 'sal', ['pacote-nativo'], false, undefined])
   const rules = await read('src/pages/_routes.server.ts')
   assert.match(rules, /export const crossOrigin = 'anonymous'\n/)
+  assert.match(rules, /export const sri = \{ algorithm: 'sha512' \}\n/)
   assert.match(rules, /export const generateEtags = false\n/)
   assert(rules.includes("export const images = { remote: ['https://fotos.example/loja/**', 'https://**.cdn.example/', 'https://antigo.example/'], maxAge: 3600, allowSVG: true, widths: [64, 640, 1200] }\n"), rules)
   assert.doesNotMatch(rules, /reactStrictMode/)
@@ -443,6 +448,7 @@ await serve('start', async (base) => {
   assert.doesNotMatch(await failed.text(), /segredo do banco/)
   await page.getByRole('button', { name: /Tentar de novo/ }).waitFor()
   assert.deepEqual(await (await fetch(base + '/api/hora?q=1')).json(), { q: '1' })
+  assert.equal((await fetch(base + '/api/pronto')).headers.get('x-tessurix-cache'), 'SSG')
 
   await page.goto(base + '/recados')
   await page.getByRole('button', { name: 'Enviar' }).click()

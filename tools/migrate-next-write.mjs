@@ -671,7 +671,7 @@ export function convertNext(root) {
           if (['prefetch', 'ensureStatic', 'instant'].includes(name) && ['page', 'layout'].includes(kind)) continue
           if (settings.has(name)) {
             edit.remove(s)
-            if (name === 'dynamic' && /force-static|error/.test(value) && kind === 'page') edit.add(s.getStart(), s.getStart(), 'export const prerender = true\n')
+            if (name === 'dynamic' && /force-static|error/.test(value) && ['page', 'route'].includes(kind)) edit.add(s.getStart(), s.getStart(), 'export const prerender = true\n')
           } else if (name === 'viewport') {
             const object = objectOf(d.initializer)
             // With metadata, the fields go into it. The ones of the first layout go to site.metadata.
@@ -1073,6 +1073,11 @@ function nextRules(base, general) {
     if (name === 'crossOrigin' && top) {
       const value = literal(initializer)
       return add(name, typeof value === 'string' ? quote(value) : undefined)
+    }
+    if (name === 'sri' && !top) {
+      const chosen = objectOf(initializer)?.properties.find((prop) => prop.name?.getText() === 'algorithm')?.initializer
+      const algorithm = chosen && literal(chosen)
+      return add(name, /^sha(256|384|512)$/.test(algorithm) ? `{ algorithm: '${algorithm}' }` : undefined)
     }
     if (name === 'images' && top && ts.isObjectLiteralExpression(initializer)) {
       const parts = []

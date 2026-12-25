@@ -49,6 +49,7 @@ if (report.at(-1).status === 'passed') {
     node('test-tooling.mjs')
     node('test-commands.mjs')
     node('test-details.mjs')
+    node('test-server-extras.mjs')
     node('test-parity.mjs')
     node('test-drawing.mjs')
     node('test-hosting.mjs')

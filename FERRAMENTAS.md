@@ -35,9 +35,25 @@ pnpm exec tessurix test --test-reporter=dot
 
 - Os argumentos escolhem os arquivos por parte do caminho. Os que começam com `--` vão para o Node.
 - `renderToString` devolve o HTML que o servidor geraria e espera componentes assíncronos. Eventos e hidratação precisam de um navegador, com uma ferramenta como o Playwright.
-- O comando lê `.env` e `.env.local`, e define `NODE_ENV=test`.
+- O comando lê `.env.test.local`, `.env.test` e `.env`, e define `NODE_ENV=test`. `.env.local` fica de fora, para o resultado ser o mesmo em toda máquina.
 - `tessurix test` não verifica tipos. `tessurix build` verifica, inclusive nos arquivos de teste.
 - Importar módulos `node:` em TypeScript exige `@types/node` no projeto. `test` e `assert` de `@tessurix/runtime/testing` não exigem.
+
+### Middleware
+
+```ts
+import { assert, middlewareMatches, runMiddleware, test } from '@tessurix/runtime/testing'
+import * as middleware from './pages/_middleware.server.js'
+
+test('o painel exige sessão', async () => {
+  assert.equal(middlewareMatches(middleware, '/painel'), true)
+  assert.equal(middlewareMatches(middleware, '/sobre'), false)
+  const { redirect } = await runMiddleware(middleware, '/painel')
+  assert.equal(redirect, '/entrar')
+})
+```
+
+As duas funções aceitam `{ method, headers, cookies }`. `runMiddleware` devolve `response`, `redirect`, `rewrite`, `headers`, `locals` e `request`, com os cabeçalhos que a página receberia. Ela não consulta `redirectOrigins`.
 
 ### O que aparece antes dos dados
 

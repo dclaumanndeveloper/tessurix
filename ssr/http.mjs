@@ -1,7 +1,9 @@
 import { fromSite } from './origins.mjs'
+import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { destination } from './patterns.mjs'
+import { requests } from './request.mjs'
 const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
 export function cookies(req, res, secure) {
   const values = new Map()
@@ -62,6 +64,58 @@ export function cookies(req, res, secure) {
     toString: () => all().map(({ name, value }) => name + '=' + encodeURIComponent(value)).join('; '),
   }
 }
+const redirecting =
+  (origins) =>
+  (path, status = 303) =>
+    new Response(null, { status, headers: { location: destination(path, origins) } })
+const visitors = (name) => () => {
+  throw Error(name + ' does not work in a handler with prerender, revalidate or generateStaticParams, because its answer is the same for everyone')
+}
+/** The answer of GET that is stored for everyone, as text. */
+export async function storedAnswer({ page, origins, site }, params, path) {
+  const context = {
+    params,
+    user: null,
+    locals: {},
+    redirect: redirecting(origins),
+    revalidatePath: visitors('revalidatePath()'),
+    revalidateTag: visitors('revalidateTag()'),
+  }
+  Object.defineProperty(context, 'cookies', { get: visitors('cookies') })
+  const response = await page.GET(new Request(new URL(path, site?.origin ?? 'http://localhost')), context)
+  if (!(response instanceof Response)) throw Error('Route must return a Response')
+  if (response.headers.has('set-cookie')) visitors('Set-Cookie')()
+  // The last good answer stays.
+  if (response.status >= 500) throw Error(path + ' answered ' + response.status)
+  return JSON.stringify({ status: response.status, headers: [...response.headers], body: Buffer.from(await response.arrayBuffer()).toString('base64') })
+}
+const opened = new WeakMap()
+async function sendStored(ctx, page, stored, router) {
+  const { req, res } = ctx
+  let answer = opened.get(page)?.get(ctx.path)
+  if (answer?.text !== stored.body) {
+    const { status, headers, body } = JSON.parse(stored.body)
+    const bytes = Buffer.from(body, 'base64')
+    // key: the same text is compressed once.
+    answer = { text: stored.body, status, headers: new Headers(headers), bytes, hash: createHash('sha256').update(bytes).digest('hex') }
+    const list = opened.get(page) ?? new Map()
+    if (list.size >= 256) list.clear()
+    opened.set(page, list.set(ctx.path, answer))
+  }
+  const { status, headers, bytes, hash } = answer
+  copyHeaders(headers, res, router)
+  res.setHeader('X-Tessurix-Cache', stored.cache)
+  const type = headers.get('content-type') ?? ''
+  if (status === 200 && !headers.has('etag') && router.config.generateEtags !== false) {
+    // The compressed and the original bytes share a weak validator.
+    res.setHeader('ETag', 'W/"' + hash + '"')
+    const known = req.headers['if-none-match']?.split(/,\s*/).some((tag) => tag === '*' || tag.replace(/^W\//, '') === '"' + hash + '"')
+    if (known) return res.writeHead(304).end()
+  }
+  if (req.method === 'HEAD' || !bytes.length) return res.writeHead(status).end()
+  const data = ctx.zip ? await ctx.zip.body(req, res, type, bytes, answer.text) : bytes
+  if (!res.headersSent && !res.destroyed) res.writeHead(status).end(data)
+}
 export async function endpoint(ctx, entry, origin, router) {
   const { req, res, send, user } = ctx
   const { page, params } = entry
@@ -81,6 +135,12 @@ export async function endpoint(ctx, entry, origin, router) {
     !fromSite(req, origin, router)
   )
     return send('text/plain', 'Forbidden', 403)
+  if (entry.stored && !requests.get()?.draft?.isEnabled && (method === 'GET' || (method === 'HEAD' && !page.HEAD))) {
+    ctx.trace.type = 'route'
+    const stored = await entry.stored()
+    if (stored) return sendStored(ctx, page, stored, router)
+    if (page.dynamicParams === false) return send('text/plain', 'Not found', 404)
+  }
   const abort = new AbortController()
   res.once('close', () => {
     if (!res.writableFinished) abort.abort()
@@ -103,8 +163,7 @@ export async function endpoint(ctx, entry, origin, router) {
     cookies: ctx.cookies,
     revalidatePath: router.revalidatePath,
     revalidateTag: router.revalidateTag,
-    redirect: (path, status = 303) =>
-      new Response(null, { status, headers: { location: destination(path, router.origins) } }),
+    redirect: redirecting(router.origins),
   })
   await writeResponse(response, req, res, router, ctx.zip)
 }

@@ -154,9 +154,15 @@ export async function createApplication({origin,waitUntil}={}){
   if (name === 'cli') {
     await copy('tools/project.mjs')
     await copy('tools/test.mjs')
-    for (const file of ['certificate', 'dev-log', 'dev-tools', 'project-tools', 'analyze']) await copy('tools/' + file + '.mjs')
+    for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze']) await copy('tools/' + file + '.mjs')
     for (const file of ['migrate-next', 'migrate-next-write', 'next-source']) await copy('tools/' + file + '.mjs')
+    for (const file of ['environment', 'embed']) await copy('tools/' + file + '.d.ts')
     spec.bin = { tessurix: 'tools/project.mjs' }
+    spec.exports = {
+      './env': { types: './tools/environment.d.ts', default: './tools/environment.mjs' },
+      './server': { types: './tools/embed.d.ts', default: './tools/embed.mjs' },
+      './package.json': './package.json',
+    }
     // Read by coding agents, in the version of the project.
     for (const name of ['APLICACOES', 'FUNDAMENTOS', 'REACT', 'FERRAMENTAS', 'MIGRACAO', 'PARIDADE', 'CHANGELOG']) await copy(name + '.md', 'docs/' + name + '.md')
   }

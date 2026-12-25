@@ -16,11 +16,12 @@ const sourceMaps = {}
 import { build } from 'esbuild'
 import { readdir, mkdir, writeFile, appendFile } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
-import { generateStatic, pathMatcher } from './routes.mjs'
+import { generateAnswers, generateStatic } from './routes.mjs'
 
 import { parseSegments, isGroup, canonicalPath } from './patterns.mjs'
 import { iconSize, imageList, unknownMetadata } from './seo.mjs'
-import { compileRules } from './rules.mjs'
+import { compileRules, pathMatcher } from './rules.mjs'
+import { scriptHashes } from './inline.mjs'
 import { assetPrefix, basePath, setAssets, setBase, setCrossOrigin, setSlash, trailingSlash } from './base.mjs'
 import { bySegments, intercepted, markPart, shape, slotPart } from './slots.mjs'
 import { compileSass, globalSass } from './sass.mjs'
@@ -671,6 +672,7 @@ for (const [path, source] of sources) {
     corner = JSON.stringify(indicator(page.devIndicators))
     for (const name of ['reactStrictMode', 'generateEtags', 'exposeTestingApi']) if (page[name] !== undefined && typeof page[name] !== 'boolean') throw Error(name + ' needs true or false')
     strict = page.reactStrictMode !== false
+    scriptHashes(page.sri)
     vercel = vercelOptions(page)
     maps = page.browserSourceMaps === true && !process.env.TESSURIX_DEV_ID
     const { allow, maxAge, qualities, formats, widths, unoptimized, allowSVG } = imageSettings(page.images)
@@ -697,6 +699,8 @@ for (const [path, source] of sources) {
     const own = vercelOptions({ maxDuration: nearest('maxDuration'), preferredRegion: nearest('preferredRegion') })
     if (Object.keys(own).length) functions[id] = own
   }
+  // Only these modules run in the build. The others may open a connection.
+  if (api && /\b(prerender|revalidate|generateStaticParams)\b/.test(await readFile(compiled(source), 'utf8'))) await generateAnswers(route, site, closed.protected, settings)
   if (kind === 'page') {
     await generateStatic(route, site, closed, settings)
     for (const hash of Object.values(route.og ?? {}).flatMap((images) => Object.values(images)))

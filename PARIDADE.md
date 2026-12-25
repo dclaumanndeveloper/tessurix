@@ -16,6 +16,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `page`, `layout`, `loading`, `error`, `not-found` | `index` e demais páginas, `_layout`, `_loading`, `_error`, `_not-found` | Pronto |
 | `forbidden`, `unauthorized` | `_forbidden`, `_unauthorized` | Pronto |
 | `route` | `route.server.ts` ou `api/*.server.ts` | Pronto |
+| `route` com `force-static`, `revalidate` ou `generateStaticParams` | `prerender`, `revalidate` e `generateStaticParams` no handler | Pronto |
 | `middleware`, `proxy` | `_middleware.server.ts`. Muda os cabeçalhos da requisição e responde com outra página ou outro servidor. `matcher` com os mesmos padrões e condições | Pronto |
 | Rotas dinâmicas, opcionais e grupos | `[id]`, `[...resto]`, `[[...resto]]`, `(grupo)` | Pronto |
 | Rotas paralelas | `_slot-nome.server.tsx`, ou a pasta `_slot-nome/` com páginas | Pronto: o layout escolhe o lugar de cada região, que aceita layout, erro e carregamento próprios |
@@ -117,6 +118,12 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `compress` | `compress` | Pronto |
 | `experimental.inlineCss` | `inlineCss`, ligado por padrão | Pronto |
 | `env`, `NEXT_PUBLIC_` | `PUBLIC_` | Pronto |
+| `.env.local`, `.env.production` e os demais, com `$NOME` | Os mesmos arquivos, na mesma ordem | Pronto |
+| `loadEnvConfig` de `@next/env` | `loadEnvironment` de `@tessurix/cli/env` | Pronto |
+| Servidor próprio, `next({ dev })` | `application({ dev })` de `@tessurix/cli/server` | Pronto |
+| `experimental.sri` | `sri` | Pronto |
+| `next/experimental/testing/server` | `middlewareMatches` e `runMiddleware` em `@tessurix/runtime/testing` | Pronto |
+| `strategy="worker"` em `Script` | Não funciona no App Router do Next.js | Não se aplica |
 | `typedRoutes` | `typedRoutes` | Pronto |
 | `sassOptions` | `tessurix.sass` no `package.json` | Pronto |
 | Tailwind e CSS Modules | Tailwind 4 e CSS Modules | Pronto |

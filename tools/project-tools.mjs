@@ -76,7 +76,7 @@ export function routeTable(routes, pattern) {
   const mark = { static: '○', partial: '◐', dynamic: 'ƒ' }
   const rows = routes
     .filter(({ kind }) => kind === 'page' || kind === 'api')
-    .map((route) => [pattern(route.segments), route.kind === 'api' ? 'ƒ' : mark[kindOf(route)], route.entries?.length])
+    .map((route) => [pattern(route.segments), mark[kindOf(route)], route.segments.some((part) => part[0] === ':') ? route.entries?.length : 0])
     .sort(([a], [b]) => (a < b ? -1 : 1))
   if (!rows.length) return ''
   const names = { '○': 'estática', '◐': 'parte estática', 'ƒ': 'dinâmica' }

@@ -1,7 +1,7 @@
 // A small style sheet goes inside the document, so the first paint does not wait for another request.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { withVersion } from './base.mjs'
+import { withAssets, withVersion } from './base.mjs'
 import { fonts } from './fonts.mjs'
 
 /** Characters of CSS. A larger sheet costs more in each document than the request that it avoids. */
@@ -18,7 +18,24 @@ function allowStyles(res, html) {
   // With too many, the header would not fit. The browser applies the CSS when the page starts.
   if (hashes.size <= 32) res.setHeader('Content-Security-Policy', policy.replace(/\bstyle-src [^;]*/, (text) => text + ' ' + [...hashes].join(' ')))
 }
-export function inlineStyles(enabled = true) {
+/**
+ * sri: { algorithm }. An import map has the hash of every script of the build, so the browser also checks
+ * the ones that other scripts import, and the ones of the next pages.
+ */
+export function scriptHashes(sri, scripts = new Map()) {
+  if (sri === undefined) return
+  const { algorithm = 'sha256', ...rest } = Object(sri)
+  if (typeof sri !== 'object' || !['sha256', 'sha384', 'sha512'].includes(algorithm) || Object.keys(rest).length) throw Error("sri needs { algorithm: 'sha256', 'sha384' or 'sha512' }")
+  // The scripts of development change all the time.
+  if (process.env.TESSURIX_DEV) return
+  const integrity = {}
+  for (const [path, body] of scripts)
+    if (path.endsWith('.js')) integrity[path === '/_tessurix/navigation.js' ? withVersion(path) : withAssets(path)] = algorithm + '-' + createHash(algorithm).update(body).digest('base64')
+  const text = JSON.stringify({ integrity })
+  return { hash: "'sha256-" + createHash('sha256').update(text).digest('base64') + "'", html: '<script type="importmap">' + text + '</script>' }
+}
+/** map: result of scriptHashes(). */
+export function inlineStyles(enabled = true, map) {
   if (typeof enabled !== 'boolean') throw Error('inlineCss must be true or false')
   const parts = []
   if (enabled && !process.env.TESSURIX_DEV) {
@@ -47,17 +64,20 @@ export function inlineStyles(enabled = true) {
     const end = html.indexOf('</head>')
     let head = html.slice(0, end)
     for (const { link, html: style } of parts) head = head.replace(link, () => style)
+    // The map only works before the first script.
+    if (map) head = head.replace('<meta charset="utf-8">', (meta) => meta + map.html)
     return head + html.slice(end)
   }
   return {
     hashes: parts.map((part) => part.hash),
+    scripts: map ? [map.hash] : [],
     /** stored: the same text is sent again. Internal navigations keep the link, because the page already has the CSS. */
     document(req, res, html, stored) {
       allowStyles(res, html)
-      if (!parts.length || typeof html !== 'string' || req.headers['sec-fetch-dest'] === 'empty') return html
+      if ((!parts.length && !map) || typeof html !== 'string' || req.headers['sec-fetch-dest'] === 'empty') return html
       // headers() or a middleware may have written another policy.
       const policy = String(res.getHeader('Content-Security-Policy') ?? '')
-      if (policy && !parts.every((part) => policy.includes(part.hash))) return html
+      if (policy && ![...parts, ...(map ? [map] : [])].every((part) => policy.includes(part.hash))) return html
       if (!stored) return place(html)
       let page = saved.get(html)
       if (!page) {

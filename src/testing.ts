@@ -1,4 +1,4 @@
-import type { Child } from './runtime.js'
+import type { Child, Locals, Matcher, MiddlewareContext } from './runtime.js'
 
 // Only inside tessurix test, which replaces this module by the renderer of the server and the
 // test runner of Node. These types cover the common cases, so no other package is needed.
@@ -49,3 +49,33 @@ export const renderToString: (
   view: Child | Promise<Child>,
   options?: { path?: string },
 ) => Promise<string> = outside
+export interface TestRequest {
+  method?: string
+  headers?: HeadersInit
+  cookies?: Record<string, string>
+}
+/** What _middleware.server.ts exports: import * as middleware from './_middleware.server.js'. */
+export interface MiddlewareModule {
+  default: (request: Request, context: MiddlewareContext) => unknown
+  matcher?: string | Matcher | (string | Matcher)[]
+}
+/** Whether a request to this address goes through the middleware. */
+export const middlewareMatches: (module: MiddlewareModule, url: string, options?: TestRequest) => boolean = outside
+/** Runs the middleware, without its matcher, and says what it did. */
+export const runMiddleware: (
+  module: MiddlewareModule,
+  url: string,
+  options?: TestRequest,
+) => Promise<{
+  /** Undefined when the request goes on. */
+  response?: Response
+  /** Address given to rewrite(). */
+  rewrite?: string
+  /** Address of a redirect. */
+  redirect?: string
+  /** Headers of the answer, with the cookies. */
+  headers: Headers
+  locals: Locals
+  /** With the headers that the middleware changed. */
+  request: Request
+}> = outside

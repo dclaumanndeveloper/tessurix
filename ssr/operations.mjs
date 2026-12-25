@@ -199,7 +199,8 @@ export function operations({ router, store, logger, requests, timeoutMs = 30000,
         const timer = setTimeout(() => server.closeAllConnections(), ms)
         server.close((err) => {
           clearTimeout(timer)
-          if (err) reject(err)
+          // Inside a server of the project, this one never listens.
+          if (err && err.code !== 'ERR_SERVER_NOT_RUNNING') reject(err)
           else resolve(later?.idle(ms))
         })
       }))

@@ -2,6 +2,12 @@
 
 ## Não publicado
 
+- Handlers `GET` prontos no build, com `prerender`, `revalidate` e `generateStaticParams`.
+- `.env.development`, `.env.production`, `.env.test` e as versões `.local`, com `$NOME` dentro dos valores. `tessurix dev` percebe quando eles mudam. **Mudou:** `tessurix test` não lê mais `.env.local`, e um `$` comum em um valor precisa ser escrito `\$`.
+- `loadEnvironment()` em `@tessurix/cli/env`, para ferramentas fora dos comandos.
+- `application()` em `@tessurix/cli/server`: a aplicação dentro de um servidor seu, com WebSocket ou outro framework.
+- `sri` confere a integridade de todos os scripts.
+- `middlewareMatches` e `runMiddleware` para testar o middleware.
 - Com `cacheComponents`, um link traz a parte estática da página antes do clique, também para quem tem cookies. No clique ela aparece na hora. O servidor confirma a versão e envia só o que falta.
 - `partialPrefetching` prepara todos os links visíveis. `<Link prefetch="full">` e `prefetch(caminho, { full: true })` trazem também os dados do visitante. `navigation()` deixa uma região para depois do clique.
 - Quando a página recebe dados novos, os componentes React recebem as propriedades e os filhos novos sem perder o estado. Com outra `key`, começam de novo. Uma região `Defer` mostra os dados anteriores até os novos chegarem.

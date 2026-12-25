@@ -12,6 +12,7 @@ import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { copyOutput, note } from './dev-log.mjs'
 import { answerTools } from './dev-tools.mjs'
+import { environmentFiles, loadEnvironment } from './environment.mjs'
 import { kindOf, waitOf } from './project-tools.mjs'
 // The folder of the project may come right after the command: tessurix build apps/site.
 if (['dev', 'build', 'start', 'info', 'typegen', 'analyze', 'upgrade', 'requests'].includes(process.argv[2]) && process.argv[3] && process.argv[3][0] !== '-') {
@@ -69,7 +70,7 @@ if (cmd === 'migrate-next') {
   }
 } else if (cmd === 'test') {
   const { runTests } = await import('./test.mjs')
-  loadEnvironment()
+  loadEnvironment(root, 'test')
   process.exitCode = await runTests(root, base, process.argv.slice(3))
 } else if (['-v', '--version'].includes(cmd)) {
   console.log(cliVersion())
@@ -129,7 +130,7 @@ async function tool() {
     await writeRouteTypes(root, root)
     return console.log(existsSync('src/tessurix-routes.d.ts') ? 'Tipos em src/tessurix-routes.d.ts' : 'Nada a gravar: typedRoutes não está ligado em src/pages/_routes.server.ts')
   }
-  loadEnvironment()
+  loadEnvironment(root, 'production')
   const { summary, writeAnalysis } = await import('./analyze.mjs')
   const snapshot = option('--snapshot') ?? 'ultima'
   await mkdir(base, { recursive: true })
@@ -439,13 +440,8 @@ async function adapt(file, id, output) {
   })
   console.log('Adaptador ' + (adapter.name ?? file) + ' concluído')
 }
-/** .env.local wins over .env, and the variables of the process win over both. */
-function loadEnvironment() {
-  for (const file of ['.env.local', '.env'])
-    if (existsSync(file)) process.loadEnvFile(file)
-}
 async function main() {
-  loadEnvironment()
+  loadEnvironment(root, cmd === 'dev' ? 'development' : 'production')
   const port = Number(option('-p', '--port') ?? process.env.PORT ?? 4173)
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('Porta inválida')
   // In development the environment does not open the server to the network: only the option does.
@@ -674,6 +670,17 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
   for (const path of await dataFiles()) watch(resolve(path), { recursive: true }, onChange)
   for (const path of JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.sass?.loadPaths ?? [])
     if (existsSync(path) && !/^(\.\/)?(src|node_modules)(\/|$)/.test(path)) watch(resolve(path), { recursive: true }, onChange)
+  // An editor may replace the file, so the folder is watched.
+  const settings = new Set(environmentFiles('development'))
+  watch(root, (_, name) => {
+    if (!settings.has(name)) return
+    try {
+      loadEnvironment(root, 'development')
+      onChange(_, name)
+    } catch (error) {
+      console.error(error.message)
+    }
+  })
   const checker = await checkTypes((text) => {
     if (text && text !== types) console.error(text)
     if (!text && types) console.log('Tipos corrigidos')

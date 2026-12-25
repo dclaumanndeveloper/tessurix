@@ -22,11 +22,12 @@ const source = /^(?:https?|wss?):\/\/(?:\*\.)?[a-z0-9.-]+(?::\d+)?$/i
 /**
  * Default policy plus the origins listed in `csp` (_routes.server.ts). Returns a function,
  * because "'nonce'" in script-src asks for a different value on each response.
- * styles: hashes of the CSS that Tessurix writes in the document. assets: assetPrefix.
+ * styles and scripts: hashes of what Tessurix writes in the document. assets: assetPrefix.
  */
-export function contentSecurityPolicy(extra = {}, origins = [], styles = [], assets = '') {
+export function contentSecurityPolicy(extra = {}, origins = [], styles = [], assets = '', scripts = []) {
   const policy = structuredClone(base)
   policy['style-src'].push(...styles)
+  policy['script-src'].push(...scripts)
   if (assets) for (const name of ['script-src', 'style-src', 'font-src']) policy[name].push(new URL(assets).origin)
   // Browsers also apply form-action to the redirect that follows a form submission.
   policy['form-action'].push(...origins)
