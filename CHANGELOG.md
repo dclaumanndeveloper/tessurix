@@ -9,6 +9,9 @@
 - `images.remote` aceita `*` e `**`, e segue redirecionamentos sem sair para a rede interna. `images.local`, `allowSVG`, `src/image-loader.ts` e versões guardadas em disco.
 - O middleware muda os cabeçalhos da requisição e pode responder com outro servidor.
 - `localFont` aceita vários arquivos, uma lista em `fallback` e `declarations`.
+- `tessurix info`, `typegen`, `analyze`, `requests` e `upgrade`. `build` mostra as rotas e aceita `--no-mangling` e `--profile`. Os comandos aceitam a pasta do projeto.
+- Um agente de código lê erros, rotas e requisições de `tessurix dev` em `/_tessurix/mcp`.
+- `create-tessurix` aceita `--api`, `--react`, `--react-compiler` e `--no-linter`.
 - `tessurix.reactCompiler` liga o React Compiler nas ilhas React.
 - `instant()` em `@tessurix/runtime/playwright`: o teste vê o que aparece antes de os dados chegarem.
 - Em desenvolvimento, salvar um arquivo redesenha a página com as respostas que `fetch` já tinha. `serverComponentsHmrCache = false` desliga.

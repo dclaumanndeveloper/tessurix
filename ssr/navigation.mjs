@@ -1546,8 +1546,9 @@ window.addEventListener('pagehide', (event) => {
 })
 performance.mark('tessurix:boot')
 
-if (__TX_DEV__ && __TX_BROWSER_LOG__) {
-  const levels = { true: ['log', 'info', 'warn', 'error'], warn: ['warn', 'error'], error: ['error'] }[__TX_BROWSER_LOG__]
+if (__TX_DEV__) {
+  // The errors always go to the server, for the tools of the agents. The terminal shows what the project asked.
+  const levels = { true: ['log', 'info', 'warn', 'error'], warn: ['warn', 'error'], error: ['error'] }[__TX_BROWSER_LOG__] ?? ['error']
   const text = (value) => {
     if (value instanceof Error) return value.stack ?? String(value)
     try {
@@ -1557,7 +1558,7 @@ if (__TX_DEV__ && __TX_BROWSER_LOG__) {
     }
   }
   const send = (level, values, at) => {
-    const body = JSON.stringify({ level, text: values.map(text).join(' ').slice(0, 4000), at })
+    const body = JSON.stringify({ level, text: values.map(text).join(' ').slice(0, 4000), at, path: location.pathname, quiet: !__TX_BROWSER_LOG__ })
     fetch(base + '/_tessurix/dev', { method: 'POST', body, keepalive: true }).catch(() => {})
   }
   for (const level of levels) {
@@ -1594,7 +1595,7 @@ if (__TX_DEV__) {
       : 'Erro de tipos. A página já mostra a edição, mas o build será recusado.\n\n' + types
     if (panel.textContent !== message) panel.textContent = message
   }
-  let mark, look
+  let mark, look, told
   /** The badge in the corner. Its closed root keeps it out of the CSS and of the tests of the project. */
   const showRoute = (route, building) => {
     if (!mark) {
@@ -1603,7 +1604,6 @@ if (__TX_DEV__) {
       mark.style.cssText = 'position:fixed;z-index:2147483646;' + y + ':12px;' + x + ':12px'
       const button = document.createElement('button')
       button.type = 'button'
-      button.title = 'Esconder até recarregar'
       button.style.cssText = 'all:unset;cursor:pointer;padding:4px 10px;border-radius:999px;font:12px/1.5 ui-sans-serif,system-ui,sans-serif;background:#1c1917;color:#fafaf9;box-shadow:0 1px 4px #0006'
       button.onclick = () => (mark.hidden = true)
       mark.attachShadow({ mode: 'closed' }).append(button)
@@ -1613,6 +1613,12 @@ if (__TX_DEV__) {
     const kind = { static: 'Estática', partial: 'Parte estática', dynamic: 'Dinâmica' }[route?.kind]
     const text = building ? 'Compilando…' : kind ? kind + ' · ' + route.path : 'Tessurix'
     if (look.textContent !== text) look.textContent = text
+    const wait = route?.why && !building ? route.path + ' não mostra nada antes dos dados: ' + route.why + ' fora de <Defer>. Se é o esperado, exporte instant = false na página.' : ''
+    look.title = wait || 'Esconder até recarregar'
+    look.style.borderLeft = wait ? '4px solid #f59e0b' : ''
+    if (wait && told !== wait) console.info('[tessurix] ' + wait)
+    told = wait || told
+    mark.toggleAttribute('data-waits', !!wait)
     mark.dataset.state = building ? 'building' : (route?.kind ?? 'unknown')
   }
   setInterval(async () => {

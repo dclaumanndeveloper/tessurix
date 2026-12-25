@@ -70,7 +70,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Estado mantido com `<Activity>`, `bfcacheId` | Automático com `cacheComponents` | Pronto: três páginas, como no Next.js. Elas ficam fora do documento, e não escondidas nele |
 | `partialPrefetching` | `partialPrefetching` | Pronto: a parte estática é por endereço, e não por rota |
 | `prefetch()` e `navigation()` de `next/cache` | `navigation()` | Pronto. `prefetch()` não se aplica: a parte estática nunca roda o que é do visitante |
-| `ensureStatic`, `instant` e `prefetch` em páginas e layouts | Os mesmos nomes | Pronto: `instant` avisa no build, e não em desenvolvimento |
+| `ensureStatic`, `instant` e `prefetch` em páginas e layouts | Os mesmos nomes | Pronto: `instant` avisa no build e no indicador de desenvolvimento |
 | `next/root-params` | `useParams()`, em qualquer componente do servidor | Pronto |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
 
@@ -159,6 +159,25 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `next/experimental/image-optimizer-transform` | Peça para quem hospeda o Next.js. Aqui, use `sharp` direto | Não se aplica |
 | `reactCompiler` | `tessurix.reactCompiler` no `package.json`, para as ilhas React. Componentes Tessurix não têm nova renderização para evitar | Pronto |
 | `webpack`, `turbopack*` |  | Não se aplica |
+
+## Linha de comando e agentes
+
+| Next.js | Tessurix | Situação |
+| --- | --- | --- |
+| `next dev`, `next build`, `next start`, com `[directory]`, `-p` e `-H` | `tessurix dev`, `build` e `start`, com as mesmas opções. `-H` começa em `127.0.0.1` | Pronto |
+| `--experimental-https*` | `--https`, `--https-key` e `--https-cert` | Pronto |
+| `--keepAliveTimeout` | `--keep-alive-timeout` | Pronto |
+| `--no-mangling`, `--profile` | Os mesmos nomes | Pronto |
+| `next info` | `tessurix info` | Pronto |
+| `next typegen` | `tessurix typegen` | Pronto |
+| `next analyze`, `--analyze`, `--snapshot`, `analyze export` | `tessurix analyze`, com `--snapshot` e `--json`. A página abre sem servidor | Pronto |
+| `next upgrade` | `tessurix upgrade`, com `--revision` e `--dry-run`. Não altera o código | Pronto |
+| `next experimental-request-insights`, `requestInsights` | `tessurix requests`: tempo, cache e cada `fetch` | Pronto |
+| Servidor MCP em `/_next/mcp` | `/_tessurix/mcp`, sem instalar nada | Pronto. `compile_route` e `get_compilation_issues` não se aplicam: cada edição já compila tudo, e `get_errors` mostra o resultado |
+| `create-next-app` | `create-tessurix`, com `--api`, `--react`, `--react-compiler`, `--no-linter` e `--no-agents-md` | Pronto: TypeScript, Tailwind e Biome já vêm |
+| `--debug-prerender`, `--debug-build-paths` | O build sempre mostra o arquivo e a linha em `src/`, e cada edição em `dev` faz o build inteiro | Não se aplica |
+| `--experimental-cpu-prof`, `--experimental-upload-trace` | `NODE_OPTIONS=--cpu-prof` do Node | Não se aplica |
+| `--turbopack`, `--webpack`, `--experimental-new-server`, `next telemetry` | Um só compilador e um só servidor, sem telemetria | Não se aplica |
 
 ## Desempenho das funções desta etapa
 

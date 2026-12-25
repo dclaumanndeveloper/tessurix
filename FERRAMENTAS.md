@@ -125,7 +125,7 @@ pnpm exec tessurix dev --port 4000 --hostname 0.0.0.0
 - `--https-key chave.pem --https-cert certificado.pem` usa um certificado seu.
 - `tessurix start` aceita `--port` e `--hostname`.
 
-No canto da página, um indicador mostra se a rota é estática ou dinâmica e quando há compilação. Um clique esconde até recarregar. Em `_routes.server.ts`, `export const devIndicators = false` remove, e `{ position: 'top-right' }` muda o canto. Ele não existe em produção.
+No canto da página, um indicador mostra se a rota é estática ou dinâmica e quando há compilação. Com `cacheComponents`, uma faixa amarela marca a página que não mostra nada antes dos dados, e o console diz o que a segura. Um clique esconde até recarregar. Em `_routes.server.ts`, `export const devIndicators = false` remove, e `{ position: 'top-right' }` muda o canto. Ele não existe em produção.
 
 Os builds ficam em `.tessurix-releases`. Para outra pasta dentro do projeto, use `"tessurix": { "distDir": "build" }` no `package.json` e inclua a pasta no `.gitignore`.
 
@@ -138,6 +138,36 @@ export const logging = { requests: { ignore: [/^\/saude/] }, fetches: true, brow
 ```
 
 `requests: true` mostra todas as requisições. `fetches` mostra as chamadas feitas pelo servidor, com `(cache)` nas que não saíram dele. `browser` traz o console do navegador: `'error'`, `'warn'` ou `true` para tudo, com o arquivo e a linha em `src/`.
+
+## Agentes de código
+
+Com `tessurix dev` aberto, um agente lê os erros, as rotas e as requisições pelo Model Context Protocol, sem instalar nada. Em `.mcp.json`:
+
+```json
+{ "mcpServers": { "tessurix": { "type": "http", "url": "http://127.0.0.1:4173/_tessurix/mcp" } } }
+```
+
+| Ferramenta | O que devolve |
+| --- | --- |
+| `get_errors` | Erros do build, dos tipos, do servidor e das páginas abertas, com o arquivo e a linha em `src/` |
+| `get_routes` | Páginas e endereços de API, com o arquivo, os layouts e o tipo |
+| `get_page_metadata` | O mesmo para um endereço, ou para as páginas abertas no navegador |
+| `get_requests` | As últimas requisições, com tempo, cache e cada `fetch` feito para elas |
+| `get_logs` | O arquivo com tudo o que saiu no terminal e no console do navegador |
+| `get_project_metadata` | Pasta, versões e onde está o guia desta versão |
+
+Nada muda o projeto, e só programas deste computador recebem resposta, mesmo com `--hostname 0.0.0.0`. Em produção o endereço não existe.
+
+## Outros comandos
+
+- `tessurix requests` mostra no terminal as últimas requisições de `tessurix dev` e os `fetch` de cada uma. `--route /blog/[id]`, `--limit` e `--json` escolhem o que aparece. Com `--https`, use a ferramenta do agente.
+- `tessurix analyze` mostra quanto JavaScript cada página pode carregar e grava uma página com o conteúdo de cada arquivo. `--snapshot antes` guarda com um nome, para comparar. Não cria uma versão do site.
+- `tessurix typegen` grava os tipos de `typedRoutes` sem fazer o build. Use antes do `tsc` em um projeto recém-clonado.
+- `tessurix info` mostra as versões, para um relato de problema. Não inclui caminhos nem variáveis.
+- `tessurix upgrade` põe todos os pacotes `@tessurix` na versão mais nova do mesmo canal. `--revision` escolhe outra, e `--dry-run` só mostra os comandos.
+- Todos aceitam a pasta do projeto: `tessurix build apps/site`.
+- `tessurix build --no-mangling` mantém os nomes no código do navegador, e `--profile` usa a versão do React que o `Profiler` mede. Os dois deixam o site mais pesado.
+- `tessurix start --keep-alive-timeout 65000` mantém as conexões por mais tempo que o balanceador à frente dele, em milissegundos.
 
 ## Opções do build
 

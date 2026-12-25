@@ -139,13 +139,18 @@ function sameKey(input, init) {
 }
 // Set by the development server, with `logging.fetches`.
 const log = Symbol.for('tessurix.fetches')
+const watch = Symbol.for('tessurix.watch')
 /** Prints the requests of the server when they end. stored() marks the ones that really left. */
 async function logged(run, input, init) {
   const started = performance.now()
   const left = { fetch: false }
   const method = init?.method ?? input?.method ?? 'GET'
   const url = input instanceof Request ? input.url : String(input)
-  const line = (result) => console.log('  fetch ' + method + ' ' + clean(url) + ' ' + result + ' em ' + Math.round(performance.now() - started) + ' ms' + (left.fetch ? '' : ' (cache)'))
+  const end = globalThis[watch]?.fetch(method, url)
+  const line = (result) => {
+    end?.(result, !left.fetch)
+    if (globalThis[log]) console.log('  fetch ' + method + ' ' + clean(url) + ' ' + result + ' em ' + Math.round(performance.now() - started) + ' ms' + (left.fetch ? '' : ' (cache)'))
+  }
   try {
     const response = await run(left)
     line(response.status)
@@ -162,7 +167,7 @@ export function installFetch() {
   const original = globalThis.fetch
   if (original[mark]) return
   const extended = function fetch(input, init) {
-    if (!globalThis[log]) return direct(original, input, init)
+    if (!globalThis[log] && !globalThis[watch]) return direct(original, input, init)
     return logged((left) => direct((...args) => ((left.fetch = true), original(...args)), input, init), input, init)
   }
   const direct = (original, input, init) => {

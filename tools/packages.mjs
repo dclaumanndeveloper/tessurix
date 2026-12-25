@@ -116,6 +116,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     spec.exports = { './manifest': './compiler/Cargo.toml', './package.json': './package.json' }
     await copy('ssr/build.mjs')
     await copy('ssr/build-cache.mjs')
+    await copy('ssr/build-analysis.mjs')
     await copy('ssr/mdx.mjs')
     await copy('ssr/sass.mjs')
     await copy('tools/build-vercel.mjs')
@@ -152,7 +153,7 @@ export async function createApplication({origin,waitUntil}={}){
   if (name === 'cli') {
     await copy('tools/project.mjs')
     await copy('tools/test.mjs')
-    await copy('tools/certificate.mjs')
+    for (const file of ['certificate', 'dev-log', 'dev-tools', 'project-tools', 'analyze']) await copy('tools/' + file + '.mjs')
     for (const file of ['migrate-next', 'migrate-next-write', 'next-source']) await copy('tools/' + file + '.mjs')
     spec.bin = { tessurix: 'tools/project.mjs' }
     // Read by coding agents, in the version of the project.
@@ -192,6 +193,13 @@ export default function Home() {
       cwd: join(folder, 'template'),
       stdio: 'pipe',
     })
+    await put(
+      'template/react.json',
+      JSON.stringify({
+        react: { dependencies: { '@tessurix/react': version, ...deps('react', 'react-dom') }, devDependencies: deps('@types/react', '@types/react-dom') },
+        compiler: { 'babel-plugin-react-compiler': '^1.0.0', '@babel/core': '^7.29.0' },
+      }),
+    )
     await put(
       'template/app.json',
       JSON.stringify({

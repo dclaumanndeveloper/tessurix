@@ -583,7 +583,7 @@ Cada página ou layout pode exportar:
 
 - `prefetch = 'force-disabled'`: nenhum link prepara a página.
 - `ensureStatic = 'navigation'`: o build falha se alguma parte depender da requisição. `'prefetch'` limita `full` à parte estática. `false` proíbe os dois.
-- `instant = false`: o build não avisa que a página não tem parte estática.
+- `instant = false`: o build e o indicador de desenvolvimento não avisam que a página não tem parte estática.
 
 Nada é preparado em desenvolvimento, sem conexão ou com economia de dados.
 

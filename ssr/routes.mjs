@@ -531,7 +531,8 @@ export async function generateStatic(route, site, closed = () => false, config =
       if (complete) break
       const file = route.id + '-' + shells.length + '.shell'
       await writeFile('.tessurix/' + file, text)
-      shells.push({ path, file, ...(tags.length && { tags }), ...(life && { life }) })
+      // Nothing of the page appears before the request. known: the page says that it is right.
+      shells.push({ path, file, ...(why && { why, ...(!instant && { known: true }) }), ...(tags.length && { tags }), ...(life && { life }) })
     }
     if (!complete) {
       route.shells = shells
