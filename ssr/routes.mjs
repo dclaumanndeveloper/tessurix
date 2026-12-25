@@ -252,8 +252,10 @@ export async function generateStatic(route, site, closed = () => false) {
   const mod = await load(route)
   mod.site = site
   const { page } = mod
-  const extra = unknownMetadata(page.metadata)
-  if (extra) throw Error('Unknown metadata key: ' + extra)
+  for (const { metadata } of [...(mod.heads ?? []), page]) {
+    const extra = unknownMetadata(metadata)
+    if (extra) throw Error('Unknown metadata key: ' + extra)
+  }
   checkActions(page.actions, route.serverOnly)
   mod.open = (path) => !closed.protected?.(path)
   // Pages that change get a fresh image on request. Vercel has no image renderer, so it uses the build.

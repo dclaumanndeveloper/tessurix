@@ -91,6 +91,29 @@ async function content(browser) {
       export default function Post({params}:ServerProps){const post=find(params.slug)!
         return <article class={s.caixa}><h1>{post.title}</h1><Data slug={post.slug}/><p>por <Autor/></p></article>}\n`,
     '(site)/blog/post.module.css': `.caixa{color:rgb(4,5,6)}\n`,
+    'disco/_layout.server.tsx':
+      rt('h,Fragment,type LayoutProps,type Metadata,type ResolvingMetadata') +
+      `export const metadata:Metadata={title:{default:'Discos',template:'%s | Discos'},applicationName:'Loja',openGraph:{images:'/capa.png',title:{default:'Discos',template:'%s!'}},
+        verification:{google:'g1',other:{'outro-site':['a','b']}},robots:{index:true,follow:false,'max-snippet':-1,googleBot:{index:false}}}
+      export async function generateMetadata({params}:LayoutProps,parent:ResolvingMetadata):Promise<Metadata>{
+        const {openGraph}=await parent;return {category:String(params.nome??'todos')+openGraph.siteName+openGraph.images.length}}
+      export default function L({children}:LayoutProps){return <>{children}</>}\n`,
+    'disco/index.server.tsx': rt('h') + `export default function P(){return <p>discos</p>}\n`,
+    'disco/[nome].server.tsx':
+      rt('h,type Metadata,type ServerProps,type ResolvingMetadata') +
+      `export const metadata:Metadata={keywords:['x'],authors:[{name:'Ana',url:'/ana'},{name:'Bia'}],generator:'g',referrer:'origin',creator:'c',publisher:'p',abstract:'a',classification:'k',
+        alternates:{canonical:'./',languages:{'en-US':'/en/disco'},media:{'only screen and (max-width: 600px)':'https://m.example/d'},types:{'application/rss+xml':[{url:'/feed.xml',title:'Novos & velhos'}]}},
+        icons:{icon:[{url:'/icone.svg',type:'image/svg+xml',sizes:'any'},'/b.png?v=2'],shortcut:'/s.ico',apple:{url:'/a.png',sizes:'180x180'},other:{rel:'mask-icon',url:'/m.svg',color:'#000'}},
+        manifest:'/meu.json',facebook:{appId:'1',admins:['2','3']},pinterest:{richPin:false},appleWebApp:{title:'Loja',startupImage:['/i.png',{url:'/j.png',media:'print'}]},
+        formatDetection:{telephone:false,email:false,date:true},itunes:{appId:'9',appArgument:'/abrir'},appLinks:{ios:{url:'app://x',app_store_id:7},web:{url:'https://site.example/w',should_fallback:true}},
+        archives:'https://site.example/antigos',assets:['/x'],bookmarks:'/y',pagination:{previous:'?p=1',next:'?p=3'},
+        twitter:{card:'app',siteId:'5',creatorId:'6',images:{url:'/t.png',alt:'T'},app:{name:'App',id:{iphone:'i1',googleplay:'g1'},url:{iphone:'https://site.example/i'}}},other:{varios:['1',2]}}
+      export async function generateMetadata({params}:ServerProps,parent:ResolvingMetadata):Promise<Metadata>{
+        const {openGraph}=await parent
+        return {title:String(params.nome),openGraph:{title:String(params.nome),type:'music.album',songs:[{url:'https://m.example/1',disc:1,track:2},'https://m.example/2'],musicians:'https://m.example/ana',releaseDate:new Date(0),
+          images:[{url:'/nova.png',width:10,height:20,alt:'Nova',type:'image/png'},...openGraph.images],videos:{url:'https://v.example/a.mp4',secureUrl:'https://v.example/a.mp4',type:'video/mp4'},audio:'/a.mp3',
+          alternateLocale:['en_US','fr_FR'],determiner:'the',countryName:'Brasil',ttl:60,emails:'a@site.example',phoneNumbers:['1','2'],faxNumbers:'3'}}}
+      export default function P(){return <p>disco</p>}\n`,
     'live/[id].server.tsx':
       rt('h,type ServerProps') +
       `export const exists=({params}:ServerProps)=>params.id!=='nada'
@@ -133,6 +156,41 @@ async function content(browser) {
         '"headline":"Primeiro texto\\u003c/script>"}</script>',
       ])
         assert(post.includes(tag), tag)
+      // Every key of metadata, with the layout between the site and the page.
+      const record = await read('/disco/azul')
+      const tagsOf = (html) => html.slice(0, html.indexOf('</head>'))
+      for (const tag of [
+        '<title>azul | Discos</title>',
+        'name="application-name" content="Loja"', 'name="category" content="azulSite0"',
+        'rel="author" href="https://site.example/ana"', 'name="author" content="Ana"', 'name="author" content="Bia"',
+        'name="generator" content="g"', 'name="referrer" content="origin"', 'name="creator" content="c"', 'name="publisher" content="p"', 'name="abstract" content="a"', 'name="classification" content="k"',
+        'name="robots" content="index,nofollow,max-snippet:-1"', 'name="googlebot" content="noindex"',
+        'rel="canonical" href="https://site.example/disco/azul"',
+        'rel="alternate" hreflang="en-US" href="https://site.example/en/disco"', 'rel="alternate" media="only screen and (max-width: 600px)" href="https://m.example/d"',
+        'rel="alternate" type="application/rss+xml" title="Novos &amp; velhos" href="https://site.example/feed.xml"',
+        'rel="icon" type="image/svg+xml" sizes="any" href="/icone.svg"', 'rel="icon" href="/b.png?v=2"', 'rel="shortcut icon" href="/s.ico"',
+        'rel="apple-touch-icon" sizes="180x180" href="/a.png"', 'rel="mask-icon" color="#000" href="/m.svg"', 'rel="manifest" href="/meu.json"',
+        'property="fb:app_id" content="1"', 'property="fb:admins" content="3"', 'property="pinterest-rich-pin" content="false"',
+        'name="mobile-web-app-capable" content="yes"', 'name="apple-mobile-web-app-title" content="Loja"', 'name="apple-mobile-web-app-status-bar-style" content="default"',
+        'rel="apple-touch-startup-image" href="https://site.example/i.png"', 'rel="apple-touch-startup-image" media="print" href="https://site.example/j.png"',
+        'name="format-detection" content="telephone=no, email=no"', 'name="apple-itunes-app" content="app-id=9, app-argument=https://site.example/abrir"',
+        'property="al:ios:url" content="app://x"', 'property="al:ios:app_store_id" content="7"', 'property="al:web:should_fallback" content="true"',
+        'rel="archives" href="https://site.example/antigos"', 'rel="assets" href="https://site.example/x"', 'rel="bookmarks" href="https://site.example/y"',
+        'rel="prev" href="https://site.example/disco/azul?p=1"', 'rel="next" href="https://site.example/disco/azul?p=3"',
+        'name="google-site-verification" content="g1"', 'name="outro-site" content="b"', 'name="varios" content="2"',
+        'property="og:title" content="azul!"', 'property="og:site_name" content="Site"', 'property="og:type" content="music.album"',
+        'property="music:song" content="https://m.example/1"><meta data-tx-head property="music:song:disc" content="1"><meta data-tx-head property="music:song:track" content="2"',
+        'property="music:song" content="https://m.example/2"', 'property="music:musician" content="https://m.example/ana"', 'property="music:release_date" content="1970-01-01T00:00:00.000Z"',
+        'property="og:image" content="https://site.example/nova.png"', 'property="og:image:width" content="10"', 'property="og:image:type" content="image/png"', 'property="og:image" content="https://site.example/capa.png"',
+        'property="og:video:secure_url" content="https://v.example/a.mp4"', 'property="og:audio" content="https://site.example/a.mp3"', 'property="og:locale:alternate" content="fr_FR"',
+        'property="og:determiner" content="the"', 'property="og:country_name" content="Brasil"', 'property="og:ttl" content="60"', 'property="og:email" content="a@site.example"', 'property="og:phone_number" content="2"', 'property="og:fax_number" content="3"',
+        'name="twitter:card" content="app"', 'name="twitter:site:id" content="5"', 'name="twitter:creator:id" content="6"', 'name="twitter:image" content="https://site.example/t.png"', 'name="twitter:image:alt" content="T"',
+        'name="twitter:app:id:googleplay" content="g1"', 'name="twitter:app:url:iphone" content="https://site.example/i"',
+      ])
+        assert(tagsOf(record).includes(tag), tag)
+      assert(!/twitter:app:id:ipad|\[object|undefined/.test(tagsOf(record)))
+      const records = tagsOf(await read('/disco'))
+      assert(records.includes('<title>Discos</title>') && records.includes('og:title" content="Discos"') && records.includes('content="todosSite0"'))
       const drawn = /og:image" content="https:\/\/site\.example(\/_tessurix\/og\/[a-f0-9]{64}\.png)"/.exec(post)[1]
       const image = await get(drawn)
       assert.equal(image.headers.get('content-type'), 'image/png')

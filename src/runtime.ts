@@ -1041,12 +1041,64 @@ export interface Viewport {
   viewportFit?: 'auto' | 'contain' | 'cover' | undefined
   interactiveWidget?: 'resizes-visual' | 'resizes-content' | 'overlays-content' | undefined
 }
+type Many<T> = T | readonly T[]
+/** Local path, address relative to the page such as './', or a whole address. */
+export type MetaUrl = string | URL
+type MetaLink = MetaUrl | { url: MetaUrl; title?: string }
+type MetaLinks = Record<string, Many<MetaLink>>
+/** The template of a level is used by the pages inside it, never by the level itself: { default: 'Loja', template: '%s | Loja' }. */
+export type MetaTitle = string | { default?: string; template?: string; absolute?: string }
+export interface MetaMedia {
+  url: MetaUrl
+  secureUrl?: MetaUrl
+  type?: string
+  width?: string | number
+  height?: string | number
+  alt?: string
+}
+export interface MetaIcon {
+  url: MetaUrl
+  type?: string
+  sizes?: string
+  color?: string
+  rel?: string
+  media?: string
+  fetchPriority?: 'high' | 'low' | 'auto'
+}
+interface RobotRules {
+  index?: boolean
+  follow?: boolean
+  noarchive?: boolean
+  nosnippet?: boolean
+  noimageindex?: boolean
+  nocache?: boolean
+  notranslate?: boolean
+  indexifembedded?: boolean
+  nositelinkssearchbox?: boolean
+  unavailable_after?: string
+  'max-video-preview'?: number | string
+  'max-image-preview'?: 'none' | 'standard' | 'large'
+  'max-snippet'?: number
+}
+type MetaTrack = MetaUrl | { url: MetaUrl; disc?: number; track?: number }
+interface MetaApple {
+  url: MetaUrl
+  app_store_id?: string | number
+  app_name?: string
+}
+interface MetaWindows {
+  url: MetaUrl
+  app_id?: string
+  app_name?: string
+}
+/** Metadata of a page, of a layout or of the site. The page wins over its layouts, and they win over the site. */
 export interface Metadata {
-  title?: string
+  title?: MetaTitle
   description?: string
   keywords?: string | readonly string[]
-  canonical?: string
-  robots?: string
+  /** The same as alternates.canonical. Default: the address of the page. */
+  canonical?: MetaUrl
+  robots?: string | (RobotRules & { googleBot?: string | RobotRules })
   dir?: 'ltr' | 'rtl'
   /** One color, or one for each condition, such as { media: '(prefers-color-scheme: dark)', color: 'black' }. */
   themeColor?: string | readonly { color: string; media?: string }[]
@@ -1054,27 +1106,132 @@ export interface Metadata {
   /** Fields of <meta name="viewport">. Default: width 'device-width' and initialScale 1. */
   viewport?: Viewport
   openGraph?: {
-    title?: string
+    title?: MetaTitle
     description?: string
     type?: string
     siteName?: string
-    image?: string
+    /** One image. imageAlt describes it, or the image drawn by openGraphImage. */
+    image?: MetaUrl
     imageAlt?: string
+    images?: Many<MetaUrl | MetaMedia>
+    videos?: Many<MetaUrl | MetaMedia>
+    audio?: Many<MetaUrl | MetaMedia>
+    url?: MetaUrl
+    locale?: string
+    alternateLocale?: Many<string>
+    determiner?: 'a' | 'an' | 'the' | 'auto' | ''
+    countryName?: string
+    ttl?: number
+    emails?: Many<string>
+    phoneNumbers?: Many<string>
+    faxNumbers?: Many<string>
+    // article, book and profile
+    publishedTime?: string | Date
+    modifiedTime?: string | Date
+    expirationTime?: string | Date
+    authors?: Many<MetaUrl>
+    section?: string
+    tags?: Many<string>
+    isbn?: string
+    releaseDate?: string | Date
+    firstName?: string
+    lastName?: string
+    username?: string
+    gender?: string
+    // music.* and video.*
+    duration?: number
+    albums?: Many<MetaTrack>
+    songs?: Many<MetaTrack>
+    musicians?: Many<MetaUrl>
+    creators?: Many<MetaUrl>
+    actors?: Many<MetaUrl | { url: MetaUrl; role?: string }>
+    directors?: Many<MetaUrl>
+    writers?: Many<MetaUrl>
+    series?: MetaUrl
   }
   twitter?: {
-    card?: 'summary' | 'summary_large_image'
+    card?: 'summary' | 'summary_large_image' | 'player' | 'app'
     site?: string
+    siteId?: string
     creator?: string
-    title?: string
+    creatorId?: string
+    title?: MetaTitle
     description?: string
-    image?: string
+    image?: MetaUrl
+    images?: Many<MetaUrl | MetaMedia>
+    players?: Many<{ playerUrl: MetaUrl; streamUrl?: MetaUrl; width: number; height: number }>
+    app?: {
+      name?: string
+      id: { iphone?: string | number; ipad?: string | number; googleplay?: string }
+      url?: { iphone?: MetaUrl; ipad?: MetaUrl; googleplay?: MetaUrl }
+    }
   }
   /** Local paths, or https URLs allowed by the CSP. */
-  icons?: string | { icon?: string; apple?: string }
+  icons?:
+    | Many<MetaUrl | MetaIcon>
+    | {
+        icon?: Many<MetaUrl | MetaIcon>
+        shortcut?: Many<MetaUrl | MetaIcon>
+        apple?: Many<MetaUrl | MetaIcon>
+        other?: Many<MetaIcon>
+      }
   jsonLd?: object | readonly object[]
-  /** Other <meta name> tags, such as site verification. */
-  other?: Record<string, string>
+  /** Other <meta name> tags. */
+  other?: Record<string, Many<string | number>>
+  applicationName?: string
+  authors?: Many<{ name?: string; url?: MetaUrl }>
+  generator?: string
+  referrer?: 'no-referrer' | 'origin' | 'no-referrer-when-downgrade' | 'origin-when-cross-origin' | 'same-origin' | 'strict-origin' | 'strict-origin-when-cross-origin'
+  creator?: string
+  publisher?: string
+  /** Other addresses of the page: by language, by media query and by type, such as { 'application/rss+xml': '/feed.xml' }. */
+  alternates?: { canonical?: MetaLink; languages?: MetaLinks; media?: MetaLinks; types?: MetaLinks }
+  /** Address of a manifest of your own. site.manifest writes one. */
+  manifest?: MetaUrl
+  facebook?: { appId?: string; admins?: Many<string> }
+  pinterest?: { richPin?: string | boolean }
+  /** Codes that prove who owns the site. */
+  verification?: {
+    google?: Many<string | number>
+    yahoo?: Many<string | number>
+    yandex?: Many<string | number>
+    me?: Many<string | number>
+    other?: Record<string, Many<string | number>>
+  }
+  appleWebApp?:
+    | boolean
+    | {
+        capable?: boolean
+        title?: string
+        startupImage?: Many<string | { url: string; media?: string }>
+        statusBarStyle?: 'default' | 'black' | 'black-translucent'
+      }
+  /** false tells the phone not to turn numbers and dates into links. */
+  formatDetection?: { telephone?: boolean; date?: boolean; address?: boolean; email?: boolean; url?: boolean }
+  itunes?: { appId: string; appArgument?: MetaUrl }
+  appLinks?: {
+    ios?: Many<MetaApple>
+    iphone?: Many<MetaApple>
+    ipad?: Many<MetaApple>
+    android?: Many<{ package: string; url?: MetaUrl; class?: string; app_name?: string }>
+    windows_phone?: Many<MetaWindows>
+    windows?: Many<MetaWindows>
+    windows_universal?: Many<MetaWindows>
+    web?: Many<{ url: MetaUrl; should_fallback?: boolean }>
+  }
+  abstract?: string
+  archives?: Many<string>
+  assets?: Many<string>
+  bookmarks?: Many<string>
+  pagination?: { previous?: MetaUrl; next?: MetaUrl }
+  category?: string
+  classification?: string
 }
+type OpenGraph = NonNullable<Metadata['openGraph']>
+/** Second argument of generateMetadata: what the site and the layouts above decided. */
+export type ResolvingMetadata = Promise<
+  Omit<Metadata, 'openGraph'> & { openGraph: Omit<OpenGraph, 'images'> & { images: readonly (MetaUrl | MetaMedia)[] } }
+>
 export interface SitemapEntry {
   path: string
   lastModified?: string | Date

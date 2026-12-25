@@ -75,6 +75,8 @@ const inter = Inter({ subsets: ['latin'], variable: '--fonte' })
 export const metadata: Metadata = {
   title: { template: '%s | Loja', default: NOME },
   metadataBase: new URL('https://loja.example/x'),
+  verification: { google: 'codigo' },
+  icons: { icon: [{ url: '/foto.svg', type: 'image/svg+xml' }] },
 }
 export const viewport: Viewport = { themeColor: 'navy', width: 900 }
 export default function Root({ children }: { children: React.ReactNode }) {
@@ -128,6 +130,12 @@ export default async function Page({ params, searchParams }: Props) {
 export default function Erro({ error, reset }: { error: Error; reset: () => void }) {
   return <button type="button" onClick={() => reset()}>Tentar de novo: {error.message}</button>
 }`,
+  'app/recados/layout.tsx': `import type { Metadata, ResolvingMetadata } from 'next'
+export async function generateMetadata(_: unknown, parent: ResolvingMetadata): Promise<Metadata> {
+  const images = (await parent).openGraph?.images || []
+  return { title: { default: 'Mural', template: '%s | Mural' }, category: 'n' + images.length, alternates: { types: { 'application/rss+xml': '/rss' } } }
+}
+export default function Layout({ children }: { children: React.ReactNode }) { return <>{children}</> }`,
   'app/recados/page.tsx': `import { Formulario } from '@/components/formulario'
 import { recados } from '@/lib/recados'
 export const metadata = { title: 'Recados' }
@@ -241,6 +249,10 @@ await serve('start', async (base) => {
   assert.deepEqual([moved.status, moved.headers.get('location')], [308, '/produtos/7'], 'rules of next.config')
   const late = (await (await fetch(base + '/tarde')).text()).replaceAll(/<!--.*?-->/g, '')
   for (const name of ['dentro', 'fora']) assert.match(late, new RegExp('<u id="' + name + '">mapa ' + name + '</u>'), 'next/dynamic')
+  const head = async (path) => (await (await fetch(base + path)).text()).split('</head>')[0]
+  const wall = await head('/recados')
+  for (const part of ['<title>Recados | Mural</title>', 'name="category" content="n0"', 'type="application/rss+xml" href="https://loja.example/rss"', 'site-verification" content="codigo"', 'rel="icon" type="image/svg+xml" href="/foto.svg"']) assert(wall.includes(part), part)
+  assert.match(await head('/produtos/7'), /<title>Produto 7 \| Loja<\/title>.*og:image" content="https:\/\/loja\.example\/foto\.svg"/s)
   assert.equal((await fetch(base + '/')).headers.get('x-loja'), 'sim')
   const guide = await (await fetch(base + '/guia')).text()
   assert.match(guide, /<title>Guia[\s\S]*<h1 class="guia">Guia<\/h1>[\s\S]*<strong>forte<\/strong>/)
