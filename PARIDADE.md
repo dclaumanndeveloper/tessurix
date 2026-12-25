@@ -59,7 +59,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `refresh` | Uma ação sem resultado traz a página de novo | Pronto |
 | `connection`, `unstable_noStore` | Páginas são dinâmicas por padrão | Não se aplica |
 | `userAgent` | `userAgent` | Pronto |
-| `fetch` com opções de cache | `cache()` em volta do `fetch` | Parcial |
+| `fetch` com opções de cache | As mesmas opções: `cache`, `next.revalidate` e `next.tags` | Pronto |
 | `NextRequest`, `NextResponse` | `Request` e `Response` da Web | Pronto |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
 
@@ -69,7 +69,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | --- | --- | --- |
 | `Link` | `Link` | Pronto |
 | `Image` | `Image` | Parcial: `quality` só em imagens remotas ou com `loader` |
-| `Form` | `Form` | Parcial: envia ações, sem navegação de busca no cliente |
+| `Form` | `Form`, com ação ou caminho | Completo, sem `prefetch`: a página depende do que foi digitado |
 | `Script` | `Script`, e `loadScript()` no lugar de `onLoad` | Pronto |
 | `next/font/local` | `localFont` | Pronto |
 | `next/font/google` | `googleFont` | Pronto |

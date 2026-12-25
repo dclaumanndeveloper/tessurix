@@ -16,6 +16,7 @@ import { sharedPage } from './store.mjs'
 import { dataCache, installCache, recordTags, setLives, softEnd, softToken, staleWindow, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { compileRules } from './rules.mjs'
+import { installFetch, oneRender } from './fetch.mjs'
 import { withoutVisitor } from './request.mjs'
 import { escape } from './renderer.mjs'
 import { fillVersions, setAssets, setBase, versions, withAssets, withVersion } from './base.mjs'
@@ -24,6 +25,7 @@ import { selected } from './slots.mjs'
 
 // Used by the build. loadRoutes() installs the store of the server.
 installCache(dataCache())
+installFetch()
 // Stacks point to src/ instead of the generated bundles.
 process.setSourceMapsEnabled(true)
 async function load(route) {
@@ -226,7 +228,7 @@ function deferred(route, props, [head, body, tail], regions) {
   }
 }
 const publicProps = (params = {}, path = '/') => ({ params, path, query: new URLSearchParams(), locals: {} })
-const shared = (route, params, path) => withoutVisitor('page', () => output(route, publicProps(params, path)))
+const shared = (route, params, path) => withoutVisitor('page', () => oneRender(() => output(route, publicProps(params, path))))
 const covers = (paths = [], path) => paths.some((p) => path === p || path.startsWith(p + '/'))
 /** Paths that go through _middleware.server.ts. Without a matcher, every page and handler does. */
 export function pathMatcher(matcher) {
@@ -302,17 +304,20 @@ export async function generateStatic(route, site, closed = () => false) {
     for (const { path, file } of route.entries) {
       await drawn(path, match(route.segments, path))
       const tags = new Set()
-      const html = await recordTags(tags, () => output(mod, publicProps(match(route.segments, path), path)))
+      const html = await recordTags(tags, () => oneRender(() => output(mod, publicProps(match(route.segments, path), path))))
       await writeFile('.tessurix/' + file, html)
-      if (tags.size) route.entries.find((entry) => entry.path === path).tags = [...tags]
+      const entry = route.entries.find((entry) => entry.path === path)
+      if (tags.size) entry.tags = [...tags]
+      if (tags.life) entry.life = tags.life
     }
     if (!route.entries.length && !page.revalidate) throw Error('Missing static params')
   } else {
     route.static = true
     await drawn(pathname(route.segments, {}), {})
     const tags = new Set()
-    await writeFile('.tessurix/' + route.id + '.html', await recordTags(tags, () => output(mod, publicProps({}, pathname(route.segments, {})))))
+    await writeFile('.tessurix/' + route.id + '.html', await recordTags(tags, () => oneRender(() => output(mod, publicProps({}, pathname(route.segments, {}))))))
     if (tags.size) route.tags = [...tags]
+    if (tags.life) route.life = tags.life
   }
 }
 
@@ -362,11 +367,11 @@ export async function loadRoutes(redis, waitUntil) {
     if (!route.serverOnly)
       scripts.set('/_tessurix/' + route.asset + '.js', await readFile('.tessurix/' + route.id + '.js'))
     if (route.dynamic || route.static) {
-      // Tags of the cached data that each page used in the build.
+      // Tags and shortest interval of the cached data that each page used in the build.
       route.used = new Map(
-        (route.entries ?? [{ path: pathname(route.segments, {}), tags: route.tags }]).map(({ path, tags }) => [
+        (route.entries ?? [{ path: pathname(route.segments, {}), tags: route.tags, life: route.life }]).map(({ path, tags, life }) => [
           path,
-          new Set(tags),
+          Object.assign(new Set(tags), { life }),
         ]),
       )
       route.files = new Map(
@@ -424,7 +429,7 @@ export async function loadRoutes(redis, waitUntil) {
         age > (r.page.revalidate ?? Infinity)
       )
         throw Error('Invalid static CDN lifetime')
-      for (const path of r.entries?.map((x) => x.path) ?? [pathname(r.segments, {})]) cdn.set(path, age)
+      for (const { path, life = Infinity } of r.entries ?? [{ path: pathname(r.segments, {}), life: r.life }]) cdn.set(path, Math.min(age, life))
     }
   }
   const assets = resources(config, pages, JSON.parse(await readFile('.tessurix/assets.json', 'utf8')))
@@ -578,6 +583,7 @@ export async function loadRoutes(redis, waitUntil) {
     const produce = async () => {
       const found = new Set()
       const html = await recordTags(found, () => shared(route, params, path))
+      if (found.life) seen.life = found.life
       const extra = [...found].filter((tag) => !seen.has(tag))
       extra.forEach((tag) => seen.add(tag))
       if (extra.length && redis?.status === 'ready')
@@ -589,7 +595,9 @@ export async function loadRoutes(redis, waitUntil) {
     const disk = file && !force && !epoch ? '.tessurix/' + file : null
     const body = disk ? fillVersions(await readFile(disk, 'utf8')) : await produce()
     const stamp = disk ? (await stat(disk)).mtimeMs : Date.now()
-    const ttl = route.page.revalidate
+    // Data with a shorter interval also shortens the one of the page.
+    const shortest = Math.min(route.page.revalidate ?? Infinity, seen.life ?? Infinity)
+    const ttl = shortest < Infinity ? shortest : undefined
     const identity = JSON.stringify([namespace, route.digest, path, epoch, file && !epoch ? body : null])
     const get =
       redis && ttl
@@ -787,23 +795,7 @@ export async function loadRoutes(redis, waitUntil) {
     drawing,
     image: settings.allow.length ? remoteImages(settings) : undefined,
     /** The part that shows an address inside another page. Without an answer, the browser opens the whole page. */
-    async region({ path, from, name, query, user, ssoEnabled, context }) {
-      if (!user && closed(from)) return
-      const route = pages.find((item) => match(item.segments, from))
-      const i = route?.intercepts?.findIndex((item) => item.name === name && match(item.segments, path)) ?? -1
-      if (i < 0) return
-      const { segments, tree, page, View } = route.intercepts[i]
-      const params = match(segments, path)
-      const props = { params, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
-      try {
-        const { title, locale } = await metadata({ site: route.site, page, segments }, props)
-        const view = await route.settle(await View(props))
-        const inside = view == null || view === false ? '' : route.render(view, at(props, 'i' + i))
-        return `<!doctype html><html lang="${escape(locale ?? 'pt-BR')}"><title>${escape(title ?? '')}</title><body><div class="contents" data-intercepted="${name}" data-params="${escape(JSON.stringify(params))}" data-segments="${escape(JSON.stringify(selected(tree, { ...match(route.segments, from), ...params })))}">${inside}</div>`
-      } catch (error) {
-        if (!error?.txRedirect && !error?.txNotFound && !error?.txDenied) throw error
-      }
-    },
+    region: (options) => oneRender(() => showRegion(options)),
     /** The page that receives a form, with the action chosen by the form. */
     form(path, name) {
       for (const route of pages) {
@@ -815,15 +807,32 @@ export async function loadRoutes(redis, waitUntil) {
       }
     },
     renderForm: (form, query, user, ssoEnabled, context, response, status) =>
-      resolvePage(form.path, query, user, ssoEnabled, response, context, status),
+      oneRender(() => resolvePage(form.path, query, user, ssoEnabled, response, context, status)),
     async resolve(...args) {
       try {
-        return await resolvePage(...args)
+        return await oneRender(() => resolvePage(...args))
       } catch (error) {
         if (error?.txRedirect) return { redirect: destination(error.txRedirect, origins), permanent: error.txPermanent }
         throw error
       }
     },
+  }
+  async function showRegion({ path, from, name, query, user, ssoEnabled, context }) {
+    if (!user && closed(from)) return
+    const route = pages.find((item) => match(item.segments, from))
+    const i = route?.intercepts?.findIndex((item) => item.name === name && match(item.segments, path)) ?? -1
+    if (i < 0) return
+    const { segments, tree, page, View } = route.intercepts[i]
+    const params = match(segments, path)
+    const props = { params, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
+    try {
+      const { title, locale } = await metadata({ site: route.site, page, segments }, props)
+      const view = await route.settle(await View(props))
+      const inside = view == null || view === false ? '' : route.render(view, at(props, 'i' + i))
+      return `<!doctype html><html lang="${escape(locale ?? 'pt-BR')}"><title>${escape(title ?? '')}</title><body><div class="contents" data-intercepted="${name}" data-params="${escape(JSON.stringify(params))}" data-segments="${escape(JSON.stringify(selected(tree, { ...match(route.segments, from), ...params })))}">${inside}</div>`
+    } catch (error) {
+      if (!error?.txRedirect && !error?.txNotFound && !error?.txDenied) throw error
+    }
   }
   async function resolvePage(path, query, user, ssoEnabled, response, context = {}, status = 200) {
     // A page that answers a form shows its result, so it never comes from the cache.

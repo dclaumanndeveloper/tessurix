@@ -9,6 +9,8 @@ interface Address {
 export interface LinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
   href: Route | Address
   replace?: boolean | undefined
+  /** false keeps the scroll and the focus where they are. */
+  scroll?: boolean | undefined
   /** Loads the page before the click: with the intention, when visible, or never. */
   prefetch?: boolean | 'intent' | 'visible' | 'none' | null | undefined
   children?: ReactNode
@@ -22,13 +24,14 @@ function format({ pathname = '', query = {}, hash = '' }: Address) {
   return pathname + (search.size ? '?' + search : '') + (hash && '#' + hash.replace(/^#/, ''))
 }
 /** Link inside a component of React. The navigation of Tessurix follows it. */
-export function Link({ href, replace, prefetch, ...props }: LinkProps) {
+export function Link({ href, replace, scroll, prefetch, ...props }: LinkProps) {
   const mode = prefetch === false ? 'none' : typeof prefetch === 'string' ? prefetch : 'intent'
   return createElement('a', {
     ...props,
     href: withBase(typeof href === 'string' ? href : format(href)),
     'data-prefetch': mode,
     'data-replace': replace ? '' : undefined,
+    'data-scroll': scroll === false ? 'false' : undefined,
   })
 }
 export default Link

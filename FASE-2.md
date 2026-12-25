@@ -56,7 +56,7 @@ export function generateStaticParams() {
 }
 ~~~
 
-A geração de páginas públicas usa apenas parâmetros de rota. Cookies, identidade e query não participam da geração. `prerender` ou `generateStaticParams` sem TTL produzem SSG. Com revalidate, outros parâmetros podem ser gerados sob demanda. Use `dynamicParams = false` para restringir a lista. As tags podem ser constantes ou calculadas a partir dos parâmetros.
+A geração de páginas públicas usa apenas parâmetros de rota. Cookies, identidade e query não participam da geração. `prerender` ou `generateStaticParams` sem TTL, na página e nos dados em cache que ela lê, produzem SSG. Com revalidate, outros parâmetros podem ser gerados sob demanda. Use `dynamicParams = false` para restringir a lista. As tags podem ser constantes ou calculadas a partir dos parâmetros.
 
 Em uma ação autorizada ou handler, aguarde `revalidatePath('/phase/items/um')` ou `revalidateTag('itens')`. No callback run de ações, esses métodos estão no quarto argumento. O Redis compartilha as versões de invalidação para caminhos dinâmicos e tags. Sem Redis, a invalidação é local ao processo. Os marcadores no Redis expiram após 30 dias. O cache local limita a retenção de entradas dinâmicas. O ISR fixo sem tag mantém a janela local de até um segundo e a estratégia de servir a versão anterior durante a regeneração.
 

@@ -82,6 +82,7 @@ export default function Root({ children }: { children: React.ReactNode }) {
 }`,
   'app/page.tsx': `import { Suspense } from 'react'
 import Link from 'next/link'
+import Form from 'next/form'
 import Image from 'next/image'
 import { Cartao } from '@/components/cartao'
 import Contador, { type Passo } from '@/components/contador'
@@ -95,7 +96,8 @@ export default function Page() {
   return (
     <>
       <h1 className="titulo text-marca" style={{ marginTop: 4, lineHeight: 2 }}>Início</h1>
-      <Link href="/produtos/7?cor=azul" className="link" prefetch={false}>Produto</Link>
+      <Link href="/produtos/7?cor=azul" className="link" prefetch={false} scroll={false}>Produto</Link>
+      <Form action="/produtos/7" className="busca" prefetch={false} replace><input name="cor" /></Form>
       <Image src="/foto.svg" alt="Foto" width={10} height={10} className="foto" quality={80} />
       <div id="html" dangerouslySetInnerHTML={{ __html: '<b>pronto</b>' }} />
       <Cartao titulo="servidor" className={estilos.caixa} />
@@ -195,6 +197,7 @@ assert.match(await read('src/pages/guia/index.mdx'), /from '\.\.\/react\/contado
 const home = await read('src/pages/index.server.tsx')
 assert.match(home, /style="margin-top:4px;line-height:2"/)
 assert.match(home, /prefetch="none"/)
+assert.match(home, /scroll=\{false\}[\s\S]*<Form action="\/produtos\/7" class="busca" +replace>/)
 assert.doesNotMatch(home, /Suspense|quality|className="titulo/)
 assert.match(await read('src/components/cartao.react.tsx'), /className=.*htmlFor/s)
 assert.match(await read('src/components/cartao.tsx'), /class=.* for=.*stroke-width/s)

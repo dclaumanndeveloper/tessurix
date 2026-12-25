@@ -231,7 +231,7 @@ Abra http://127.0.0.1:4173/lab após pnpm dev. Use o endereço 127.0.0.1 para a 
 
 | Arquivo em src/pages/lab | Recurso | Contrato |
 |---|---|---|
-| index.server.tsx | SSG | prerender=true grava o HTML no build |
+| index.server.tsx | SSG | prerender=true grava o HTML no build. Se a página lê dados com prazo, é renovada nesse prazo |
 | catalogo/index.server.tsx | ISR | revalidate=60 atualiza a cópia pública em memória após 60 segundos |
 | _layout.server.tsx e catalogo/_layout.server.tsx | Layouts | Cada função recebe children e os dados da requisição, e deve inserir children uma única vez |
 | relatorio.server.tsx | Componente de servidor | Aguarda OrderSummary, que usa node:fs para ler orders.txt |

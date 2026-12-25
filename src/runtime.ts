@@ -461,6 +461,10 @@ export type Attrs = Partial<Record<SvgAttribute, Text>> & {
   onClick?: (event: MouseEvent) => void
 }
 declare global {
+  /** Options of fetch on the server, as in Next.js. */
+  interface RequestInit {
+    next?: { revalidate?: number | false | undefined; tags?: string[] | undefined } | undefined
+  }
   namespace JSX {
     type Element = HTMLElement
     /** Async components are awaited on the server, in .server.tsx pages and layouts. */
@@ -1250,26 +1254,51 @@ export function makeLink(create: typeof h) {
   return function Link({
     href,
     prefetch = 'intent',
+    scroll = true,
     children,
     ...rest
-  }: Omit<Attrs, 'href'> & { href: Route; prefetch?: 'intent' | 'visible' | 'none'; children?: Child }) {
-    return create('a', { ...rest, href, 'data-prefetch': prefetch }, children)
+  }: Omit<Attrs, 'href'> & {
+    href: Route
+    prefetch?: 'intent' | 'visible' | 'none'
+    /** false keeps the scroll and the focus where they are. */
+    scroll?: boolean
+    children?: Child
+  }) {
+    return create('a', { ...rest, href, 'data-prefetch': prefetch, 'data-scroll': scroll ? undefined : 'false' }, children)
   }
 }
 type FormProps<A> = Omit<Attrs, 'action' | 'method' | 'enctype'> & {
-  /** Name of an action exported by this page. */
-  action: keyof A & string
+  /** Name of an action exported by this page. A path, such as /busca, opens it with the fields in the query. '' is the current page. */
+  action: (keyof A & string) | `/${string}` | ''
   /** false sends the form with a full page load. */
   enhance?: boolean
+  /** With a path: takes the place of the current page in the history. */
+  replace?: boolean
+  /** With a path: false keeps the scroll and the focus where they are. */
+  scroll?: boolean
   children?: Child
 }
 export function makeForm(create: typeof h) {
   return function Form<A = Record<string, unknown>>({
     action,
     enhance = true,
+    replace = false,
+    scroll = true,
     children,
     ...rest
   }: FormProps<A>) {
+    if (action === '' || action.startsWith('/'))
+      return create(
+        'form',
+        {
+          ...rest,
+          action: action || undefined,
+          'data-navigate': enhance ? '' : undefined,
+          'data-replace': replace ? '' : undefined,
+          'data-scroll': scroll ? undefined : 'false',
+        },
+        children,
+      )
     if (!/^[\w-]+$/.test(action)) throw Error('Invalid action name: ' + action)
     return create(
       'form',
@@ -1449,9 +1478,9 @@ export function redirect(_path: Route): never {
   throw Error('redirect() only works in .server files. In the browser, use navigate()')
 }
 /** Opens a page from browser code. Without a path, it loads the current page again. */
-export function navigate(path?: Route, options: { replace?: boolean } = {}): void {
+export function navigate(path?: Route, options: { replace?: boolean; scroll?: boolean } = {}): void {
   const url = new URL(path === undefined ? location.href : withBase(path), location.href)
-  const detail = { url, replace: options.replace || path === undefined }
+  const detail = { url, replace: options.replace || path === undefined, scroll: options.scroll !== false }
   // Without the navigation script, the browser opens the address.
   if (!document.dispatchEvent(new CustomEvent('tessurix:navigate', { detail, cancelable: true }))) return
   if (detail.replace) location.replace(url)

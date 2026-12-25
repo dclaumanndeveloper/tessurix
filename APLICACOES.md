@@ -151,6 +151,21 @@ export default function Novo({ action }: ServerProps) {
 - O limite padrão é de 1 MiB para a requisição inteira, mantida em memória. Acima dele a resposta é 413. Envie arquivos grandes direto ao armazenamento.
 - A origem da requisição é conferida. Outras falhas disparam `tessurix:form-error`, com `detail.status`.
 
+### Busca
+
+Com um caminho em `action`, `Form` abre a página com os campos na consulta, sem recarregar o documento:
+
+```tsx
+<Form action="/busca">
+  <input name="q" />
+  <button>Buscar</button>
+</Form>
+```
+
+Isso abre `/busca?q=…`, e a página lê `query`. `action=""` usa a página atual. `replace` troca a entrada do histórico, e `scroll={false}` mantém a rolagem e o foco. O formulário tem `data-pending` enquanto a página chega. Um botão com `formAction` escolhe outro endereço, e `formMethod` ou `formTarget` devolvem o envio ao navegador. Sem JavaScript, funciona como um formulário comum.
+
+`scroll={false}` também existe em `Link` e em `navigate()`. Em componentes React, use `Form` de `@tessurix/react/form`.
+
 ## Variáveis de ambiente
 
 `tessurix` lê `.env.local` e depois `.env`. Variáveis já definidas no processo prevalecem. No código do navegador só existem nomes com o prefixo `PUBLIC_`, escritos por extenso como `process.env.PUBLIC_NOME`, com o valor do momento do build. Qualquer outro nome interrompe o build. Reinicie `tessurix dev` depois de editar esses arquivos.
