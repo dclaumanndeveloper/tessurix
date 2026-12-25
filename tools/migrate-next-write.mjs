@@ -445,7 +445,7 @@ export function convertNext(root) {
           report(node, 'ação', 'Ação declarada dentro do componente. Use defineAction e Form na página, ou um handler com um formulário comum.')
         if (ts.isExpressionStatement(node) && ts.isStringLiteral(node.expression) && /^use cache(: (private|remote))?$/.test(node.expression.text)) {
           const mine = node.expression.text === 'use cache: private'
-          report(node, 'cache', mine ? '"use cache: private": leia os dados em um Defer, sem cache(). Para guardar a página no navegador, use staleTimes.' : '"' + node.expression.text + '" não guarda nada aqui. Envolva a função em cache(), com key, life e tags.')
+          report(node, 'cache', mine ? '"use cache: private": envolva a função em privateCache(), de @tessurix/runtime, com stale, e use-a em um Defer.' : '"' + node.expression.text + '" não guarda nada aqui. Envolva a função em cache(), com key, life e tags.')
         }
         if (ts.isJsxFragment(node)) fragment = true
         if (ts.isTypeReferenceNode(node)) typeName(node)

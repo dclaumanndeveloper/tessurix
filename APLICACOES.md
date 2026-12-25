@@ -519,6 +519,33 @@ Coloque essas leituras em um `Defer`, ou use `_loading.server.tsx`. Um `Defer` q
 - `prerender`, `revalidate`, `cdn`, `stream`, `identity` e `staticShell` continuam valendo na página que os exporta.
 - Metadados que leem a requisição e um `nonce` lido no layout deixam a página inteira dinâmica.
 
+## Dados de um só visitante
+
+`privateCache()` lê dados que dependem do visitante. A função pode usar `cookies()` e `headers()`, roda uma vez por requisição para cada grupo de argumentos e nunca fica guardada no servidor.
+
+```tsx
+import { h, cookies, Defer, privateCache } from '@tessurix/runtime'
+
+const sugestoes = privateCache(async (produto: string) => db.sugestoes(produto, cookies().get('sessao')), { stale: 60 })
+
+export default function Produto({ params }: ServerProps<{ id: string }>) {
+  return (
+    <main>
+      <h1>Produto {params.id}</h1>
+      <Defer fallback={<p>Carregando sugestões</p>}>{async () => <Lista itens={await sugestoes(params.id)} />}</Defer>
+    </main>
+  )
+}
+```
+
+Com `cacheComponents`, o navegador guarda o `Defer` por `stale` segundos. Ao voltar ao mesmo endereço nesse prazo, o servidor não roda a região de novo. Sem `stale`, o prazo é de 5 minutos.
+
+- O `Defer` é guardado inteiro, com o menor `stale` das funções que ele usa. Deixe em outro `Defer` o que precisa estar sempre atual.
+- Um `Defer` com `connection()`, `io()`, `fetch` sem cache fora da função, ou com outro `Defer` ainda pendente dentro dele, não é guardado.
+- Uma ação, um formulário, a atualização da página e o recarregamento descartam o que foi guardado.
+- `stale: Infinity` só evita repetir a leitura na mesma requisição.
+- `privateCache()` não funciona dentro de `cache()` nem em páginas com `prerender` ou `revalidate`.
+
 ## Cache em outro armazenamento
 
 O cache fica na memória, ou no Redis de `TESSURIX_REDIS_URL`. Para usar outro serviço, exporte `cacheHandler` em `_routes.server.ts`:

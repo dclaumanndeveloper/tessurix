@@ -26,6 +26,12 @@ export function forever(name) {
   return new Promise(() => {})
 }
 
+/** privateCache(): this region has something else that changes on each request, so the browser does not keep it. */
+export function changing() {
+  const request = requests.get()
+  if (request?.fill && request.place !== 'private') request.fill.live = true
+}
+
 /** Tasks that run when the answer ends. idle(ms) waits for the ones that already started. */
 export function background(waitUntil) {
   const active = new Set()

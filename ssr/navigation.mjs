@@ -79,7 +79,30 @@ if (lost()) void connected()
 /** staleTimes: pages that were already open, by address, with the time each one arrived. */
 const kept = new Map()
 const lives = __TX_STALE__
-document.addEventListener('tessurix:changed', () => kept.clear())
+/** privateCache(): the regions of this visitor that can be shown again, by address. */
+const mine = new Map()
+const forget = () => {
+  kept.clear()
+  mine.clear()
+}
+document.addEventListener('tessurix:changed', forget)
+/** Before its islands start, so it can start again later. */
+function remember(url, fill) {
+  const [seconds, edition] = (fill.dataset.txStale ?? '').split(' ')
+  fill.removeAttribute('data-tx-stale')
+  // A region inside it would never arrive.
+  if (!edition || fill.querySelector('[data-tx-defer]')) return
+  const id = fill.dataset.txFill
+  mine.delete(url + ' ' + id)
+  mine.set(url + ' ' + id, { url, id, edition, html: fill.outerHTML, until: Date.now() + seconds * 1000 })
+  if (mine.size > 100) mine.delete(mine.keys().next().value)
+}
+/** What does not need to come again, for the shared part that came last. */
+function owned(url) {
+  const list = [...mine.values()].filter((item) => item.url === url && item.until > Date.now())
+  const edition = list.at(-1)?.edition
+  return new Map(list.filter((item) => item.edition === edition).map((item) => [item.id, item]))
+}
 /** The copy is complete only when the whole answer arrived. */
 function keep(url, response) {
   if (!lives) return response
@@ -774,7 +797,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     }
   }
   // A form or a new version of the page may have changed the others too.
-  if (provided || submitted || refresh || (pop === 'replace' && bare(url) === bare(location))) kept.clear()
+  if (provided || submitted || refresh || (pop === 'replace' && bare(url) === bare(location))) forget()
   // The same address again: the page under the regions, and each region, get new data.
   const again = !provided && !submitted && opened.size > 0 && (refresh || (pop === 'replace' && bare(url) === bare(location)))
   if (!provided && !submitted && !again && !refresh) {
@@ -793,16 +816,18 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     const memory = lives && !again && !provided && !submitted && !refresh ? recall(bare(url), pop) : undefined
     const saved = memory ? undefined : await hintResponse
     if (seq !== version) return
+    const have = window.TextDecoderStream && !stale && !again && !provided && !submitted && !refresh ? owned(bare(url)) : new Map()
     const response =
       provided ??
       memory ??
       (saved?.expires > performance.now() ? saved.response : undefined) ??
-      keep(
+      // An answer without those regions is not complete.
+      (have.size ? (_, response) => response : keep)(
         again ? shown : bare(url),
         await ask(again ? shown : url, {
           signal: pending.signal,
           redirect: 'error',
-          headers: { Accept: window.TextDecoderStream ? streamType : 'text/html', ...(stale && { 'X-Tessurix-Fresh': '1' }) },
+          headers: { Accept: window.TextDecoderStream ? streamType : 'text/html', ...(stale && { 'X-Tessurix-Fresh': '1' }), ...(have.size && { 'X-Tessurix-Have': [...have.values()][0].edition + ':' + [...have.keys()] }) },
         }),
       )
     const type = response.headers.get('content-type')?.split(';')[0]
@@ -924,6 +949,9 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
           if (controller.signal.aborted) return
           const template = document.createElement('template')
           template.innerHTML = html
+          const saved = template.content.querySelector('template[data-tx-mine]')
+          if (saved) template.innerHTML = have.get(saved.dataset.txMine).html
+          else if (response !== memory) for (const fill of template.content.querySelectorAll('[data-tx-fill]')) remember(bare(url), fill)
           for (const region of template.content.querySelectorAll(':scope > [data-parallel]'))
             if (page.querySelector(':scope > [data-kept][data-parallel="' + region.dataset.parallel + '"]')) region.remove()
           if (!(submitted && provided) && needsLoad(template.content)) {
@@ -1001,6 +1029,7 @@ if (arriving) {
         continue
       }
       const target = placeOf(fill.dataset.txFill, container)
+      remember(shown, fill)
       place(fill)
       if (target)
         hydrateIslands(target)

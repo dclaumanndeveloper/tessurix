@@ -641,7 +641,9 @@ export function asksRequest(name) {
 const arrived = () => Object.assign(Promise.resolve(), { status: 'fulfilled', value: undefined })
 /** What comes after it runs on each request, never in the part that cacheComponents prepares. */
 export function io() {
-  const region = typeof document === 'undefined' && current()?.region
+  const request = typeof document === 'undefined' ? current() : undefined
+  const region = request?.region
+  if (request?.fill && request.place !== 'private') request.fill.live = true
   if (!region) return arrived()
   region.dynamic ??= 'io()'
   return new Promise(() => {})
@@ -650,8 +652,8 @@ export function io() {
 export function connection() {
   serverOnly('connection()')
   if (current()?.region) return io()
-  visitor('connection()')
-  return arrived()
+  if (visitor('connection()').place === 'private') throw Error('connection() does not work inside privateCache()')
+  return io()
 }
 function visitor(name) {
   serverOnly(name)
@@ -739,11 +741,23 @@ export function cache(run, options) {
     serverOnly('cache()')
     if (args.some((arg) => hasElement(arg) || Object.values(arg ?? {}).some(hasElement)))
       throw Error('A cached component cannot receive elements: ' + options.key)
-    const { html, value } = await globalThis[Symbol.for('tessurix.cache')].read(options, args, async () => {
-      const value = await run(...args)
-      return hasElement(value) ? { html: render(h(Fragment, null, await settle(value))) } : { value }
-    })
-    return html === undefined ? value : { [marker]: true, raw: html, items: [] }
+    return drawn(await globalThis[Symbol.for('tessurix.cache')].read(options, args, () => content(run, args)))
+  }
+}
+const content = async (run, args) => {
+  const value = await run(...args)
+  return hasElement(value) ? { html: render(h(Fragment, null, await settle(value))) } : { value }
+}
+const drawn = ({ html, value }) => (html === undefined ? value : { [marker]: true, raw: html, items: [] })
+/** Data or a component of one visitor, read once per request. The browser keeps the <Defer> around it for a while. */
+export function privateCache(run, options) {
+  if (typeof run !== 'function') throw Error('privateCache() needs a function')
+  const read = (...args) => content(run, args)
+  return async (...args) => {
+    visitor('privateCache()')
+    if (args.some((arg) => hasElement(arg) || Object.values(arg ?? {}).some(hasElement)))
+      throw Error('A component of privateCache() cannot receive elements')
+    return drawn(await globalThis[Symbol.for('tessurix.cache')].mine(read, options, args))
   }
 }
 
