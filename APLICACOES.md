@@ -81,6 +81,34 @@ export default async function middleware(request: Request, ctx: MiddlewareContex
 - `locals` chega a páginas, layouts, handlers e ações. Declare os campos com `declare module '@tessurix/runtime' { interface Locals { conta?: string } }`.
 - Páginas desses caminhos não são guardadas pela CDN.
 
+Quando o middleware precisa de cookies na resposta ou de um endereço editável, use `middleware()` de `@tessurix/runtime/server`:
+
+```ts
+// src/pages/_middleware.server.ts
+import { AppResponse, middleware } from '@tessurix/runtime/server'
+
+export const matcher = ['/painel/:resto*']
+export default middleware((request, event) => {
+  if (!request.cookies.has('sessao')) {
+    const entrar = request.address.clone()
+    entrar.pathname = '/entrar'
+    return AppResponse.redirect(entrar)
+  }
+  const headers = new Headers(request.headers)
+  headers.set('x-caminho', request.address.pathname)
+  const resposta = AppResponse.next({ request: { headers } })
+  resposta.cookies.set('visita', '1', { maxAge: 3600 })
+  event.waitUntil(registrar(request.address.pathname))
+  return resposta
+})
+```
+
+- `AppRequest` é uma `Request` com `address`, uma `URL` com `clone()`, e `cookies`, com `get`, `getAll`, `has`, `set` e `delete`. `get` devolve `{ name, value }`.
+- `AppResponse` é uma `Response` com `cookies`. `redirect` responde com 307, e `json` funciona como em `Response`. `next` e `rewrite` seguem para a página.
+- `next({ request: { headers } })` define todos os cabeçalhos que a página recebe, inclusive `cookie`. A página da mesma requisição já vê os cookies de `resposta.cookies`.
+- Os cookies de `AppResponse` não ganham `HttpOnly`, `Secure` nem `SameSite` sozinhos: declare-os em cookies de sessão.
+- Em handlers, `export const GET = handler((request, { params }) => …)`, do mesmo módulo, entrega a `AppRequest`.
+
 ### Requisição em qualquer função
 
 `headers()` e `cookies()` leem a requisição atual em qualquer função do servidor, sem passar propriedades. `userAgent()` informa navegador, sistema, tipo de aparelho e se é um robô:

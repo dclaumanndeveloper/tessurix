@@ -20,6 +20,8 @@ export const produtos = cache(async (categoria: string) => banco.produtos(catego
 - Depois de `revalidate` segundos, o valor antigo ainda é enviado por até `stale` segundos (padrão: o mesmo prazo), enquanto um novo é produzido. Passado esse tempo, a leitura espera. Sem `revalidate`, o valor só muda por tag.
 - `revalidateTag('produtos')`, em handlers e ações, descarta o valor. A leitura seguinte já traz o novo.
 - `revalidateTag('produtos', 'max')` ainda envia o valor e as páginas antigas enquanto os novos são produzidos, sem ninguém esperar. O perfil é um nome de `life` ou `{ expire: 60 }`, em segundos, com limite de 30 dias. Passado o prazo, a leitura espera. Um processo que ainda não tem a página também espera por ela.
+- `revalidatePath('/produtos/7')` refaz a página e os dados de `cache()` que ela lê. `revalidatePath('/produtos/[id]', 'page')` vale para todos os endereços da página, e `revalidatePath('/painel', 'layout')` para tudo o que está abaixo dela. Outra página que usa os mesmos dados continua como está.
+- `revalidatePath`, `revalidateTag`, `updateTag` e `refresh` estão em `@tessurix/runtime` e valem em handlers, ações e em qualquer função que eles chamem. A resposta espera por elas, com ou sem `await`. Com `await updateTag('produtos')`, a leitura seguinte na mesma função já vê a mudança.
 - Argumentos aceitam textos, números, booleanos, `null`, datas, listas, objetos simples, `Map`, `Set` e bytes, como `Uint8Array`. O retorno aceita os mesmos tipos. Cada leitura recebe uma cópia. Instâncias de classes voltam como objetos simples.
 - Se uma função em cache lê outra, as tags da interna também atualizam a externa.
 - Duas funções diferentes não podem usar a mesma `key`.

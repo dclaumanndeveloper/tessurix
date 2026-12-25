@@ -31,7 +31,7 @@ import { AppResponse, RequestCookies, ResponseCookies } from './dist/server.js'
   assert.deepEqual([json.status, json.headers.get('content-type'), json.headers.get('x-a'), json.headers.getSetCookie(), await json.json()], [201, 'application/json', 'b', ['k=v; Path=/'], { a: 1 }])
 }
 
-const { app, build, serve, remove } = await installedApp('servidor', { ...(process.env.TESSURIX_REDIS_URL && { ioredis: '^5' }) })
+const { app, build, serve, remove } = await installedApp('servidor', { '@tessurix/react': '', ...(process.env.TESSURIX_REDIS_URL && { ioredis: '^5' }) })
 const files = {
   'src/pages/_middleware.server.ts': `
 import { AppResponse, middleware } from '@tessurix/runtime/server'
@@ -110,6 +110,21 @@ export const POST = handler(async (request) => {
   return answer
 })
 export const GET = () => Response.redirect(new URL('/lido', 'http://' + 'x'), 302)`,
+  'src/pages/api/acoes.server.ts': `
+import { actionHandler, refresh, revalidatePath, updateTag } from '@tessurix/react/actions-server'
+import { redirect, updateTag as direto } from '@tessurix/runtime'
+import { conta } from '../../lib/dados.server.js'
+const acoes = {
+  nada: async () => 'nada',
+  de_novo: async () => refresh(),
+  trocar: async () => updateTag('conta:fixa'),
+  // Without await, from the runtime.
+  direto: async () => { void direto('conta:fixa') },
+  caminho: async () => revalidatePath('/blog/[slug]', 'page'),
+  sair: async () => { void direto('conta:fixa'); redirect('/fixa') },
+  ler: () => conta('fixa'),
+}
+export const POST = actionHandler(acoes, { authorize: () => true })`,
   'src/pages/api/volta.server.ts': `export const GET = (request: Request) => Response.redirect(new URL('/lido?a=1', request.url), 302)`,
 }
 for (const [path, text] of Object.entries(files)) {
@@ -193,6 +208,29 @@ async function both(base, log) {
   await text('/fixa')
   await until('/fixa', 'fixa=' + (agora + 1))
   assert(blog > 0 && own > 0)
+  // Actions.
+  const act = async (name) => {
+    const body = new FormData()
+    body.append('call', JSON.stringify({ name, args: [] }))
+    const answer = await (await fetch(base + '/api/acoes', { method: 'POST', body, headers: { 'x-tessurix-action': '1' } })).json()
+    if (process.env.TESSURIX_REDIS_URL) await sleep(1050)
+    return answer
+  }
+  assert.deepEqual(await act('nada'), { value: 'nada', refresh: false })
+  const before = await text('/fixa')
+  assert.deepEqual(await act('de_novo'), { refresh: true })
+  assert.equal(await text('/fixa'), before)
+  let last = before
+  for (const name of ['trocar', 'direto', 'sair']) {
+    const answer = await act(name)
+    assert.deepEqual(answer, name === 'sair' ? { redirect: '/fixa', replace: false } : { refresh: true }, name)
+    const next = await text('/fixa')
+    assert.notEqual(next, last, name)
+    last = next
+  }
+  const article = await text('/blog/um')
+  await act('caminho')
+  assert.notEqual(await text('/blog/um'), article)
   assert.equal((await fetch(base + '/api/renovar?path=/x&type=outro', { method: 'POST' })).status, 500)
 }
 await serve('start', both)

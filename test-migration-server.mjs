@@ -1,0 +1,204 @@
+// tessurix migrate-next --write: "use cache", next/cache, middleware, next/server and next/headers.
+import assert from 'node:assert/strict'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { installedApp } from './tools/installed-app.mjs'
+
+const { app, root, cli, build, serve } = await installedApp('migracao-servidor', { '@tessurix/react': '' })
+const files = {
+  'package.json': JSON.stringify({ dependencies: { next: 'latest', react: '^19' } }),
+  'tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./*"] } } }',
+  'next.config.ts': `export default { cacheComponents: true, cacheLife: { blog: { stale: 60, revalidate: 60 * 15, expire: 86400 }, curta: { expire: 3600 } } }`,
+  'proxy.ts': `import { NextResponse } from 'next/server'
+import type { NextFetchEvent, NextRequest } from 'next/server'
+import { anotar } from './lib/registro'
+
+export async function proxy(request: NextRequest, event: NextFetchEvent) {
+  const { pathname } = request.nextUrl
+  event.waitUntil(anotar(pathname))
+  if (pathname.startsWith('/painel') && !request.cookies.get('sessao')?.value) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/entrar'
+    url.searchParams.set('de', pathname)
+    return NextResponse.redirect(url)
+  }
+  if (pathname === '/velha') return NextResponse.rewrite(new URL('/entrar?de=velha', request.url))
+  const headers = new Headers(request.headers)
+  headers.set('x-caminho', pathname)
+  const response = NextResponse.next({ request: { headers } })
+  response.cookies.set('visita', '1', { path: '/', maxAge: 60 })
+  return response
+}
+
+export const config = {
+  matcher: ['/((?!api|_next).*)'],
+}
+`,
+  'lib/registro.ts': `export const vistos: string[] = ((globalThis as { vistos?: string[] }).vistos ??= [])
+export async function anotar(path: string) { vistos.push(path) }`,
+  'lib/dados.ts': `import { cacheLife, cacheTag, unstable_cache } from 'next/cache'
+const vezes: Record<string, number> = ((globalThis as { vezes?: Record<string, number> }).vezes ??= {})
+const contar = (nome: string) => (vezes[nome] = (vezes[nome] ?? Math.floor(Math.random() * 1e6)) + 1)
+export async function produto(id: string): Promise<{ id: string; vez: number }> {
+  'use cache'
+  cacheLife('blog')
+  cacheTag('produtos', \`produto-\${id}\`)
+  return { id, vez: contar('produto' + id) }
+}
+export const total = async () => {
+  'use cache: remote'
+  cacheTag('produtos')
+  cacheLife({ stale: 30, revalidate: 60, expire: 3600 })
+  return contar('total')
+}
+export async function primeiro<T extends string>(lista: T[]): Promise<T | undefined> {
+  'use cache'
+  return lista[0]
+}
+export const antiga = unstable_cache(async (id: string) => contar('antiga' + id), ['antiga'], { revalidate: 3600, tags: ['antiga'] })
+export const doUsuario = (id: string) => unstable_cache(async () => id + contar('usuario' + id), ['usuario', id], { tags: ['usuario-' + id], revalidate: false })()
+`,
+  'lib/arquivo.ts': `'use cache'
+import { cacheLife } from 'next/cache'
+export async function soma(a: number, b: number) {
+  cacheLife('days')
+  return a + b
+}
+export const dobro = async (a: number) => a * 2
+`,
+  'app/layout.tsx': `export default function Layout({ children }: { children: React.ReactNode }) { return <html lang="pt-BR"><body>{children}</body></html> }`,
+  'app/page.tsx': `import { Suspense } from 'react'
+import { cookies, headers } from 'next/headers'
+import { antiga, doUsuario, primeiro, produto, total } from '@/lib/dados'
+import { dobro, soma } from '@/lib/arquivo'
+async function Moldura({ children, titulo }: { children: React.ReactNode; titulo: string }) {
+  'use cache'
+  return <section title={titulo}>{children}</section>
+}
+async function Quem() {
+  const jar = await cookies()
+  const visita = jar.get('visita')?.value
+  const objeto = (await cookies()).get('visita')
+  return <b>{visita}|{objeto?.name}={objeto?.value}|{(await headers()).get('x-caminho')}|{String(jar.has('nada'))}</b>
+}
+export default async function Page() {
+  const fator = 3
+  async function vezes(numero: number) {
+    'use cache'
+    return numero * fator
+  }
+  const { vez } = await produto('1')
+  return (
+    <main>
+      <p>{vez}/{await total()}/{await antiga('a')}/{await doUsuario('u')}</p>
+      <i>{await soma(1, 2)} {await dobro(4)} {await vezes(5)} {await primeiro(['z', 'y'])}</i>
+      <Moldura titulo="caixa"><Suspense fallback={null}><Quem /></Suspense></Moldura>
+    </main>
+  )
+}
+`,
+  'app/post/[slug]/page.tsx': `import type { Metadata } from 'next'
+import { cacheTag } from 'next/cache'
+import { produto } from '@/lib/dados'
+type Props = { params: Promise<{ slug: string }> }
+export const generateStaticParams = () => [{ slug: 'um' }]
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  'use cache'
+  return { title: 'Post ' + (await params).slug }
+}
+export default async function Page({ params }: Props) {
+  'use cache'
+  const { slug } = await params
+  cacheTag('post-' + slug)
+  return <p>{slug}:{(await produto(slug)).vez}</p>
+}
+`,
+  'app/painel/page.tsx': `export default function Page() { return <p>painel</p> }`,
+  'app/entrar/page.tsx': `import { Suspense } from 'react'
+async function De({ searchParams }: { searchParams: Promise<{ de?: string }> }) { return <p>de {(await searchParams).de}</p> }
+export default function Page({ searchParams }: { searchParams: Promise<{ de?: string }> }) { return <Suspense fallback={null}><De searchParams={searchParams} /></Suspense> }`,
+  'app/busca/page.tsx': `export default async function Page({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  'use cache'
+  return <p>{(await searchParams).q}</p>
+}`,
+  'app/api/renovar/route.ts': `import { revalidatePath, revalidateTag, unstable_expireTag as expirar } from 'next/cache'
+import { NextResponse, type NextRequest } from 'next/server'
+import { vistos } from '@/lib/registro'
+export async function POST(request: NextRequest) {
+  const tag = request.nextUrl.searchParams.get('tag')
+  const path = request.nextUrl.searchParams.get('path')
+  if (tag === 'produtos') revalidateTag(tag, { expire: 0 })
+  else if (tag) expirar(tag)
+  if (path) revalidatePath(path, 'page')
+  const response = NextResponse.json({ ok: true, eu: request.cookies.get('eu')?.value, vistos })
+  response.cookies.set({ name: 'feito', value: 'sim', httpOnly: true })
+  return response
+}
+export const GET = async (request: NextRequest, { params }: { params: Promise<object> }) => new NextResponse('ola ' + request.nextUrl.pathname + Object.keys(await params).length, { status: 201 })
+`,
+  'app/api/simples/route.ts': `import { NextRequest, NextResponse } from 'next/server'
+export async function GET(request: NextRequest) { return NextResponse.json({ url: new URL(request.url).pathname }) }`,
+}
+const next = join(root, 'antigo')
+for (const [path, text] of Object.entries(files)) {
+  await mkdir(dirname(join(next, path)), { recursive: true })
+  await writeFile(join(next, path), text)
+}
+const done = spawnSync(process.execPath, [cli, 'migrate-next', next, '--write', '.'], { cwd: app, encoding: 'utf8' })
+assert.equal(done.status, 0, done.stderr)
+const read = (path) => readFile(join(app, path), 'utf8')
+if (process.env.VER) for (const path of ['MIGRACAO-NEXT.md', 'src/pages/_middleware.server.ts', 'src/lib/dados.ts', 'src/lib/arquivo.ts', 'src/pages/index.server.tsx', 'src/pages/post/[slug]/index.server.tsx', 'src/pages/api/renovar/route.server.ts', 'src/pages/api/simples/route.server.ts', 'src/pages/_routes.server.ts'])
+  console.log('=====', path + '\n' + (await read(path).catch((error) => error.message)))
+
+const report = await read('MIGRACAO-NEXT.md')
+assert.match(report, /app\/busca\/page\.tsx[\s\S]*"use cache" não aceita searchParams/)
+assert.doesNotMatch(report, /proxy\.ts/)
+const middleware = await read('src/pages/_middleware.server.ts')
+for (const text of ["import { AppResponse, middleware, type AppRequest, type MiddlewareEvent } from '@tessurix/runtime/server'", 'export default middleware(async (request: AppRequest, event: MiddlewareEvent) => {', 'request.address.clone()', "export const matcher = ['/((?!api|_next).*)']"]) assert(middleware.includes(text), text + '\n' + middleware)
+const data = await read('src/lib/dados.ts')
+for (const text of ["export const produto = cache(async (id: string)", "key: 'lib/dados#produto', life: 'blog' }", "cacheTag('produtos', `produto-", "{ key: 'lib/dados#total', revalidate: 60, stale: 3540, tags: ['produtos'] }", 'async <T extends string>(', "{ key: 'lib/dados#antiga:antiga', revalidate: 3600, stale: 2592000, tags: ['antiga'] }"]) assert(data.includes(text), text + '\n' + data)
+assert((await read('src/pages/_routes.server.ts')).includes('export const cacheLife = { blog: { revalidate: 900, stale: 85500 }, curta: { revalidate: 900, stale: 2700 } }'))
+assert.doesNotMatch(await read('src/pages/api/simples/route.server.ts'), /runtime\/server/)
+
+const result = build()
+assert.equal(result.status, 0, result.stdout + result.stderr)
+await serve('start', async (base) => {
+  const body = async (path, tag = 'p', headers) => new RegExp(`<${tag}>(.*?)</${tag}>`, 's').exec((await (await fetch(base + path, { headers })).text()).split('</head>')[1])?.[1].replaceAll(/<!--.*?-->/g, '')
+  const renew = async (search) => (await fetch(base + '/api/renovar?' + search, { method: 'POST', headers: { cookie: 'eu=ana' } }))
+  const numbers = await body('/')
+  assert.match(numbers, /^\d+\/\d+\/\d+\/u\d+$/)
+  assert.equal(await body('/'), numbers)
+  assert.equal(await body('/', 'i'), '3 8 15 z')
+  const whole = await fetch(base + '/')
+  assert.deepEqual(whole.headers.getSetCookie(), ['visita=1; Path=/; Max-Age=60'])
+  assert.match((await whole.text()).replaceAll(/<!--.*?-->/g, ''), /<section title="caixa">[\s\S]*<b>1\|visita=1\|\/\|false<\/b>/)
+  // The first page comes from the build, and the memory of this process starts empty.
+  await renew('tag=produtos')
+  const [product, total, old, user] = (await body('/')).split('/')
+  const answer = await renew('tag=produtos')
+  assert.deepEqual(answer.headers.getSetCookie(), ['feito=sim; Path=/; HttpOnly'])
+  const { ok, eu, vistos } = await answer.json()
+  assert.deepEqual([ok, eu, vistos.includes('/')], [true, 'ana', true])
+  const [product2, total2, old2, user2] = (await body('/')).split('/')
+  assert(product2 !== product && total2 !== total && old2 === old && user2 === user)
+  await renew('tag=usuario-u')
+  assert.notEqual((await body('/')).split('/')[3], user)
+  const post = await body('/post/um')
+  assert.match(post, /^um:\d+$/)
+  assert.match(await (await fetch(base + '/post/um')).text(), /<title>Post um<\/title>/)
+  await renew('path=' + encodeURIComponent('/post/[slug]'))
+  const renewed = await body('/post/um')
+  assert.notEqual(renewed, post)
+  await renew('tag=post-um')
+  assert.equal(await body('/post/um'), renewed, 'the product inside has another tag')
+  const closed = await fetch(base + '/painel?x=1', { redirect: 'manual' })
+  assert.deepEqual([closed.status, closed.headers.get('location')], [307, '/entrar?x=1&de=%2Fpainel'])
+  assert.equal(await body('/painel', 'p', { cookie: 'sessao=1' }), 'painel')
+  assert.match(await (await fetch(base + '/velha')).text(), /<p>de (<!--.*?-->)*velha/)
+  const hello = await fetch(base + '/api/renovar')
+  assert.deepEqual([hello.status, await hello.text()], [201, 'ola /api/renovar0'])
+  assert.deepEqual(await (await fetch(base + '/api/simples')).json(), { url: '/api/simples' })
+})
+await rm(root, { recursive: true, force: true })
+console.log('OK migration of the server: "use cache", unstable_cache, proxy, next/server and next/headers')

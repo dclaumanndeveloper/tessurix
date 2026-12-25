@@ -56,15 +56,15 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `redirect(endereço, 'replace')` | O mesmo, nas ações | Pronto |
 | `permanentRedirect` | `permanentRedirect` | Pronto |
 | `generateStaticParams` | `generateStaticParams` | Pronto |
-| `use cache`, `unstable_cache` | `cache()` | Pronto |
-| `cacheTag`, `revalidatePath`, `updateTag` | `tags` ou `cacheTag`, `revalidatePath`, `revalidateTag` | Pronto |
+| `use cache`, `unstable_cache` | `cache()` | Pronto. O conversor escreve `cache()` a partir dos dois |
+| `cacheTag`, `revalidatePath`, `updateTag` | `tags` ou `cacheTag`, `revalidatePath` com `'page'` e `'layout'`, `updateTag` | Pronto |
 | `revalidateTag` com perfil | `revalidateTag` | Pronto: `'max'`, os nomes de `life` ou `{ expire }` |
 | `cacheLife` | `life`, `cacheLife`, ou `revalidate` e `stale` em segundos | Pronto: perfis próprios em `cacheLife` |
-| `refresh` | Uma ação sem resultado traz a página de novo | Pronto |
+| `refresh` | O mesmo nome | Pronto |
 | `connection`, `unstable_noStore` | `connection` e `io` | Pronto |
 | `userAgent` | `userAgent` | Pronto |
 | `fetch` com opções de cache | As mesmas opções: `cache`, `next.revalidate` e `next.tags` | Pronto |
-| `NextRequest`, `NextResponse` | `Request` e `Response` da Web | Pronto |
+| `NextRequest`, `NextResponse` | `Request` e `Response` da Web, ou `AppRequest` e `AppResponse` com cookies e endereço, em `@tessurix/runtime/server` | Pronto |
 | `unstable_rethrow` | O mesmo nome | Pronto |
 | `experimental_taintObjectReference`, `experimental_taintUniqueValue` | `taintObjectReference`, `taintUniqueValue` | Pronto |
 | `use cache: private` | `privateCache()` | Pronto: o navegador guarda o `Defer` que a usa. Em desenvolvimento, nada fica guardado no servidor |

@@ -2,6 +2,7 @@
 // Edits the source text in place, so names, comments and format are kept. What needs a decision goes to a report.
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
+import { cacheImports, cacheRules, cookieRules, entriesOf, entryRules, numberOf, periodOf, richServer, serverRules } from './next-rules.mjs'
 import { placeOf, readProject, slash, ts, walk } from './next-source.mjs'
 
 const K = ts.SyntaxKind
@@ -132,8 +133,14 @@ export function convertNext(root) {
         let end = node.end
         while (/[ \t;]/.test(file.text[end] ?? '')) end++
         if (file.text[end] === '\r') end++
-        if (file.text[end] === '\n') end++
-        add(node.getStart(file.source), end, '')
+        let start = node.getStart(file.source)
+        if (file.text[end] === '\n') {
+          end++
+          // The whole line leaves, with its indentation.
+          const line = file.text.lastIndexOf('\n', start - 1) + 1
+          if (/^[ \t]*$/.test(file.text.slice(line, start))) start = line
+        }
+        add(start, end, '')
       },
       result(from = 0, to = file.text.length) {
         const list = edits.filter((e) => e.start >= from && e.end <= to).sort((a, b) => a.start - b.start || b.end - a.end)
@@ -287,30 +294,19 @@ export function convertNext(root) {
       if (spec === 'next/offline') return [`import { ${values.map(text).join(', ')} } from '@tessurix/react/navigation'`]
       if (spec === 'next/error' && !clause.name && values.every((el) => (el.propertyName ?? el.name).text === 'catchError'))
         return [`import { ${named.map((el) => (values.includes(el) ? '' : 'type ') + text(el)).join(', ')} } from '@tessurix/react/error'`]
-      if (spec === 'next/cache' && file.actions) {
-        const known = values.filter((el) => ['revalidatePath', 'revalidateTag'].includes(el.name.text))
-        if (known.length < values.length) report(node, 'cache', 'Só revalidatePath e revalidateTag são convertidos. Para guardar dados use cache() de @tessurix/runtime.')
-        return known.length ? [`import { ${known.map(text).join(', ')} } from '@tessurix/react/actions-server'`] : []
-      }
-      if (spec === 'next/cache' && server && values.length && values.every((el) => /^(io|unstable_noStore|navigation)$/.test((el.propertyName ?? el.name).text))) {
-        for (const el of values) {
-          const name = (el.propertyName ?? el.name).text.replace('unstable_noStore', 'io')
-          runtime.add(el.name.text === name ? name : name + ' as ' + el.name.text)
-        }
-        return []
-      }
+      if (spec === 'next/cache' && server) return cacheImports(file, values, runtime, report, node)
       if (spec === 'next/root-params' && server && values.length) {
         runtime.add('useParams')
         return values.map((el) => `const ${el.name.text} = async () => useParams().get()['${(el.propertyName ?? el.name).text}'] as string`)
       }
       if (spec === 'next/cache') {
-        report(node, 'cache', 'Troque unstable_cache por cache() de @tessurix/runtime. Em handlers, revalidatePath e revalidateTag estão no contexto.')
+        report(node, 'cache', 'As funções de "next/cache" só existem em arquivos .server, em @tessurix/runtime.')
         return [`import ${node.importClause.getText()} from '${spec}'`]
       }
       if (/^next\/font\//.test(spec)) return []
       if (spec === 'mdx/types') return [`type ${specText('', named.map((el) => el.name.text)).replace(/[{} ]/g, '')} = Record<string, unknown>`]
       if (spec === 'next/server') {
-        const other = named.filter((el) => !['NextRequest', 'NextResponse', 'after', 'connection', 'userAgent', 'ImageResponse'].includes(el.name.text))
+        const other = named.filter((el) => !['NextRequest', 'NextResponse', 'NextFetchEvent', 'after', 'connection', 'userAgent', 'ImageResponse'].includes((el.propertyName ?? el.name).text))
         for (const el of values) if (['after', 'connection', 'userAgent', 'ImageResponse'].includes(el.name.text)) runtime.add(text(el))
         if (other.length) report(node, 'servidor', other.map((el) => el.name.text).join(', ') + ' de "next/server" sem equivalente direto.')
         return []
@@ -422,10 +418,6 @@ export function convertNext(root) {
           if (/^[\w-][\w.-]*$/.test(name) && existsSync(join(base, name)) && !/^(public|src|app|node_modules)$/.test(name)) data.add(name)
         }
       }
-      if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'NextResponse')
-        edit.replace(node.expression, 'Response')
-      if (ts.isTypeReferenceNode(node) && node.typeName.getText() === 'NextRequest') edit.replace(node, 'Request')
-      if (ts.isPropertyAccessExpression(node) && node.name.text === 'nextUrl') report(node, 'servidor', 'Troque nextUrl por new URL(request.url).')
     })
     function font(node) {
       const family = node.initializer.expression.getText().replaceAll('_', ' ')
@@ -452,10 +444,6 @@ export function convertNext(root) {
       walk(file.source, (node) => {
         if (ts.isExpressionStatement(node) && ts.isStringLiteral(node.expression) && node.expression.text === 'use server' && !ts.isSourceFile(node.parent))
           report(node, 'ação', 'Ação declarada dentro do componente. Use defineAction e Form na página, ou um handler com um formulário comum.')
-        if (ts.isExpressionStatement(node) && ts.isStringLiteral(node.expression) && /^use cache(: (private|remote))?$/.test(node.expression.text)) {
-          const mine = node.expression.text === 'use cache: private'
-          report(node, 'cache', mine ? '"use cache: private": envolva a função em privateCache(), de @tessurix/runtime, com stale, e use-a em um Defer.' : '"' + node.expression.text + '" não guarda nada aqui. Envolva a função em cache(), com key, life e tags.')
-        }
         if (ts.isJsxFragment(node)) fragment = true
         if (ts.isTypeReferenceNode(node)) typeName(node)
         if (ts.isJsxElement(node)) element(node, node.openingElement, node)
@@ -582,6 +570,12 @@ export function convertNext(root) {
     }
     // ---- pages, layouts and handlers
     if (title) title({ edit, runtime, heads, extra, report, where })
+    if (server) {
+      const kind = file === project.middleware ? 'middleware' : routes.find((route) => route.file === file)?.kind
+      cacheRules({ file, edit, runtime, report, kind, place: placeOf(file).replace(/^src\//, '') })
+      serverRules({ file, edit, heads, report, kind, rich: richServer(file, kind === 'middleware') })
+      cookieRules({ file, edit, report })
+    }
     let drawn = false
     if (views) walk(file.source, (node) => { if (ts.isJsxOpeningLikeElement(node) || ts.isJsxFragment(node)) drawn = true })
     if (drawn) runtime.add('h')
@@ -691,6 +685,9 @@ export function convertNext(root) {
       const meta = metadataOf(file)
       if (meta && own) edit.replace(meta.object, metadata(file, meta.object, exported(file, 'viewport')))
       else if (meta && kind === 'layout') edit.remove(meta.statement)
+      // Pages and layouts: only they receive values. Their children keep the promises.
+      const entries = picture || kind === 'route' ? [] : entriesOf(file)
+      if (entries.length) entryRules({ file, edit, report, entries })
       walk(file.source, (node) => {
         if (ts.isFunctionDeclaration(node) && node.name?.text === 'generateMetadata')
           walk(node.body, (inner) => {
@@ -698,16 +695,16 @@ export function convertNext(root) {
           })
         // params and searchParams are values here, not promises.
         if (ts.isJsxAttribute(node) && node.name.getText() === 'tw') report(node, 'imagem', 'tw não existe em imagens. Escreva o CSS em style.')
-        if (ts.isPropertySignature(node) && (picture ? /^(params|id)$/ : /^(params|searchParams)$/).test(node.name.getText()) && node.type) {
+        if (!entries.length && ts.isPropertySignature(node) && (picture ? /^(params|id)$/ : /^(params|searchParams)$/).test(node.name.getText()) && node.type) {
           const promise = ts.isTypeReferenceNode(node.type) && node.type.typeName.getText() === 'Promise'
           if (node.name.getText() === 'searchParams') edit.replace(node, 'query: URLSearchParams')
           else if (promise) edit.replace(node.type, node.type.typeArguments[0].getText())
         }
-        if (ts.isPropertyAccessExpression(node) && node.name.text === 'searchParams' && ts.isIdentifier(node.expression)) {
+        if (!entries.length && ts.isPropertyAccessExpression(node) && node.name.text === 'searchParams' && ts.isIdentifier(node.expression)) {
           const target = ts.isAwaitExpression(node.parent) ? node.parent : node
           edit.replace(target, `Object.fromEntries(${node.expression.text}.query)`)
         }
-        if (ts.isBindingElement(node) && node.name.getText() === 'searchParams' && ts.isParameter(node.parent.parent)) {
+        if (!entries.length && ts.isBindingElement(node) && node.name.getText() === 'searchParams' && ts.isParameter(node.parent.parent)) {
           edit.replace(node, 'query')
           walk(node.parent.parent.parent, (use) => {
             if (!ts.isIdentifier(use) || use.text !== 'searchParams' || use.parent === node) return
@@ -841,6 +838,11 @@ export default reactComponent(({ errorId }: { errorId: string }) => {
   for (const file of files.values()) {
     if (routes.some((r) => r.file === file) && !file.client) continue
     usedFiles.add(file)
+    if (file === project.middleware) {
+      const target = 'src/pages/_middleware.server.ts'
+      output.set(target, transform(file, 'server', target))
+      continue
+    }
     if (file.actions) {
       const target = outOf(file, 'server')
       output.set(target, transform(file, 'server', target))
@@ -948,9 +950,6 @@ ${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = tru
   for (const path of project.sheets) copies.set(placeOfText(path), path)
   output.set('src/style.css', css.trim().replace(/\n{3,}/g, '\n\n') + '\n')
 
-  for (const name of ['middleware', 'proxy'])
-    for (const path of [name, 'src/' + name].flatMap((p) => [p + '.ts', p + '.js'])) if (existsSync(join(base, path)))
-      general(path, 'middleware', 'Reescreva em src/pages/_middleware.server.ts. O matcher aceita os mesmos padrões e condições do Next.js, em export const matcher.')
   const next = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
   if (next) {
     const text = readFileSync(join(base, next), 'utf8')
@@ -1051,10 +1050,7 @@ function nextRules(base, general) {
     }
   }
   const json = (value) => (typeof value === 'string' ? quote(value) : Array.isArray(value) ? '[' + value.map(json).join(', ') + ']' : String(value))
-  const number = (node) => {
-    const parts = ts.isBinaryExpression(node) && node.operatorToken.kind === K.AsteriskToken ? [number(node.left), number(node.right)] : []
-    return ts.isNumericLiteral(node) ? Number(node.text) : parts.length && !parts.includes(undefined) ? parts[0] * parts[1] : undefined
-  }
+  const number = numberOf
   /** Options with a value that Tessurix reads with the same meaning. */
   const converted = (node, name) => {
     const { initializer } = node
@@ -1114,6 +1110,13 @@ function nextRules(base, general) {
       const merged = {}
       for (const [key, value] of parts) merged[key] = key === 'remote' ? [...(merged.remote ?? []), ...value] : value
       return parts.length ? add(name, '{ ' + Object.entries(merged).map(([key, value]) => key + ': ' + json(value)).join(', ') + ' }') : true
+    }
+    if (name === 'cacheLife' && ts.isObjectLiteralExpression(initializer)) {
+      const lines = initializer.properties.map((prop) => {
+        const time = ts.isPropertyAssignment(prop) && periodOf(prop.initializer)
+        return time && `${prop.name.getText()}: { revalidate: ${time.revalidate}, stale: ${time.stale} }`
+      })
+      return add(name, lines.includes(false) || lines.includes(undefined) ? undefined : '{ ' + lines.join(', ') + ' }')
     }
     // The other value of these options is the default of both.
     for (const [option, plain] of [['generateEtags', true], ['reactStrictMode', true], ['compress', true]])

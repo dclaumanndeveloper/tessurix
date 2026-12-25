@@ -905,7 +905,7 @@ export async function loadRoutes(redis, waitUntil) {
     move(mark)
     if (redis) await redis.set(key('path', mark), Date.now() + ':' + randomUUID(), 'EX', 86400 * 30)
     for (const route of reaches) if (!route.segments.some((part) => part.startsWith(':'))) await invalidate('path', pathname(route.segments, {}))
-    if (!redis) for (const [address, entry] of [...cache]) if (reaches.includes(entry.route) && entry.route.dynamic) cache.delete(address)
+    if (!redis) for (const [address, entry] of [...cache]) if (reaches.includes(entry.route) && entry.route.segments.some((part) => part.startsWith(':'))) cache.delete(address)
   }
   /** Marks of the patterns that include a page. */
   const marksOf = (pattern) => [markOf('page', pattern), ...pattern.map((_, i) => markOf('layout', pattern.slice(0, i + 1))), markOf('layout', [])]

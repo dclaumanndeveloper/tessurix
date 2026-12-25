@@ -177,6 +177,9 @@ export function readProject(root) {
       if (item.file && !onlyTypes(item) && !(where === 'server' && item.file.client)) mark(item.file, where)
     for (const item of file.later) if (!(where === 'server' && item.file.client)) mark(item.file, where)
   }
+  const first = ['middleware', 'proxy'].flatMap((name) => ['', 'src/'].flatMap((folder) => ['ts', 'js', 'mts', 'mjs'].map((ext) => join(base, folder + name + '.' + ext)))).find((path) => existsSync(path))
+  const middleware = first && open(first)
+  if (middleware) mark(middleware, 'server')
   for (const { file } of routes) if (!file.client) mark(file, 'server')
   if (components) mark(open(components), 'server')
   for (const { imports } of texts) for (const { file } of imports) if (file && !file.client) mark(file, 'server')
@@ -189,7 +192,7 @@ export function readProject(root) {
     .map((path) => slash(relative(base, path)))
   const pkg = JSON.parse(readFileSync(join(base, 'package.json'), 'utf8'))
   const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
-  return { base, app, pkg, dependencies, files, routes, other, texts, sheets, unused, find, locate }
+  return { base, app, pkg, dependencies, files, routes, middleware, other, texts, sheets, unused, find, locate }
 }
 
 /** Path in the new project, before the suffix that tells where the file runs. */

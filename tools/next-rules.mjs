@@ -1,0 +1,517 @@
+// Rules of migrate-next for what runs only on the server: "use cache", next/cache, next/server and next/headers.
+import { ts, walk } from './next-source.mjs'
+
+const isFunction = (node) => ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isMethodDeclaration(node)
+const quote = (text) => "'" + text.replaceAll('\\', '\\\\').replaceAll("'", "\\'") + "'"
+const has = (node, kind) => !!node.modifiers?.some((item) => item.kind === kind)
+const exportedNode = (node) => has(node, ts.SyntaxKind.ExportKeyword)
+const defaultNode = (node) => has(node, ts.SyntaxKind.DefaultKeyword)
+const directiveOf = (statements) => {
+  for (const node of statements) {
+    if (!ts.isExpressionStatement(node) || !ts.isStringLiteral(node.expression)) return
+    if (/^use cache(: [\w-]+)?$/.test(node.expression.text)) return { node, name: node.expression.text }
+  }
+}
+/** Number written in the code, also as 60 * 60. */
+export function numberOf(node) {
+  if (!node) return
+  if (ts.isParenthesizedExpression(node)) return numberOf(node.expression)
+  if (ts.isNumericLiteral(node)) return Number(node.text.replaceAll('_', ''))
+  if (ts.isIdentifier(node) && node.text === 'Infinity') return Infinity
+  if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.AsteriskToken) return
+  const [a, b] = [numberOf(node.left), numberOf(node.right)]
+  return a === undefined || b === undefined ? undefined : a * b
+}
+const month = 2592000
+/** { stale, revalidate, expire } of Next.js as { revalidate, stale } of Tessurix. The first one is the time in the browser. */
+export function periodOf(object) {
+  if (!object || !ts.isObjectLiteralExpression(object)) return
+  const found = {}
+  for (const prop of object.properties) {
+    if (!ts.isPropertyAssignment(prop) || !/^(stale|revalidate|expire)$/.test(prop.name.getText())) return
+    const value = numberOf(prop.initializer)
+    if (value === undefined) return
+    found[prop.name.getText()] = value
+  }
+  const revalidate = Math.min(Math.max(1, found.revalidate ?? 900), 31536000)
+  return { revalidate, stale: Math.max(0, Math.min(found.expire ?? month, 31536000) - revalidate), browser: found.stale }
+}
+/** Local names of what the file imports from a module: new Map([['cacheLife', 'vida']]) by the name in the file. */
+function importedFrom(file, spec) {
+  const names = new Map()
+  for (const item of file.imports) {
+    const list = item.spec === spec && item.node.importClause?.namedBindings
+    if (list && ts.isNamedImports(list)) for (const el of list.elements) names.set(el.name.text, (el.propertyName ?? el.name).text.replace(/^unstable_(?=cacheLife|cacheTag)/, ''))
+  }
+  return names
+}
+const callOf = (node, names, wanted) => ts.isCallExpression(node) && ts.isIdentifier(node.expression) && names.get(node.expression.text) === wanted
+const bound = (name, into) => {
+  if (ts.isIdentifier(name)) into.add(name.text)
+  else for (const item of name.elements) if (!ts.isOmittedExpression(item)) bound(item.name, into)
+}
+/** Names that a function reads from the functions around it. They are part of what makes a result different. */
+function captured(fn) {
+  const outside = new Map()
+  for (let up = fn.parent; up && !ts.isSourceFile(up); up = up.parent) {
+    const add = (name, plain) => {
+      const list = new Set()
+      bound(name, list)
+      for (const each of list) if (!outside.has(each)) outside.set(each, plain)
+    }
+    if (isFunction(up)) for (const param of up.parameters) add(param.name, true)
+    if (ts.isBlock(up))
+      for (const node of up.statements) {
+        if (ts.isVariableStatement(node)) for (const item of node.declarationList.declarations) add(item.name, !(item.initializer && isFunction(item.initializer)))
+        if (ts.isFunctionDeclaration(node) && node.name) add(node.name, false)
+      }
+  }
+  const own = new Set()
+  walk(fn, (node) => {
+    if (ts.isParameter(node) || ts.isVariableDeclaration(node)) bound(node.name, own)
+    if (ts.isFunctionDeclaration(node) && node.name) own.add(node.name.text)
+  })
+  const found = new Map()
+  walk(fn, (node) => {
+    if (!ts.isIdentifier(node) || own.has(node.text) || !outside.has(node.text)) return
+    const up = node.parent
+    if ((ts.isPropertyAccessExpression(up) && up.name === node) || (ts.isPropertyAssignment(up) && up.name === node) || ts.isJsxAttribute(up) || ts.isTypeReferenceNode(up) || ts.isPropertySignature(up)) return
+    found.set(node.text, outside.get(node.text))
+  })
+  return found
+}
+
+/** "use cache", cacheLife(), cacheTag() and unstable_cache(). place: the name of the file inside the keys. */
+export function cacheRules({ file, edit, runtime, report, place, kind }) {
+  const names = importedFrom(file, 'next/cache')
+  const whole = directiveOf(file.source.statements)
+  if (whole) edit.remove(whole.node)
+  const page = kind === 'page' || kind === 'layout'
+  const done = new Set()
+
+  function settings(fn, mode, name) {
+    const inner = []
+    // The functions inside have their own directive.
+    const visit = (node) => {
+      if (node !== fn && isFunction(node) && node.body && ts.isBlock(node.body) && directiveOf(node.body.statements)) return
+      inner.push(node)
+      ts.forEachChild(node, visit)
+    }
+    visit(fn)
+    const lives = inner.filter((node) => callOf(node, names, 'cacheLife'))
+    const direct = (node) => ts.isExpressionStatement(node.parent) && node.parent.parent === fn.body
+    const own = mode === 'use cache: private'
+    const parts = own ? [] : ['key: ' + quote(place + '#' + name)]
+    const [first] = lives
+    const time = first && periodOf(first.arguments[0])
+    if (lives.length === 1 && direct(first) && (time || ts.isStringLiteral(first.arguments[0]))) {
+      const profile = !time && first.arguments[0].text
+      if (own) {
+        const stale = time ? time.browser : profile === 'seconds' ? 30 : undefined
+        if (stale !== undefined) parts.push('stale: ' + stale)
+      } else parts.push(time ? `revalidate: ${time.revalidate}, stale: ${time.stale}` : 'life: ' + quote(profile))
+      edit.remove(first.parent)
+    } else {
+      if (!own) parts.push("life: 'default'")
+      for (const node of lives) {
+        const given = periodOf(node.arguments[0])
+        if (given) edit.replace(node.arguments[0], own ? `{ stale: ${given.browser ?? 300} }` : `{ revalidate: ${given.revalidate}, stale: ${given.stale} }`)
+        else if (!ts.isStringLiteral(node.arguments[0])) report(node, 'conferir', 'cacheLife() recebe um nome ou { revalidate, stale } em segundos. stale é quanto o resultado antigo ainda vale depois de revalidate.')
+      }
+    }
+    const tags = inner.filter((node) => callOf(node, names, 'cacheTag') && direct(node) && node.arguments.every((arg) => ts.isStringLiteralLike(arg)))
+    for (const node of tags) edit.remove(node.parent)
+    if (tags.length && !own) parts.push('tags: [' + [...new Set(tags.flatMap((node) => node.arguments.map((arg) => quote(arg.text))))].join(', ') + ']')
+    runtime.add(own ? 'privateCache' : 'cache')
+    return { call: own ? 'privateCache' : 'cache', options: parts.length ? ', { ' + parts.join(', ') + ' }' : '' }
+  }
+  /** The head of a declaration becomes the one of an arrow function. */
+  function arrow(fn, before, after) {
+    const open = file.text.indexOf('(', fn.typeParameters?.end ?? fn.name?.end ?? fn.getStart(file.source))
+    const types = fn.typeParameters ? '<' + fn.typeParameters.map((item) => item.getText()).join(', ') + (file.tsx ? ',>' : '>') : ''
+    edit.add(fn.getStart(file.source), open, before + 'async ' + types)
+    edit.add(fn.body.getStart(), fn.body.getStart(), '=> ')
+    edit.add(fn.end, fn.end, after)
+  }
+  const nameOf = (fn) => {
+    if (fn.name) return fn.name.getText()
+    const up = fn.parent
+    if ((ts.isVariableDeclaration(up) || ts.isPropertyAssignment(up)) && up.name) return up.name.getText()
+    return 'default'
+  }
+  /** What a page receives also has the visitor. Only the values that it reads go to the cache. */
+  function received(fn) {
+    const [first, second] = fn.parameters
+    if (second) return
+    if (!first) return []
+    const list = new Set()
+    if (ts.isObjectBindingPattern(first.name)) for (const item of first.name.elements) {
+      if (item.dotDotDotToken) return
+      list.add((item.propertyName ?? item.name).getText())
+    }
+    else {
+      let whole = false
+      walk(fn.body, (node) => {
+        if (!ts.isIdentifier(node) || node.text !== first.name.text) return
+        const up = node.parent
+        if (ts.isPropertyAccessExpression(up) && up.expression === node) list.add(up.name.text)
+        else if (ts.isVariableDeclaration(up) && ts.isObjectBindingPattern(up.name)) for (const item of up.name.elements) list.add((item.propertyName ?? item.name).getText())
+        else if (!(ts.isPropertyAccessExpression(up) && up.name === node)) whole = true
+      })
+      if (whole) return
+    }
+    return [...list]
+  }
+  const keyNames = new Map()
+  function convert(fn, mode) {
+    if (done.has(fn) || !fn.body) return
+    done.add(fn)
+    const own = ts.isBlock(fn.body) && directiveOf(fn.body.statements)
+    if (own) edit.remove(own.node)
+    const top = ts.isSourceFile(fn.parent) || (ts.isVariableDeclaration(fn.parent) && ts.isSourceFile(fn.parent.parent.parent.parent)) || ts.isExportAssignment(fn.parent)
+    const plain = nameOf(fn)
+    const count = (keyNames.get(plain) ?? 0) + 1
+    keyNames.set(plain, count)
+    const name = count > 1 ? plain + '-' + count : plain
+    const isDefault = defaultNode(fn) || ts.isExportAssignment(fn.parent)
+    const routed = top && ((page && (isDefault || plain === 'generateMetadata')) || (kind && plain === 'generateStaticParams'))
+    if (routed) {
+      const given = received(fn)
+      if (!given || given.includes('searchParams') || given.includes('parent'))
+        return report(fn, 'cache', '"use cache" não aceita searchParams, o parent dos metadados nem a repetição de todas as propriedades. Mova a leitura guardada para uma função com cache().')
+      const { call, options } = settings(fn, mode, name)
+      const label = plain === 'default' ? (kind === 'layout' ? 'Layout' : 'Page') : plain
+      const inside = 'cached' + label[0].toUpperCase() + label.slice(1)
+      const head = isDefault ? 'export default function ' : 'export function '
+      const outer = given.length
+        ? `${head}${label}(props: Parameters<typeof ${inside}>[0]) {\n  return ${inside}({ ${given.map((key) => key + ': props.' + key).join(', ')} } as typeof props)\n}`
+        : `${head}${label}() {\n  return ${inside}()\n}`
+      if (ts.isFunctionDeclaration(fn)) return arrow(fn, `const ${inside} = ${call}(`, options + `)\n\n${outer}`)
+      const statement = ts.isExportAssignment(fn.parent) ? fn.parent : fn.parent.parent.parent
+      edit.add(statement.getStart(), fn.getStart(), `const ${inside} = ${call}(`)
+      return edit.add(fn.end, statement.end, options + `)\n\n${outer}`)
+    }
+    if (ts.isFunctionDeclaration(fn) && top) {
+      const { call, options } = settings(fn, mode, name)
+      const label = fn.name?.text ?? 'cached'
+      return arrow(fn, `${exportedNode(fn) && !isDefault ? 'export ' : ''}const ${label} = ${call}(`, options + ')' + (isDefault ? `\n\nexport default ${label}` : ''))
+    }
+    const outside = captured(fn)
+    if ((ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) && !outside.size) {
+      const { call, options } = settings(fn, mode, name)
+      edit.add(fn.getStart(), fn.getStart(), call + '(')
+      return edit.add(fn.end, fn.end, options + ')')
+    }
+    // Inside another function: the list says what makes each result different.
+    const list = new Set([...outside].filter(([, value]) => value).map(([key]) => key))
+    for (const param of fn.parameters) bound(param.name, list)
+    if (list.has('children')) return report(fn, 'cache', 'Uma função com "use cache" dentro de outra usa children. Mova-a para fora e receba children como propriedade.')
+    const hidden = [...outside].filter(([, value]) => !value).map(([key]) => key)
+    if (hidden.length) report(fn, 'conferir', 'A função guardada usa ' + hidden.join(', ') + ', de fora dela. Confira se o resultado depende de algo que não está na lista de argumentos.')
+    const { call, options } = settings(fn, mode, name)
+    edit.add(fn.body.getStart(), fn.body.getStart(), `{\n  return ${call}(async (_key: unknown[]) => `)
+    edit.add(fn.end, fn.end, options + `)([${[...list].join(', ')}])\n}`)
+  }
+
+  walk(file.source, (node) => {
+    if (isFunction(node) && node.body && ts.isBlock(node.body)) {
+      const own = directiveOf(node.body.statements)
+      if (own) convert(node, own.name)
+    }
+    if (callOf(node, names, 'unstable_cache')) stored(node)
+  })
+  if (whole)
+    for (const node of file.source.statements) {
+      if (ts.isFunctionDeclaration(node) && exportedNode(node)) convert(node, whole.name)
+      else if (ts.isVariableStatement(node) && exportedNode(node)) {
+        for (const item of node.declarationList.declarations) if (item.initializer && isFunction(item.initializer)) convert(item.initializer, whole.name)
+      } else if (ts.isExportAssignment(node) && isFunction(node.expression)) convert(node.expression, whole.name)
+      else if (ts.isExportAssignment(node) || (ts.isExportDeclaration(node) && !node.moduleSpecifier && !node.isTypeOnly))
+        report(node, 'cache', 'O arquivo tem "use cache" e exporta por nome. Envolva essas funções em cache(), com key e life.')
+    }
+
+  /** unstable_cache(run, ['key'], { revalidate, tags }) */
+  function stored(node) {
+    const [run, keys, options] = node.arguments
+    let label = 'consulta'
+    for (let up = node.parent; up && !ts.isSourceFile(up); up = up.parent)
+      if ((ts.isVariableDeclaration(up) || ts.isFunctionDeclaration(up) || ts.isPropertyAssignment(up)) && up.name) {
+        label = up.name.getText()
+        break
+      }
+    const count = (keyNames.get(label) ?? 0) + 1
+    keyNames.set(label, count)
+    const key = place + '#' + label + (count > 1 ? '-' + count : '')
+    const parts = []
+    if (!keys || (ts.isArrayLiteralExpression(keys) && !keys.elements.length)) parts.push('key: ' + quote(key))
+    else if (ts.isArrayLiteralExpression(keys) && keys.elements.every((item) => ts.isStringLiteral(item))) parts.push('key: ' + quote([key, ...keys.elements.map((item) => item.text)].join(':')))
+    else parts.push(`key: [${quote(key)}, ${ts.isArrayLiteralExpression(keys) ? keys.elements.map((item) => item.getText()).join(', ') : '...' + keys.getText()}].join(':')`)
+    if (options && !ts.isObjectLiteralExpression(options)) report(node, 'cache', 'Copie as opções de unstable_cache para cache(): revalidate, stale e tags.')
+    else
+      for (const prop of options?.properties ?? []) {
+        const name = prop.name?.getText()
+        if (name === 'revalidate' && ts.isPropertyAssignment(prop)) {
+          if (prop.initializer.kind !== ts.SyntaxKind.FalseKeyword) parts.push('revalidate: ' + prop.initializer.getText(), 'stale: ' + month)
+        } else parts.push(prop.getText())
+      }
+    runtime.add('cache')
+    edit.replace(node.expression, 'cache')
+    if (run) edit.add(run.end, node.arguments.end, ', { ' + parts.join(', ') + ' }')
+  }
+}
+
+/** The functions of a page or layout that Next.js calls: the default one and generateMetadata. */
+export function entriesOf(file) {
+  const named = new Map()
+  let main
+  for (const node of file.source.statements) {
+    if (ts.isFunctionDeclaration(node)) {
+      if (node.name) named.set(node.name.text, node)
+      if (exportedNode(node) && defaultNode(node)) main = node
+    }
+    if (ts.isVariableStatement(node)) for (const item of node.declarationList.declarations) if (item.initializer && isFunction(item.initializer)) named.set(item.name.getText(), item.initializer)
+  }
+  for (const node of file.source.statements)
+    if (ts.isExportAssignment(node)) main = ts.isIdentifier(node.expression) ? named.get(node.expression.text) : isFunction(node.expression) ? node.expression : undefined
+  return main ? [main, named.get('generateMetadata')].filter(Boolean) : []
+}
+const searchText = 'Object.fromEntries(query)'
+/** params and searchParams are promises in Next.js. Here they are values: params and query. */
+export function entryRules({ file, edit, report, entries }) {
+  const member = (node) => {
+    const name = node.name?.getText()
+    if (!ts.isPropertySignature(node) || !node.type || !/^(params|searchParams)$/.test(name)) return
+    if (name === 'searchParams') return 'query: URLSearchParams'
+    return ts.isTypeReferenceNode(node.type) && node.type.typeName.getText() === 'Promise' ? `params${node.questionToken ? '?' : ''}: ${node.type.typeArguments[0].getText()}` : undefined
+  }
+  const typeEdits = (members) => {
+    for (const node of members) {
+      const text = member(node)
+      // The separator belongs to the node.
+      if (text) edit.replace(node, text + (/[;,]$/.exec(node.getText())?.[0] ?? ''))
+    }
+  }
+  const declared = (name) => file.source.statements.find((node) => (ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node)) && node.name.text === name)
+  const changed = new Set()
+  for (const fn of entries) {
+    const [param] = fn.parameters
+    if (!param) continue
+    walk(param.type ?? param, (node) => {
+      if (ts.isTypeLiteralNode(node)) typeEdits(node.members)
+      if (!ts.isTypeReferenceNode(node)) return
+      const type = declared(node.typeName.getText())
+      const members = type && (ts.isInterfaceDeclaration(type) ? type.members : ts.isTypeLiteralNode(type.type) && type.type.members)
+      if (!members?.some((item) => member(item))) return
+      // A component of the same file may use this type for the promises.
+      let shared = false
+      walk(file.source, (use) => {
+        if (!ts.isTypeReferenceNode(use) || use.typeName.getText() !== type.name.text) return
+        let up = use.parent
+        while (up && !isFunction(up)) up = up.parent
+        if (!entries.includes(up)) shared = true
+      })
+      if (shared && !type.typeParameters && !type.heritageClauses) edit.replace(node, '{ ' + members.map((item) => member(item) ?? item.getText().replace(/[;,]$/, '')).join('; ') + ' }')
+      else if (!changed.has(type)) {
+        changed.add(type)
+        typeEdits(members)
+      }
+    })
+    // Where the value is read, and where the promise goes on to somebody else.
+    const read = (node, value, isQuery) => {
+      const up = node.parent
+      if (ts.isAwaitExpression(up)) return isQuery && edit.replace(up, value)
+      if (ts.isCallExpression(up) && /^(React\.)?use$/.test(up.expression.getText())) return edit.replace(up, value)
+      const promise = `Promise.resolve(${value})`
+      if (ts.isShorthandPropertyAssignment(up)) return edit.replace(up, up.name.text + ': ' + promise)
+      edit.replace(node, promise)
+    }
+    const uses = (name, run) => {
+      const visit = (node) => {
+        if (isFunction(node) && node.parameters.some((item) => { const own = new Set(); bound(item.name, own); return own.has(name) })) return
+        if (ts.isIdentifier(node) && node.text === name) {
+          const up = node.parent
+          const label = (ts.isPropertyAccessExpression(up) && up.name === node) || ((ts.isPropertyAssignment(up) || ts.isVariableDeclaration(up) || ts.isBindingElement(up) || ts.isPropertySignature(up)) && up.name === node) || ts.isJsxAttribute(up)
+          if (!label) run(node)
+        }
+        ts.forEachChild(node, visit)
+      }
+      visit(fn.body)
+    }
+    if (ts.isObjectBindingPattern(param.name)) {
+      for (const item of param.name.elements) {
+        const name = (item.propertyName ?? item.name).getText()
+        if (!/^(params|searchParams)$/.test(name) || !ts.isIdentifier(item.name)) continue
+        const isQuery = name === 'searchParams'
+        if (isQuery) edit.replace(item, 'query')
+        uses(item.name.text, (node) => read(node, isQuery ? searchText : item.name.text, isQuery))
+      }
+    } else {
+      const props = param.name.text
+      uses(props, (node) => {
+        const up = node.parent
+        if (ts.isPropertyAccessExpression(up) && up.expression === node) {
+          const name = up.name.text
+          if (/^(params|searchParams)$/.test(name)) read(up, name === 'params' ? up.getText() : `Object.fromEntries(${props}.query)`, name === 'searchParams')
+        } else if (/searchParams|params/.test(param.type?.getText() ?? '') || /Props/.test(param.type?.getText() ?? '')) report(up, 'rota', 'Aqui as propriedades da página são { params, query }, com os valores e não com promessas.')
+      })
+    }
+  }
+}
+
+const cacheNames = {
+  cacheLife: 'cacheLife', cacheTag: 'cacheTag', revalidatePath: 'revalidatePath', revalidateTag: 'revalidateTag', updateTag: 'updateTag', refresh: 'refresh',
+  unstable_cacheLife: 'cacheLife', unstable_cacheTag: 'cacheTag', unstable_expirePath: 'revalidatePath', unstable_expireTag: 'revalidateTag',
+  io: 'io', unstable_noStore: 'io', navigation: 'navigation', unstable_cache: undefined,
+}
+/** Lines of `import … from 'next/cache'`. Actions have their own functions, because the page is read again after them. */
+export function cacheImports(file, values, runtime, report, node) {
+  const kept = []
+  for (const el of values) {
+    const from = (el.propertyName ?? el.name).text
+    if (!Object.hasOwn(cacheNames, from)) {
+      report(node, 'cache', from + ' de "next/cache" sem equivalente direto.')
+      continue
+    }
+    const name = cacheNames[from]
+    if (!name) continue
+    const text = el.name.text === name || /^cache(Life|Tag)$/.test(name) ? name : name + ' as ' + el.name.text
+    if (/^cache(Life|Tag)$/.test(name) && el.name.text !== name) report(node, 'cache', el.name.text + ' agora é ' + name + '. Troque o nome onde ele é usado.')
+    if (file.actions && /^(revalidate|updateTag|refresh)/.test(name)) kept.push(text)
+    else runtime.add(text)
+  }
+  return kept.length ? [`import { ${kept.join(', ')} } from '@tessurix/react/actions-server'`] : []
+}
+
+const usesServer = new WeakMap()
+/** Files that need more than the standard Request and Response. */
+export function richServer(file, middleware = false) {
+  if (usesServer.has(file)) return usesServer.get(file)
+  usesServer.set(file, false)
+  const names = importedFrom(file, 'next/server')
+  const uses = (name) => [...names.values()].includes(name)
+  let rich = middleware
+  if (uses('NextRequest') || uses('NextResponse'))
+    walk(file.source, (node) => {
+      if (ts.isPropertyAccessExpression(node) && (/^(nextUrl|cookies)$/.test(node.name.text) || (ts.isIdentifier(node.expression) && names.get(node.expression.text) === 'NextResponse' && /^(next|rewrite|redirect)$/.test(node.name.text)))) rich = true
+    })
+  // The request that goes to such a file has to be the same kind.
+  if (!rich && uses('NextRequest')) rich = file.imports.some((item) => item.file && !item.node.importClause?.isTypeOnly && richServer(item.file))
+  usesServer.set(file, rich)
+  return rich
+}
+const appNames = { NextRequest: 'AppRequest', NextResponse: 'AppResponse', NextFetchEvent: 'MiddlewareEvent' }
+/** NextRequest, NextResponse and the functions that receive them. */
+export function serverRules({ file, edit, heads, report, kind, rich }) {
+  const names = importedFrom(file, 'next/server')
+  const used = new Map()
+  walk(file.source, (node) => {
+    if (rich && ts.isPropertyAccessExpression(node) && node.name.text === 'nextUrl') edit.replace(node.name, 'address')
+    if (rich && ts.isBindingElement(node) && (node.propertyName ?? node.name).getText() === 'nextUrl') edit.replace(node, 'address: ' + node.name.getText())
+    if (ts.isPropertyAccessExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'nextUrl' && /^(locale|defaultLocale|domainLocale|basePath)$/.test(node.name.text))
+      report(node, 'servidor', 'address não tem ' + node.name.text + '. O idioma está em locale, nas páginas, e basePath em _routes.server.ts.')
+    if (!ts.isIdentifier(node) || ts.isImportSpecifier(node.parent) || (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)) return
+    const name = names.get(node.text)
+    if (rich && appNames[name]) {
+      edit.replace(node, appNames[name])
+      // Without a value of it, the import is only of a type.
+      used.set(appNames[name], used.get(appNames[name]) || !ts.isTypeReferenceNode(node.parent))
+    } else if (name === 'NextResponse') edit.replace(node, 'Response')
+    else if (name === 'NextRequest') edit.replace(node, 'Request')
+  })
+  const open = (fn, before, after) => {
+    const start = file.text.indexOf('(', fn.name.end)
+    const wait = has(fn, ts.SyntaxKind.AsyncKeyword) ? 'async ' : ''
+    edit.add(fn.getStart(file.source), start, before + wait)
+    edit.add(fn.body.getStart(), fn.body.getStart(), '=> ')
+    edit.add(fn.end, fn.end, after)
+  }
+  if (kind === 'middleware') {
+    let found = false
+    const refuse = (node) => report(node, 'middleware', 'Escreva a função em export default middleware((request) => …), de @tessurix/runtime/server.')
+    for (const node of file.source.statements) {
+      if (ts.isFunctionDeclaration(node) && exportedNode(node) && (defaultNode(node) || /^(middleware|proxy)$/.test(node.name?.text))) {
+        found = true
+        if (node.name) open(node, 'export default middleware(', ')')
+        else {
+          edit.add(node.getStart(), node.getStart(), '')
+          refuse(node)
+        }
+      } else if (ts.isVariableStatement(node) && exportedNode(node)) {
+        const [item] = node.declarationList.declarations
+        if (/^(middleware|proxy)$/.test(item.name.getText()) && item.initializer) {
+          found = true
+          if (isFunction(item.initializer)) {
+            edit.add(node.getStart(), item.initializer.getStart(), 'export default middleware(')
+            edit.add(item.initializer.end, node.end, ')')
+          } else {
+            edit.add(node.getStart(), item.initializer.getStart(), 'export default ')
+            refuse(node)
+          }
+        } else if (item.name.getText() === 'config' && item.initializer) {
+          const matcher = ts.isObjectLiteralExpression(item.initializer) && item.initializer.properties.find((prop) => prop.name?.getText() === 'matcher')
+          if (matcher && ts.isPropertyAssignment(matcher)) {
+            edit.add(node.getStart(), matcher.initializer.getStart(), 'export const matcher = ')
+            edit.add(matcher.initializer.end, node.end, '')
+          } else edit.remove(node)
+        }
+      } else if (ts.isExportAssignment(node)) {
+        found = true
+        if (isFunction(node.expression)) {
+          edit.add(node.expression.getStart(), node.expression.getStart(), 'middleware(')
+          edit.add(node.expression.end, node.expression.end, ')')
+        } else refuse(node)
+      }
+    }
+    if (!found) report(file.source.statements[0], 'middleware', 'Exporte a função como padrão: export default middleware((request) => …), de @tessurix/runtime/server.')
+    else used.set('middleware', true)
+  }
+  if (kind === 'route' && rich) {
+    const methods = /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/
+    for (const node of file.source.statements) {
+      if (ts.isFunctionDeclaration(node) && exportedNode(node) && methods.test(node.name?.text) && node.parameters.length) {
+        open(node, `export const ${node.name.text} = handler(`, ')')
+        used.set('handler', true)
+      } else if (ts.isVariableStatement(node) && exportedNode(node))
+        for (const item of node.declarationList.declarations)
+          if (methods.test(item.name.getText()) && item.initializer && isFunction(item.initializer) && item.initializer.parameters.length) {
+            edit.add(item.initializer.getStart(), item.initializer.getStart(), 'handler(')
+            edit.add(item.initializer.end, item.initializer.end, ')')
+            used.set('handler', true)
+          }
+    }
+  }
+  if (used.size) {
+    const onlyType = (name) => !used.get(name)
+    const list = [...used.keys()].sort((a, b) => Number(onlyType(a)) - Number(onlyType(b)) || a.localeCompare(b))
+    heads.push(`import { ${list.map((name) => (onlyType(name) ? 'type ' : '') + name).join(', ')} } from '@tessurix/runtime/server'`)
+  }
+}
+
+/** cookies() gives the text of each one here, and not { name, value }. */
+export function cookieRules({ file, edit, report }) {
+  const names = importedFrom(file, 'next/headers')
+  const jars = new Set()
+  const bare = (node) => (node && (ts.isAwaitExpression(node) || ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) ? bare(node.expression) : node)
+  const isJar = (node) => {
+    const value = bare(node)
+    return !!value && (callOf(value, names, 'cookies') || (ts.isIdentifier(value) && jars.has(value.text)))
+  }
+  if (![...names.values()].includes('cookies')) return
+  walk(file.source, (node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && isJar(node.initializer)) jars.add(node.name.text)
+  })
+  walk(file.source, (node) => {
+    if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression) || !isJar(node.expression.expression)) return
+    const method = node.expression.name.text
+    if (method === 'get') {
+      const outer = ts.isNonNullExpression(node.parent) ? node.parent : node
+      const read = outer.parent
+      if (ts.isPropertyAccessExpression(read) && read.expression === outer && read.name.text === 'value') edit.add(node.end, read.end, outer === node ? '' : '!')
+      else {
+        edit.replace(node.expression.name, 'getAll')
+        edit.add(node.end, node.end, '[0]')
+      }
+    }
+    if (method === 'set' && !/httpOnly/.test(node.getText())) report(node, 'conferir', 'O cookie passa a ser httpOnly. Para o JavaScript da página ler, use httpOnly: false.')
+  })
+}

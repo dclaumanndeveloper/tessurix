@@ -1,3 +1,5 @@
+// biome-ignore lint/suspicious/noTsIgnore: only some projects install the types of Node, so there is not always an error here.
+// @ts-ignore
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { RouteContext } from '../runtime.js'
 
@@ -6,10 +8,14 @@ interface Call {
   context: Context
   work: Promise<void>[]
 }
+interface Store {
+  getStore(): Call | undefined
+  run<T>(call: Call, job: () => T): T
+}
 // Each bundle has its copy of this file. All of them share one store.
 const slot = Symbol.for('tessurix.react.actions')
-const shared = globalThis as { [slot]?: AsyncLocalStorage<Call> }
-const calls = () => (shared[slot] ??= new AsyncLocalStorage<Call>())
+const shared = globalThis as { [slot]?: Store }
+const calls = () => (shared[slot] ??= new (AsyncLocalStorage as unknown as new () => Store)())
 function current(name: string) {
   const call = calls().getStore()
   if (!call) throw Error(name + '() only works while an action runs')

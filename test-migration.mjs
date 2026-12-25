@@ -304,7 +304,7 @@ const first = migrate()
 assert.equal(first.status, 0, first.stderr)
 await assert.rejects(stat(join(app, 'src/pages/index.tsx')), 'the starter page leaves')
 const report = await read('MIGRACAO-NEXT.md')
-for (const expected of ['middleware.ts', 'next.config.ts', 'app/antigo.ts', 'Confira o peso de Inter', 'autorização', 'app/layout.tsx']) assert.ok(report.includes(expected), expected)
+for (const expected of ['next.config.ts', 'app/antigo.ts', 'Confira o peso de Inter', 'autorização', 'app/layout.tsx']) assert.ok(report.includes(expected), expected)
 assert.match(await read('src/pages/_routes.server.ts'), /googleFont\(\{ family: 'Inter', weight: '100\.\.900', subsets: \['latin'\] \}\)/)
 assert.match(await read('src/pages/guia/index.mdx'), /from '\.\.\/react\/contador\.client\.js'[\s\S]*from '@tessurix\/runtime'/)
 const settings = await read('src/pages/_routes.server.ts')
@@ -319,7 +319,8 @@ assert(settings.includes('export const partialPrefetching = true\n'))
 }
 const now = await read('src/pages/agora/index.server.tsx')
 assert.match(now, /import \{[^}]*connection[^}]*io[^}]*\} from '@tessurix\/runtime'|import \{[^}]*io[^}]*connection[^}]*\} from '@tessurix\/runtime'/)
-assert.match(report, /"use cache" não guarda nada aqui/)
+assert.match(now, /const Fixo = cache\(async \(\)\s*=> \{ return <i>fixo<\/i> \}, \{ key: 'app\/agora\/page#Fixo', life: 'default' \}\)/)
+assert.match(await read('src/pages/_middleware.server.ts'), /export default middleware\(\(\) => \{\}\)/)
 {
   const { distDir, hashSalt, external, agentRules, typescript } = JSON.parse(await read('package.json')).tessurix
   assert.deepEqual([distDir, hashSalt, external, agentRules, typescript], ['saida/site', 'sal', ['pacote-nativo'], false, undefined])

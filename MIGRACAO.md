@@ -35,7 +35,14 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `next/dynamic` | `dynamic` |
 | `route.ts` | Handler com `Request` e `Response` |
 | `Suspense` | `Defer` |
-| `cacheComponents` | O mesmo nome em `_routes.server.ts`. `"use cache"` vira `cache()`, e `"use cache: private"` vira `privateCache()`, à mão |
+| `cacheComponents` | O mesmo nome em `_routes.server.ts`. Suas páginas precisam de `Defer` nos mesmos lugares de `Suspense` |
+| `"use cache"`, `"use cache: remote"`, `unstable_cache` | `cache()` com `key`, prazo e tags. Em uma função dentro de outra, os valores de fora entram na lista de argumentos |
+| `"use cache: private"` | `privateCache()` |
+| `cacheLife`, `cacheTag`, `revalidatePath`, `revalidateTag`, `updateTag`, `refresh` | Os mesmos nomes em `@tessurix/runtime`. `cacheLife` do `next.config` vai para `_routes.server.ts` |
+| `middleware.ts` ou `proxy.ts`, com `config.matcher` | `src/pages/_middleware.server.ts`, com `matcher` |
+| `NextRequest`, `NextResponse` | `AppRequest` e `AppResponse`, de `@tessurix/runtime/server`. `nextUrl` vira `address`. Quando o arquivo só usa `json`, ficam `Request` e `Response` |
+| `cookies().get('x')?.value` | `cookies().get('x')` |
+| `params` e `searchParams` | Valores na página: `params` e `query`. Os componentes que recebem as promessas continuam com elas |
 | `partialPrefetching`, `ensureStatic`, `instant`, `prefetch`, `navigation()` | Os mesmos nomes |
 | `next/root-params` | `useParams()`. Em `generateStaticParams`, use o parâmetro que a função recebe |
 | `<Link prefetch>` | `prefetch="full"` |
@@ -59,7 +66,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `allowedDevOrigins` | `tessurix.devHosts` no `package.json` |
 | Arquivos lidos de `process.cwd()` | `tessurix.files` no `package.json` |
 
-Ficam para você: NextAuth ([LOGIN.md](LOGIN.md) tem a tabela de equivalências), `middleware.ts` ou `proxy.ts`, o restante do `next.config`, scripts escritos dentro da página, internacionalização, ações declaradas dentro de componentes e pacotes que dependem de `next/*`. O Pages Router não é convertido.
+Ficam para você: NextAuth ([LOGIN.md](LOGIN.md) tem a tabela de equivalências), `"use cache"` em uma página que lê `searchParams`, o restante do `next.config`, scripts escritos dentro da página, internacionalização, ações declaradas dentro de componentes e pacotes que dependem de `next/*`. O Pages Router não é convertido.
 
 ## Resultado em dois projetos
 
@@ -77,14 +84,14 @@ No blog, foi preciso mover para `public/` o script que escolhe o tema antes da p
 No painel, as mudanças manuais foram estas:
 
 - login reescrito com uma tabela de sessões e `bcrypt`, no lugar do NextAuth;
-- `_middleware.server.ts` no lugar de `proxy.ts`;
+- `_middleware.server.ts` no lugar de `proxy.ts`, que na época não era convertido;
 - um handler para sair e o formulário correspondente no menu;
 - `authorize` nas ações das faturas;
 - liberação do script de instalação do `bcrypt` no pnpm.
 
 Depois disso o painel passou no navegador por login certo e errado, página protegida, busca, paginação, criação com erro e com sucesso, edição, exclusão, páginas de erro e saída.
 
-`pnpm test:migration` converte um projeto menor, escrito para o teste, e confere o resultado no navegador.
+`pnpm test:migration` converte dois projetos menores, escritos para o teste, e confere o resultado.
 
 ## Limites conhecidos
 
