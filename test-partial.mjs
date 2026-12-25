@@ -256,7 +256,7 @@ try {
   const folder = join(app, '.vercel/output/functions/tessurix.func')
   assert((await readdir(join(folder, '.tessurix'))).some((name) => name.endsWith('.shell')))
   const code = `const {createServer}=await import('node:http');const {handler}=JSON.parse(await (await import('node:fs/promises')).readFile('.vc-config.json','utf8'))
-    const server=createServer((await import(process.cwd()+'/'+handler)).default).listen(0,'127.0.0.1',async()=>{
+    const server=createServer((await import((await import('node:url')).pathToFileURL(handler).href)).default).listen(0,'127.0.0.1',async()=>{
       const response=await fetch('http://127.0.0.1:'+server.address().port+'/app',{headers:{cookie:'nome=Nuvem'}})
       console.log(response.headers.get('x-tessurix-cache'),/Nuvem/.test(await response.text()));process.exit()})`
   const env = Object.fromEntries(Object.entries({ ...process.env, VERCEL_URL: 'demo.example' }).filter(([name]) => !name.startsWith('TESSURIX_')))
