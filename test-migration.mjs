@@ -23,6 +23,7 @@ const config: NextConfig = {
   cacheMaxMemorySize: 10 * 1024 * 1024,
   expireTime: 3600,
   distDir: 'saida/site',
+  cacheComponents: true,
   devIndicators: { position: 'top-right' },
   productionBrowserSourceMaps: true,
   allowedDevOrigins: ['*.tunel.example'],
@@ -249,6 +250,13 @@ export async function enviar(id: string, _antes: Estado, form: FormData): Promis
   'lib/recados.ts': `import { EventEmitter } from 'node:events'
 export const recados: string[] = ['primeiro']
 export const avisos = new EventEmitter()`,
+  'app/agora/page.tsx': `import { Suspense } from 'react'
+import { io } from 'next/cache'
+import { connection } from 'next/server'
+async function Hora() { await io(); return <time>{Date.now()}</time> }
+async function Vez() { await connection(); return <b>vez</b> }
+async function Fixo() { 'use cache'; return <i>fixo</i> }
+export default function Page() { return <main><h1>Agora</h1><Suspense fallback={<p>...</p>}><Hora /></Suspense><Suspense><Vez /></Suspense><Fixo /></main> }`,
   'lib/nome.ts': `export const NOME = 'Loja'`,
   'lib/textos.ts': `import fs from 'fs'
 import path from 'path'
@@ -259,6 +267,7 @@ for (const [path, text] of Object.entries(files)) {
   await mkdir(dirname(join(next, path)), { recursive: true })
   await writeFile(join(next, path), text)
 }
+const ready = (page) => page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
 const migrate = (...args) => spawnSync(process.execPath, [cli, 'migrate-next', next, '--write', '.', ...args], { cwd: app, encoding: 'utf8' })
 const read = (path) => readFile(join(app, path), 'utf8')
 
@@ -273,6 +282,10 @@ const settings = await read('src/pages/_routes.server.ts')
 for (const line of ['cacheMaxMemorySize = 10485760', 'expireTime = 3600', 'browserSourceMaps = true', "allowedOrigins = ['https://proxy.example']", 'staleTimes = { dynamic: 0, static: 60 }', "logging = { fetches: true, requests: { ignore: [/^\\/saude/] }, browser: 'warn' }"])
   assert(settings.includes('export const ' + line + '\n'), line)
 assert.deepEqual(JSON.parse(await read('package.json')).tessurix.devHosts, ['*.tunel.example'])
+assert(settings.includes('export const cacheComponents = true\n'))
+const now = await read('src/pages/agora/index.server.tsx')
+assert.match(now, /import \{[^}]*connection[^}]*io[^}]*\} from '@tessurix\/runtime'|import \{[^}]*io[^}]*connection[^}]*\} from '@tessurix\/runtime'/)
+assert.match(report, /"use cache" não guarda nada aqui/)
 assert.equal(JSON.parse(await read('package.json')).tessurix.distDir, 'saida/site')
 assert(settings.includes("export const devIndicators = { position: 'top-right' }\n"))
 assert.match(settings, /csp = \{ 'script-src': \['https:\/\/www\.googletagmanager\.com'\].*'frame-src': \['https:\/\/www\.youtube-nocookie\.com'\]/)
@@ -356,6 +369,8 @@ await serve('start', async (base) => {
   page.on('console', (message) => message.type() === 'error' && !/favicon|status of (404|500)/.test(message.text()) && problems.push(message.text()))
   await page.route(/googletagmanager|ytimg|youtube-nocookie/, (route) => route.fulfill({ contentType: 'text/javascript', body: '' }))
   await page.goto(base + '/avulsa')
+  // The server already sent the texts, so only this says that the buttons work.
+  await ready(page)
   assert.deepEqual(await page.locator('main > img').evaluateAll((all) => all.map((el) => [el.alt, el.getAttribute('src'), el.decoding])), [['solta', '/foto.svg', 'async'], ['crua', '/foto.svg', 'sync']])
   await page.locator('#aviso', { hasText: 'dentro' }).waitFor()
   await page.getByRole('button', { name: 'Medir' }).click()
@@ -365,6 +380,7 @@ await serve('start', async (base) => {
   await page.getByRole('link', { name: 'Parado' }).click()
   assert.equal(new URL(page.url()).pathname, '/avulsa')
   await page.goto(base)
+  await ready(page)
   assert.equal(await page.title(), 'Loja')
   assert.equal(await page.locator('#lento').innerText(), 'Texto lido do disco')
   assert.equal(await page.locator('#html b').innerText(), 'pronto')

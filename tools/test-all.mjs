@@ -53,6 +53,7 @@ if (report.at(-1).status === 'passed') {
     node('test-content.mjs')
     node('test-segments.mjs')
     node('test-extras.mjs')
+    node('tools/redis.mjs', 'test-partial.mjs')
   }
   test(
     'NVDA',

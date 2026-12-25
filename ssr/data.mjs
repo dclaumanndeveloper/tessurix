@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomUUID } from 'node:crypto'
 import { deserialize, serialize } from 'node:v8'
 import { alone } from './fetch.mjs'
-import { requests, withoutVisitor } from './request.mjs'
+import { forever, requests, withoutVisitor } from './request.mjs'
 
 const digest = (text) => createHash('sha256').update(text).digest('hex')
 const slot = Symbol.for('tessurix.cache')
@@ -248,12 +248,32 @@ export function dataCache({
     const [revalidate, stale] = own.get(options.life) ?? lives[options.life]
     return { revalidate, stale, ...options }
   }
+  async function obtain(id, key, settings, run, parent) {
+    let entry
+    if (redis && redis.status !== 'ready') {
+      // Without Redis nobody can tell whether a copy is still valid.
+      entries.clear()
+      bytes = 0
+    } else entry = await lookup(id, !!parent, settings.revalidate).catch(() => undefined)
+    const age = entry ? now() - entry.created : Infinity
+    const end = entry ? until(entry) : Infinity
+    const old = age >= settings.revalidate || end < Infinity
+    if (age >= settings.revalidate + settings.stale || now() >= end || (parent && old)) entry = undefined
+    if (entry && old && !running.has(id)) {
+      const job = refresh(id, settings, run).catch((error) =>
+        console.error('cache("' + key + '") refresh failed; retaining the last value', error),
+      )
+      waitUntil?.(job)
+    }
+    if (!entry) entry = await (redis && redis.status !== 'ready' ? bypass(id, settings, run) : share(id, settings, run))
+    return entry
+  }
   const cache = {
     /** Tags of something that is not stored, for the page or function around it. */
     note: (tags) => reader.getStore()?.add(tags),
     async read(options, args, run) {
       // A draft is read again on each request and never reaches the other visitors.
-      if (requests.get()?.draft.isEnabled) return deserialize(serialize(await run()))
+      if (requests.get()?.draft?.isEnabled) return deserialize(serialize(await run()))
       const { key, revalidate, stale } = lifetime(options)
       if (typeof key !== 'string' || !key || key.length > 256) throw Error('cache() needs a key')
       const tags = typeof options.tags === 'function' ? options.tags(...args) : (options.tags ?? [])
@@ -266,23 +286,25 @@ export function dataCache({
       }
       const id = digest(JSON.stringify([namespace, release(), process.versions.v8, key, stable(args)]))
       const parent = reader.getStore()
-      let entry
-      if (redis && redis.status !== 'ready') {
-        // Without Redis nobody can tell whether a copy is still valid.
-        entries.clear()
-        bytes = 0
-      } else entry = await lookup(id, !!parent, settings.revalidate).catch(() => undefined)
-      const age = entry ? now() - entry.created : Infinity
-      const end = entry ? until(entry) : Infinity
-      const old = age >= settings.revalidate || end < Infinity
-      if (age >= settings.revalidate + settings.stale || now() >= end || (parent && old)) entry = undefined
-      if (entry && old && !running.has(id)) {
-        const job = refresh(id, settings, run).catch((error) =>
-          console.error('cache("' + key + '") refresh failed; retaining the last value', error),
-        )
-        waitUntil?.(job)
+      const { shell, region, stored } = requests.get() ?? {}
+      // Data that lives for less than five minutes would leave the shared part always old.
+      if (shell && settings.revalidate + settings.stale < 300000) return forever('cache() de vida curta')
+      // cacheComponents: the regions of a page see the data of its shared part, which another process may have made.
+      const name = (shell || stored) && digest(JSON.stringify([key, stable(args)]))
+      const same = stored?.[name]
+      if (same) return deserialize(Buffer.from(same, 'base64'))
+      let entry = shell?.ready.get(name)
+      if (!entry) {
+        const job = obtain(id, key, settings, run, parent)
+        shell?.pending.add(job)
+        try {
+          entry = await job
+          shell?.ready.set(name, entry)
+        } finally {
+          shell?.pending.delete(job)
+        }
       }
-      if (!entry) entry = await (redis && redis.status !== 'ready' ? bypass(id, settings, run) : share(id, settings, run))
+      region?.used.set(name, entry.payload)
       parent?.add(entry.tags, entry, settings.revalidate / 1000)
       return deserialize(entry.payload)
     },

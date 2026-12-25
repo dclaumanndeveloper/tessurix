@@ -193,9 +193,22 @@ document.addEventListener('tessurix:navigated', () => {
   googleTags()
   whenFree()
 })
-/** Puts a region in the place of its fallback. */
+// What each region of a layout received, to know when it changes.
+const received = new WeakMap()
+const waitingFor = (id, root = document) => root.querySelector('[data-tx-defer="' + id + '"]')
+/** The place of a region: its fallback or, in a layout that stayed, what it showed before. */
+const placeOf = (id, root = document) => waitingFor(id, root) ?? root.querySelector('[data-tx-live="' + id + '"]')
+/** A region of a layout that stayed and that comes with the same HTML does not start again. */
+const repeated = (target, html) => !!target?.dataset.txLive && !target.dataset.txDefer && received.get(target) === html
+/** Puts a region in its place. */
 function place(fill, root = document) {
-  const target = root.querySelector('[data-tx-defer="' + fill.dataset.txFill + '"]')
+  const target = placeOf(fill.dataset.txFill, root)
+  if (target?.dataset.txLive) {
+    received.set(target, fill.innerHTML)
+    // The islands of what was there.
+    owners.get(target)?.forEach((release) => release())
+    owners.delete(target)
+  }
   target?.replaceChildren(...fill.childNodes)
   target?.removeAttribute('aria-busy')
   target?.removeAttribute('data-tx-defer')
@@ -204,8 +217,12 @@ function place(fill, root = document) {
 /** A complete document has its regions at the end. */
 function placeAll(root) {
   root.querySelectorAll('[data-tx-fill]').forEach((fill) => place(fill, root))
-  root.querySelectorAll('template[data-tx-done],template[data-tx-shell]').forEach((el) => el.remove())
+  root.querySelectorAll('template[data-tx-done],template[data-tx-shell],template[data-tx-again]').forEach((el) => el.remove())
 }
+// Layouts outlive pages. Their islands are released only when the layout leaves the document.
+const owners = new Map()
+/** cacheComponents: the shared part of the page is old, so the server draws the whole page. */
+let stale = false
 let dispose,
   pending,
   version = 0,
@@ -543,9 +560,26 @@ async function hydrateAll(islands, saved) {
     throw error
   }
 }
-// Layouts outlive pages. Their islands are released only when the layout leaves the document.
-const owners = new Map()
 const boundary = '[data-layout],[data-region],[data-page],dialog'
+/** Who releases the islands of a region that arrived. Without an answer, it is the page. */
+function holderOf(target) {
+  if (target?.dataset.txLive) return target
+  const holder = target?.closest(boundary)
+  return holder?.matches('[data-region]') ? holder : undefined
+}
+/** The regions of the layouts that stay, when the whole page came at once. */
+async function renew(next) {
+  for (const fresh of next.querySelectorAll('[data-tx-live]')) {
+    const target = placeOf(fresh.dataset.txLive, container)
+    const html = fresh.innerHTML
+    if (!target || fresh.dataset.txDefer || repeated(target, html)) continue
+    fresh.dataset.txFill = fresh.dataset.txLive
+    const release = await hydrateIslands(fresh)
+    place(fresh, container)
+    received.set(target, html)
+    own(target, release)
+  }
+}
 function own(el, release) {
   owners.set(el, [...(owners.get(el) ?? []), release])
 }
@@ -768,7 +802,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
         await ask(again ? shown : url, {
           signal: pending.signal,
           redirect: 'error',
-          headers: { Accept: window.TextDecoderStream ? streamType : 'text/html' },
+          headers: { Accept: window.TextDecoderStream ? streamType : 'text/html', ...(stale && { 'X-Tessurix-Fresh': '1' }) },
         }),
       )
     const type = response.headers.get('content-type')?.split(';')[0]
@@ -856,6 +890,7 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       await transition.updateCallbackDone
     } else swap(next)
     sweep()
+    if (!blocks) await renew(next)
     layouts.forEach(([layout, release]) => own(layout, release))
     visibleLinks()
     document.documentElement.lang = doc.documentElement.lang
@@ -895,18 +930,23 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
             location.assign(url)
             return
           }
+          if (template.content.querySelector('template[data-tx-again]')) {
+            page.removeAttribute('aria-busy')
+            return void redraw()
+          }
+          for (const fill of template.content.querySelectorAll('[data-tx-fill]')) if (repeated(placeOf(fill.dataset.txFill), fill.innerHTML)) fill.remove()
           const release = await hydrateIslands(template.content, state)
           if (controller.signal.aborted) {
             release()
             return
           }
           const fills = template.content.querySelectorAll('[data-tx-fill]')
-          const holder = fills[0] && document.querySelector('[data-tx-defer="' + fills[0].dataset.txFill + '"]')?.closest(boundary)
-          if (holder?.matches('[data-region]')) own(holder, release)
-          else releases.push(release)
+          const holder = fills[0] && holderOf(placeOf(fills[0].dataset.txFill))
           // A region may hold the place of another one that comes later.
           if (fills.length) fills.forEach((fill) => place(fill))
           else page.append(template.content)
+          if (holder) own(holder, release)
+          else releases.push(release)
           visibleLinks()
         }
       } finally {
@@ -928,6 +968,14 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     if (seq === version) location.assign(url)
   }
 }
+async function redraw() {
+  stale = true
+  try {
+    await navigate(new URL(location.href), 'replace', undefined, false, false, true)
+  } finally {
+    stale = false
+  }
+}
 dispose = await activate(container, new URL(location.href))
 for (const [layout, release] of await hydrateLayouts(container)) own(layout, release)
 if (arriving) {
@@ -939,6 +987,11 @@ if (arriving) {
     releases.splice(0).forEach((release) => release?.())
   }
   whileParsing(() => {
+    const old = document.querySelector('template[data-tx-again]')
+    if (old) {
+      old.remove()
+      if (live) void redraw()
+    }
     for (const done of document.querySelectorAll('template[data-tx-done]')) {
       const fill = done.previousElementSibling
       done.remove()
@@ -947,13 +1000,13 @@ if (arriving) {
         fill.remove()
         continue
       }
-      const target = container.querySelector('[data-tx-defer="' + fill.dataset.txFill + '"]')
+      const target = placeOf(fill.dataset.txFill, container)
       place(fill)
       if (target)
         hydrateIslands(target)
           .then((release) => {
-            const holder = target.closest(boundary)
-            if (holder?.matches('[data-region]')) own(holder, release)
+            const holder = holderOf(target)
+            if (holder) own(holder, release)
             else if (live) releases.push(release)
             else release()
           })

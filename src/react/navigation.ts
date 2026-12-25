@@ -1,11 +1,12 @@
 import { type ReactNode, useMemo, useSyncExternalStore } from 'react'
-import { navigate, prefetch, type Route } from '../runtime.js'
+import { asksRequest, navigate, prefetch, type Route } from '../runtime.js'
 import { usePlace } from './core.js'
 
 /** Path of the page. On the server and after each navigation it is the address of the browser. */
 export const usePathname = (): string => usePlace()[0]
 /** Query of the page, only for reading. Stored pages start without it. */
 export function useSearchParams(): URLSearchParams {
+  asksRequest('useSearchParams()')
   const search = usePlace()[1]
   return useMemo(() => new URLSearchParams(search), [search])
 }

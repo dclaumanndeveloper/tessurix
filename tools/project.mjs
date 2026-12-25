@@ -411,7 +411,7 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
   const routeOf = (path) => {
     if (!path || !active) return
     const route = active.routes.find(({ kind, segments }) => kind === 'page' && match(segments, path))
-    return route && { path: pattern(route.segments), kind: route.static || route.dynamic ? 'static' : route.shell !== undefined ? 'partial' : 'dynamic' }
+    return route && { path: pattern(route.segments), kind: route.static || route.dynamic ? 'static' : route.shell !== undefined || route.shells ? 'partial' : 'dynamic' }
   }
   const answer = (req, res) => {
     // Another address of this machine, such as the one that a phone on the same network uses.

@@ -40,8 +40,8 @@ export async function serverFiles(project = true) {
     if (r.kind !== 'island') files.push(base + '.mjs')
     if (!r.serverOnly) files.push(base + '.js')
     if (r.static) files.push(base + '.html')
-    for (const item of r.entries ?? []) {
-      if (!/^\d+-\d+\.html$/.test(item.file)) throw Error('Invalid static path')
+    for (const item of r.entries ?? r.shells ?? []) {
+      if (!/^\d+-\d+\.(html|shell)$/.test(item.file)) throw Error('Invalid static path')
       files.push('.tessurix/' + item.file)
     }
   }

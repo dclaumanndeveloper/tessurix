@@ -9,8 +9,21 @@ export const requests = globalThis[slot]
 
 /** Runs what is stored for every visitor. The headers of whoever started it do not belong there. */
 export function withoutVisitor(place, run) {
-  const { after, draft } = requests.get() ?? {}
-  return after ? requests.run({ after, draft, place }, run) : run()
+  const request = requests.get()
+  return request ? requests.run({ after: request.after, draft: request.draft, place }, run) : run()
+}
+/** cacheComponents: this view needs a request, so it is not in the shared part. The mark stays even if a catch hides the error. */
+export function postpone(name) {
+  const request = requests.get()
+  if (request?.region) request.region.dynamic ??= name
+  throw Object.assign(Error(name + ' needs a request' + (request?.place === 'cache' ? ' and does not work inside cache()' : '')), { txDynamic: name })
+}
+/** The same, for what can wait forever instead of failing. */
+export function forever(name) {
+  const region = requests.get()?.region
+  if (!region) return
+  region.dynamic ??= name
+  return new Promise(() => {})
 }
 
 /** Tasks that run when the answer ends. idle(ms) waits for the ones that already started. */

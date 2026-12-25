@@ -284,6 +284,7 @@ export function createApp({
             throw Object.assign(Error('redirect'), { txRedirect: target })
           },
           path: ctx.original,
+          fresh: req.headers['x-tessurix-fresh'] === '1',
           notFound() {
             throw Object.assign(Error('not found'), { txNotFound: true })
           },

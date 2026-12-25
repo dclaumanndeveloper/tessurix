@@ -1,0 +1,285 @@
+// cacheComponents: the build finds the part of each page that is the same for everyone, and the rest arrives later.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { readFile, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { installedApp, launchBrowser } from './tools/installed-app.mjs'
+
+const rt = (names) => `import {${names}} from '@tessurix/runtime'\n`
+const { app, put: write, build, serve, remove } = await installedApp('partial', {
+  ...(process.env.TESSURIX_REDIS_URL && { ioredis: '^5' }),
+  '@tessurix/react': '', react: '^19', 'react-dom': '^19', '@types/react': '^19', '@types/react-dom': '^19',
+  '@types/node': JSON.parse(await readFile('package.json', 'utf8')).devDependencies['@types/node'],
+})
+const put = (path, text) => write(path, (path.endsWith('.tsx') && !text.startsWith('/**') ? rt('h') : '') + text)
+await put('src/pages/_routes.server.ts', `export const cacheComponents=true\nexport const protectedPaths=['/cofre']\n`)
+await put('src/count.ts', `const box=globalThis as unknown as {counts?:Record<string,number>}
+  export const count=(name:string)=>{const all=(box.counts??={});return all[name]=(all[name]??0)+1}
+  export const counts=()=>box.counts??{}\n`)
+await put('src/pages/app/contador.client.tsx', `${rt('signal')}export default function Contador({nome}:{nome:string}){const n=signal(0)
+  return <button id={nome} onClick={()=>n.set(n.get()+1)}>{n.bind(String)}</button>}\n`)
+await put('src/pages/app/busca.client.tsx', `${rt('useSearchParams')}export default function Busca(){const s=useSearchParams()
+  return <em id="busca">{s.bind(v=>v.get('q')??'nada')}</em>}\n`)
+// The layout reads the visitor inside a region, so it does not make its pages dynamic.
+await put('src/pages/app/_layout.server.tsx', `${rt('Defer, cookies, Link, type Child')}import Contador from './contador.client.js'
+  export default function Layout({children}:{children?:Child}){return <main><Contador nome="moldura"/>
+    <Defer fallback={<b class="menu">...</b>}>{()=><b class="menu">{cookies().get('nome')??'visitante'}<Contador nome="menu"/></b>}</Defer>
+    <Link id="ir-inicio" href="/app">Início</Link><Link id="ir-produto" href="/app/produto/1">Produto</Link><Link id="ir-lenta" href="/app/lenta">Lenta</Link>
+    {children}</main>}\n`)
+await put('src/pages/app/index.server.tsx', `${rt('Defer, cache')}import Busca from './busca.client.js'
+  import {count} from '../../count.js'
+  const preco=cache(async()=>'preço '+count('preco')+'-'+process.pid,{key:'preco',tags:['preco'],life:'hours'})
+  export default async function Page(props:{query:URLSearchParams}){count('pagina');return <section><h1>Loja</h1><p id="preco">{await preco()}</p>
+    <Defer fallback={<i>nunca aparece</i>}>{async()=><p id="fixa">fixa {await preco()}</p>}</Defer>
+    <Defer fallback={<i id="espera">esperando</i>}>{async()=>{await new Promise(r=>setTimeout(r,400));return <p id="consulta">{props.query.get('q')??'sem busca'}</p>}}</Defer>
+    <Defer>{()=><div id="fora">por fora<Defer fallback="dentro espera">{()=><p id="dentro">{props.query.get('q')??'vazio'}</p>}</Defer></div>}</Defer>
+    <Defer fallback={<i>busca</i>}>{()=><Busca/>}</Defer></section>}\n`)
+await put('src/pages/app/produto/[id].server.tsx', `${rt('Defer, headers, notFound')}
+  export const generateStaticParams=()=>[{id:'1'}]
+  export const generateMetadata=({params}:{params:{id:string}})=>({title:'Produto '+params.id})
+  export default function Page({params}:{params:{id:string}}){if(params.id==='x')notFound()
+    return <section><h1>Produto {params.id}</h1><Defer fallback={<i>idioma</i>}>{()=><p id="idioma">{headers().get('accept-language')}</p>}</Defer></section>}\n`)
+// Its region arrives when the test says so.
+await put('src/pages/app/lenta.server.tsx', `${rt('Defer, cookies')}import {counts} from '../../count.js'
+  export default function Page(){return <section><h1>Lenta</h1>
+  <Defer fallback={<i id="espera">esperando</i>}>{async()=>{const vez=Number(cookies().get('vez')??0);for(let i=0;i<2000&&(counts().solta??0)<vez;i++)await new Promise(r=>setTimeout(r,10));return <p id="fim">chegou</p>}}</Defer></section>}\n`)
+await put('src/pages/app/ajustes/_loading.server.tsx', `export default ()=><p id="carregando">carregando</p>\n`)
+await put('src/pages/app/ajustes/index.server.tsx', `export default ({user}:{user?:string})=><h1>Ajustes {user??'de ninguém'}</h1>\n`)
+// Each of these has a different reason to leave the shared part.
+await put('src/pages/motivos/index.server.tsx', `${rt('Defer, after, cache, connection, io')}import {readFile} from 'node:fs/promises'
+  const curta=cache(async()=>'curta',{key:'curta',life:'seconds'})
+  const dentro=cache(async()=>{await io();return 'com io'},{key:'com-io',life:'hours'})
+  const quieto=(run:()=>unknown)=>{try{return String(run())}catch{return 'escondido'}}
+  export default (props:{user?:object;locals:object;cookies:{get(name:string):unknown}})=><main><h1>Motivos</h1>
+    {Object.entries<()=>unknown>({relogio:()=>Date.now(),sorteio:()=>Math.random(),io:async()=>{await io();return 'io'},conexao:async()=>{await connection();return 'conexão'},
+      arquivo:async()=>(await readFile('package.json','utf8')).length,rede:async()=>quieto(()=>0)+(await fetch('data:text/plain,rede').then(r=>r.text())),
+      curta:()=>curta(),usuario:()=>props.user?'alguém':'ninguém',locais:()=>Object.keys(props.locals).length,biscoito:()=>quieto(()=>props.cookies.get('nome')),
+      depois:()=>{after(()=>{});return 'depois'},tudo:()=>JSON.stringify(Object.keys({...props}).length>0),dentro:()=>dentro(),comum:()=>'comum'})
+      .map(([nome,ler])=><Defer fallback={<i data-espera={nome}/>}>{async()=><p id={nome}>{String(await ler())}</p>}</Defer>)}</main>\n`)
+await put('src/pages/fora/cookie.server.tsx', `${rt('cookies')}export default ()=><h1>{cookies().get('nome')??'ninguém'}</h1>\n`)
+await put('src/pages/fora/relogio.server.tsx', `export default ()=><h1>{Date.now()}</h1>\n`)
+await put('src/pages/fora/solta.server.tsx', `${rt('cookies')}const quem=async()=>cookies().get('nome')??'ninguém'
+  export default async()=>{const nome=quem();await new Promise(r=>setTimeout(r,30));return <h1>{await nome}</h1>}\n`)
+// Regions of the address, one placed by the layout and one after the page, and an island of React.
+await put('src/pages/painel/_layout.server.tsx', `${rt('type Child')}export default ({children,equipe}:{children?:Child;equipe?:Child})=><main>{children}<aside>{equipe}</aside></main>\n`)
+await put('src/pages/painel/_slot-equipe/_loading.server.tsx', `export default ()=><i>equipe chegando</i>\n`)
+await put('src/pages/painel/_slot-equipe/index.server.tsx', `export default ({user}:{user?:object})=><p id="equipe">{user?'equipe':'sem equipe'}</p>\n`)
+await put('src/pages/painel/onde.client.tsx', `/** @jsxRuntime automatic */\n/** @jsxImportSource react */
+  import {reactComponent} from '@tessurix/react'\nimport {usePathname,useSearchParams} from '@tessurix/react/navigation'\nimport {useId} from 'react'
+  function Onde(){return <em id="onde" data-id={useId()}>{usePathname()}</em>}
+  function Filtro(){return <em id="filtro">{useSearchParams().get('q')??'nada'}</em>}
+  export default reactComponent(({filtro}:{filtro?:boolean})=>filtro?<Filtro/>:<Onde/>)\n`)
+await put('src/pages/painel/index.server.tsx', `${rt('Defer')}import Onde from './onde.client.js'
+  export default ()=><section><h1>Painel</h1><Onde/><Defer fallback={<i>filtro</i>}>{()=><Onde filtro/>}</Defer></section>\n`)
+await put('src/pages/inteira.server.tsx', `${rt('Defer')}export default ()=><h1>Inteira <Defer>{async()=><b>mesmo</b>}</Defer></h1>\n`)
+await put('src/pages/cofre.server.tsx', `export default ()=><h1>segredo</h1>\n`)
+await put('src/pages/mudou.server.tsx', `${rt('Defer, cookies')}import {counts} from '../count.js'
+  export default ()=><main><h1>Versão {counts().versao??0}</h1><Defer fallback={<i>...</i>}>{()=><p id="nome">{cookies().get('nome')??'ninguém'}</p>}</Defer></main>\n`)
+await put('src/pages/api/controle.server.ts', `import {count,counts} from '../../count.js'
+  import type {RouteContext} from '@tessurix/runtime'
+  export const GET=async(request:Request,{revalidateTag}:RouteContext)=>{const url=new URL(request.url)
+    if(url.searchParams.has('tag'))await revalidateTag(url.searchParams.get('tag')!)
+    if(url.searchParams.has('soma'))count(url.searchParams.get('soma')!)
+    return Response.json(counts())}\n`)
+try {
+  const { status, stdout, stderr } = build()
+  const out = stdout + stderr
+  assert.equal(status, 0, out)
+  assert.match(out, /\/fora\/cookie não tem parte estática: cookies\(\) fora de <Defer>/)
+  assert.match(out, /\/fora\/relogio não tem parte estática: um valor que muda/)
+  assert.match(out, /\/fora\/solta não tem parte estática/)
+  assert.doesNotMatch(out, /\/(motivos|app|app\/lenta|app\/ajustes|inteira|mudou|painel) não tem/)
+  await serve('start', async (base, log) => {
+    const get = async (path, headers = {}) => {
+      const started = performance.now()
+      const response = await fetch(base + path, { headers })
+      const text = new TextDecoder()
+      let html = '', first
+      for await (const part of response.body) {
+        first ??= performance.now() - started
+        html += text.decode(part, { stream: true })
+      }
+      const [shell, rest = ''] = html.replace(/<style data-tx-css>.*?<\/style>/s, '').split('<template data-tx-shell></template>')
+      return { status: response.status, cache: response.headers.get('x-tessurix-cache'), html, shell, rest, first, total: performance.now() - started }
+    }
+    const counts = () => fetch(base + '/api/controle').then((r) => r.json())
+    {
+      const page = await get('/app?q=azul', { cookie: 'nome=Ana' })
+      assert.equal(page.cache, 'PARTIAL')
+      // What is the same for everyone goes first, before the region that takes 400 ms.
+      assert(page.total >= 390 && page.total - page.first >= 200, JSON.stringify([page.first, page.total]))
+      for (const part of [/<h1>Loja/, /preço 1/, /id="fixa">fixa/, /id="fora">por fora/, /dentro espera/, /id="espera"/, /class="menu">\.\.\./]) assert.match(page.shell, part)
+      assert.doesNotMatch(page.shell, /nunca aparece|Ana|azul/)
+      for (const part of [/Ana/, /id="consulta">azul/, /id="dentro">azul/, /id="busca">azul/]) assert.match(page.rest, part)
+      assert(page.html.endsWith('</html>'))
+      // The build and this process are not the same, and nobody drew the page again.
+      assert.doesNotMatch(page.html, /data-tx-again/)
+      const other = await get('/app', { cookie: 'nome=Bia' })
+      assert.equal(other.shell, page.shell)
+      assert.match(other.rest, /Bia/)
+      assert.doesNotMatch(other.html, /Ana|azul/)
+    }
+    {
+      const { shell, rest } = await get('/motivos')
+      const waiting = [...shell.matchAll(/data-espera="(\w+)"/g)].map(([, name]) => name)
+      assert.deepEqual(waiting.sort(), ['arquivo', 'biscoito', 'conexao', 'curta', 'depois', 'io', 'locais', 'rede', 'relogio', 'sorteio', 'tudo', 'usuario'])
+      assert.match(shell, /id="dentro">com io/)
+      assert.match(shell, /id="comum">comum/)
+      for (const name of waiting) assert.match(rest, new RegExp('<p id="' + name + '">[^<]+'), name)
+    }
+    {
+      // Nothing depends on the request, so the page is a static one.
+      const whole = await get('/inteira')
+      assert.deepEqual([whole.cache, whole.rest], ['SSG', ''])
+      assert.match(whole.html, /Inteira .*mesmo/)
+      assert.match((await get('/fora/cookie', { cookie: 'nome=Ana' })).html, /<h1>Ana/)
+      // Only who has a session sees it, even without anything of the visitor in it.
+      const closed = await fetch(base + '/cofre', { redirect: 'manual' })
+      assert.doesNotMatch(await closed.text(), /segredo/)
+      assert([302, 303, 307, 401].includes(closed.status), String(closed.status))
+      const waiting = await get('/app/ajustes')
+      assert.match(waiting.shell, /carregando/)
+      assert.match(waiting.rest, /Ajustes <!--sep-->de ninguém/)
+    }
+    {
+      const { shell, rest, cache } = await get('/painel?q=azul')
+      assert.equal(cache, 'PARTIAL')
+      for (const part of [/id="onde"[^>]*>\/painel</, /equipe chegando/, />filtro</]) assert.match(shell, part)
+      assert.match(rest, /id="equipe">sem equipe/)
+      assert.match(rest, /id="filtro">azul/)
+    }
+    {
+      const one = await get('/app/produto/1', { 'accept-language': 'pt' })
+      assert.equal(one.cache, 'PARTIAL')
+      assert.match(one.shell, /<title>Produto 1.*Produto 1/s)
+      assert.match(one.rest, /id="idioma">pt/)
+      // An address that the build did not know gets its shared part after the first visit.
+      const first = await get('/app/produto/2')
+      assert.match(first.html, /Produto 2/)
+      assert.equal(first.cache, null)
+      let next
+      for (let i = 0; i < 40 && next?.cache !== 'PARTIAL'; i++) {
+        await sleep(25)
+        next = await get('/app/produto/2')
+      }
+      assert.equal(next.cache, 'PARTIAL')
+      for (let i = 0; i < 3; i++) assert.equal((await get('/app/produto/x')).status, 404)
+    }
+    {
+      // The data of the shared part refreshes it.
+      const before = (await counts()).preco ?? 0
+      await fetch(base + '/api/controle?tag=preco')
+      const page = await get('/app')
+      let fresh = page
+      for (let i = 0; i < 40 && !fresh.shell.includes('preço ' + (before + 1)); i++) {
+        await sleep(25)
+        fresh = await get('/app')
+      }
+      assert.match(fresh.shell, new RegExp('preço ' + (before + 1)))
+      assert.equal(fresh.cache, 'PARTIAL')
+    }
+    const browser = await launchBrowser()
+    try {
+      const context = await browser.newContext()
+      const page = await context.newPage()
+      const errors = []
+      page.on('pageerror', (error) => errors.push(error.message))
+      page.on('console', (message) => message.type() === 'error' && !message.location().url.endsWith('/favicon.ico') && errors.push(message.text()))
+      const release = () => fetch(base + '/api/controle?soma=solta')
+      // The HTML of a region arrives before its code, and until then a click does nothing.
+      const press = async (selector) => {
+        const old = await page.textContent(selector)
+        for (let i = 0; i < 100 && (await page.textContent(selector)) === old; i++) {
+          await page.click(selector)
+          await sleep(20)
+        }
+      }
+      await context.addCookies([{ name: 'nome', value: 'Ana', url: base }, { name: 'vez', value: '1', url: base }])
+      await page.goto(base + '/app/lenta', { waitUntil: 'commit' })
+      // The islands of the shared part work before the page ends.
+      await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+      await page.click('#moldura')
+      assert.equal(await page.textContent('#moldura'), '1')
+      assert.equal(await page.locator('#espera').count(), 1)
+      await release()
+      await page.waitForSelector('#fim')
+      const menu = () => page.textContent('.menu')
+      assert.equal(await menu(), 'Ana0')
+      await press('#menu')
+      assert.equal(await menu(), 'Ana1')
+      // The layout stays, with the state of its islands. Its region starts again only when it changes.
+      await page.click('#ir-produto')
+      await page.waitForSelector('#idioma')
+      assert.deepEqual([await page.textContent('#moldura'), await menu()], ['1', 'Ana1'])
+      await context.addCookies([{ name: 'nome', value: 'Bia', url: base }])
+      await page.click('#ir-inicio')
+      await page.waitForSelector('#consulta')
+      await page.waitForFunction(() => document.querySelector('.menu').textContent === 'Bia0')
+      await press('#menu')
+      assert.deepEqual([await page.textContent('#moldura'), await menu()], ['1', 'Bia1'])
+      // Leaving before the region arrives does not lose the one of the layout.
+      await context.addCookies([{ name: 'vez', value: '2', url: base }])
+      await page.click('#ir-lenta')
+      await page.waitForSelector('#espera')
+      await page.click('#ir-produto')
+      await page.waitForSelector('#idioma')
+      await release()
+      assert.equal(await menu(), 'Bia1')
+      await page.goto(base + '/painel?q=azul')
+      await page.waitForSelector('#equipe')
+      await page.waitForFunction(() => document.querySelector('#filtro')?.textContent === 'azul')
+      assert.equal(await page.textContent('#onde'), '/painel')
+      // The shared part got old without a tag: the browser asks for the page once more.
+      await page.goto(base + '/mudou')
+      assert.equal(await page.textContent('#nome'), 'Bia')
+      await fetch(base + '/api/controle?soma=versao')
+      await page.goto(base + '/mudou')
+      await page.waitForFunction(() => document.querySelector('h1').textContent === 'Versão 1' && document.querySelector('#nome')?.textContent === 'Bia')
+      assert.deepEqual(errors, [])
+    } finally {
+      await browser.close()
+    }
+    assert.doesNotMatch(log(), /failed|Error/)
+  })
+  // While developing, the same page arrives complete, with the regions of the visitor.
+  await serve('dev', async (base, log) => {
+    const page = await fetch(base + '/app', { headers: { cookie: 'nome=Dev' } }).then((r) => r.text())
+    assert.match(page, /Dev/, log())
+    assert.match(page, /preço/)
+    assert.equal((await fetch(base + '/app/produto/7')).status, 200)
+    assert.doesNotMatch(log(), /failed|Error/)
+  })
+  // The function of Vercel carries the shared parts.
+  const vercel = build({}, '--vercel')
+  assert.equal(vercel.status, 0, vercel.stdout + vercel.stderr)
+  const folder = join(app, '.vercel/output/functions/tessurix.func')
+  assert((await readdir(join(folder, '.tessurix'))).some((name) => name.endsWith('.shell')))
+  const code = `const {createServer}=await import('node:http');const {handler}=JSON.parse(await (await import('node:fs/promises')).readFile('.vc-config.json','utf8'))
+    const server=createServer((await import((await import('node:url')).pathToFileURL(handler).href)).default).listen(0,'127.0.0.1',async()=>{
+      const response=await fetch('http://127.0.0.1:'+server.address().port+'/app',{headers:{cookie:'nome=Nuvem'}})
+      console.log(response.headers.get('x-tessurix-cache'),/Nuvem/.test(await response.text()));process.exit()})`
+  const env = Object.fromEntries(Object.entries({ ...process.env, VERCEL_URL: 'demo.example' }).filter(([name]) => !name.startsWith('TESSURIX_')))
+  const answer = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: folder, encoding: 'utf8', env, timeout: 30000, windowsHide: true })
+  assert.match(answer.stdout, /PARTIAL true/, answer.stdout + answer.stderr)
+  if (process.env.TESSURIX_REDIS_URL)
+    // The data that one process invalidates refreshes the shared part of the other one.
+    await serve('start', (a) =>
+      serve('start', async (b) => {
+        const price = async (base) => /preço (\d+-\d+)/.exec((await fetch(base + '/app').then((r) => r.text())).split('data-tx-shell')[0])[1]
+        const old = await price(b)
+        assert.equal(await price(a), old)
+        await fetch(a + '/api/controle?soma=preco')
+        await fetch(a + '/api/controle?tag=preco')
+        let next
+        for (let i = 0; i < 80 && (next === undefined || next === old); i++) {
+          await sleep(25)
+          next = await price(b)
+        }
+        assert.notEqual(next, old)
+      }),
+    )
+  console.log('Partial: shared part, regions, reasons, new addresses, tags, layouts and old parts OK')
+} finally {
+  await remove()
+}

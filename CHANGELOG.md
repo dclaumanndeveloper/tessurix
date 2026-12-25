@@ -2,6 +2,7 @@
 
 ## Não publicado
 
+- `cacheComponents` em `_routes.server.ts`: o build descobre a parte da página que é igual para todos, inclusive nos layouts, e a envia antes do resto. `io()` e `connection()` marcam o que depende da requisição.
 - Sem conexão, a página fica na tela, e navegações e formulários esperam a rede voltar. `useOffline()` e `data-offline` mostram o estado.
 - `prefetch()`, `replace`, `transitionTypes` e `onNavigate` em `Link`, e `staleTimes` para guardar páginas no navegador.
 - `Image` com `unoptimized`, `overrideSrc`, `blurDataURL` e os demais atributos de `<img>`. `getImageProps()`.
