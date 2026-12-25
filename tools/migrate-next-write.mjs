@@ -247,6 +247,15 @@ export function convertNext(root) {
         else lines.push(`import { ${id} } from '@tessurix/react/${name.toLowerCase()}'`)
         return lines
       }
+      if (spec === 'next/dynamic' && clause.name && !named.length) {
+        const as = clause.name.text
+        const id = as === 'dynamic' ? as : 'dynamic as ' + as
+        if (views) {
+          runtime.add(id)
+          return []
+        }
+        return [`import { ${id} } from '@tessurix/react/dynamic'`]
+      }
       if (spec === 'next/navigation') {
         const hooks = values.map(text).filter((name) => /^use(Pathname|SearchParams|Params|Router|SelectedLayoutSegments?)\b/.test(name))
         const flow = values.map(text).filter((name) => /^(notFound|redirect|permanentRedirect|forbidden|unauthorized)\b/.test(name))
@@ -282,9 +291,7 @@ export function convertNext(root) {
           ? 'next-auth depende do Next.js. Use as sessões, OIDC e TOTP do Tessurix, ou outra biblioteca de sessão.'
           : spec === 'next/headers'
             ? 'cookies() e headers() só existem em arquivos .server, em @tessurix/runtime.'
-            : spec === 'next/dynamic'
-              ? 'Componentes .client.tsx já são carregados por página. Remova dynamic().'
-              : '"' + spec + '" não existe no Tessurix.'
+            : '"' + spec + '" não existe no Tessurix.'
         report(node, /auth/.test(spec) ? 'autenticação' : 'next', why)
         return [`import ${node.importClause.getText()} from '${spec}'`]
       }
@@ -348,6 +355,15 @@ export function convertNext(root) {
     }
     for (const [name, view] of wrapped) extra.push(`const ${name} = reactComponent(${view})`)
     if (wrapped.size) heads.push(`import { reactComponent } from '@tessurix/react'`)
+
+    for (const { node, file: other } of file.later) {
+      // import('./x').then((m) => m.Name): each client component has its own file, with a default export.
+      const call = node.parent?.parent
+      const pick = ts.isPropertyAccessExpression(node.parent) && node.parent.name.text === 'then' && ts.isCallExpression(call) ? call : undefined
+      const name = pick && /=>\s*\(?\s*(?:\{\s*default:\s*)?\w+\.(\w+)/.exec(pick.arguments[0]?.getText() ?? '')?.[1]
+      if (server && other.client) edit.replace(name ? pick : node, `import('${link(out, island(other, name ?? 'default'))}')`)
+      else edit.replace(node.arguments[0], `'${link(out, outOf(other, where))}'`)
+    }
 
     // ---- values common to both sides
     walk(file.source, (node) => {

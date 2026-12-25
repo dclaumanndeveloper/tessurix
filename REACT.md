@@ -42,6 +42,7 @@ Em uma página `.server.tsx`, `reactComponent` fora de um arquivo `.client.tsx` 
 | `@tessurix/react/navigation` | `useRouter`, `usePathname`, `useSearchParams`, `useParams` |
 | `@tessurix/react/link` | `Link`, com navegação sem recarregar |
 | `@tessurix/react/form` | `Form` de busca, com navegação sem recarregar |
+| `@tessurix/react/dynamic` | `dynamic`, com `ssr` e `loading`, para código carregado depois |
 | `@tessurix/react/image` | `Image`, com os tamanhos gerados pelo Tessurix |
 
 Os nomes lembram o Next.js para facilitar a conversão, mas os contratos são os do Tessurix.

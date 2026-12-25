@@ -1278,18 +1278,39 @@ export function makeImage(create: typeof h) {
 // biome-ignore lint/suspicious/noEmptyInterface: completed by src/tessurix-routes.d.ts
 export interface Register {}
 /** Address accepted by Link, navigate() and redirect(). With typedRoutes, only the ones that exist. */
-export type Route = Register extends { routes: infer R extends string }
-  ? R | `${R}${'?' | '#'}${string}` | `${'?' | '#'}${string}` | `${string}:${string}`
+export type Route<T extends string = string> = Register extends { routes: infer R extends string; patterns: infer P extends string }
+  ? string extends T
+    ? R | `${R}${'?' | '#'}${string}` | `${'?' | '#'}${string}` | `${string}:${string}`
+    : Known<T, P>
   : string
+/** The address itself, or the ones that exist, which the message of the compiler shows. */
+type Known<T extends string, P extends string> = T extends `${'?' | '#'}${string}` | `${string}:${string}`
+  ? T
+  : true extends (P extends P ? Fits<Bare<T>, P> : never)
+    ? T
+    : P
+type Bare<T extends string> = T extends `${infer A}#${string}` ? Bare<A> : T extends `${infer A}?${string}` ? A : T
+/** Compares each part of the address with a pattern such as /item/[id]. */
+type Fits<T extends string, P extends string> = P extends `[...${string}]`
+  ? T extends '' ? false : true
+  : P extends `${infer A}/${infer B}`
+    ? T extends `${infer X}/${infer Y}`
+      ? A extends `[${string}]`
+        ? X extends '' ? false : Fits<Y, B>
+        : X extends A ? Fits<Y, B> : false
+      : false
+    : P extends `[${string}]`
+      ? T extends '' | `${string}/${string}` ? false : true
+      : T extends P ? true : false
 export function makeLink(create: typeof h) {
-  return function Link({
+  return function Link<T extends string>({
     href,
     prefetch = 'intent',
     scroll = true,
     children,
     ...rest
   }: Omit<Attrs, 'href'> & {
-    href: Route
+    href: Route<T>
     prefetch?: 'intent' | 'visible' | 'none'
     /** false keeps the scroll and the focus where they are. */
     scroll?: boolean
@@ -1507,8 +1528,30 @@ export function userAgent(_request?: Request | Headers): UserAgent {
   throw Error('userAgent() only works in .server files')
 }
 /** Local path, or an absolute URL whose origin is in redirectOrigins (_routes.server.ts). */
-export function redirect(_path: Route): never {
+export function redirect<T extends string>(_path: Route<T>): never {
   throw Error('redirect() only works in .server files. In the browser, use navigate()')
+}
+/**
+ * Component whose code the browser loads when it is first shown. Call it outside of components:
+ * const Mapa = dynamic(() => import('./mapa.js'), { loading: () => <p>Carregando</p> })
+ */
+export function dynamic<P extends object>(
+  _load: () => Promise<{ default: (props: P) => Child } | ((props: P) => Child)>,
+  _options: {
+    /** false draws the component only in the browser. The server sends loading. */
+    ssr?: boolean
+    /** Shown until the code arrives. error is set when it could not be loaded. */
+    loading?: (state: { error?: unknown; retry: () => void }) => Child
+  } = {},
+): (props: P) => HTMLElement {
+  throw Error('dynamic() needs the Tessurix build')
+}
+/** Where the results of cache(), fetch() and the stored pages are kept, in place of the memory or Redis. */
+export interface CacheHandler {
+  /** The last value of this key, or nothing. */
+  get(key: string): Uint8Array | null | undefined | Promise<Uint8Array | null | undefined>
+  /** ttl: seconds after which the value may be deleted. */
+  set(key: string, value: Uint8Array, options: { ttl: number }): unknown
 }
 /** Path of the page, inside a component. It changes on each navigation. */
 export function usePathname(): Readable<string> {
@@ -1531,7 +1574,7 @@ export function useSelectedLayoutSegment(_region?: string): Readable<string | nu
   throw Error('useSelectedLayoutSegment() needs the Tessurix build')
 }
 /** Opens a page from browser code. Without a path, it loads the current page again. */
-export function navigate(path?: Route, options: { replace?: boolean; scroll?: boolean } = {}): void {
+export function navigate<T extends string>(path?: Route<T>, options: { replace?: boolean; scroll?: boolean } = {}): void {
   const url = new URL(path === undefined ? location.href : pageUrl(path), location.href)
   const detail = { url, replace: options.replace || path === undefined, scroll: options.scroll !== false }
   // Without the navigation script, the browser opens the address.

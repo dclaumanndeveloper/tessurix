@@ -96,6 +96,8 @@ export function readProject(root) {
       actions: directive(source.statements, 'use server'),
       exports: exportsOf(source),
       imports: [],
+      // import('./file'), usually inside dynamic().
+      later: [],
       server: false,
       browser: false,
     }
@@ -107,6 +109,11 @@ export function readProject(root) {
       const code = target && /\.(m?[jt]s|[jt]sx)$/.test(target)
       file.imports.push({ node, spec, target, file: code ? open(target) : undefined })
     }
+    walk(source, (node) => {
+      if (!ts.isCallExpression(node) || node.expression.kind !== ts.SyntaxKind.ImportKeyword || !node.arguments[0] || !ts.isStringLiteralLike(node.arguments[0])) return
+      const target = find(path, node.arguments[0].text)
+      if (target && /\.(m?[jt]s|[jt]sx)$/.test(target)) file.later.push({ node, file: open(target) })
+    })
     return file
   }
   const onlyTypes = ({ node, file }) => {
@@ -168,6 +175,7 @@ export function readProject(root) {
     file[where] = true
     for (const item of file.imports)
       if (item.file && !onlyTypes(item) && !(where === 'server' && item.file.client)) mark(item.file, where)
+    for (const item of file.later) if (!(where === 'server' && item.file.client)) mark(item.file, where)
   }
   for (const { file } of routes) if (!file.client) mark(file, 'server')
   if (components) mark(open(components), 'server')

@@ -29,6 +29,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `"use server"` em um arquivo | Módulo `.server.ts`, rota com `authorize` e chamada para o componente |
 | `metadata`, `generateMetadata`, `generateStaticParams` | Metadados e parâmetros da página |
 | `next/link`, `next/image`, `next/form`, `next/navigation` | `Link`, `Image`, `Form`, `redirect`, `notFound` |
+| `next/dynamic` | `dynamic` |
 | `route.ts` | Handler com `Request` e `Response` |
 | `Suspense` | `Defer` |
 | `className`, `htmlFor`, `style` com objeto | Atributos HTML |

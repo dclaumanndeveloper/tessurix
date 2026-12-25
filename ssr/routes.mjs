@@ -12,7 +12,7 @@ import { checkActions } from './forms.mjs'
 import { imageCache, imageSettings, remoteImages, renderPng } from './images.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { renderScheduler } from './scheduler.mjs'
-import { sharedPage } from './store.mjs'
+import { handlerStore, sharedPage } from './store.mjs'
 import { dataCache, installCache, recordTags, setLives, softEnd, softToken, staleWindow, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { compileRules } from './rules.mjs'
@@ -406,6 +406,8 @@ export async function loadRoutes(redis, waitUntil) {
   setSlash(config.trailingSlash)
   setAssets(config.assetPrefix)
   setLives(config.cacheLife)
+  // Redis, when there is one, still keeps the sessions.
+  if (config.cacheHandler && process.env.TESSURIX_CACHE_HANDLER !== '0') redis = handlerStore(config.cacheHandler)
   await loadFonts()
   const version = (body) => createHash('sha256').update(body).digest('hex').slice(0, 12)
   versions['/_tessurix/navigation.js'] = version(scripts.get('/_tessurix/navigation.js'))

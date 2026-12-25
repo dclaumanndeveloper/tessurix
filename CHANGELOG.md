@@ -37,6 +37,9 @@
 - Mudança: a compressão fica ligada por padrão em produção, como no Next.js. `compress = false` desliga.
 - Em produção, o CSS de até 40 KiB vai dentro do documento, liberado por hash na CSP. `inlineCss = false` desliga.
 - Rotas interceptadas com as pastas `(.)`, `(..)`, `(..)(..)` e `(...)`, em uma região ou no lugar da página. O conversor mantém essas pastas.
+- `dynamic()` carrega o código de um componente quando ele aparece, com o HTML do servidor. Também em `@tessurix/react/dynamic`. O conversor leva `next/dynamic`.
+- `typedRoutes` compara cada parte do endereço: `/item/a/b` é recusado onde só existe `/item/[id]`.
+- `cacheHandler` guarda páginas e dados em outro armazenamento, e `tessurix build --adapter` prepara o resultado para um serviço de hospedagem.
 - `usePathname`, `useSearchParams`, `useParams`, `useSelectedLayoutSegment` e `useSelectedLayoutSegments` em `@tessurix/runtime`, como sinais, sem React.
 - `trailingSlash`, e `basePath: false` em `redirects`, `rewrites` e `headers`.
 - `quality` em imagens de `public/`, com `images.qualities`. Mudança: um valor fora da lista usa o mais próximo, em vez de interromper a página.

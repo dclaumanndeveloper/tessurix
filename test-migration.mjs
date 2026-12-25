@@ -158,6 +158,16 @@ export function Formulario({ id }: { id: string }) {
   const [estado, acao] = useActionState(enviar.bind(null, id), {} as Estado)
   return <form action={acao}><input name="texto" aria-label="texto" /><button type="submit">Enviar</button><output>{estado.erro}</output></form>
 }`,
+  'components/mapa.tsx': `"use client"
+export function Mapa({ nome }: { nome: string }) { return <u id={nome}>mapa {nome}</u> }`,
+  'components/abas.tsx': `"use client"
+import dynamic from 'next/dynamic'
+const Mapa = dynamic(() => import('./mapa').then((m) => m.Mapa), { loading: () => <p>Carregando</p> })
+export default function Abas() { return <Mapa nome="dentro" /> }`,
+  'app/tarde/page.tsx': `import dynamic from 'next/dynamic'
+const Mapa = dynamic(() => import('@/components/mapa').then((m) => m.Mapa))
+const Abas = dynamic(() => import('@/components/abas'))
+export default function Page() { return <main><Mapa nome="fora" /><Abas /></main> }`,
   'lib/acoes.ts': `'use server'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
@@ -229,6 +239,8 @@ await serve('start', async (base) => {
   assert.equal((await send(base)({ 'x-tessurix-action': '1' })).status, 403, 'actions start closed')
   const moved = await fetch(base + '/antigo/7', { redirect: 'manual' })
   assert.deepEqual([moved.status, moved.headers.get('location')], [308, '/produtos/7'], 'rules of next.config')
+  const late = (await (await fetch(base + '/tarde')).text()).replaceAll(/<!--.*?-->/g, '')
+  for (const name of ['dentro', 'fora']) assert.match(late, new RegExp('<u id="' + name + '">mapa ' + name + '</u>'), 'next/dynamic')
   assert.equal((await fetch(base + '/')).headers.get('x-loja'), 'sim')
   const guide = await (await fetch(base + '/guia')).text()
   assert.match(guide, /<title>Guia[\s\S]*<h1 class="guia">Guia<\/h1>[\s\S]*<strong>forte<\/strong>/)

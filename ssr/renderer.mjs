@@ -324,6 +324,80 @@ export function controlled(state, view) {
   }
   return root
 }
+// Code that the server loads before it draws the page.
+const codes = Symbol.for('tessurix.loading')
+export async function loaded() {
+  while (globalThis[codes]?.size) await Promise.all(globalThis[codes])
+}
+/** Component whose code the browser loads when it is first shown. The server sends its HTML at once. */
+export function dynamic(load, { ssr = true, loading } = {}) {
+  let View, broken, running
+  const start = () =>
+    (running ??= Promise.resolve()
+      .then(load)
+      .then((found) => {
+        const view = found?.default ?? found
+        if (typeof view !== 'function') throw Error('dynamic() needs a module with a default component')
+        View = view
+      })
+      .finally(() => (running = undefined)))
+  const server = typeof document === 'undefined'
+  if (server && ssr) {
+    globalThis[codes] ??= new Set()
+    const job = start()
+      .catch((error) => (broken = error))
+      .finally(() => globalThis[codes].delete(job))
+    globalThis[codes].add(job)
+  }
+  return (props) => {
+    if (server && ssr && !View) throw broken ?? Error('Call dynamic() outside of components')
+    if (server && !inline) {
+      if (!ssr) throw Error('dynamic() with ssr: false only works in components of the browser')
+      return h(View, props)
+    }
+    const from = region
+    const view = keepContext(() => starting(from, () => h(View, props)))
+    const wait = keepContext((failure, retry) => {
+      if (failure && !loading) throw failure
+      return loading?.({ error: failure, retry })
+    })
+    const root = h('div', { class: 'contents' }, server ? (ssr ? view() : wait()) : undefined)
+    root.dynamic = (el, first = true) => {
+      // The HTML of the server stays in place while the code arrives.
+      let adopting = first && ssr && !el.closest('[data-failed]')
+      let gone, failure
+      let release = () => {}
+      const state = createSignal(0)
+      const update = () => gone || state.set(state.get() + 1)
+      const go = () =>
+        start().then(update, (error) => {
+          failure = error
+          update()
+        })
+      const retry = () => {
+        failure = undefined
+        update()
+        go()
+      }
+      const stop = state.subscribe(() => {
+        if (adopting && !View && !failure) return
+        const last = release
+        release = () => {}
+        last()
+        const adopt = adopting && View
+        adopting = false
+        release = adopt ? hydrateItems(el, collect(view)) : mount(el, View ? view : () => wait(failure, retry))
+      })
+      if (!View) go()
+      return () => {
+        gone = true
+        stop()
+        release()
+      }
+    }
+    return root
+  }
+}
 /** A redirect or notFound() is an answer, not a failure. */
 const control = (error) => error?.txRedirect || error?.txNotFound || error?.txDenied
 export function errorBoundary(view, fallback) {

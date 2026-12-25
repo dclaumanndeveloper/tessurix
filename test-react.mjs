@@ -65,6 +65,36 @@ export function Provedor({ tema, children }: { tema: string; children?: ReactNod
 export function Leitor() { return <em>{useContext(Tema)}</em> }
 export function Valor({ valor }: { valor: number }) { return <output>{valor * 2}</output> }
 export function Icone({ className }: { className?: string }) { return <svg className={className} viewBox="0 0 1 1"><path strokeWidth={2} d="M0 0" /></svg> }`)
+await put('src/components/pesado.tsx', react + `import { useState } from 'react'
+export default function Pesado({ nome }: { nome: string }) { const [n, mudar] = useState(0); return <button onClick={() => mudar(n + 1)}>{nome} {n}</button> }`)
+await put('src/components/tardio.tsx', react + `import { useState } from 'react'
+import dynamic from '@tessurix/react/dynamic'
+const Junto = dynamic(() => import('./pesado.js'))
+const Navegador = dynamic(() => import('./pesado.js'), { ssr: false, loading: () => <i>esperando</i> })
+export function Tardio() { const [v, ver] = useState(false); return <div><Junto nome="junto" /><Navegador nome="navegador" /><button onClick={() => ver(true)}>ver</button>{v && <Junto nome="depois" />}</div> }`)
+await put('src/pages/tardio.client.tsx', `import { reactComponent } from '@tessurix/react'
+import { Tardio } from '../components/tardio.js'
+export default reactComponent(Tardio)`)
+await put('src/components/grande.tsx', `import { h, signal, usePathname, type Child } from '@tessurix/runtime'
+export default function Grande({ nome, children }: { nome: string; children?: Child }) {
+  const n = signal(0)
+  const path = usePathname()
+  return <div><button onClick={() => n.set(n.get() + 1)}>{nome} {n.bind(String)}</button><b>{path.bind(String)}</b>{children}</div>
+}`)
+await put('src/components/raro.tsx', `import { h } from '@tessurix/runtime'
+export default function Raro() { return <strong>raro</strong> }`)
+await put('src/pages/sinais.client.tsx', `import { h, controlled, dynamic, signal, type Child } from '@tessurix/runtime'
+const Grande = dynamic(() => import('../components/grande.js'))
+const Raro = dynamic(() => import('../components/raro.js'), { loading: ({ error, retry }) => (error ? <button onClick={retry}>De novo</button> : <i>vem raro</i>) })
+const Fora = dynamic(() => import('../components/grande.js'), { ssr: false, loading: () => <i>vem fora</i> })
+export default function Sinais({ children }: { children?: Child }) {
+  const v = signal(false)
+  return <section><Grande nome="cedo">{children}</Grande><Fora nome="fora" /><button onClick={() => v.set(true)}>raro</button>{controlled(v, (x) => <p>{x ? <Raro /> : null}</p>)}</section>
+}`)
+await put('src/pages/tardio.server.tsx', `import { h } from '@tessurix/runtime'
+import Tardio from './tardio.client.js'
+import Sinais from './sinais.client.js'
+export default function P() { return <main><h1>Tardio</h1><Tardio /><Sinais><em>filho</em></Sinais></main> }`)
 await put('src/pages/painel.client.tsx', `import { reactComponent } from '@tessurix/react'
 import { Painel } from '../components/painel.js'
 export default reactComponent(Painel)`)
@@ -247,6 +277,34 @@ try {
     await page.locator('nav button[aria-expanded=true]').waitFor()
     assert.deepEqual(problems, [])
     assert.equal(new Set(vendors).size, 1)
+    // Code that arrives after the page: the server already sent the HTML, and its nodes stay.
+    const slow = await context.newPage()
+    slow.on('pageerror', (error) => problems.push(error.message))
+    const sent = (await get('/tardio')).replaceAll(/<!--.*?-->/g, '')
+    for (const part of ['junto 0</button>', '<i>esperando</i>', 'cedo 0</button><b>/tardio</b>', '<em>filho</em>', '<i>vem fora</i>']) assert(sent.includes(part), part)
+    assert(!/navegador 0|fora 0|raro<\/strong>/.test(sent))
+    await slow.addInitScript(() => document.addEventListener('DOMContentLoaded', () => (globalThis.nos = [...document.querySelectorAll('button')])))
+    await slow.goto(url + '/tardio')
+    const named = (name) => slow.getByRole('button', { name, exact: true })
+    await named('navegador 0').waitFor()
+    await named('fora 0').waitFor()
+    for (const name of ['junto', 'cedo', 'fora', 'navegador']) {
+      await named(name + ' 0').click()
+      await named(name + ' 1').waitFor()
+    }
+    assert(await slow.evaluate(() => ['junto 1', 'cedo 1'].every((text) => globalThis.nos.some((el) => el.isConnected && el.textContent === text))))
+    await named('ver').click()
+    await named('depois 0').waitFor()
+    // The file does not arrive: loading receives the error and may try again.
+    const before404 = new Set(await slow.evaluate(() => performance.getEntriesByType('resource').map(({ name }) => name)))
+    await slow.route(/chunk-/, (route) => (before404.has(route.request().url()) ? route.continue() : route.abort()))
+    await named('raro').click()
+    await named('De novo').waitFor()
+    await slow.unroute(/chunk-/)
+    await slow.reload()
+    await named('raro').click()
+    await slow.locator('strong', { hasText: 'raro' }).waitFor()
+    assert.deepEqual(problems, [])
     await context.close()
     const plain = await (await browser.newContext({ javaScriptEnabled: false })).newPage()
     await plain.goto(url + '/busca?q=sem-js')

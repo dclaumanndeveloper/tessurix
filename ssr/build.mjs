@@ -515,7 +515,7 @@ for (const [path, source] of sources) {
          return dispose
        }`
         : `${pageModule(page, text, segments)}
-       import {render,frame,hydrated,settle} from './ssr/renderer.mjs'
+       import {render,frame,hydrated,settle,loaded} from './ssr/renderer.mjs'
        ${layouts.map((layout, i) => 'import Layout' + i + " from '" + compiled(layout) + "'").join('\n')}
        ${Object.values(auxiliaries)
          .map((file, i) => 'import Aux' + i + " from '" + compiled(file) + "'")
@@ -529,7 +529,8 @@ for (const [path, source] of sources) {
          ...regionViews,
        ].join(',')}}
        export {page,render,frame,hydrated,settle}
-       export const wrappers=[${layouts.map((_, i) => 'Layout' + i).join(',')}]`
+       export const wrappers=[${layouts.map((_, i) => 'Layout' + i).join(',')}]
+       await loaded()`
     const track = client && !!process.env.TESSURIX_DEV_ID
     const hot = track
       ? `\nexport {capture} from './ssr/renderer.mjs';export const source=${JSON.stringify(path)}`

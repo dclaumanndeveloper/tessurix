@@ -37,8 +37,14 @@ await put('src/destino.server.ts', "export const destination='/item/9'\n")
 await put('textos/a.txt', 'texto')
 const spec = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'))
 await writeFile(join(app, 'package.json'), JSON.stringify({ ...spec, tessurix: { files: ['textos'] } }))
-const result = build({}, '--standalone', 'servidor')
+await put('adaptador.ts', `import { writeFileSync } from 'node:fs'\nimport { join } from 'node:path'\nexport default { name: 'teste', onBuildComplete(saida: { outputDir: string }) { writeFileSync(join(saida.outputDir, 'saida.json'), JSON.stringify(saida)) } }\n`)
+const result = build({}, '--standalone', 'servidor', '--adapter', './adaptador.ts')
 assert.equal(result.status, 0, result.stdout + result.stderr)
+const described = JSON.parse(await readFile(join(app, 'servidor/saida.json'), 'utf8'))
+assert.equal(described.basePath, '/loja')
+assert.deepEqual(described.routes.find(({ path }) => path === '/item/[id]'), { kind: 'page', path: '/item/[id]', prerendered: [] })
+assert.deepEqual(described.routes.find(({ path }) => path === '/fixa').prerendered, ['/fixa'])
+assert(described.immutable.length && described.immutable.every((path) => /^\/_tessurix\/[\w-]+\.js$/.test(path)))
 const based = async (url, forms) => {
   const get = (path, options = {}) => fetch(url + path, { redirect: 'manual', ...options })
   for (const path of ['/', '/item/1', '/lojas', '/style.css']) assert.equal((await get(path)).status, 404, path)
@@ -213,5 +219,34 @@ await put('src/pages/sobre.server.tsx', rt('h') + `export const prerender=true\n
 const written = build({}, '--export', 'saida')
 assert.equal(written.status, 0, written.stdout + written.stderr)
 assert.match(await readFile(join(app, 'saida/sobre/index.html'), 'utf8'), /Sobre/)
+// cacheHandler: two servers share pages and data in a folder.
+await rm(join(app, 'src/pages'), { recursive: true })
+await put('src/pages/_routes.server.ts', `import {mkdirSync,readFileSync,writeFileSync,renameSync} from 'node:fs'
+import {createHash,randomUUID} from 'node:crypto'
+import type {CacheHandler} from '@tessurix/runtime'
+const pasta=process.env.PASTA??''
+const nome=(key:string)=>pasta+'/'+createHash('sha256').update(key).digest('hex')
+export const cacheHandler:CacheHandler={
+  get(key){try{return readFileSync(nome(key))}catch{return}},
+  set(key,value){mkdirSync(pasta,{recursive:true});const file=pasta+'/'+randomUUID();writeFileSync(file,value);renameSync(file,nome(key))},
+}\n`)
+await put('src/pages/index.server.tsx', rt('h,cache') + `const hora=cache(async()=>String(Math.random()),{key:'hora',tags:['hora']})
+  export const prerender=true\nexport const revalidate=600\nexport default async function I(){return <h1>{await hora()}</h1>}\n`)
+await put('src/node.d.ts', "declare module 'node:fs'\ndeclare module 'node:crypto'\n")
+await put('src/pages/api/novo.server.ts', `import type {RouteContext} from '@tessurix/runtime'\nexport const POST=async(_:Request,{revalidateTag}:RouteContext)=>{await revalidateTag('hora');return new Response('ok')}\n`)
+const kept = build({ PASTA: join(app, 'guardado') })
+assert.equal(kept.status, 0, kept.stdout + kept.stderr)
+process.env.PASTA = join(app, 'guardado')
+await serve('start', (one) =>
+  serve('start', async (two) => {
+    const read = async (url) => /<h1>(.*?)<\/h1>/.exec(await (await fetch(url)).text())[1]
+    const first = await read(one)
+    assert.equal(await read(two), first)
+    assert.equal((await fetch(one + '/api/novo', { method: 'POST', headers: { origin: one } })).status, 200)
+    const next = await read(two)
+    assert.notEqual(next, first)
+    assert.equal(await read(one), next)
+  }),
+)
 await remove()
 console.log('OK hosting: basePath, trailingSlash, rules outside of the base, qualities, address as signals and a standalone folder')

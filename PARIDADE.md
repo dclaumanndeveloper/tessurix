@@ -77,7 +77,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `useLinkStatus` | Atributo `data-pending` no link | Pronto |
 | `useSelectedLayoutSegment`, `useSelectedLayoutSegments` | Os mesmos nomes, como sinais. Em React, `@tessurix/react/navigation` | Pronto |
 | `useReportWebVitals` | `reportWebVitals` em `_instrumentation.client.ts` | Pronto |
-| `next/dynamic` | O código já é dividido por página | Parcial: sem carregamento sob demanda dentro da página |
+| `next/dynamic` | `dynamic`. Em React, `@tessurix/react/dynamic` | Pronto |
 | `Suspense` com streaming | `Defer` | Pronto |
 | Transições de página | `viewTransitions` | Pronto |
 
@@ -95,11 +95,11 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `compress` | `compress` | Pronto |
 | `experimental.inlineCss` | `inlineCss`, ligado por padrão | Pronto |
 | `env`, `NEXT_PUBLIC_` | `PUBLIC_` | Pronto |
-| `typedRoutes` | `typedRoutes` | Parcial: `/item/a/b` é aceito onde só existe `/item/[id]` |
+| `typedRoutes` | `typedRoutes` | Pronto |
 | `sassOptions` | `tessurix.sass` no `package.json` | Sim |
 | Tailwind e CSS Modules | Tailwind 4 e CSS Modules | Pronto |
-| `cacheHandlers` | Memória ou Redis | Parcial: sem adaptador próprio |
-| `adapterPath` | Node e Vercel | Parcial |
+| `cacheHandlers` | Memória, Redis ou `cacheHandler` | Pronto |
+| `adapterPath` | `tessurix build --adapter`, com contrato próprio | Pronto |
 | `webpack`, `turbopack*`, `reactCompiler` | | Não se aplica |
 
 ## Desempenho das funções desta etapa

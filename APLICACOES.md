@@ -31,6 +31,18 @@ export default function Carrinho() {
 - Em páginas e layouts `.server.tsx`, um componente pode ser assíncrono e usado como `<Pedidos />`. A página espera todos eles. Para enviar partes antes, use `Defer`, descrito em [DESEMPENHO.md](DESEMPENHO.md), `_slot-*`, `_loading` ou `stream`.
 - Não há portais. Para diálogos e menus, use os componentes da biblioteca, que recorrem a `dialog` e `popover` do navegador.
 
+## Código carregado depois
+
+```tsx
+import { h, dynamic } from '@tessurix/runtime'
+
+const Mapa = dynamic(() => import('../components/mapa.js'), {
+  loading: ({ error, retry }) => (error ? <button onClick={retry}>Tentar de novo</button> : <p>Carregando</p>),
+})
+```
+
+O código de cada página já é separado. Use `dynamic()` para o que pesa e poucos abrem, como um editor. Chame-o fora dos componentes. O servidor envia o HTML do componente, e o navegador baixa o código quando ele aparece, sem trocar os elementos que já estão na tela. Com `ssr: false`, o servidor envia só `loading`, para bibliotecas que usam `window` ao carregar. Sem `loading`, uma falha no download vai para o `errorBoundary` mais próximo. Em React, use `@tessurix/react/dynamic`.
+
 ## Módulos do servidor
 
 Um módulo `.server.ts` importado por páginas, handlers ou ações é carregado uma vez por processo. Um pool de banco criado nele é o mesmo em todas as rotas. Dois módulos que importam um ao outro ficam no mesmo arquivo e podem ter mais de uma cópia: não guarde estado neles.
@@ -355,7 +367,7 @@ Os arquivos baixados ficam em `.tessurix-releases/fonts`. Se a rede exigir proxy
 
 ## Endereços conferidos
 
-`export const typedRoutes = true` em `_routes.server.ts` grava `src/tessurix-routes.d.ts` com os endereços do projeto. `Link`, `navigate()` e `redirect()` passam a recusar um caminho que não existe, no editor e no build. Endereços externos, `#parte` e `?busca` continuam livres. Para um texto montado em tempo de execução, use `endereco as Route`. O `<a>` comum não é conferido.
+`export const typedRoutes = true` em `_routes.server.ts` grava `src/tessurix-routes.d.ts` com os endereços do projeto. `Link`, `navigate()` e `redirect()` passam a recusar um caminho que não existe, no editor e no build. Endereços externos, `#parte` e `?busca` continuam livres. Para um texto montado em tempo de execução, use `endereco as Route`. O `<a>` comum não é conferido. Cada parte é comparada: com `/item/[id]`, `/item/7/fotos` é recusado.
 
 ## Aplicativo dentro de um endereço
 
@@ -372,6 +384,34 @@ export const assetPrefix = 'https://cdn.exemplo.com'
 ```
 
 Com `assetPrefix` em `_routes.server.ts`, os scripts, as fontes geradas e o CSS passam a vir desse endereço. Configure a CDN para buscar no aplicativo o que ela não tiver, mantendo o caminho. Os endereços mudam com o conteúdo, então ela pode guardar tudo por um ano. A origem entra sozinha na CSP. Arquivos de `public/` e imagens continuam no aplicativo, e `tessurix dev` ignora a opção.
+
+## Cache em outro armazenamento
+
+O cache fica na memória, ou no Redis de `TESSURIX_REDIS_URL`. Para usar outro serviço, exporte `cacheHandler` em `_routes.server.ts`:
+
+```ts
+import type { CacheHandler } from '@tessurix/runtime'
+
+export const cacheHandler: CacheHandler = {
+  get: (chave) => armazenamento.ler(chave),
+  set: (chave, valor, { ttl }) => armazenamento.gravar(chave, valor, ttl),
+}
+```
+
+Os valores são `Uint8Array`, e `ttl` é em segundos. Páginas guardadas, `cache()`, `fetch` e as invalidações usam esse armazenamento, então vários servidores compartilham tudo. Prazos e tags são conferidos pelo Tessurix. Sem uma operação atômica, dois servidores podem às vezes renovar o mesmo conteúdo. Se `get` falhar ou passar de 1,5 segundo, o conteúdo é produzido de novo. As sessões continuam na memória ou no Redis.
+
+## Adaptadores de hospedagem
+
+`tessurix build --adapter ./adaptador.ts` grava a pasta de `--standalone` e chama o seu módulo, para preparar o envio a um serviço:
+
+```ts
+export default {
+  name: 'meu-servico',
+  async onBuildComplete({ outputDir, routes, basePath, immutable }) {},
+}
+```
+
+`outputDir` roda com `node server.mjs`. `routes` traz `kind`, `path` e os endereços gerados no build em `prerendered`. `immutable` lista os scripts que uma CDN pode guardar para sempre. Também chegam `buildId`, `projectDir`, `assetPrefix` e `trailingSlash`. O formato é do Tessurix: adaptadores do Next.js não funcionam.
 
 ## Servidor em uma pasta
 

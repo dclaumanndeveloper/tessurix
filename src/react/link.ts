@@ -6,8 +6,8 @@ interface Address {
   query?: Record<string, string | number | boolean | readonly string[] | null | undefined>
   hash?: string
 }
-export interface LinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
-  href: Route | Address
+export interface LinkProps<T extends string = string> extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
+  href: Route<T> | Address
   replace?: boolean | undefined
   /** false keeps the scroll and the focus where they are. */
   scroll?: boolean | undefined
@@ -24,7 +24,7 @@ function format({ pathname = '', query = {}, hash = '' }: Address) {
   return pathname + (search.size ? '?' + search : '') + (hash && '#' + hash.replace(/^#/, ''))
 }
 /** Link inside a component of React. The navigation of Tessurix follows it. */
-export function Link({ href, replace, scroll, prefetch, ...props }: LinkProps) {
+export function Link<T extends string>({ href, replace, scroll, prefetch, ...props }: LinkProps<T>) {
   const mode = prefetch === false ? 'none' : typeof prefetch === 'string' ? prefetch : 'intent'
   return createElement('a', {
     ...props,
