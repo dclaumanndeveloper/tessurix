@@ -121,7 +121,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `logging` | `logging` | Pronto |
 | `allowedDevOrigins` | `tessurix.devHosts` no `package.json` | Pronto |
 | `next dev --experimental-https` | `--https-key` e `--https-cert` | Parcial: o certificado não é criado |
-| `maxDuration`, `preferredRegion` | Os mesmos nomes, na Vercel | Parcial: valem para a função inteira, não por rota |
+| `maxDuration`, `preferredRegion` | Os mesmos nomes em páginas, layouts, handlers e `_routes.server.ts`, na Vercel | Pronto |
 | `serverExternalPackages` | `tessurix.external` no `package.json`. Pacotes com código nativo entram sozinhos | Pronto: para a Vercel, o build precisa rodar em Linux x64 |
 | `transpilePackages`, `optimizePackageImports` | Todo pacote passa pelo build, só com o que é usado | Não se aplica |
 | `deploymentId`, `generateBuildId` | Arquivos com hash no nome, e `TESSURIX_PREVIOUS` para manter os da versão anterior | Pronto |

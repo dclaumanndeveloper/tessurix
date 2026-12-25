@@ -488,7 +488,13 @@ Faça o build no mesmo sistema do contêiner quando houver pacotes nativos, como
 
 ## Vercel
 
-`_routes.server.ts` aceita `maxDuration`, em segundos, e `preferredRegion`, como `'gru1'` ou uma lista. Os dois valem para a função inteira, e não por rota.
+Exporte `maxDuration`, em segundos, e `preferredRegion`, como `'gru1'` ou uma lista:
+
+- em uma página ou handler, para aquele endereço, inclusive as ações da página;
+- em um layout, para as páginas abaixo dele;
+- em `_routes.server.ts`, para o site inteiro.
+
+Vale o valor mais próximo da página. Cada combinação diferente cria uma função com os mesmos arquivos, e rotas com os mesmos valores dividem a mesma função. Funções separadas não dividem a memória: com `cache()` ou revalidação, use Redis. Em uma reescrita, vale o endereço pedido pelo visitante, e não o de destino.
 
 Pacotes com código nativo vão junto com a função quando o build roda em Linux x64. Se um pacote não funcionar dentro do pacote do servidor, liste-o no `package.json`: `"tessurix": { "external": ["nome-do-pacote"] }`. Isso vale também fora da Vercel.
 

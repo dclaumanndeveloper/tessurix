@@ -364,6 +364,11 @@ try {
   await put('node_modules/de-dentro/index.js', "module.exports = 'dentro '")
   await put('src/de-fora.d.ts', "declare module 'de-fora' { const texto: string; export default texto }")
   await put('src/pages/api/fora.server.ts', "import texto from 'de-fora'\nexport const GET = () => new Response(texto)\n")
+  await put('src/pages/lento/_layout.server.tsx', rt('h,type LayoutProps') + 'export const maxDuration=300\nexport default function L({children}:LayoutProps){return <section>{children}</section>}\n')
+  await put('src/pages/lento/fixo.server.tsx', rt('h') + `export const preferredRegion='gru1'\nexport default function F(){return <h1>Fixo</h1>}\n`)
+  await put('src/pages/lento/[...resto].server.tsx', rt('h') + `export default function R(){return <h1>Resto</h1>}\n`)
+  await put('src/pages/lento/comum.server.tsx', rt('h') + `export const maxDuration=60\nexport default function C(){return <h1>Comum</h1>}\n`)
+  await put('src/pages/api/longa.server.ts', `export const maxDuration=300\nexport const GET=()=>new Response('longa')\n`)
   await put('src/pages/_routes.server.ts', settings('export const images={unoptimized:true}\nexport const cacheMaxMemorySize=0'))
   result = build({}, '--vercel')
   const copies = process.platform === 'linux' && process.arch === 'x64'
@@ -377,6 +382,24 @@ try {
   assert.equal(result.status, 0, result.stdout + result.stderr)
   const hosted = JSON.parse(await readFile(join(app, '.vercel/output/functions/tessurix.func/.vc-config.json'), 'utf8'))
   assert.deepEqual([hosted.maxDuration, hosted.regions], [60, ['gru1', 'iad1']])
+  // Each address goes to the function with its own limit, and the others to the first one.
+  const { routes: rules } = JSON.parse(await readFile(join(app, '.vercel/output/config.json'), 'utf8'))
+  const answers = async (path) => {
+    const { dest } = rules.find((rule) => rule.dest && new RegExp(rule.src).test(path))
+    const { maxDuration, regions } = JSON.parse(await readFile(join(app, '.vercel/output/functions' + dest + '.func/.vc-config.json'), 'utf8'))
+    assert((await readFile(join(app, '.vercel/output/functions' + dest + '.func/ssr/handler.mjs'), 'utf8')).length > 1000)
+    return [dest, maxDuration, regions.join()]
+  }
+  const all = 'gru1,iad1'
+  for (const [path, seconds, regions, own] of [
+    ['/', 60, all], ['/b', 60, all], ['/nada', 60, all], ['/lento/comum', 60, all], ['/lento', 60, all], ['/api/busca', 60, all],
+    ['/lento/fixo', 300, 'gru1', true], ['/lento/a/b', 300, all, true], ['/lento/a/', 300, all, true], ['/api/longa', 300, all, true],
+  ]) {
+    const [dest, ...found] = await answers(path)
+    assert.deepEqual(found, [seconds, regions], path)
+    assert.equal(dest !== '/tessurix', own === true, path)
+  }
+  assert.equal((await answers('/api/longa'))[0], (await answers('/lento/x'))[0], 'the same options share a function')
   if (copies) {
     // Away from the project, so nothing comes from its node_modules.
     const alone = await mkdtemp(join(tmpdir(), 'tessurix-funcao-'))

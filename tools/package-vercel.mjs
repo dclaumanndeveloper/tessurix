@@ -66,14 +66,16 @@ await build({
   },
 })
 const json = (file, data) => writeFile(file, JSON.stringify(data, null, 2))
-await json(fn + '/.vc-config.json', {
+const { options, functions } = JSON.parse(await readFile('.tessurix/vercel.json', 'utf8'))
+const settings = {
   runtime: 'nodejs24.x',
   handler: 'ssr/handler.mjs',
   launcherType: 'Nodejs',
   shouldAddHelpers: false,
   supportsResponseStreaming: true,
-  ...JSON.parse(await readFile('.tessurix/vercel.json', 'utf8')),
-})
+  ...options,
+}
+await json(fn + '/.vc-config.json', settings)
 const staticDir = root + '/static' + base + '/_tessurix'
 await mkdir(staticDir, { recursive: true })
 if ((await realpath(staticDir)) !== resolve(staticDir)) throw Error('Unexpected static directory link')
@@ -127,6 +129,34 @@ if (draws) {
     console.warn('Imagens desenhadas sob demanda precisam do build em Linux x64, como o da Vercel.' + (later.length ? ' Sem imagem neste pacote: ' + later.join(', ') : ''))
   }
 }
+// Each different maxDuration or region is another function, with the same files.
+for (const { name } of (await readdir(root + '/functions', { withFileTypes: true })).filter((entry) => /^tessurix-\d+\.func$/.test(entry.name))) {
+  const archive = await mkdtemp(resolve('.tessurix/previous-vercel-'))
+  await rename(root + '/functions/' + name, resolve(archive, name))
+}
+const names = new Map([[JSON.stringify(settings), 'tessurix']])
+const rules = []
+let last = 0
+for (const { id, kind, segments } of manifest) {
+  if (kind !== 'page' && kind !== 'api') continue
+  const own = { ...settings, ...functions[id] }
+  const key = JSON.stringify(own)
+  if (!names.has(key)) {
+    names.set(key, 'tessurix-' + names.size)
+    const folder = root + '/functions/' + names.get(key) + '.func'
+    await cp(fn, folder, { recursive: true })
+    await json(folder + '/.vc-config.json', own)
+  }
+  const parts = segments.map((part) => {
+    const [, mode] = /^:([?*]*)/.exec(part) ?? []
+    if (mode === undefined) return '/' + exact(part)
+    const one = mode.includes('*') ? '/.+' : '/[^/]+'
+    return mode.includes('?') ? '(?:' + one + ')?' : one
+  })
+  rules.push({ src: '^' + exact(base) + parts.join('') + '/?$', dest: '/' + names.get(key) })
+  // Manifest order is the order of the server: an address stays with the most specific route.
+  if (names.get(key) !== 'tessurix') last = rules.length
+}
 await json(root + '/config.json', {
   version: 3,
   ...(allow.length ? { images } : {}),
@@ -137,6 +167,7 @@ await json(root + '/config.json', {
       continue: true,
     },
     { handle: 'filesystem' },
+    ...rules.slice(0, last),
     { src: '^/.*$', dest: '/tessurix' },
   ],
 })

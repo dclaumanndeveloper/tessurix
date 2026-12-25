@@ -44,6 +44,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `after`, `cookies`, `draftMode`, `forbidden`, `headers`, `permanentRedirect`, `unauthorized`, `userAgent` | Os mesmos nomes em `@tessurix/runtime` |
 | `getImageProps`, `useOffline`, `catchError`, `unstable_rethrow`, `useServerInsertedHTML` e as funções `experimental_taint*` | Os nomes correspondentes em `@tessurix/runtime` ou `@tessurix/react` |
 | `cacheMaxMemorySize`, `expireTime`, `logging`, `productionBrowserSourceMaps`, `skipTrailingSlashRedirect`, `staleTimes`, `allowedOrigins`, `images.unoptimized` | Opções em `_routes.server.ts`, quando o valor está escrito no arquivo |
+| `maxDuration` e `preferredRegion` | Os mesmos nomes |
 | `allowedDevOrigins` | `tessurix.devHosts` no `package.json` |
 | Arquivos lidos de `process.cwd()` | `tessurix.files` no `package.json` |
 
