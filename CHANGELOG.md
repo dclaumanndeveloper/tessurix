@@ -1,6 +1,6 @@
 # Histórico do Tessurix
 
-## Não publicado
+## 0.6.0-alpha.6
 
 - Handlers `GET` prontos no build, com `prerender`, `revalidate` e `generateStaticParams`.
 - `.env.development`, `.env.production`, `.env.test` e as versões `.local`, com `$NOME` dentro dos valores. `tessurix dev` percebe quando eles mudam. **Mudou:** `tessurix test` não lê mais `.env.local`, e um `$` comum em um valor precisa ser escrito `\$`.
@@ -60,9 +60,6 @@
 - `tessurix migrate-next` converte essas funções e opções.
 - O build do servidor usa a versão em módulos dos pacotes, como o do navegador. Corrige pacotes como `styled-components`, que chegavam sem a exportação padrão.
 - A CSP padrão aceita um `<style>` vazio, pelo hash dele.
-
-## 0.6.0-alpha.6
-
 - HTML e SVG comuns, links externos, `mailto:`, âncoras e imagens externas em páginas. Esquemas perigosos são bloqueados.
 - Layouts assíncronos com dados da requisição e componentes interativos, mantidos na navegação.
 - Redirecionamento externo com lista de origens (`redirectOrigins`) e origens adicionais na CSP (`csp`).
