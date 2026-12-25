@@ -139,11 +139,14 @@ async function browse(url) {
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('console', (m) => m.type() === 'error' && !m.location().url.endsWith('/favicon.ico') && errors.push(m.text()))
     const read = (id) => page.evaluate((id) => JSON.parse(document.getElementById(id)?.textContent ?? 'null'), id)
+    // Before this mark a link is a full load, even when an island already runs.
+    const started = () => page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
     const go = async (name, title) => {
       await page.click(`nav >> text="${name}"`)
       await page.waitForFunction((title) => document.querySelector('h1')?.textContent === title, title)
     }
     await page.goto(url + '/painel')
+    await started()
     await page.evaluate(() => (globalThis.mesma = true))
     assert.deepEqual(await read('raiz'), ['painel', ['painel'], []])
     assert.deepEqual(await read('painel'), [null, [], []])
@@ -166,6 +169,7 @@ async function browse(url) {
     await page.waitForFunction(() => document.querySelector('[data-parallel=equipe]')?.textContent === 'Membro 7')
     assert.deepEqual((await read('painel'))[2], ['membro', '7'])
     await page.goto(url + '/quadro')
+    await started()
     await page.evaluate(() => (globalThis.mesma = true))
     await page.waitForFunction(() => document.querySelector('#meio h1')?.textContent === 'Quadro' && document.querySelector('#lado b')?.textContent === 'Lista')
     await page.waitForFunction(() => {
