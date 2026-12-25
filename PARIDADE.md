@@ -68,6 +68,10 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `use cache: remote` | `cache()` com Redis ou `cacheHandler` | Pronto |
 | `cacheComponents`, `io` | Os mesmos nomes, com `Defer` no lugar de `Suspense` | Pronto: o build descobre a parte estática |
 | Estado mantido com `<Activity>`, `bfcacheId` | Automático com `cacheComponents` | Pronto: três páginas, como no Next.js. Elas ficam fora do documento, e não escondidas nele |
+| `partialPrefetching` | `partialPrefetching` | Pronto: a parte estática é por endereço, e não por rota |
+| `prefetch()` e `navigation()` de `next/cache` | `navigation()` | Pronto. `prefetch()` não se aplica: a parte estática nunca roda o que é do visitante |
+| `ensureStatic`, `instant` e `prefetch` em páginas e layouts | Os mesmos nomes | Pronto: `instant` avisa no build, e não em desenvolvimento |
+| `next/root-params` | `useParams()`, em qualquer componente do servidor | Pronto |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
 
 ## Componentes e navegação
@@ -83,7 +87,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `next/font/google` | `googleFont` | Pronto |
 | `usePathname`, `useSearchParams`, `useParams`, `useRouter` | Os mesmos nomes, como sinais, e `navigate()`. Em React, `@tessurix/react/navigation` | Pronto |
 | `useOffline` | `useOffline`, como sinal, e `data-offline`. Em React, `@tessurix/react/navigation` | Pronto |
-| `router.prefetch` | `prefetch()` | Pronto |
+| `router.prefetch` | `prefetch()`, com `full` no lugar de `kind: 'full'` | Pronto |
 | `catchError` | `errorBoundary`. Em React, `catchError` em `@tessurix/react/error` | Pronto |
 | `useServerInsertedHTML` | O mesmo nome em `@tessurix/react/navigation` | Pronto: um registro por ilha |
 | `@next/third-parties` | Os mesmos nomes em `@tessurix/runtime` e `@tessurix/react/google` | Pronto |

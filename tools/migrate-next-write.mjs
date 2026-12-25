@@ -290,9 +290,16 @@ export function convertNext(root) {
         if (known.length < values.length) report(node, 'cache', 'Só revalidatePath e revalidateTag são convertidos. Para guardar dados use cache() de @tessurix/runtime.')
         return known.length ? [`import { ${known.map(text).join(', ')} } from '@tessurix/react/actions-server'`] : []
       }
-      if (spec === 'next/cache' && server && values.length && values.every((el) => /^(io|unstable_noStore)$/.test((el.propertyName ?? el.name).text))) {
-        for (const el of values) runtime.add(el.name.text === 'io' ? 'io' : 'io as ' + el.name.text)
+      if (spec === 'next/cache' && server && values.length && values.every((el) => /^(io|unstable_noStore|navigation)$/.test((el.propertyName ?? el.name).text))) {
+        for (const el of values) {
+          const name = (el.propertyName ?? el.name).text.replace('unstable_noStore', 'io')
+          runtime.add(el.name.text === name ? name : name + ' as ' + el.name.text)
+        }
         return []
+      }
+      if (spec === 'next/root-params' && server && values.length) {
+        runtime.add('useParams')
+        return values.map((el) => `const ${el.name.text} = async () => useParams().get()['${(el.propertyName ?? el.name).text}'] as string`)
       }
       if (spec === 'next/cache') {
         report(node, 'cache', 'Troque unstable_cache por cache() de @tessurix/runtime. Em handlers, revalidatePath e revalidateTag estão no contexto.')
@@ -504,7 +511,11 @@ export function convertNext(root) {
               else if (/^on[A-Z]/.test(name)) report(prop, 'evento', name + ' em um componente do servidor não funciona. Mova-o para um componente do cliente.')
               else if (name !== 'className' && !/^(overrideSrc|blurDataURL)$/.test(name) && attribute(name) !== name) edit.replace(prop.name, attribute(name))
             }
-            if (tag === local.link && name === 'prefetch') edit.replace(prop, /false/.test(prop.getText()) ? 'prefetch="none"' : 'prefetch="visible"')
+            if (tag === local.link && name === 'prefetch') {
+              const value = prop.initializer?.getText() ?? 'true'
+              if (/auto|shell|null/.test(value)) edit.remove(prop)
+              else edit.replace(prop, /false/.test(value) ? 'prefetch="none"' : 'prefetch="full"')
+            }
             if (tag === local.form && name === 'action' && prop.initializer && ts.isJsxExpression(prop.initializer) && !ts.isStringLiteralLike(prop.initializer.expression))
               report(prop, 'ação', 'Form do servidor com uma ação. Use defineAction e o nome dela em action, ou mova o formulário para um arquivo "use client".')
             if (tag === local.form && name === 'prefetch') edit.remove(prop)
@@ -655,6 +666,7 @@ export function convertNext(root) {
           const name = d.name.getText()
           const value = d.initializer?.getText()
           if (['maxDuration', 'preferredRegion'].includes(name) && ['page', 'layout', 'route'].includes(kind) && !/global/.test(value)) continue
+          if (['prefetch', 'ensureStatic', 'instant'].includes(name) && ['page', 'layout'].includes(kind)) continue
           if (settings.has(name)) {
             edit.remove(s)
             if (name === 'dynamic' && /force-static|error/.test(value) && kind === 'page') edit.add(s.getStart(), s.getStart(), 'export const prerender = true\n')
@@ -1041,7 +1053,7 @@ function nextRules(base, general) {
     if (name === 'productionBrowserSourceMaps') return initializer.kind === K.TrueKeyword ? add('browserSourceMaps', true) : true
     if (name === 'skipTrailingSlashRedirect') return initializer.kind === K.TrueKeyword ? add(name, true) : true
     if (name === 'htmlLimitedBots') return add(name, initializer.kind === K.RegularExpressionLiteral ? initializer.getText() : undefined)
-    if (name === 'cacheComponents') return initializer.kind === K.TrueKeyword ? add(name, true) : true
+    if (name === 'cacheComponents' || name === 'partialPrefetching') return initializer.kind === K.TrueKeyword ? add(name, true) : true
     if (name === 'viewTransition') return initializer.kind === K.TrueKeyword ? add('viewTransitions', true) : true
     if (name === 'allowedOrigins') {
       const list = literal(initializer)

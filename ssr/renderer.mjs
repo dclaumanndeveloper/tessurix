@@ -640,6 +640,15 @@ function postpone(name) {
 export function asksRequest(name) {
   if (typeof document === 'undefined' && current()?.region) postpone(name)
 }
+/** A prefetch does not bring what is new on each request. */
+function waitForClick(name) {
+  throw Object.assign(Error(name + ' waits for the navigation'), { txDynamic: name })
+}
+/** What comes after it is never part of <Link prefetch="full">. The shared part of the page may have it. */
+export async function navigation() {
+  serverOnly('navigation()')
+  if (current()?.early) waitForClick('navigation()')
+}
 // use() of React reads a promise with this shape at once.
 const arrived = () => Object.assign(Promise.resolve(), { status: 'fulfilled', value: undefined })
 /** What comes after it runs on each request, never in the part that cacheComponents prepares. */
@@ -647,6 +656,7 @@ export function io() {
   const request = typeof document === 'undefined' ? current() : undefined
   const region = request?.region
   if (request?.fill && request.place !== 'private') request.fill.live = true
+  if (request?.early && request.place !== 'cache') waitForClick('io()')
   if (!region) return arrived()
   region.dynamic ??= 'io()'
   return new Promise(() => {})

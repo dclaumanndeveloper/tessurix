@@ -79,11 +79,14 @@ if (lost()) void connected()
 /** staleTimes: pages that were already open, by address, with the time each one arrived. */
 const kept = new Map()
 const lives = __TX_STALE__
+/** What the links already brought, by address, with the time each one arrived. */
+const shells = new Map()
 /** privateCache(): the regions of this visitor that can be shown again, by address. */
 const mine = new Map()
 const forget = () => {
   kept.clear()
   mine.clear()
+  shells.clear()
   // Their state stays, but the data comes again.
   for (const page of parked.values()) page.old = true
 }
@@ -100,13 +103,13 @@ function remember(url, fill) {
   if (mine.size > 100) mine.delete(mine.keys().next().value)
 }
 /** What does not need to come again, for the shared part that came last. */
-function owned(url) {
+function owned(url, version) {
   const list = [...mine.values()].filter((item) => item.url === url && item.until > Date.now())
-  const edition = list.at(-1)?.edition
+  const edition = version ?? list.at(-1)?.edition
   return new Map(list.filter((item) => item.edition === edition).map((item) => [item.id, item]))
 }
 /** The copy is complete only when the whole answer arrived. */
-function keep(url, response) {
+function keep(url, response, start = '') {
   if (!lives) return response
   const type = response.headers.get('content-type') ?? ''
   const fixed = !!response.headers.get('cache-control')?.includes('public') || /^(SSG|HIT|STALE)$/.test(response.headers.get('x-tessurix-cache'))
@@ -116,7 +119,7 @@ function keep(url, response) {
     .then((text) => {
       if (type.startsWith(streamType) && !text.endsWith('null\n')) return
       kept.delete(url)
-      kept.set(url, { text, type, fixed, at: Date.now() })
+      kept.set(url, { text: start + text, type, fixed, at: Date.now() })
       if (kept.size > 30) kept.delete(kept.keys().next().value)
     })
     .catch(() => {})
@@ -280,7 +283,7 @@ let shown = bare(new URL(location.href))
 const current = () => container.querySelector('[data-page]')
 /** The region that shows this address without leaving the page. */
 function regionFor(url) {
-  const { intercepts } = current().dataset
+  const { intercepts } = current()?.dataset ?? {}
   const path = local(url.pathname)
   if (!intercepts || path === local(new URL(shown).pathname)) return
   return JSON.parse(intercepts).find(([, segments]) => match(segments, path))?.[0]
@@ -378,11 +381,72 @@ function regionsOf(url, pop) {
   const name = regionFor(url)
   return name && { ...Object.fromEntries([...opened].map(([key, { href }]) => [key, href])), [name]: url.href }
 }
+/** For how long what a link brought may be shown. */
+const minutes = 5 * 60000
+function store(url, full) {
+  const key = bare(url)
+  const old = shells.get(key)
+  if (key === bare(location) || (old && Date.now() - old.at < minutes && (old.full || !full))) return
+  const entry = { at: Date.now(), full }
+  entry.page = bring(url, full).then(
+    (page) => page ?? void (shells.get(key) === entry && shells.delete(key)),
+    () => void (shells.get(key) === entry && shells.delete(key)),
+  )
+  shells.delete(key)
+  shells.set(key, entry)
+  if (shells.size > 60) shells.delete(shells.keys().next().value)
+}
+async function bring(url, full) {
+  const response = await fetch(url, {
+    redirect: 'error',
+    priority: 'low',
+    headers: { Accept: window.TextDecoderStream ? streamType : 'text/html', 'X-Tessurix-Prefetch': full ? 'full' : 'shell' },
+  })
+  const type = response.headers.get('content-type')?.split(';')[0]
+  if (response.status !== 200 || (type !== 'text/html' && type !== streamType)) return void response.body?.cancel()
+  const edition = response.headers.get('x-tessurix-edition')
+  // The whole page, which a CDN or the server says that is complete.
+  if (!edition || type === 'text/html') {
+    const text = await response.text()
+    if (type === streamType && !text.endsWith('null\n')) return
+    return edition ? { edition, html: text } : { text, type: response.headers.get('content-type') }
+  }
+  const blocks = fragments(response.body)
+  const html = (await blocks.next()).value
+  const rest = async () => {
+    for await (const block of blocks) {
+      const template = document.createElement('template')
+      template.innerHTML = block
+      for (const fill of template.content.querySelectorAll('[data-tx-fill]')) remember(bare(url), fill)
+    }
+  }
+  rest().catch(() => {})
+  return { edition, html }
+}
+/** The page of a link, and then what the server adds to it. An answer that is not text is a new page. */
+async function* follow({ edition, html }, have, url, asked) {
+  yield html
+  // What this visitor already has does not wait.
+  for (const fill of have.values()) yield fill.html
+  const response = await asked
+  if (response.headers.get('x-tessurix-shell') !== 'same') {
+    if (response.headers.get('x-tessurix-edition') === edition && !response.headers.get('content-type')?.startsWith(streamType)) return void response.body?.cancel()
+    asked.free()
+    yield response
+    return
+  }
+  keep(bare(url), response, JSON.stringify(html) + '\n')
+  for await (const block of fragments(response.body)) if (!have.has(/^<template data-tx-mine="([^"]+)"/.exec(block)?.[1])) yield block
+}
 const hints = new Map()
 function hint(link) {
-  if (link) prepare(new URL(link.href))
+  if (link) prepare(new URL(link.href), link.dataset.prefetch === 'full')
 }
-function prepare(url) {
+function prepare(url, full = false) {
+  if ((__TX_ACTIVITY__ && !__TX_DEV__) || full) {
+    if (!connection.offline && !navigator.connection?.saveData && !navigator.connection?.effectiveType?.includes('2g') && url.origin === location.origin && !url.username && !url.password && !regionFor(url)) store(url, full)
+    return
+  }
   if (
     connection.offline ||
     navigator.connection?.saveData ||
@@ -428,7 +492,7 @@ function prepare(url) {
   }, 5000)
 }
 for (const name of ['pointerover', 'focusin', 'touchstart'])
-  document.addEventListener(name, (e) => hint(e.target.closest?.('a[data-prefetch=intent]')), {
+  document.addEventListener(name, (e) => hint(e.target.closest?.('a:is([data-prefetch=intent],[data-prefetch=auto])')), {
     passive: true,
   })
 const observer =
@@ -443,7 +507,7 @@ const observer =
 function visibleLinks() {
   if (!observer) return
   observer.disconnect()
-  for (const link of container.querySelectorAll('a[data-prefetch=visible]')) observer.observe(link)
+  for (const link of container.querySelectorAll('a:is([data-prefetch=visible],[data-prefetch=full]' + (__TX_EAGER__ ? ',[data-prefetch=auto]' : '') + ')')) observer.observe(link)
 }
 visibleLinks()
 // Islands of React that pass to the next version of the same page, with their state.
@@ -1004,24 +1068,32 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     hints.clear()
     const memory = lives && !again && !provided && !submitted && !refresh ? recall(bare(url), pop) : undefined
     const saved = memory ? undefined : await hintResponse
+    const ready = !memory && !saved && !stale && !again && !provided && !submitted && !refresh && pop !== true ? shells.get(bare(url)) : undefined
+    const early = ready && Date.now() - ready.at < minutes ? await ready.page : undefined
     if (seq !== version) return
-    const have = window.TextDecoderStream && !stale && !again && !provided && !submitted && !refresh ? owned(bare(url)) : new Map()
+    const have = window.TextDecoderStream && !stale && !again && !provided && !submitted && !refresh ? owned(bare(url), early?.edition) : new Map()
+    const { signal } = pending
+    const headers = { Accept: window.TextDecoderStream ? streamType : 'text/html', ...(stale && { 'X-Tessurix-Fresh': '1' }), ...(have.size && { 'X-Tessurix-Have': [...have.values()][0].edition + ':' + [...have.keys()] }) }
+    let asked
+    if (early?.edition && window.TextDecoderStream) {
+      const link = new AbortController()
+      const cut = () => link.abort()
+      signal.addEventListener('abort', cut)
+      asked = ask(url, { signal: link.signal, redirect: 'error', headers: { ...headers, 'X-Tessurix-Shell': early.edition } })
+      asked.catch(() => {})
+      // A new page goes on after the one that asked for it leaves.
+      asked.free = () => signal.removeEventListener('abort', cut)
+    }
     const response =
       provided ??
       memory ??
       (saved?.expires > performance.now() ? saved.response : undefined) ??
+      (asked ? new Response(null, { headers: { 'Content-Type': streamType } }) : early?.text ? new Response(early.text, { headers: { 'Content-Type': early.type } }) : undefined) ??
       // An answer without those regions is not complete.
-      (have.size ? (_, response) => response : keep)(
-        again ? shown : bare(url),
-        await ask(again ? shown : url, {
-          signal: pending.signal,
-          redirect: 'error',
-          headers: { Accept: window.TextDecoderStream ? streamType : 'text/html', ...(stale && { 'X-Tessurix-Fresh': '1' }), ...(have.size && { 'X-Tessurix-Have': [...have.values()][0].edition + ':' + [...have.keys()] }) },
-        }),
-      )
+      (have.size ? (_, response) => response : keep)(again ? shown : bare(url), await ask(again ? shown : url, { signal, redirect: 'error', headers }))
     const type = response.headers.get('content-type')?.split(';')[0]
     if (!(response.ok || stale || (submitted && response.status === 422)) || (type !== 'text/html' && type !== streamType && (response.ok || !stale))) throw Error()
-    const blocks = type === streamType ? fragments(response.body) : null
+    const blocks = asked ? follow(early, have, url, asked) : type === streamType ? fragments(response.body) : null
     const html = blocks ? (await blocks.next()).value : await response.text()
     const doc = new DOMParser().parseFromString(html, 'text/html')
     const next = doc.getElementById('tessurix')
@@ -1151,11 +1223,16 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
       if (!next) current?.remove()
     }
     if (blocks) {
-      page.setAttribute('aria-busy', 'true')
+      if (!asked || page.querySelector('[data-tx-defer]')) page.setAttribute('aria-busy', 'true')
       if ((!submitted || !pop) && !still) scrollTo(0, 0)
       try {
         for await (const html of blocks) {
           if (controller.signal.aborted) return
+          if (typeof html !== 'string') {
+            page.removeAttribute('aria-busy')
+            shells.delete(bare(url))
+            return void redraw(html)
+          }
           const template = document.createElement('template')
           template.innerHTML = html
           const saved = template.content.querySelector('template[data-tx-mine]')
@@ -1226,10 +1303,10 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     if (back) discard(back)
   }
 }
-async function redraw() {
+async function redraw(answer) {
   stale = true
   try {
-    await navigate(new URL(location.href), 'replace', undefined, false, false, true)
+    await navigate(new URL(location.href), 'replace', answer, false, false, true)
   } finally {
     stale = false
   }
@@ -1319,7 +1396,7 @@ document.addEventListener('tessurix:navigate', (event) => {
   event.preventDefault()
   navigate(url, replace && 'replace', undefined, false, false, scroll === false, types)
 })
-document.addEventListener('tessurix:prefetch', ({ detail: url }) => !foreign(url) && prepare(url))
+document.addEventListener('tessurix:prefetch', ({ detail: { url, full } }) => !foreign(url) && prepare(url, full))
 /** A search form opens the page of its address, with the fields in the query. */
 document.addEventListener('submit', (event) => {
   const form = event.target

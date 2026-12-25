@@ -375,7 +375,7 @@ Chame-os no corpo do componente. Em um `.client.tsx` dentro do layout, o menu mu
 - `export const viewTransitions = true` em `_routes.server.ts` anima a troca de página nos navegadores compatíveis. Personalize com `::view-transition-old` e `::view-transition-new`. Quem prefere menos movimento não vê a animação.
 - `replace` em `Link` troca o endereço atual no histórico. `transitionTypes={['avancar']}` dá nomes à transição, usados no CSS com `:active-view-transition-type(avancar)`.
 - `onNavigate` em `Link` roda antes de uma navegação sem recarregar, em componentes do navegador. `event.detail.url` é o destino, e `event.preventDefault()` cancela. Não roda em uma nova aba.
-- `prefetch('/caminho')` prepara uma página antes do clique.
+- `prefetch('/caminho')` prepara uma página antes do clique. Com `{ full: true }`, traz também os dados do visitante.
 - `export const staleTimes = { dynamic: 30, static: 300 }` em `_routes.server.ts` guarda no navegador as páginas visitadas ou preparadas, por esse tempo em segundos. Sem essa opção cada visita consulta o servidor. Enviar um formulário ou uma ação descarta tudo o que foi guardado.
 - `export const skipTrailingSlashRedirect = true` responde `/pagina` e `/pagina/` sem redirecionar.
 - `/pagina/` redireciona com 308 para `/pagina`. Com `export const trailingSlash = true` em `_routes.server.ts` é o contrário: links, redirecionamentos, sitemap e canonical terminam com barra. Continue escrevendo os endereços sem ela, e `path` também chega sem ela. Arquivos, `/api/` e `.well-known` não mudam. `--export` grava `pagina/index.html`.
@@ -520,6 +520,47 @@ Coloque essas leituras em um `Defer`, ou use `_loading.server.tsx`. Um `Defer` q
 - Sem JavaScript, o visitante vê a parte estática e os textos de espera.
 - `prerender`, `revalidate`, `cdn`, `stream`, `identity` e `staticShell` continuam valendo na página que os exporta.
 - Metadados que leem a requisição, ou dados sem `cache()`, chegam depois da parte estática. Um `nonce` lido no layout deixa a página inteira dinâmica.
+
+## Páginas prontas antes do clique
+
+Com `cacheComponents`, um link traz a parte estática da página quando o visitante aponta para ele. No clique, ela aparece na hora. O servidor confirma que a versão é a atual e envia só as regiões que faltam. Se a versão mudou, a nova toma o lugar.
+
+Para preparar todos os links que estão na tela:
+
+```ts
+// src/pages/_routes.server.ts
+export const cacheComponents = true
+export const partialPrefetching = true
+```
+
+| `prefetch` em `Link` | O que faz |
+| --- | --- |
+| `auto`, o padrão | `intent`, ou `visible` com `partialPrefetching` |
+| `intent` | Prepara quando o visitante aponta para o link |
+| `visible` | Prepara quando o link aparece na tela |
+| `full` | Como `visible`, e traz também as regiões com `privateCache()` |
+| `none` | Não prepara |
+
+Uma página sem parte estática só é preparada com `full`. Nesse caso ela vem inteira e vale por 5 minutos.
+
+Use `navigation()` para deixar uma região cara fora do `full`:
+
+```tsx
+<Defer fallback={<p>Carregando…</p>}>
+  {async () => {
+    await navigation()
+    return <Comentarios itens={await buscarComentarios()} />
+  }}
+</Defer>
+```
+
+Cada página ou layout pode exportar:
+
+- `prefetch = 'force-disabled'`: nenhum link prepara a página.
+- `ensureStatic = 'navigation'`: o build falha se alguma parte depender da requisição. `'prefetch'` limita `full` à parte estática. `false` proíbe os dois.
+- `instant = false`: o build não avisa que a página não tem parte estática.
+
+Nada é preparado em desenvolvimento, sem conexão ou com economia de dados.
 
 ## Páginas que mantêm o estado
 

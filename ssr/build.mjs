@@ -50,6 +50,7 @@ const mdx = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.mdx?.md
 let remote = 'undefined'
 let transitions = false
 let activity = false
+let eager = false
 let stale = 'null'
 let maps = false
 let browserLog = 'false'
@@ -625,6 +626,9 @@ for (const [path, source] of sources) {
     setLives(page.cacheLife)
     transitions = page.viewTransitions === true
     activity = page.cacheComponents === true
+    if (page.partialPrefetching !== undefined && typeof page.partialPrefetching !== 'boolean') throw Error('partialPrefetching needs true or false')
+    if (page.partialPrefetching && !activity) throw Error('partialPrefetching needs cacheComponents')
+    eager = page.partialPrefetching === true
     stale = JSON.stringify(staleTimes(page.staleTimes))
     browserLog = JSON.stringify(browserLevel(page.logging))
     corner = JSON.stringify(indicator(page.devIndicators))
@@ -679,6 +683,7 @@ const client = await build({
     __TX_DEV__: JSON.stringify(process.env.TESSURIX_DEV_ID || ''),
     __TX_TRANSITIONS__: String(transitions),
     __TX_ACTIVITY__: String(activity),
+    __TX_EAGER__: String(eager),
     __TX_STALE__: stale,
     __TX_BROWSER_LOG__: browserLog,
     __TX_INDICATOR__: corner,

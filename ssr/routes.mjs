@@ -303,9 +303,10 @@ function resumed(route, props, here, { holes, shapes, data, v8, edition }, html,
   const waiting = holes.length - kept.length > (late ? 1 : 0)
   return {
     cache: 'PARTIAL',
+    edition,
     progressive: !route.page.interceptFrom,
     async *chunks(progressive = false) {
-      const regions = Object.assign([], { edition, ...(late && { head: metadata(route, props) }) })
+      const regions = Object.assign([], { edition, early: props.early, ...(late && !props.early && { head: metadata(route, props) }) })
       // The format of the data belongs to the version of Node.js that wrote it.
       const stored = v8 === process.versions.v8 ? data : {}
       // Only the views with regions run again. When one of them has another text, the shared part is old.
@@ -368,16 +369,18 @@ async function* arrivals(route, props, jobs, regions) {
       const { view, key: id = next, around = (run) => run() } = regions[next]
       const fill = { stale: Infinity }
       const job = around(() =>
-        withFill(fill, async () => route.render(await route.settle(await view(), regions), at(props, 'r' + String(id).replaceAll('.', '-')))),
+        withFill(fill, async () => route.render(await route.settle(await view(), regions), at(props, 'r' + String(id).replaceAll('.', '-'))), regions.early),
       ).catch((error) => {
         fill.live = true
+        if (regions.early) return ''
         return fallbackView(route, props, error)
       })
       jobs.set(
         'region ' + id,
         job.then((html) => ({
           name: 'region ' + id,
-          html: '<div data-tx-fill="' + id + '"' + lasting(fill, regions.edition) + '>' + html + '</div><template data-tx-done></template>',
+          // The click brings what the browser may not keep.
+          html: regions.early && !lasting(fill, regions.edition) ? '' : '<div data-tx-fill="' + id + '"' + lasting(fill, regions.edition) + '>' + html + '</div><template data-tx-done></template>',
         })),
       )
     }
@@ -426,6 +429,30 @@ export function pathMatcher(matcher) {
 async function draw(route, { kind, view }, props, { id, size = kind.endsWith('icon') ? iconSize(kind) : undefined }) {
   props.locale = language(route.site, props.params)
   return imageOf(view({ ...props, id }), route, size)
+}
+const levels = ['auto', 'shell', 'prefetch', 'navigation', false]
+/** What a page or its nearest layout exports. */
+const nearest = ({ page, heads = [] }, name) => [page, ...[...heads].reverse()].find((item) => item[name] !== undefined)?.[name]
+function prefetchOf(route) {
+  const value = nearest(route, 'prefetch') ?? 'auto'
+  if (!['auto', 'partial', 'force-disabled'].includes(value)) throw Error("prefetch needs 'partial' or 'force-disabled'")
+  return value
+}
+/** ensureStatic: the highest level of the page and of its layouts. */
+function staticLevel({ page, heads = [] }) {
+  const values = [...heads, page].map((item) => item.ensureStatic).filter((value) => value !== undefined)
+  if (values.some((value) => !levels.includes(value))) throw Error("ensureStatic needs 'shell', 'prefetch', 'navigation' or false")
+  const highest = Math.max(0, ...values.map((value) => (value ? levels.indexOf(value) : 0)))
+  if (highest && values.includes(false)) throw Error("ensureStatic = false does not allow '" + levels[highest] + "'")
+  return levels[highest]
+}
+/** instant: whether the build says that a page shows nothing before the server answers. */
+function instantOf(route) {
+  const value = nearest(route, 'instant') ?? true
+  const { level, ...rest } = Object(value)
+  if (typeof value !== 'boolean' && (typeof value !== 'object' || (level !== undefined && level !== 'warning') || Object.keys(rest).length))
+    throw Error("instant needs true, false or { level: 'warning' }")
+  return value !== false
 }
 /** cacheComponents: pages that say nothing about how they are stored. */
 const canShare = ({ page, serverOnly }) =>
@@ -476,9 +503,17 @@ export async function generateStatic(route, site, closed = () => false, config =
     return
   }
   let complete = false
+  prefetchOf(mod)
+  const level = staticLevel(mod)
+  const instant = instantOf(mod)
+  if (level !== 'auto' && !config.cacheComponents) throw Error('ensureStatic needs cacheComponents in _routes.server.ts')
+  const whole = level === 'navigation'
+  if (whole && !canShare(mod) && !page.prerender && !page.generateStaticParams && page.revalidate === undefined)
+    throw Error("ensureStatic = 'navigation' needs a page without stream, identity or staticShell")
   if (config.cacheComponents && canShare(mod)) {
     const many = route.segments.some((s) => s.startsWith(':'))
     const list = many ? ((await page.generateStaticParams?.()) ?? []) : [{}]
+    if (whole && !list.length) throw Error("ensureStatic = 'navigation' needs generateStaticParams() with at least one address")
     const shells = []
     for (const given of list) {
       const path = pathname(route.segments, given)
@@ -486,7 +521,9 @@ export async function generateStatic(route, site, closed = () => false, config =
       const params = many ? match(route.segments, path) : {}
       if (many) await drawn(path, params)
       const { text, why, holes, tags, life } = await shellOf(mod, params, path)
-      if (why) console.warn('[tessurix] ' + path + ' não tem parte estática: ' + why + ' fora de <Defer>')
+      if (whole && (why || holes.length))
+        throw Error(path + " não é toda estática, e ensureStatic = 'navigation' exige isso: " + (why ?? 'uma parte depende da requisição'))
+      if (why && instant) console.warn('[tessurix] ' + path + ' não tem parte estática: ' + why + ' fora de <Defer>')
       // The whole page is the same for everyone.
       complete = !many && holes?.length === 0 && !closed(path)
       if (complete) break
@@ -972,7 +1009,8 @@ export async function loadRoutes(redis, waitUntil) {
     if (!found) return
     found.edition ??= digest(html)
     if (context.whole && found.holes.includes('head')) return
-    if (!found.holes.length) return { body: html, cache: state }
+    if (context.early === 'shell' && found.holes.length) return route.page.interceptFrom ? undefined : { body: html, cache: 'SHELL', edition: found.edition }
+    if (!found.holes.length) return { body: html, cache: state, edition: found.edition }
     return resumed(route, props, { ...publicProps(params, path), locale: props.locale }, found, html, () => {
       if (missed.size >= 1024) missed.delete(missed.keys().next().value)
       missed.set(path, (missed.get(path) ?? 0) + 1)
@@ -1059,8 +1097,19 @@ export async function loadRoutes(redis, waitUntil) {
     if (!r.segments.some((x) => x.startsWith(':')))
       fixedLabels.set('/' + r.segments.join('/'), '/' + r.segments.join('/'))
   id = release.digest('hex').slice(0, 16)
+  const editions = new Map()
   return {
     release: id,
+    /** cacheComponents: the version of a page that is the same for everyone. */
+    editionOf({ body, cache: state }) {
+      if (!config.cacheComponents || !['SSG', 'HIT', 'STALE'].includes(state)) return
+      let found = editions.get(body)
+      if (!found) {
+        if (editions.size >= 512) editions.delete(editions.keys().next().value)
+        editions.set(body, (found = digest(body)))
+      }
+      return found
+    },
     rules,
     outside: outer,
     draftSecret,
@@ -1140,13 +1189,18 @@ export async function loadRoutes(redis, waitUntil) {
   async function resolvePage(path, query, user, ssoEnabled, response, context = {}, status = 200) {
     // A page that answers a form shows its result, so it never comes from the cache.
     const live = !!context.action || !!context.draft
+    const { early } = context
+    if (early && live) return
     const fixed = live ? undefined : cache.get(path)
-    if (fixed?.route.static && !fixed.indirect) return { status: 200, ...(await fixed.get()) }
+    if (fixed?.route.static && !fixed.indirect && !early) return { status: 200, ...(await fixed.get()) }
     for (const route of pages) {
       const params = match(route.segments, path)
       if (!params) continue
       const locale = language(route.site, params)
       if (!locale) return { status: 404, body: 'Locale unavailable' }
+      if (early && prefetchOf(route) === 'force-disabled') return
+      // The shared part is all that the project allows before the click.
+      if (early && ['prefetch', 'navigation'].includes(staticLevel(route))) context = { ...context, early: 'shell' }
       const props = { locale, params, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
       locate(at(props, 'p'))
       try {
@@ -1161,6 +1215,7 @@ export async function loadRoutes(redis, waitUntil) {
           const result = await partial(route, props, params, path, context)
           if (result) return { status: 200, ...result }
         }
+        if (context.early === 'shell') return
         if (route.page.exists && !(await route.page.exists(props)))
           return boundary(route, props, 'not-found', 404)
         const parallel = route.serverOnly && Object.keys(route.boundaries).some((k) => k.startsWith('slot:'))

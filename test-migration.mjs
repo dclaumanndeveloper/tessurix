@@ -25,6 +25,7 @@ const config: NextConfig = {
   htmlLimitedBots: /MeuRobo|Outro/i,
   distDir: 'saida/site',
   cacheComponents: true,
+  partialPrefetching: true,
   devIndicators: { position: 'top-right' },
   productionBrowserSourceMaps: true,
   allowedDevOrigins: ['*.tunel.example'],
@@ -251,6 +252,19 @@ export async function enviar(id: string, _antes: Estado, form: FormData): Promis
   'lib/recados.ts': `import { EventEmitter } from 'node:events'
 export const recados: string[] = ['primeiro']
 export const avisos = new EventEmitter()`,
+  'app/etapas/[lingua]/page.tsx': `import { Suspense } from 'react'
+import Link from 'next/link'
+import { navigation as espera } from 'next/cache'
+import { lingua } from 'next/root-params'
+export const prefetch = 'partial'
+export const instant = false
+export const ensureStatic = 'prefetch'
+export function generateStaticParams() { return [{ lingua: 'pt' }] }
+async function Depois() { await espera(); return <b>depois</b> }
+export default async function Page() {
+  return <main><h1>{await lingua()}</h1><Link href="/agora" prefetch>Agora</Link><Suspense fallback={null}><Depois /></Suspense></main>
+}
+`,
   'app/agora/page.tsx': `import { Suspense } from 'react'
 import { io } from 'next/cache'
 import { connection } from 'next/server'
@@ -284,6 +298,11 @@ for (const line of ['cacheMaxMemorySize = 10485760', 'expireTime = 3600', 'htmlL
   assert(settings.includes('export const ' + line + '\n'), line)
 assert.deepEqual(JSON.parse(await read('package.json')).tessurix.devHosts, ['*.tunel.example'])
 assert(settings.includes('export const cacheComponents = true\n'))
+assert(settings.includes('export const partialPrefetching = true\n'))
+{
+  const stages = await read('src/pages/etapas/[lingua]/index.server.tsx').catch(() => read('src/pages/etapas/[lingua].server.tsx'))
+  for (const text of ["prefetch = 'partial'", 'instant = false', "ensureStatic = 'prefetch'", 'navigation as espera', 'prefetch="full"', "useParams().get()['lingua']"]) assert(stages.includes(text), text)
+}
 const now = await read('src/pages/agora/index.server.tsx')
 assert.match(now, /import \{[^}]*connection[^}]*io[^}]*\} from '@tessurix\/runtime'|import \{[^}]*io[^}]*connection[^}]*\} from '@tessurix\/runtime'/)
 assert.match(report, /"use cache" não guarda nada aqui/)

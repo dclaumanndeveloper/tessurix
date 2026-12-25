@@ -233,8 +233,12 @@ export function createApp({
           !router?.api?.(path) &&
           !router?.middleware?.matches(path)
         if (age) res.setHeader('Vary', 'Cookie, Authorization')
-        if (req.headers['x-tessurix-prefetch'] && (!share || req.method !== 'GET'))
-          return res.writeHead(204).end()
+        // What a link shows before the click: the shared part, or also the data of this visitor that the browser may keep.
+        const early = ['shell', 'full'].includes(req.headers['x-tessurix-prefetch']) && req.method === 'GET' ? req.headers['x-tessurix-prefetch'] : undefined
+        const nothing = () => res.writeHead(204, { 'Cache-Control': 'no-store' }).end()
+        if (req.headers['x-tessurix-prefetch'] && !early && (!share || req.method !== 'GET')) return res.writeHead(204).end()
+        if (early && (!router || external || redirects.has(original) || Object.hasOwn(api, path) || router.api?.(path) || router.assets?.get(path) || /^\/(_|(login|conta|style\.css)$)/.test(path)))
+          return nothing()
         function cached(type, body, seconds, hash, browser = 0) {
           if (res.hasHeader('Set-Cookie')) return finish(type, body, 200)
           const tag = '"' + (hash ?? createHash('sha256').update(body).digest('hex')) + '"'
@@ -286,6 +290,7 @@ export function createApp({
           path: ctx.original,
           fresh: req.headers['x-tessurix-fresh'] === '1',
           have: req.headers['x-tessurix-have'],
+          early,
           whole: router?.whole?.(req.headers['user-agent']),
           notFound() {
             throw Object.assign(Error('not found'), { txNotFound: true })
@@ -343,8 +348,15 @@ export function createApp({
         const route =
           posted ?? (await routes?.resolve(path, query, ctx.user, session.ssoEnabled, res, context))
         if (res.destroyed) return
+        if (early && (!route || route.redirect || route.status !== 200)) return nothing()
         if (route?.redirect) return res.writeHead(route.permanent ? 308 : 303, { Location: route.redirect }).end()
         if (route?.cache) res.setHeader('X-Tessurix-Cache', route.cache)
+        const edition = route?.status === 200 ? (route.edition ?? router?.editionOf?.(route)) : undefined
+        if (edition) res.setHeader('X-Tessurix-Edition', edition)
+        // The browser already shows this version of the shared part, so only the rest goes.
+        const same = !!edition && req.headers.accept === 'application/x-tessurix-stream' && req.headers['x-tessurix-shell'] === edition
+        if (same) res.setHeader('X-Tessurix-Shell', 'same')
+        if (same && !route.chunks) return send('application/x-tessurix-stream', 'null\n')
         if (route?.chunks) {
           const progressive = route.progressive && req.headers.accept === 'application/x-tessurix-stream'
           const type = progressive ? 'application/x-tessurix-stream' : 'text/html'
@@ -355,8 +367,13 @@ export function createApp({
           const sent = coder && pipe(coder, res).catch(() => {})
           if (req.method !== 'HEAD') {
             let first = !progressive
+            let skip = same && progressive
             for await (let chunk of route.chunks(progressive)) {
               if (res.destroyed) return
+              if (skip) {
+                skip = false
+                continue
+              }
               if (first) chunk = styles.document(req, res, chunk)
               first = false
               const data = progressive ? JSON.stringify(chunk) + '\n' : chunk

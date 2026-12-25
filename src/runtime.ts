@@ -1561,7 +1561,7 @@ type Fits<T extends string, P extends string> = P extends `[...${string}]`
 export function makeLink(create: typeof h) {
   return function Link<T extends string>({
     href,
-    prefetch = 'intent',
+    prefetch = 'auto',
     scroll = true,
     replace = false,
     transitionTypes,
@@ -1569,7 +1569,11 @@ export function makeLink(create: typeof h) {
     ...rest
   }: Omit<Attrs, 'href'> & {
     href: Route<T>
-    prefetch?: 'intent' | 'visible' | 'none'
+    /**
+     * When the page is prepared: 'intent' when the visitor points at the link, 'visible' when it is on the screen, or 'none'.
+     * 'full' is like 'visible', and also brings the data of the visitor. 'auto' is 'intent', or 'visible' with partialPrefetching.
+     */
+    prefetch?: 'auto' | 'intent' | 'visible' | 'full' | 'none'
     /** Takes the place of the current page in the history. */
     replace?: boolean
     /** With viewTransitions: names for the CSS, in :active-view-transition-type(name). */
@@ -1984,6 +1988,13 @@ export function io(): Promise<void> {
 export async function connection(): Promise<void> {
   throw Error('connection() only works in .server files')
 }
+/**
+ * With cacheComponents, what comes after `await navigation()` in a <Defer> is left out of <Link prefetch="full"> and arrives
+ * after the click. The shared part of the page may still have it.
+ */
+export async function navigation(): Promise<void> {
+  throw Error('navigation() only works in .server files')
+}
 /** @internal For the libraries that read the address by themselves. */
 export function asksRequest(_name: string): void {}
 /** Cookies of the request. Set them before the answer starts, in a handler, action or page. */
@@ -2071,9 +2082,9 @@ export function navigate<T extends string>(
   if (detail.replace) location.replace(url)
   else location.assign(url)
 }
-/** Loads a page before the visitor asks for it, such as the next step of a form. Only pages with cdn can be prepared. */
-export function prefetch<T extends string>(path: Route<T>): void {
-  document.dispatchEvent(new CustomEvent('tessurix:prefetch', { detail: new URL(pageUrl(path), location.href) }))
+/** Prepares a page before the visitor asks for it, such as the next step of a form. full: also with the data of the visitor. */
+export function prefetch<T extends string>(path: Route<T>, { full = false }: { full?: boolean } = {}): void {
+  document.dispatchEvent(new CustomEvent('tessurix:prefetch', { detail: { url: new URL(pageUrl(path), location.href), full } }))
 }
 /** True while the server cannot be reached. Pages asked meanwhile, and forms, wait for the connection. */
 export function useOffline(): Readable<boolean> {
