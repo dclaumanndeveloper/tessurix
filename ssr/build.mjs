@@ -648,7 +648,9 @@ for (const [path, source] of sources) {
     if (client) {
       // The map has the name of its file, which is known only now.
       const drawn = result.outputFiles.filter((file) => file.path.endsWith('.map'))
-      result.outputFiles = result.outputFiles.filter((file) => !drawn.includes(file))
+      // The entry comes first. The code of an import() may have a name that is sorted before it.
+      const isEntry = (file) => Number(/(^|[\\/])stdin\.js$/.test(file.path))
+      result.outputFiles = result.outputFiles.filter((file) => !drawn.includes(file)).sort((a, b) => isEntry(b) - isEntry(a))
       const link = (file, name) => {
         const map = drawn.find(({ path }) => path === file.path + '.map')
         if (map) sourceMaps[name + '.map'] = map.text

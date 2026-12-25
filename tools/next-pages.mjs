@@ -211,7 +211,6 @@ function timesOf(source) {
 function apiText(path, text) {
   const source = parse(path, text)
   const changes = []
-  const said = []
   const free = /\bhandler\b/.test(text) ? 'apiHandler' : 'handler'
   let name
   let config
@@ -249,9 +248,9 @@ function apiText(path, text) {
   const end = auth
     ? `\nexport { ${name} as GET, ${name} as POST }\n`
     : edge
-      ? `\nexport { ${['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((method) => name + ' as ' + method).join(', ')} }\n`
+      ? `\nconst answer = withRequest(${name})\nexport { ${['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((method) => 'answer as ' + method).join(', ')} }\n`
       : `\nexport const { GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS } = nodeHandlers(${name}${config?.api ? ', config' : ''})\n`
-  return { text: cut(text, changes) + (config?.maxDuration ? '\nexport const maxDuration = ' + config.maxDuration : '') + end, node: !auth && !edge, said }
+  return { text: cut(text, changes) + (config?.maxDuration ? '\nexport const maxDuration = ' + config.maxDuration : '') + end, node: !auth && !edge, edge }
 }
 
 /** The common parts that _document writes around every page. */
@@ -334,7 +333,7 @@ export function readPages(base, all, open) {
     if (parts.at(-1) === 'index') parts.pop()
     if (route.startsWith('api/')) {
       const made = apiText(path, text)
-      if (made) result.api.push({ parts, node: made.node, file: open(path, made.text, name) })
+      if (made) result.api.push({ parts, node: made.node, edge: made.edge, file: open(path, made.text, name) })
       else result.review.push([name, 0, 'rota', 'Rota de API sem exportação padrão.'])
     } else if (route === '_document') result.document = { name, path, ...documentOf(path, text) }
     else {

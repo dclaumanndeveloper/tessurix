@@ -833,6 +833,7 @@ export function convertNext(root) {
       output.set(out, transform(file, 'server', out, (tools) => {
         rules(tools)
         if (route.node) tools.heads.push(`import { nodeHandlers } from '@tessurix/runtime/node'`)
+        if (route.edge) tools.heads.push(`import { handler as withRequest } from '@tessurix/runtime/server'`)
       }))
       continue
     }

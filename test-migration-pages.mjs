@@ -19,7 +19,7 @@ async function migrate(name, files, run) {
     const install = spawnSync(process.execPath, [process.env.npm_execpath, 'install', '--ignore-scripts', '--prefer-offline', '--no-frozen-lockfile'], { cwd: app, encoding: 'utf8' })
     assert.equal(install.status, 0, install.stdout + install.stderr)
     const read = (path) => readFile(join(app, path), 'utf8')
-    if (process.env.VER) for (const path of process.env.VER.split(',').filter((path) => path.includes('/'))) console.log('=== ' + path + '\n' + (await read(path).catch(() => 'absent')))
+    for (const path of process.env.SHOW?.split(',') ?? []) console.log('=== ' + path + '\n' + (await read(path).catch(() => 'absent')))
     const types = spawnSync(process.execPath, [join(app, 'node_modules/typescript/bin/tsc'), '--noEmit'], { cwd: app, encoding: 'utf8' })
     assert.equal(types.status, 0, types.stdout)
     const built = build()
@@ -42,7 +42,7 @@ async function visit(base) {
   const until = (selector, value) => page.waitForFunction(([s, v]) => document.querySelector(s)?.textContent === v, [selector, value])
   const open = async (path) => {
     await page.goto(base + path)
-    await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+    await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length).catch((error) => { throw Error(error.message + '\n' + errors.join('\n')) })
   }
   return { page, errors, until, open }
 }

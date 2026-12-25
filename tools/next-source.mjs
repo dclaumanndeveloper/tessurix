@@ -144,7 +144,7 @@ export function readProject(root) {
   }
   const pages = readPages(base, all, open)
   const servers = pages ? [...pages.api.map(({ file }) => file), ...[...pages.pages, ...Object.values(pages.special)].flatMap(({ data }) => data ?? [])] : []
-  for (const { parts, file, node } of pages?.api ?? []) routes.push({ kind: 'route', parts, file, node, pages: true })
+  for (const route of pages?.api ?? []) routes.push({ kind: 'route', ...route, pages: true })
   // A component that sends an action, and awaits nothing, works the same as a client component.
   for (const file of files.values()) {
     if (!file.tsx || file.client || routes.some((route) => route.file === file)) continue

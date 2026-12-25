@@ -71,8 +71,9 @@ export interface PageOptions {
   Page: ComponentType<Any>
   /** Only an App with getInitialProps(). */
   App?: ComponentType<Any> | undefined
-  getStaticProps?: GetStaticProps | undefined
-  getServerSideProps?: GetServerSideProps | undefined
+  // The annotation of each function checks its result.
+  getStaticProps?: ((context: Any) => unknown) | undefined
+  getServerSideProps?: ((context: Any) => unknown) | undefined
   /** Of the pages for errors. */
   status?: number | undefined
 }
@@ -100,12 +101,12 @@ export function servePage({ page, Pages, Page, App, getStaticProps, getServerSid
     const live = !!getServerSideProps || ((!!own || !!whole) && !getStaticProps)
     let result: StaticResult<object> = { props: {} }
     let app: object | undefined
-    if (getStaticProps) result = await getStaticProps({ ...about, revalidateReason: 'stale' })
+    if (getStaticProps) result = (await getStaticProps({ ...about, revalidateReason: 'stale' })) as StaticResult
     if (live || whole) {
       // A stored page has no request, and a page for a status may be one.
       const { req, res } = live && !status ? nodeContext() : { req: undefined, res: undefined }
       const { query, asPath } = routerOf({ page, path, search: live ? String(given.query) : '', hash: '', params: params as Query, ready: true, preview: !!given.draft })
-      if (getServerSideProps) result = await getServerSideProps({ ...about, req, res, query, resolvedUrl: asPath } as ServerSideContext)
+      if (getServerSideProps) result = (await getServerSideProps({ ...about, req, res, query, resolvedUrl: asPath })) as PropsResult
       if (own || whole) {
         const err = status === 500 ? Object.assign(Error('Internal Server Error'), { statusCode: 500 }) : null
         const context = { ...about, pathname: page, query, asPath, err, ...(req && { req }), ...(res ? { res } : status && { res: { statusCode: status } }) }
