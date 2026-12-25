@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { dataCache, installCache, recordTags, setLives, stable, staleWindow } from './ssr/data.mjs'
-import { h, cache, Defer, render, settle } from './ssr/renderer.mjs'
+import { h, cache, cacheLife, cacheTag, Defer, render, settle } from './ssr/renderer.mjs'
 
 let time = 1e12
 const now = () => time
@@ -127,9 +127,12 @@ at(dataCache({ now }))
   assert.equal(await page(), '<main><nav>a<b>&lt;</b></nav></main>')
   assert.equal(await page(), '<main><nav>a<b>&lt;</b></nav></main>')
   assert.equal(runs, 1)
-  await assert.rejects(Menu({ nome: 'a', children: [h('p', null)] }), /cannot receive elements: menu/)
+  await assert.rejects(Menu({ nome: 'a', acao: () => 1 }), /plain data/)
   await assert.rejects(Menu({ nome: () => 1 }), /plain data.*argument\[0\]\.nome/)
-  assert.throws(() => stable([new Map()]), /plain data/)
+  assert.throws(() => stable([new (class Conta {})()]), /plain data/)
+  assert.equal(stable(new Map([['a', { x: 1, y: 2 }]])), stable(new Map([['a', { y: 2, x: 1 }]])))
+  const kinds = [new Map([['a', 1]]), new Set(['a', 1]), ['a', 1], new Uint8Array([1]), new Int8Array([1]), new Uint8Array([1]).buffer, 'AQ==']
+  assert.equal(new Set(kinds.map((kind) => stable(kind))).size, kinds.length)
   assert.notEqual(stable(['1']), stable([1]))
   assert.notEqual(stable([undefined]), stable([null]))
   // Without regions, a deferred part is part of the HTML.
@@ -196,6 +199,88 @@ at(dataCache({ now }))
   // A storage that fails does not stop the page.
   const broken = sharedPage(handlerStore({ get: () => Promise.reject(Error('fora')), set: () => {} }), '/p', 'própria', Date.now(), 60, async () => '', {})
   assert.deepEqual(await broken(), { body: 'própria', cache: 'BYPASS' })
+}
+// cacheTag() and cacheLife(): what the function decides while it runs.
+{
+  setLives()
+  const store = at(dataCache({ now }))
+  let runs = 0
+  const post = cache(async (slug) => {
+    const id = slug.length
+    cacheTag('post:' + id, 'todos')
+    cacheLife(id > 3 ? 'hours' : { revalidate: 2, stale: 3 })
+    return ++runs
+  }, { key: 'post', life: 'max' })
+  assert.deepEqual([await post('abc'), await post('longo'), await post('abc')], [1, 2, 1])
+  store.invalidate('post:5')
+  assert.deepEqual([await post('abc'), await post('longo')], [1, 3])
+  time += 2500
+  assert.equal(await post('abc'), 1, 'old, but still sent')
+  await sleep(5)
+  assert.equal(await post('abc'), 4)
+  time += 6000
+  assert.equal(await post('abc'), 5, 'the reader waits after the end')
+  assert.equal(await post('longo'), 3)
+  // The page around it receives the tags and the period.
+  const found = new Set()
+  await recordTags(found, () => post('longo'))
+  assert.deepEqual([[...found].sort(), found.life], [['post:5', 'todos'], 3600])
+  assert.throws(() => cacheTag('x'), /only works while a cache\(\) function runs/)
+  assert.throws(() => cacheLife('max'), /only works while/)
+  await assert.rejects(cache(async () => cacheLife({ expire: 5 }), { key: 'errada' })(), /cacheLife\(\) needs/)
+  await assert.rejects(cache(async () => cacheTag(''), { key: 'vazia' })(), /Invalid tag/)
+  // 'default' follows a shorter period inside it. The other lives do not.
+  let inner = 0
+  const curta = cache(async () => ++inner, { key: 'curta', revalidate: 5, stale: 5 })
+  const segue = cache(async () => curta(), { key: 'segue', life: 'default' })
+  const fixa = cache(async () => curta(), { key: 'fixa', life: 'hours' })
+  assert.deepEqual([await segue(), await fixa()], [1, 1])
+  time += 11000
+  assert.deepEqual([await segue(), await fixa()], [2, 1])
+}
+// Children are not stored: the HTML around them is.
+{
+  at(dataCache({ now }))
+  let runs = 0
+  const Quadro = cache(async ({ titulo, lado, children }) => (runs++, h('section', { title: titulo }, h('aside', null, lado), titulo, children, children)), { key: 'quadro' })
+  const Filho = async ({ n }) => h('b', null, n)
+  const show = async (props) => render(await settle(h('main', null, h(Quadro, props)))).replaceAll('<!--sep-->', '')
+  const html = (a, b) => `<main><section title="t"><aside>${a}</aside>t${b}${b}</section></main>`
+  assert.equal(await show({ titulo: 't', lado: h('i', null, 'x'), children: h(Filho, { n: 1 }) }), html('<i>x</i>', '<b>1</b>'))
+  assert.equal(await show({ titulo: 't', lado: h('i', null, 'y'), children: [h(Filho, { n: 2 }), 'solto'] }), html('<i>y</i>', '<b>2</b>solto'))
+  assert.equal(runs, 1)
+  assert.equal(await show({ titulo: 't', lado: 'texto', children: h('u', null) }), html('texto', '<u></u>'), 'a text is part of what is stored')
+  assert.equal(await show({ titulo: '<!--tx-slot:0-->', lado: 'z', children: h('u', null) }), '<main><section title="&lt;!--tx-slot:0--&gt;"><aside>z</aside>&lt;!--tx-slot:0--&gt;<u></u><u></u></section></main>')
+  assert.equal(runs, 3)
+}
+// With a shared store, tags found late follow the invalidations of the other processes.
+{
+  const { handlerStore } = await import('./ssr/store.mjs')
+  const { pulseKey, tagKey } = await import('./ssr/data.mjs')
+  const saved = new Map()
+  const redis = handlerStore({ get: async (key) => saved.get(key), set: async (key, value) => void saved.set(key, value) })
+  time = Date.now()
+  at(dataCache({ redis, namespace: 'tarde', now, release: () => 'r1' }))
+  let runs = 0
+  let during
+  const invalidate = async () => {
+    await redis.set(pulseKey('tarde'), 'p' + Math.random(), 'EX', 60)
+    await redis.set(tagKey('tarde', 'tag', 'x'), 'm' + Math.random(), 'EX', 60)
+  }
+  const get = cache(async () => {
+    const n = ++runs
+    await during?.()
+    cacheTag('x')
+    return n
+  }, { key: 'tarde' })
+  await invalidate()
+  assert.deepEqual([await get(), await get()], [1, 1], 'a tag that was already invalidated once')
+  await invalidate()
+  time += 1001
+  during = invalidate
+  assert.equal(await get(), 2)
+  during = undefined
+  assert.deepEqual([await get(), await get()], [3, 3], 'invalidated while it was read: sent once and not stored')
 }
 if (process.env.TESSURIX_REDIS_URL) {
   const { connectStore } = await import('./ssr/store.mjs')

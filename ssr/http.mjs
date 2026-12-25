@@ -3,18 +3,22 @@ import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { destination } from './patterns.mjs'
-import { requests } from './request.mjs'
+import { requests, revalidated } from './request.mjs'
 const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
 export function cookies(req, res, secure) {
   const values = new Map()
-  for (const part of (req.headers.cookie ?? '').split(';')) {
-    const i = part.indexOf('=')
-    if (i < 1) continue
-    const name = part.slice(0, i).trim()
-    try {
-      if (!values.has(name)) values.set(name, decodeURIComponent(part.slice(i + 1)))
-    } catch {}
+  function read(header) {
+    values.clear()
+    for (const part of header.split(';')) {
+      const i = part.indexOf('=')
+      if (i < 1) continue
+      const name = part.slice(0, i).trim()
+      try {
+        if (!values.has(name)) values.set(name, decodeURIComponent(part.slice(i + 1)))
+      } catch {}
+    }
   }
+  read(req.headers.cookie ?? '')
   /** set('nome', 'valor', { … }) or set({ name, value, … }). */
   function set(name, value, options) {
     if (typeof name === 'object') ({ name, value, ...options } = name)
@@ -56,6 +60,8 @@ export function cookies(req, res, secure) {
   }
   const all = (name) => [...values].filter(([key]) => name === undefined || key === name).map(([name, value]) => ({ name, value }))
   return {
+    // The middleware may send other cookies ahead.
+    [Symbol.for('tessurix.cookies')]: read,
     get: (key) => values.get(key),
     getAll: all,
     has: (key) => values.has(key),
@@ -165,7 +171,8 @@ export async function endpoint(ctx, entry, origin, router) {
     revalidateTag: router.revalidateTag,
     redirect: redirecting(router.origins),
   })
-  await writeResponse(response, req, res, router, ctx.zip)
+  await revalidated()
+  await writeResponse(response, req, res, router, ctx.zip, url.origin)
 }
 const hopByHop = new Set([
   'x-request-id',
@@ -176,16 +183,17 @@ const hopByHop = new Set([
   'keep-alive',
   'upgrade',
 ])
-export function copyHeaders(headers, res, router) {
+/** from: the origin of the request. An address in it is a local path. */
+export function copyHeaders(headers, res, router, from) {
   for (const [key, value] of headers) {
     if (hopByHop.has(key)) continue
-    res.setHeader(key, key === 'location' ? destination(value, router.origins) : value)
+    res.setHeader(key, key === 'location' ? destination(from && value.startsWith(from + '/') ? value.slice(from.length) : value, router.origins) : value)
   }
   for (const value of headers.getSetCookie()) res.appendHeader('Set-Cookie', value)
 }
-export async function writeResponse(response, req, res, router, zip) {
+export async function writeResponse(response, req, res, router, zip, from) {
   if (!(response instanceof Response)) throw Error('Route must return a Response')
-  copyHeaders(response.headers, res, router)
+  copyHeaders(response.headers, res, router, from)
   if (req.method === 'HEAD' || !response.body) {
     await response.body?.cancel()
     res.writeHead(response.status).end()

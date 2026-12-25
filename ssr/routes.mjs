@@ -14,7 +14,7 @@ import { imageCache, imageSettings, remoteImages, imageOf } from './images.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { renderScheduler } from './scheduler.mjs'
 import { handlerStore, sharedPage } from './store.mjs'
-import { dataCache, installCache, recordTags, setLives, softEnd, softToken, staleWindow, tagKey } from './data.mjs'
+import { dataCache, installCache, pulseKey, recordTags, setLives, softEnd, softToken, staleWindow, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { storedAnswer } from './http.mjs'
 import { compileRules, pathMatcher } from './rules.mjs'
@@ -817,6 +817,20 @@ export async function loadRoutes(redis, waitUntil) {
   // Old pages whose new version was being produced when a tag changed again.
   const late = new Map()
   let starts = 0
+  // What this process revalidated. The files of the build are then old.
+  const moved = new Map()
+  const touched = new Set()
+  let everything = 0
+  const limit = 10000
+  // Past the limit, everything made until now counts as old.
+  function move(name) {
+    if (moved.size >= limit) {
+      everything = Date.now()
+      moved.clear()
+    }
+    moved.set(name, Date.now())
+  }
+  const touch = (tag) => touched.size < limit && touched.add(tag)
   async function invalidate(type, value, window = 0) {
     if (type === 'path') {
       if (typeof value !== 'string' || /[?#\\\s]/.test(value)) throw Error('Expected canonical local path')
@@ -826,8 +840,11 @@ export async function loadRoutes(redis, waitUntil) {
       throw Error('Invalid revalidation target')
     generation++
     if (value === '/sitemap.xml') sitemap = undefined
+    if (type === 'path') move(value)
+    else touch(value)
     const until = window && Date.now() + window
-    if (redis) await redis.set(key(until ? 'soft' : type, value), until ? softToken(until) : randomUUID(), 'EX', 86400 * 30)
+    if (redis) await redis.set(pulseKey(namespace), randomUUID(), 'EX', 86400 * 30)
+    if (redis) await redis.set(key(until ? 'soft' : type, value), until ? softToken(until) : Date.now() + ':' + randomUUID(), 'EX', 86400 * 30)
     if (type === 'tag') data.invalidate(value, until)
     for (const [path, entry] of [...cache]) {
       if (type === 'path' ? path !== value : !entry.tags.includes(value) && !used(entry.route, path).has(value)) continue
@@ -872,7 +889,45 @@ export async function loadRoutes(redis, waitUntil) {
       get(path) ??
       (part(path) ? { type: 'application/xml', body: async () => (await files()).parts[part(path) - 1] } : undefined)
   }
-  const revalidatePath = (path) => invalidate('path', path)
+  /** The same way to write a pattern of files: without groups and regions, and with : for the values. */
+  const patternOf = (path) => path.split('/').filter((part) => part && !/^(\([^.()]+\)|[@]|_slot-)/.test(part)).map((part) => (/^:?\[/.test(part) || part.startsWith(':') ? ':' : part))
+  const shapes = answers.map((route) => [route, patternOf('/' + route.segments.join('/'))])
+  const markOf = (type, pattern) => type + ':/' + pattern.join('/')
+  async function revalidatePath(path, type) {
+    if (type === undefined) return invalidate('path', path)
+    if (!['page', 'layout'].includes(type)) throw Error("revalidatePath() accepts 'page' or 'layout'")
+    if (typeof path !== 'string' || !path.startsWith('/') || path.length > 1024) throw Error('Invalid revalidation target')
+    const pattern = patternOf(path)
+    const reaches = shapes.filter(([, own]) => (type === 'page' ? own.length === pattern.length : own.length >= pattern.length) && pattern.every((part, i) => own[i] === part)).map(([route]) => route)
+    generation++
+    // Addresses with values are not all known, so the mark is of the pattern.
+    const mark = markOf(type, pattern)
+    move(mark)
+    if (redis) await redis.set(key('path', mark), Date.now() + ':' + randomUUID(), 'EX', 86400 * 30)
+    for (const route of reaches) if (!route.segments.some((part) => part.startsWith(':'))) await invalidate('path', pathname(route.segments, {}))
+    if (!redis) for (const [address, entry] of [...cache]) if (reaches.includes(entry.route) && entry.route.segments.some((part) => part.startsWith(':'))) cache.delete(address)
+  }
+  /** Marks of the patterns that include a page. */
+  const marksOf = (pattern) => [markOf('page', pattern), ...pattern.map((_, i) => markOf('layout', pattern.slice(0, i + 1))), markOf('layout', [])]
+  const recent = new Map()
+  /** When revalidatePath() last named this address, or 0. */
+  function since(path) {
+    if (!redis && !moved.size) return 0
+    const pattern = shapes.find(([route]) => match(route.segments, path))?.[1]
+    const names = [canonicalPath(path), ...(pattern ? marksOf(pattern) : [])]
+    const here = Math.max(everything, ...names.map((name) => moved.get(name) ?? 0))
+    if (redis?.status !== 'ready') return here
+    const known = recent.get(path)
+    if (known && Date.now() - known.at < 1000) return known.time instanceof Promise ? known.time.then((time) => Math.max(time, here)) : Math.max(known.time, here)
+    const found = { at: Date.now() }
+    found.time = redis.mget(...names.map((name) => key('path', name))).then(
+      (tokens) => (found.time = Math.max(0, ...tokens.map((token) => (token ? Number(String(token).split(':')[0]) || 0 : 0)))),
+      () => (found.time = 0),
+    )
+    if (recent.size >= 1024) recent.delete(recent.keys().next().value)
+    recent.set(path, found)
+    return found.time.then((time) => Math.max(time, here))
+  }
   const revalidateTag = async (tag, profile) => invalidate('tag', tag, staleWindow(profile))
   async function initialize(route, path, params, force = false, epoch = '') {
     const begun = ++starts
@@ -886,7 +941,7 @@ export async function loadRoutes(redis, waitUntil) {
         tags.forEach((tag) => found.add(tag))
         if (life) found.life = life
         return text
-      })
+      }, () => since(path))
       if (found.life) seen.life = found.life
       const extra = [...found].filter((tag) => !seen.has(tag))
       extra.forEach((tag) => seen.add(tag))
@@ -896,7 +951,8 @@ export async function loadRoutes(redis, waitUntil) {
       if (extra.length && cache.has(path)) cache.get(path).indirect = true
       return html
     }
-    const disk = file && !force && !epoch ? '.tessurix/' + file : null
+    const old = !redis && (since(path) || (touched.size && (touched.size >= limit || [...labels(route, params), ...seen].some((tag) => touched.has(tag)))))
+    const disk = file && !force && !epoch && !old ? '.tessurix/' + file : null
     const body = disk ? fillVersions(await readFile(disk, 'utf8')) : await produce()
     const stamp = disk ? (await stat(disk)).mtimeMs : Date.now()
     // Data with a shorter interval also shortens the one of the page.
@@ -947,9 +1003,10 @@ export async function loadRoutes(redis, waitUntil) {
       if (redis.status === 'ready') {
         try {
           const names = [...new Set([...own, ...seen])]
+          const places = [path, ...marksOf(patternOf('/' + route.segments.join('/')))]
           const [[failed, tokens], [, others]] = await redis
             .pipeline()
-            .mget(key('path', path), ...names.flatMap((t) => [key('tag', t), key('soft', t)]))
+            .mget(...places.map((place) => key('path', place)), ...names.flatMap((t) => [key('tag', t), key('soft', t)]))
             .smembers(usedKey(route, path))
             .exec()
           if (failed) throw failed
@@ -958,8 +1015,8 @@ export async function loadRoutes(redis, waitUntil) {
           if (extra.length) tokens.push(...(await redis.mget(...extra.flatMap((t) => [key('tag', t), key('soft', t)]))))
           const all = [...names, ...extra]
           const marks = (list) => list.filter(([, token]) => token).sort(([a], [b]) => (a < b ? -1 : 1))
-          const fixed = marks([['', tokens[0]], ...all.map((tag, i) => [tag, tokens[1 + 2 * i]])])
-          const soft = marks(all.map((tag, i) => [tag, tokens[2 + 2 * i]]))
+          const fixed = marks([...places.map((place, i) => ['path ' + place, tokens[i]]), ...all.map((tag, i) => [tag, tokens[places.length + 2 * i]])])
+          const soft = marks(all.map((tag, i) => [tag, tokens[places.length + 1 + 2 * i]]))
           if (fixed.length) hard = JSON.stringify(fixed)
           epoch = soft.length ? JSON.stringify([hard, soft]) : hard
           // Only marks that let the old page be sent changed.
@@ -1167,6 +1224,7 @@ export async function loadRoutes(redis, waitUntil) {
     logging: development(config.logging),
     revalidatePath,
     revalidateTag,
+    since,
     api,
     middleware,
     instrumentation,

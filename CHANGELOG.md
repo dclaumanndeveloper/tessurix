@@ -3,6 +3,15 @@
 ## Não publicado
 
 - Login no estilo do NextAuth, sem pacote externo: `createAuth()` em `@tessurix/runtime/auth`, com Google, GitHub, Microsoft, GitLab, Discord, qualquer provedor OpenID Connect ou OAuth 2, senha e link por e-mail. `useSession`, `signIn` e `signOut` em `@tessurix/runtime/session` e `@tessurix/react/session`. Guia em `LOGIN.md`.
+- `cacheTag()` e `cacheLife()` dentro de uma função de `cache()`, quando a tag ou o prazo dependem do que ela leu. `life: 'default'`.
+- Um componente de `cache()` ou `privateCache()` pode receber `children` e outros elementos. `cache()` aceita `Map`, `Set` e bytes como argumentos.
+- `revalidatePath` também renova os dados que a página leu e aceita `'page'` e `'layout'`, com `[slug]` no endereço.
+- `revalidatePath`, `revalidateTag`, `updateTag` e `refresh` em `@tessurix/runtime`, para usar em qualquer função chamada por um handler ou ação.
+- `@tessurix/runtime/server`: `AppRequest`, `AppResponse`, `middleware()` e `handler()`, com cookies e endereço editável.
+- No middleware, `rewrite('/outra?a=1')` troca também a consulta.
+- `migrate-next` converte `"use cache"`, `unstable_cache`, `next/cache`, `middleware.ts`, `proxy.ts`, `NextRequest`, `NextResponse` e a leitura de cookies. Uma página que repassa `params` ou `searchParams` como promessa agora compila.
+- Correção: `@tessurix/react/actions-server` compila em projetos sem `@types/node`.
+- Correção: depois do build, revalidar uma página antes da primeira visita ainda enviava o arquivo do build.
 
 ## 0.6.0-alpha.6
 

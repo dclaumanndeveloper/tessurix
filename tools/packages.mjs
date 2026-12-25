@@ -74,9 +74,11 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     for (const slug of ['index', 'crypto', 'oauth', 'pages', 'providers']) await put('dist/auth/' + slug + '.js', (await readFile('dist/auth/' + slug + '.js', 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime'))
     for (const path of ['src/session.ts', 'dist/session.js'])
       await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime').replaceAll('./auth/index.js', '@tessurix/runtime/auth'))
+    for (const path of ['src/server.ts', 'dist/server.js']) await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
     spec.exports = {
       '.': { types: './src/runtime.ts', default: './dist/runtime.js' },
       './auth': { types: './types/auth/index.d.ts', default: './dist/auth/index.js' },
+      './server': { types: './src/server.ts', default: './dist/server.js' },
       './session': { types: './src/session.ts', default: './dist/session.js' },
       './testing': { types: './src/testing.ts', default: './dist/testing.js' },
       './playwright': { types: './src/playwright.ts', default: './dist/playwright.js' },
@@ -165,7 +167,7 @@ export async function createApplication({origin,waitUntil}={}){
     await copy('tools/project.mjs')
     await copy('tools/test.mjs')
     for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze']) await copy('tools/' + file + '.mjs')
-    for (const file of ['migrate-next', 'migrate-next-write', 'next-source']) await copy('tools/' + file + '.mjs')
+    for (const file of ['migrate-next', 'migrate-next-write', 'next-rules', 'next-source']) await copy('tools/' + file + '.mjs')
     for (const file of ['environment', 'embed']) await copy('tools/' + file + '.d.ts')
     spec.bin = { tessurix: 'tools/project.mjs' }
     spec.exports = {

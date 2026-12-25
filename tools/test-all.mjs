@@ -46,6 +46,7 @@ if (report.at(-1).status === 'passed') {
     node('test-delivery.mjs')
     node('test-react.mjs')
     node('test-migration.mjs')
+    node('test-migration-server.mjs')
     node('test-tooling.mjs')
     node('test-commands.mjs')
     node('test-details.mjs')
@@ -60,6 +61,8 @@ if (report.at(-1).status === 'passed') {
     node('test-options.mjs')
     node('test-images.mjs')
     node('test-auth.mjs')
+    node('test-server-api.mjs')
+    node('tools/redis.mjs', 'test-server-api.mjs')
     node('tools/redis.mjs', 'test-partial.mjs')
   }
   test(

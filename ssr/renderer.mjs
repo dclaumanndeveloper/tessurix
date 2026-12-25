@@ -693,6 +693,34 @@ export function headers() {
 }
 /** The same cookies that pages receive in their props, for any function of the server. */
 export const cookies = () => visitor('cookies()').cookies()
+/** The request that is being answered, for what changes stored pages and data. */
+function changes(name) {
+  serverOnly(name)
+  const request = current()
+  if (!request?.router) throw Error(name + (request?.place === 'cache' ? ' does not work inside cache()' : ' only works while a request is answered'))
+  return request
+}
+/** The answer waits for it, even without await. */
+function during(request, job) {
+  request.work.push(job)
+  job.catch(() => {})
+  return job
+}
+export function revalidatePath(path, type) {
+  const request = changes('revalidatePath()')
+  return during(request, request.router.revalidatePath(path, type))
+}
+export function revalidateTag(tag, profile) {
+  const request = changes('revalidateTag()')
+  return during(request, request.router.revalidateTag(tag, profile))
+}
+export function updateTag(tag) {
+  const request = changes('updateTag()')
+  return during(request, request.router.revalidateTag(tag))
+}
+export function refresh() {
+  changes('refresh()').refresh = true
+}
 export const userAgent = (source = headers()) => parseAgent((source.headers ?? source).get('user-agent'))
 /** Runs a task when the answer ends. In the build, it runs right after the page. */
 export function after(task) {
@@ -751,28 +779,71 @@ export function Defer({ fallback, children }) {
 }
 /** Stores the result of a function, or the HTML of a component, by its arguments. */
 export function cache(run, options) {
-  if (typeof run !== 'function' || !options?.key) throw Error('cache() needs a function and a key')
+  if (typeof run !== 'function' || typeof options?.key !== 'string' || !options.key || options.key.length > 256) throw Error('cache() needs a function and a key')
   return async (...args) => {
     serverOnly('cache()')
-    if (args.some((arg) => hasElement(arg) || Object.values(arg ?? {}).some(hasElement)))
-      throw Error('A cached component cannot receive elements: ' + options.key)
-    return drawn(await globalThis[Symbol.for('tessurix.cache')].read(options, args, () => content(run, args)))
+    const { seen, places, nodes } = apart(args)
+    const settings = places.length ? { ...options, key: options.key + '\n' + JSON.stringify(places) } : options
+    return drawn(await globalThis[Symbol.for('tessurix.cache')].read(settings, seen, () => content(run, holding(seen, places))), nodes)
   }
+}
+/** Adds tags to the cache() function that is running, such as the id of what it read. */
+export function cacheTag(...tags) {
+  serverOnly('cacheTag()')
+  globalThis[Symbol.for('tessurix.cache')].tag(tags)
+}
+/** Period of the cache() function that is running: a name, or { revalidate, stale } in seconds. */
+export function cacheLife(life) {
+  serverOnly('cacheLife()')
+  globalThis[Symbol.for('tessurix.cache')].life(life)
+}
+/** Elements, such as children, are not stored: the stored HTML has a mark in the place of each one. */
+function apart(args) {
+  const places = []
+  const nodes = []
+  const take = (value, place) => {
+    if (!hasElement(value)) return value
+    places.push(place)
+    nodes.push(value)
+    return undefined
+  }
+  const seen = args.map((arg, i) => {
+    if (hasElement(arg)) return take(arg, [i])
+    if (!arg || typeof arg !== 'object' || !Object.values(arg).some(hasElement)) return arg
+    return Object.fromEntries(Object.entries(arg).map(([name, value]) => [name, take(value, [i, name])]))
+  })
+  return { seen, places, nodes }
+}
+// Texts are escaped, so data never has this comment.
+const slotMark = /<!--tx-slot:(\d+)-->/
+function holding(seen, places) {
+  const args = seen.map((arg) => (arg && Object.getPrototypeOf(arg) === Object.prototype ? { ...arg } : arg))
+  places.forEach(([i, name], at) => {
+    const mark = { [marker]: true, raw: '<!--tx-slot:' + at + '-->', items: [] }
+    if (name === undefined) args[i] = mark
+    else args[i][name] = mark
+  })
+  return args
 }
 const content = async (run, args) => {
   const value = await run(...args)
   return hasElement(value) ? { html: render(h(Fragment, null, await settle(value))) } : { value }
 }
-const drawn = ({ html, value }) => (html === undefined ? value : { [marker]: true, raw: html, items: [] })
+const drawn = ({ html, value }, nodes = []) => {
+  if (html === undefined) return value
+  const raw = (text) => ({ [marker]: true, raw: text, items: [] })
+  if (!nodes.length) return raw(html)
+  // Even parts are HTML, and odd ones are the numbers of the marks.
+  return h(Fragment, null, ...html.split(slotMark).map((part, i) => (i % 2 ? nodes[part] : raw(part))))
+}
 /** Data or a component of one visitor, read once per request. The browser keeps the <Defer> around it for a while. */
 export function privateCache(run, options) {
   if (typeof run !== 'function') throw Error('privateCache() needs a function')
-  const read = (...args) => content(run, args)
+  const read = (places, ...seen) => content(run, holding(seen, places))
   return async (...args) => {
     visitor('privateCache()')
-    if (args.some((arg) => hasElement(arg) || Object.values(arg ?? {}).some(hasElement)))
-      throw Error('A component of privateCache() cannot receive elements')
-    return drawn(await globalThis[Symbol.for('tessurix.cache')].mine(read, options, args))
+    const { seen, places, nodes } = apart(args)
+    return drawn(await globalThis[Symbol.for('tessurix.cache')].mine(read, options, [places, ...seen]), nodes)
   }
 }
 

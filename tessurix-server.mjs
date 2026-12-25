@@ -187,6 +187,10 @@ export function createApp({
       get query() {
         return query
       },
+      // A rewrite of the middleware may bring its own.
+      set query(next) {
+        query = next
+      },
       req,
       res,
       send,
@@ -205,6 +209,10 @@ export function createApp({
       get sent() {
         return res.headersSent
       },
+      // For revalidatePath() and the other functions of the runtime.
+      router,
+      work: [],
+      fresh: () => router?.since?.(ctx.path),
       cookies: () => ctx.cookies,
       after: later.collector(res, trace.background),
       draft: draft(router?.draftSecret, {
