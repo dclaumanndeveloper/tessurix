@@ -267,6 +267,7 @@ for (const [path, text] of Object.entries(files)) {
   await mkdir(dirname(join(next, path)), { recursive: true })
   await writeFile(join(next, path), text)
 }
+const ready = (page) => page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
 const migrate = (...args) => spawnSync(process.execPath, [cli, 'migrate-next', next, '--write', '.', ...args], { cwd: app, encoding: 'utf8' })
 const read = (path) => readFile(join(app, path), 'utf8')
 
@@ -368,6 +369,8 @@ await serve('start', async (base) => {
   page.on('console', (message) => message.type() === 'error' && !/favicon|status of (404|500)/.test(message.text()) && problems.push(message.text()))
   await page.route(/googletagmanager|ytimg|youtube-nocookie/, (route) => route.fulfill({ contentType: 'text/javascript', body: '' }))
   await page.goto(base + '/avulsa')
+  // The server already sent the texts, so only this says that the buttons work.
+  await ready(page)
   assert.deepEqual(await page.locator('main > img').evaluateAll((all) => all.map((el) => [el.alt, el.getAttribute('src'), el.decoding])), [['solta', '/foto.svg', 'async'], ['crua', '/foto.svg', 'sync']])
   await page.locator('#aviso', { hasText: 'dentro' }).waitFor()
   await page.getByRole('button', { name: 'Medir' }).click()
@@ -377,6 +380,7 @@ await serve('start', async (base) => {
   await page.getByRole('link', { name: 'Parado' }).click()
   assert.equal(new URL(page.url()).pathname, '/avulsa')
   await page.goto(base)
+  await ready(page)
   assert.equal(await page.title(), 'Loja')
   assert.equal(await page.locator('#lento').innerText(), 'Texto lido do disco')
   assert.equal(await page.locator('#html b').innerText(), 'pronto')
