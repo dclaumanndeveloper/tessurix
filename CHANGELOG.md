@@ -1,6 +1,6 @@
 # Histórico do Tessurix
 
-## Não publicado
+## 0.6.0-alpha.6
 
 - HTML e SVG comuns, links externos, `mailto:`, âncoras e imagens externas em páginas. Esquemas perigosos são bloqueados.
 - Layouts assíncronos com dados da requisição e componentes interativos, mantidos na navegação.
