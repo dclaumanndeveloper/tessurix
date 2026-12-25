@@ -12,7 +12,7 @@ const source = async (pattern) =>
 /** Only names with the PUBLIC_ prefix reach the browser, with the value they had in the build. */
 export async function publicVariables() {
   const names = new Set()
-  for (const file of await source(/(?<!\.d)\.tsx?$/))
+  for (const file of await source(/(?<!\.d)\.(tsx?|mdx?)$/))
     for (const [, name] of (await readFile('src/' + file, 'utf8')).matchAll(/process\.env\.(PUBLIC_\w+)/g))
       names.add(name)
   const define = {}

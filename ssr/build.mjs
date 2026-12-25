@@ -17,6 +17,8 @@ import { parseSegments, rank, isGroup, canonicalPath } from './patterns.mjs'
 import { unknownMetadata } from './seo.mjs'
 import { compileRules } from './rules.mjs'
 import { basePath, setBase } from './base.mjs'
+import { prepareFonts } from './fonts.mjs'
+import { mdxComponents, mdxModule } from './mdx.mjs'
 import { imageSettings, widths } from './images.mjs'
 import { publicVariables, checkEnvironment, cssModules } from './project.mjs'
 const islands = new Map()
@@ -36,6 +38,7 @@ styled.catch(() => {})
 const bundle = await bundler(process.env.TESSURIX_BUILD_CACHE)
 const images = await buildAssets()
 let site = {}
+const mdx = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.mdx?.md === true ? /\.mdx?$/ : /\.mdx$/
 let remote = 'undefined'
 let transitions = false
 const environment = await publicVariables()
@@ -46,6 +49,14 @@ let protectedPaths = []
 const isProtected = (path) =>
   protectedPaths.some((p) => canonicalPath(path) === p || canonicalPath(path).startsWith(p + '/'))
 const closed = Object.assign((path) => isProtected(path) || guarded(path), { protected: isProtected })
+/** A text page is made in the build, unless it says otherwise or needs a request. */
+function pageModule(page, text, segments) {
+  if (!text) return `import * as page from '${page}'`
+  const fixed = !segments.some((s) => s.startsWith(':')) && !closed('/' + segments.join('/'))
+  return `import * as source from '${page}'
+       const own=(name)=>Reflect.get(source,name)
+       const page={prerender:${fixed}&&!own('stream')&&!own('identity')&&!own('exists')&&!own('staticShell')&&!own('actions'),...source}`
+}
 const files = (await readdir('src/pages', { recursive: true }))
   .map((f) => f.split(sep).join('/'))
   .filter((f) => !/\.test\.tsx?$/.test(f))
@@ -128,6 +139,11 @@ const adapter = (client, owner, notes) => ({
         throw Error('Missing source for ' + args.path)
       if (client) return checkEnvironment(args.path)
     })
+    b.onLoad({ filter: /\.mdx?$/ }, async (args) => {
+      if (args.path.startsWith(resolve('dist') + sep)) return { contents: await mdxModule(args.path), resolveDir: dirname(args.path) }
+    })
+    b.onResolve({ filter: /^tessurix:components$/ }, mdxComponents)
+    b.onLoad({ filter: /.*/, namespace: 'tx-mdx' }, () => ({ contents: 'export const useMDXComponents=()=>({})' }))
     b.onLoad({ filter: /\.css$/ }, (args) => {
       if (!modules.names[args.path])
         throw Error('Import global styles in src/style.css, or rename the file to .module.css')
@@ -261,9 +277,11 @@ function sharedModule(path, owner) {
     )
   return shared.get(path)
 }
+if (!files.includes('_routes.server.ts')) await prepareFonts()
 for (const path of files) {
   const leaf = path.split('/').at(-1)
   const island = path.endsWith('.client.tsx')
+  const text = mdx.test(path)
   const config = path === '_routes.server.ts'
   const middleware = path === '_middleware.server.ts'
   const instrumentation = path === '_instrumentation.server.ts'
@@ -276,12 +294,12 @@ for (const path of files) {
     path.endsWith('.server.ts') &&
     (address[0] === 'api' || leaf === 'route.server.ts')
   if (
-    !(path.endsWith('.tsx') || config || api || middleware || instrumentation) ||
+    !(path.endsWith('.tsx') || text || config || api || middleware || instrumentation) ||
     /^_(layout|loading|error|not-found|forbidden|unauthorized|template|slot-[\w-]+)\.server\.tsx$/.test(leaf)
   )
     continue
-  const serverOnly = config || api || middleware || instrumentation || path.endsWith('.server.tsx')
-  const parts = path.replace(/(\.server|\.client)?\.tsx?$/, '').split('/')
+  const serverOnly = config || api || middleware || instrumentation || text || path.endsWith('.server.tsx')
+  const parts = path.replace(/(\.server|\.client)?\.(tsx?|mdx?)$/, '').split('/')
   const layouts = [],
     special = {},
     slots = {}
@@ -335,7 +353,7 @@ for (const path of files) {
          performance.mark('ready')
          return dispose
        }`
-        : `import * as page from '${page}'
+        : `${pageModule(page, text, segments)}
        import {render,frame,hydrated,settle} from './ssr/renderer.mjs'
        ${layouts.map((layout, i) => 'import Layout' + i + " from '" + compiled(layout) + "'").join('\n')}
        ${Object.values(auxiliaries)
@@ -383,6 +401,7 @@ for (const path of files) {
     site = page.site ?? {}
     setBase(page.basePath)
     transitions = page.viewTransitions === true
+    await prepareFonts(site.fonts)
     // Reports a wrong rule here instead of when the server starts.
     await compileRules(page)
     protectedPaths = page.protectedPaths ?? []

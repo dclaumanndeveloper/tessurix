@@ -1,0 +1,148 @@
+// Texts in MDX, fonts of Google and typed addresses, in an app installed from the packages.
+import assert from 'node:assert/strict'
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { fallback, googleAddress } from './ssr/fonts.mjs'
+import { fontMirror, installedApp, launchBrowser } from './tools/installed-app.mjs'
+
+const rt = (names) => `import {${names}} from '@tessurix/runtime'\n`
+const has = (text, part) => assert(text.includes(part), part + '\n' + text)
+assert.equal(
+  googleAddress({ family: 'Open Sans', weight: ['700', 400], style: ['italic', 'normal'], display: 'swap' }).split('?')[1],
+  'family=Open+Sans:ital,wght@0,400;0,700;1,400;1,700&display=swap',
+)
+assert.equal(googleAddress({ family: 'Inter', weight: '100..900', axes: { opsz: '14..32', GRAD: 0 }, display: 'swap' }).split('?')[1], 'family=Inter:opsz,wght,GRAD@14..32,100..900,0&display=swap')
+assert.throws(() => googleAddress({ family: 'Inter', weight: '400&x=1' }), /Invalid/)
+const inter = fallback('Inter', await readFile('public/fonts/inter.woff2'))
+const ratio = Number(/size-adjust:([\d.]+)%/.exec(inter)[1])
+assert(Math.abs(ratio - 107.1) < 1, inter)
+
+const { app, put, build, serve, remove } = await installedApp('conteudo', { '@mdx-js/mdx': '^3.1.1', 'remark-gfm': '^4.0.1' })
+const mirror = await fontMirror()
+const env = { TESSURIX_GOOGLE_FONTS: mirror.url }
+await rm(join(app, 'src/pages'), { recursive: true })
+await mkdir(join(app, 'public/fonts'), { recursive: true })
+await copyFile('public/fonts/inter.woff2', join(app, 'public/fonts/local.woff2'))
+const spec = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'))
+await writeFile(join(app, 'package.json'), JSON.stringify({ ...spec, tessurix: { mdx: { remarkPlugins: ['remark-gfm'] } } }))
+for (const [path, text] of Object.entries({
+  'pages/_routes.server.ts':
+    rt('googleFont,localFont') +
+    `export const typedRoutes = true
+export const protectedPaths=['/privado']
+export const site={fonts:[googleFont({family:'Inter Tight',weight:'100..900',variable:'--texto'}),localFont({family:'Titulo',src:'/fonts/local.woff2',weight:'100 900',preload:false,fallback:'Times New Roman'})]}\n`,
+  'pages/index.server.tsx':
+    rt('h,Link,type Route') +
+    `import Aviso,{metadata} from '../textos/aviso.mdx'
+    export default function I(){return <main style="font-family:var(--texto)"><h1>Início</h1><Aviso components={{strong:({children}:{children:never})=><b class="meu">{children}</b>}}/><i>{String(metadata?.title)}</i>
+    <Link href="/guia">Guia</Link><Link href="/textos/um?a=1">Um</Link><Link href="#x">x</Link><Link href="https://site.example">y</Link><Link href={('/fora' as string) as Route}>z</Link></main>}\n`,
+  'pages/_layout.server.tsx': rt('h,type LayoutProps') + `export default function L({children}:LayoutProps){return <div id="moldura">{children}</div>}\n`,
+  'pages/conta.client.tsx': rt('h,signal') + `export default function C({inicio}:{inicio:number}){const n=signal(inicio);return <button onClick={()=>n.set(n.get()+1)}>{n.bind((x)=>'cliques '+x)}</button>}\n`,
+  'pages/guia.mdx': `import Conta from './conta.client.js'
+
+export const metadata = { title: 'Guia', description: 'Texto' }
+
+# Guia *rápido*
+
+Olá, **mundo** em {props.path} com \`<código>\`.
+
+| a | b |
+| - | -: |
+| 1 | 2 |
+
+<div className="caixa" style={{ marginTop: 4, lineHeight: 2 }}>
+
+- item
+
+</div>
+
+<Conta inicio={3} />
+`,
+  'pages/privado/nota.mdx': '# Nota\n',
+  'pages/textos/[nome].server.tsx':
+    rt('h,notFound,type ServerProps') +
+    `const nomes=['um','dois']
+    export const generateStaticParams=()=>nomes.map((nome)=>({nome}))
+    export default async function T({params}:ServerProps<{nome:string}>){if(!nomes.includes(params.nome))notFound();const {default:Texto}=await import(\`../../textos/\${params.nome}.mdx\`);return <article><Texto/></article>}\n`,
+  'mdx-components.tsx': rt('h,type Child') + `export function useMDXComponents(){return {h1:({children}:{children?:Child})=><h1 class="titulo">{children}</h1>}}\n`,
+  'textos/aviso.mdx': "export const metadata = { title: 'Aviso' }\n\nTexto **importante**.\n",
+  'textos/um.mdx': '# Texto um\n',
+  'textos/dois.mdx': '# Texto dois\n',
+}))
+  await put('src/' + path, text)
+let result = build(env)
+assert.equal(result.status, 0, result.stdout + result.stderr)
+const types = await readFile(join(app, 'src/tessurix-routes.d.ts'), 'utf8')
+for (const line of ['| "/"', '| "/guia"', '| "/privado/nota"', '| `/textos/$' + '{string}`']) has(types, line)
+assert(!types.includes('conta'), types)
+
+const visit = async (url) => {
+  const home = await (await fetch(url)).text()
+  has(home, '<p>Texto <b class="meu">importante</b>.</p>')
+  has(home, '<i>Aviso</i>')
+  const [, font] = /<link data-tx-head rel="preload" as="font" type="font\/woff2" crossorigin href="(\/_tessurix\/fonts\/[a-f0-9]{24}\.woff2)">/.exec(home)
+  assert.equal(home.match(/rel="preload" as="font"/g).length, 1)
+  const file = await fetch(url + font)
+  assert.deepEqual([file.status, file.headers.get('content-type')], [200, 'font/woff2'])
+  assert.match(file.headers.get('cache-control'), /max-age=31536000/)
+  const css = await (await fetch(url + '/_tessurix/fonts.css')).text()
+  assert(!css.includes('http'), css)
+  for (const part of ['font-family:"Inter Tight Fallback";src:local("Arial")', 'font-family:"Titulo Fallback";src:local("Times New Roman")', ':root{--texto:"Inter Tight","Inter Tight Fallback"}', 'unicode-range:U+0000-00FF,U+0131'])
+    has(css, part)
+  const guide = await fetch(url + '/guia')
+  const html = (await guide.text()).replaceAll('<!--sep-->', '')
+  for (const part of ['<title>Guia</title>', 'content="Texto"', '<div id="moldura">', '<h1 class="titulo">Guia <em>rápido</em></h1>', '<strong>mundo</strong> em /guia', '<code>&lt;código&gt;</code>', '<table>', '<div class="caixa" style="margin-top:4px;line-height:2">', '<li>item</li>'])
+    has(html, part)
+  has(await (await fetch(url + '/textos/dois')).text(), 'Texto dois</h1>')
+  assert.equal((await fetch(url + '/textos/tres')).status, 404)
+  const browser = await launchBrowser()
+  try {
+    const page = await browser.newPage()
+    await page.goto(url + '/guia')
+    await page.click('text=cliques 3')
+    await page.waitForSelector('text=cliques 4')
+    await page.goto(url)
+    assert(await page.evaluate(() => document.fonts.ready.then(() => document.fonts.check('16px "Inter Tight"'))))
+  } finally {
+    await browser.close()
+  }
+}
+await serve('start', async (url) => {
+  await visit(url)
+  assert.notEqual((await fetch(url + '/privado/nota', { redirect: 'manual' })).status, 200)
+  assert.equal((await fetch(url + '/guia')).headers.get('x-tessurix-cache'), 'SSG')
+})
+process.env.TESSURIX_GOOGLE_FONTS = mirror.url
+await serve('dev', async (url) => {
+  await visit(url)
+  await put('src/textos/aviso.mdx', "export const metadata = { title: 'Aviso' }\n\nTexto **novo**.\n")
+  for (let i = 0; ; i++) {
+    if ((await (await fetch(url)).text()).includes('>novo</b>')) break
+    assert(i < 100, 'edited text')
+    await new Promise((done) => setTimeout(done, 100))
+  }
+})
+// Mistakes stop the build with a message that names the cause.
+const index = await readFile(join(app, 'src/pages/index.server.tsx'), 'utf8')
+const fails = async (path, text, expected) => {
+  const old = await readFile(join(app, path), 'utf8').catch(() => undefined)
+  await put(path, text)
+  result = build(env)
+  assert.equal(result.status, 1, path)
+  assert.match(result.stdout + result.stderr, expected)
+  if (old === undefined) await rm(join(app, path))
+  else await put(path, old)
+}
+await fails('src/pages/index.server.tsx', index.replace('"/guia"', '"/gia"'), /index\.server\.tsx.*"\/gia"/)
+await fails('src/pages/guia.mdx', '# Guia\n\n<div>\n', /src\/pages\/guia\.mdx:\d+/)
+const config = await readFile(join(app, 'src/pages/_routes.server.ts'), 'utf8')
+await fails('src/pages/_routes.server.ts', config.replace('Inter Tight', 'Falta'), /baixar a fonte Falta/)
+mirror.stop()
+// Without the option, the addresses are free again. The fonts come from the copy of the last build.
+await put('src/pages/_routes.server.ts', config.replace('typedRoutes = true', 'typedRoutes = false'))
+await put('src/pages/index.server.tsx', index.replace('"/guia"', '"/gia"'))
+result = build(env)
+assert.equal(result.status, 0, result.stdout + result.stderr)
+await assert.rejects(readFile(join(app, 'src/tessurix-routes.d.ts')))
+await remove()
+console.log('OK content: MDX pages and texts, Google fonts served by the site, and typed addresses')

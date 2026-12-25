@@ -1205,13 +1205,20 @@ export function makeImage(create: typeof h) {
     })
   }
 }
+/** With typedRoutes, the build writes the addresses of the project here. */
+// biome-ignore lint/suspicious/noEmptyInterface: completed by src/tessurix-routes.d.ts
+export interface Register {}
+/** Address accepted by Link, navigate() and redirect(). With typedRoutes, only the ones that exist. */
+export type Route = Register extends { routes: infer R extends string }
+  ? R | `${R}${'?' | '#'}${string}` | `${'?' | '#'}${string}` | `${string}:${string}`
+  : string
 export function makeLink(create: typeof h) {
   return function Link({
     href,
     prefetch = 'intent',
     children,
     ...rest
-  }: Attrs & { href: string; prefetch?: 'intent' | 'visible' | 'none'; children?: Child }) {
+  }: Omit<Attrs, 'href'> & { href: Route; prefetch?: 'intent' | 'visible' | 'none'; children?: Child }) {
     return create('a', { ...rest, href, 'data-prefetch': prefetch }, children)
   }
 }
@@ -1404,11 +1411,11 @@ export function userAgent(_request?: Request | Headers): UserAgent {
   throw Error('userAgent() only works in .server files')
 }
 /** Local path, or an absolute URL whose origin is in redirectOrigins (_routes.server.ts). */
-export function redirect(_path: string): never {
+export function redirect(_path: Route): never {
   throw Error('redirect() only works in .server files. In the browser, use navigate()')
 }
 /** Opens a page from browser code. Without a path, it loads the current page again. */
-export function navigate(path?: string, options: { replace?: boolean } = {}): void {
+export function navigate(path?: Route, options: { replace?: boolean } = {}): void {
   const url = new URL(path === undefined ? location.href : withBase(path), location.href)
   const detail = { url, replace: options.replace || path === undefined }
   // Without the navigation script, the browser opens the address.
@@ -1442,12 +1449,31 @@ export function embed(_value: unknown): Embedded {
 export const Form = /* @__PURE__ */ makeForm(h)
 export const Image = /* @__PURE__ */ makeImage(h)
 export const Link = /* @__PURE__ */ makeLink(h)
-export function localFont(options: {
+interface FontOptions {
   family: string
-  src: string
-  weight?: number
-  style?: 'normal' | 'italic'
+  display?: 'auto' | 'block' | 'swap' | 'fallback' | 'optional'
+  /** Loads the file together with the page. Default: true. */
   preload?: boolean
-}) {
+  /** Name of a CSS variable with this font and its fallback, such as --font-text. */
+  variable?: `--${string}`
+  /** System font that takes the measures of this one while it loads. Default: chosen from the file. */
+  fallback?: 'Arial' | 'Times New Roman' | boolean
+}
+/** A file of public/. In a variable font, weight is a range such as '100 900'. */
+export function localFont(options: FontOptions & { src: string; weight?: number | string; style?: 'normal' | 'italic' }) {
   return { ...options, preload: options.preload ?? true }
+}
+/** A family of Google Fonts, downloaded by the build and served by the site. */
+export function googleFont(
+  options: FontOptions & {
+    /** 400, [400, 700] or, in a variable font, a range such as '100..900'. Default: 400. */
+    weight?: number | string | (number | string)[]
+    style?: 'normal' | 'italic' | ('normal' | 'italic')[]
+    /** Parts loaded together with the page. The others load when a text needs them. Default: latin. */
+    subsets?: string[]
+    /** Other axes of a variable font, such as { opsz: '14..32' }. */
+    axes?: Record<string, number | string>
+  },
+) {
+  return { ...options, google: true as const }
 }

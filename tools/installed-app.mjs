@@ -74,3 +74,20 @@ export const launchBrowser = () =>
   chromium.launch({
     channel: process.env.BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : 'chromium'),
   })
+
+/** A local copy of the addresses of Google Fonts that the build uses. It answers every family with one file. */
+export async function fontMirror() {
+  const code = `const {createServer}=require('node:http');const {readFileSync}=require('node:fs')
+    const file=readFileSync('public/fonts/inter.woff2')
+    const server=createServer((req,res)=>{
+      const url=new URL(req.url,'http://127.0.0.1:'+server.address().port)
+      if(url.pathname.endsWith('.woff2'))return res.end(file)
+      if(!/Chrome/.test(req.headers['user-agent']))return res.writeHead(400).end()
+      const [family]=url.searchParams.get('family').split(':')
+      if(family==='Falta')return res.writeHead(400).end()
+      res.end(['latin-ext','latin'].map((name)=>'/* '+name+' */\\n@font-face {\\n  font-family: \\''+family+'\\';\\n  font-style: normal;\\n  font-weight: 100 900;\\n  src: url('+url.origin+'/'+(name==='latin'?'a':'b')+'.woff2) format(\\'woff2\\');\\n  unicode-range: U+0000-00FF, U+0131;\\n}').join('\\n'))
+    }).listen(0,'127.0.0.1',()=>console.log(server.address().port))`
+  const child = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true })
+  const [port] = await once(child.stdout, 'data')
+  return { url: 'http://127.0.0.1:' + String(port).trim(), stop: () => child.kill() }
+}

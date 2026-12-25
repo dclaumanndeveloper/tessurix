@@ -25,7 +25,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `global-error` | `_error` na raiz, mostrado sem o layout que falhou | Pronto |
 | `instrumentation` | `_instrumentation.server.ts` | Pronto |
 | `instrumentation-client` | `_instrumentation.client.ts` | Pronto |
-| `mdx-components` e MDX | | Falta |
+| `mdx-components` e MDX | `.mdx` em `src/pages`, `src/mdx-components.tsx` | Pronto |
 | `public` | `public` | Pronto |
 | `src` | `src` | Pronto |
 
@@ -71,8 +71,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `Image` | `Image` | Parcial: sem `loader` próprio, e `quality` só em imagens remotas |
 | `Form` | `Form` | Parcial: envia ações, sem navegação de busca no cliente |
 | `Script` | `Script`, e `loadScript()` no lugar de `onLoad` | Pronto |
-| `next/font/local` | `localFont` | Parcial: sem ajuste automático da fonte reserva |
-| `next/font/google` | | Falta |
+| `next/font/local` | `localFont` | Pronto |
+| `next/font/google` | `googleFont` | Pronto |
 | `usePathname`, `useSearchParams`, `useParams`, `useRouter` | `@tessurix/react/navigation` | Parcial: só em componentes React |
 | `useLinkStatus` | Atributo `data-pending` no link | Pronto |
 | `useSelectedLayoutSegment` | | Falta |
@@ -94,7 +94,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `images` | `remote`, `maxBytes`, `maxAge`, `qualities`, `formats` | Parcial: larguras fixas |
 | `compress` | `compress` | Pronto |
 | `env`, `NEXT_PUBLIC_` | `PUBLIC_` | Pronto |
-| `typedRoutes` | | Falta |
+| `typedRoutes` | `typedRoutes` | Parcial: `/item/a/b` é aceito onde só existe `/item/[id]` |
 | `sassOptions` | | Falta |
 | Tailwind e CSS Modules | Tailwind 4 e CSS Modules | Pronto |
 | `cacheHandlers` | Memória ou Redis | Parcial: sem adaptador próprio |

@@ -17,7 +17,7 @@ const files = {
     export const estoque=cache(async(loja:string)=>({loja,total:estado.estoque,leituras:++estado.leituras}),{key:'estoque',revalidate:600,tags:['estoque']})
     export const Menu=cache(async({ativo}:{ativo:string})=><nav aria-label="Principal"><a href="/loja">Loja {ativo}</a><span id="n">{++estado.leituras}</span></nav>,{key:'menu'})\n`,
   'lib/rotulo.ts': `export const rotulo='mais'\n`,
-  'pages/_routes.server.ts': `export const compress=true\n`,
+  'pages/_routes.server.ts': `export const redirects=[]\n`,
   'pages/_error.server.tsx': rt('h') + `export default function Erro(){return <p role="alert">Região indisponível</p>}\n`,
   'pages/_layout.server.tsx':
     rt('h,type LayoutProps') +

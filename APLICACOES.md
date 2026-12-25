@@ -206,6 +206,55 @@ export const images = { remote: ['https://cdn.exemplo.com/fotos/'], maxBytes: 5_
 
 `Image` com um endereço dessa lista recebe versões em WebP de 320 a 1920 pixels. O servidor recusa outros endereços, redirecionamentos, SVG, arquivos acima de `maxBytes` (padrão de 10 MiB) e imagens acima de 40 megapixels. As versões ficam em memória, com limite de 64 MiB por processo.
 
+## Textos em MDX
+
+```bash
+pnpm add -D @mdx-js/mdx
+```
+
+Um arquivo `.mdx` em `src/pages` é uma página do servidor, gerada no build. Ele aceita `export const metadata`, layouts, componentes e `props`, com `params` e `path`:
+
+```mdx
+import Contador from './contador.client.js'
+
+export const metadata = { title: 'Guia' }
+
+# Guia
+
+Texto **forte**.
+
+<Contador inicio={3} />
+```
+
+- Fora de `src/pages`, importe o texto como componente: `import Aviso from '../textos/aviso.mdx'`. Também funciona por nome: ``await import(`../../textos/${nome}.mdx`)``.
+- `src/mdx-components.tsx`, opcional, troca os elementos de todos os textos com `export function useMDXComponents()`. Em um só lugar, use `<Aviso components={{ h1: Titulo }} />`.
+- Plugins vão no `package.json`: `"tessurix": { "mdx": { "remarkPlugins": ["remark-gfm"], "rehypePlugins": [["rehype-slug", {}]] } }`.
+- Arquivos `.md` podem ser importados. Com `"mdx": { "md": true }`, também viram páginas.
+- Para ler dados da requisição, escreva `export const prerender = false`.
+
+## Fontes
+
+```ts
+import { googleFont, localFont } from '@tessurix/runtime'
+
+export const site = {
+  fonts: [
+    googleFont({ family: 'Inter', weight: '100..900', variable: '--fonte-texto' }),
+    localFont({ family: 'Titulo', src: '/fonts/titulo.woff2', weight: 700 }),
+  ],
+}
+```
+
+O build baixa as fontes do Google e o site as entrega: o navegador do visitante não fala com o Google. A primeira carga traz só os `subsets` pedidos, por padrão `latin`; as outras partes chegam quando o texto precisa. Fontes variáveis usam uma faixa em `weight`, e as demais, um número ou uma lista.
+
+Cada família ganha uma reserva com as mesmas medidas, chamada `Inter Fallback`, para o texto não se mover quando a fonte chega. A `variable` já inclui as duas: use `font-family: var(--fonte-texto), sans-serif`. Sem ela, escreva `font-family: 'Inter', 'Inter Fallback', sans-serif`. Em fontes com serifa, informe `fallback: 'Times New Roman'`.
+
+Os arquivos baixados ficam em `.tessurix-releases/fonts`. Se a rede exigir proxy, defina `NODE_USE_ENV_PROXY=1`. `TESSURIX_GOOGLE_FONTS` troca o endereço por um espelho.
+
+## Endereços conferidos
+
+`export const typedRoutes = true` em `_routes.server.ts` grava `src/tessurix-routes.d.ts` com os endereços do projeto. `Link`, `navigate()` e `redirect()` passam a recusar um caminho que não existe, no editor e no build. Endereços externos, `#parte` e `?busca` continuam livres. Para um texto montado em tempo de execução, use `endereco as Route`. O `<a>` comum não é conferido.
+
 ## Aplicativo dentro de um endereço
 
 ```ts

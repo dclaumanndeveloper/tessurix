@@ -1,6 +1,7 @@
 import { pathname, localPath } from './patterns.mjs'
 import { escape as e } from './renderer.mjs'
 import { withBase } from './base.mjs'
+import { fonts } from './fonts.mjs'
 function absolute(site, path) {
   const local = withBase(localPath(path))
   if (!site.origin) return local
@@ -114,12 +115,10 @@ export async function metadata(route, props) {
             '">',
         )
     }
-  for (const font of site.fonts ?? [])
-    if (font.preload !== false)
-      tags.push(
-        '<link data-tx-head rel="preload" as="font" crossorigin href="' + e(withBase(localPath(font.src))) + '">',
-      )
-  if (site.fonts?.length) tags.push('<link data-tx-head rel="stylesheet" href="' + withBase('/_tessurix/fonts.css') + '">')
+  const { css, preload } = fonts()
+  for (const src of preload)
+    tags.push('<link data-tx-head rel="preload" as="font" type="font/' + (src.endsWith('2') ? 'woff2' : 'woff') + '" crossorigin href="' + e(withBase(src)) + '">')
+  if (css) tags.push('<link data-tx-head rel="stylesheet" href="' + withBase('/_tessurix/fonts.css') + '">')
   return {
     title,
     locale,
@@ -142,29 +141,7 @@ export function resources(config, pages, files) {
     if (!/^[a-f0-9]{64}$/.test(hash)) throw Error('Invalid asset')
     map.set(path, { type, file: '.tessurix/' + hash + '.asset', hash })
   }
-  const css = (site.fonts ?? [])
-    .map(({ family, src, weight = 400, style = 'normal' }) => {
-      if (
-        !/^[\w -]+$/.test(family) ||
-        !/^\/[\w./-]+\.woff2?$/.test(src) ||
-        !map.has(src) ||
-        !/^([1-9]\d{0,2}|1000)$/.test(weight) ||
-        !['normal', 'italic'].includes(style)
-      )
-        throw Error('Invalid local font')
-      return (
-        '@font-face{font-family:"' +
-        family +
-        '";src:url("' +
-        withBase(src) +
-        '");font-weight:' +
-        weight +
-        ';font-style:' +
-        style +
-        ';font-display:swap}'
-      )
-    })
-    .join('\n')
+  const { css } = fonts()
   if (css) map.set('/_tessurix/fonts.css', { type: 'text/css', body: css })
   if (site.manifest) {
     if (typeof site.manifest !== 'object' || !(site.manifest.name || site.manifest.short_name))

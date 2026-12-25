@@ -81,8 +81,20 @@ function explain(output, cwd) {
     .filter((line) => !/^\s+at (?!.*\bsrc\/)|^Node\.js v|node:internal|^\s*$/.test(line))
   return lines.join('\n').replaceAll('file:///', '').trim().slice(0, 6000)
 }
-const moduleTypes =
-  "declare module '*.module.css' {\n  const classes: Readonly<Record<string, string>>\n  export default classes\n}\n"
+/** What src/tessurix.d.ts does not declare, because the project is older than the feature. */
+async function missingTypes() {
+  const text = '(props: { components?: Record<string, unknown>; [name: string]: unknown }): HTMLElement'
+  const moduleTypes = {
+    '*.module.css': '  const classes: Readonly<Record<string, string>>\n  export default classes\n',
+    '*.mdx': '  export default function Content' + text + '\n  export const metadata: Record<string, unknown> | undefined\n',
+    '*.md': '  export default function Content' + text + '\n',
+  }
+  const own = existsSync('src/tessurix.d.ts') ? await readFile('src/tessurix.d.ts', 'utf8') : ''
+  return Object.entries(moduleTypes)
+    .filter(([name]) => !own.includes("'" + name + "'") && !own.includes('"' + name + '"'))
+    .map(([name, body]) => "declare module '" + name + "' {\n" + body + '}\n')
+    .join('')
+}
 /** Folders and files the server reads, such as texts in Markdown: "tessurix": { "files": ["textos"] }. */
 async function dataFiles() {
   const list = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.files ?? []
@@ -114,7 +126,7 @@ async function fill(stage) {
   if (existsSync('public')) await copy(root, 'public')
   for (const path of ['src', 'package.json', 'tsconfig.json']) await copy(root, path)
   for (const path of ['ssr', 'tessurix-server.mjs']) await copy(source('server'), path)
-  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
+  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/mdx.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
   if(process.argv.includes('--vercel'))await copy(source('compiler'),'tools/package-vercel.mjs')
   if (local && existsSync('orders.txt')) await copy(root, 'orders.txt')
   if (existsSync('application.mjs')) await copy(root, 'application.mjs')
@@ -122,9 +134,9 @@ async function fill(stage) {
   if (existsSync('actions.server.mjs')) await copy(root, 'actions.server.mjs')
   for (const path of await dataFiles()) await copy(root, path)
   await copy(source('server'), 'server.mjs')
-  // Projects created before CSS Modules do not have the declaration.
-  if (!existsSync(join(stage, 'src/tessurix.d.ts')))
-    await writeFile(join(stage, 'src/tessurix.d.ts'), moduleTypes)
+  const { writeRouteTypes } = await import(pathToFileURL(join(stage, 'ssr/route-types.mjs')))
+  await writeRouteTypes(root, stage)
+  await writeFile(join(stage, 'src/tessurix-modules.d.ts'), await missingTypes())
   // In development the types are checked by another process, while the page already shows the edit.
   if (cmd !== 'dev')
     await run(stage, [resolve('node_modules/typescript/bin/tsc'), '--noEmit', '--jsxFragmentFactory', 'Fragment'], process.env)
@@ -132,6 +144,7 @@ async function fill(stage) {
   await run(stage, ['tools/build-vercel.mjs', '--portable', '--project'], {
     ...process.env,
     TESSURIX_DEV_ID: cmd === 'dev' ? id : '',
+    TESSURIX_FONT_CACHE: join(base, 'fonts'),
     TESSURIX_BUILD_CACHE: cmd === 'dev' ? join(base, 'cache') : '',
     TESSURIX_TARGET: process.argv.includes('--vercel') ? 'vercel' : '',
   })
@@ -140,11 +153,8 @@ async function fill(stage) {
 /** Checks the types on each change. report() receives the messages, or an empty text. */
 async function checkTypes(report) {
   const file = join(base, 'tsconfig.json')
-  const include = ['../src']
-  if (!existsSync('src/tessurix.d.ts')) {
-    await writeFile(join(base, 'tessurix.d.ts'), moduleTypes)
-    include.push('./tessurix.d.ts')
-  }
+  const include = ['../src', './tessurix.d.ts']
+  await writeFile(join(base, 'tessurix.d.ts'), await missingTypes())
   await writeFile(
     file,
     JSON.stringify({
@@ -229,7 +239,7 @@ async function main() {
     if (folder > 0) {
       const target = resolve(process.argv[folder + 1] ?? 'out')
       if (!target.startsWith(root + sep)) throw Error('Exporte para uma pasta dentro do projeto')
-      await run(dir(id), ['ssr/export.mjs', target], { ...process.env, TESSURIX_REDIS_URL: '', TESSURIX_COMPRESS: '' })
+      await run(dir(id), ['ssr/export.mjs', target], { ...process.env, TESSURIX_REDIS_URL: '', TESSURIX_COMPRESS: '0' })
     }
     const alone = process.argv.indexOf('--standalone')
     if (alone > 0) {
@@ -323,6 +333,8 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
     busy = false
   }
   const onChange = (_, name) => {
+    // Written by the build itself.
+    if (name?.endsWith('tessurix-routes.d.ts')) return
     dirty = true
     // CSS Modules change the class names inside the pages.
     css = css && !!name?.endsWith('.css') && !name.endsWith('.module.css')

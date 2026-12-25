@@ -19,6 +19,7 @@ import { compileRules } from './rules.mjs'
 import { withoutVisitor } from './request.mjs'
 import { escape } from './renderer.mjs'
 import { setBase, withBase } from './base.mjs'
+import { loadFonts } from './fonts.mjs'
 
 // Used by the build. loadRoutes() installs the store of the server.
 installCache(dataCache())
@@ -333,6 +334,7 @@ export async function loadRoutes(redis, waitUntil) {
       route.digest = createHash('sha256')
         .update(await readFile('.tessurix/' + route.id + '.mjs'))
         .update(await readFile('.tessurix/base.json'))
+        .update(await readFile('.tessurix/fonts.json'))
         .digest('hex')
     }
   }
@@ -352,6 +354,7 @@ export async function loadRoutes(redis, waitUntil) {
   }
   const config = routes.find((r) => r.kind === 'config')?.page ?? {}
   setBase(config.basePath)
+  await loadFonts()
   const rules = await compileRules(config)
   const draftSecret = await readFile('.tessurix/draft', 'utf8').catch(() => undefined)
   const origins = redirectOrigins(config.redirectOrigins)
