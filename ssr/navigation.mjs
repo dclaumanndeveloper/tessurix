@@ -282,6 +282,8 @@ let dispose,
 // Regions that show another address above the page: what is in each one, and what the page had there.
 const opened = new Map()
 const bare = (url) => url.href.split('#')[0]
+/** The address without its query. */
+const plain = (url) => new URL(url.pathname, url)
 /** Address of the page that is in the document. The one in the browser may belong to a region. */
 let shown = bare(new URL(location.href))
 const current = () => container.querySelector('[data-page]')
@@ -451,7 +453,10 @@ async function* follow({ edition, html }, have, url, asked) {
 }
 const hints = new Map()
 function hint(link) {
-  if (link) prepare(new URL(link.href), depths[link.dataset.prefetch])
+  if (!link) return
+  // The fields of a form are not known yet: only the part of the page that does not depend on them.
+  if (link.localName === 'form') prepare(plain(new URL(link.getAttribute('action'), location.href)))
+  else prepare(new URL(link.href), depths[link.dataset.prefetch])
 }
 const depths = { full: 1, prefetch: 1, navigation: 2 }
 function prepare(url, full = 0, ended) {
@@ -519,7 +524,7 @@ const observer =
 function visibleLinks() {
   if (!observer) return
   observer.disconnect()
-  for (const link of container.querySelectorAll('a:is([data-prefetch=visible],[data-prefetch=full],[data-prefetch=navigation]' + (__TX_EAGER__ ? ',[data-prefetch=auto]' : '') + ')')) observer.observe(link)
+  for (const link of container.querySelectorAll((__TX_ACTIVITY__ ? 'form[data-navigate][action]:not([data-prefetch=none]),' : '') + 'a:is([data-prefetch=visible],[data-prefetch=full],[data-prefetch=navigation]' + (__TX_EAGER__ ? ',[data-prefetch=auto]' : '') + ')')) observer.observe(link)
 }
 visibleLinks()
 // Islands of React that pass to the next version of the same page, with their state.
@@ -1116,8 +1121,12 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     hints.clear()
     const memory = lives && !again && !provided && !submitted && !refresh ? recall(bare(url), pop) : undefined
     const saved = memory ? undefined : await hintResponse
-    const ready = !memory && !saved && !stale && !again && !provided && !submitted && !refresh && pop !== true ? shells.get(bare(url)) : undefined
-    const early = ready && Date.now() - ready.at < minutes ? await ready.page : undefined
+    const usable = !memory && !saved && !stale && !again && !provided && !submitted && !refresh && pop !== true
+    const exact = usable ? shells.get(bare(url)) : undefined
+    // The shared part does not depend on the query. The server confirms its edition, which a page without one does not have.
+    const ready = exact ?? (usable ? shells.get(bare(plain(url))) : undefined)
+    const brought = ready && Date.now() - ready.at < minutes ? await ready.page : undefined
+    const early = exact || brought?.edition ? brought : undefined
     if (seq !== version) return
     const have = window.TextDecoderStream && !stale && !again && !provided && !submitted && !refresh ? owned(bare(url), early?.edition) : new Map()
     const { signal } = pending
@@ -1149,7 +1158,8 @@ async function navigate(url, pop = false, provided, refresh = false, submitted =
     if (stale && seq === version && !next && !response.ok) return void (container.textContent = html || 'Erro interno')
     const later = next?.querySelector('[data-tx-late]')
     if (later) describeLater(later, doc)
-    if (!next || seq !== version) throw Error()
+    // Another application of the same domain needs its own document.
+    if (!next || seq !== version || (next.dataset.base ?? '') !== base) throw Error()
     // The scripts of a page that answers its own form already ran.
     if (!(submitted && provided) && (needsLoad(outlets(next)[1]) || [...next.querySelectorAll('[data-region]')].some(needsLoad))) throw Error('Scripts need a full load')
     const state = __TX_DEV__ && refresh ? snapshot(container) : undefined

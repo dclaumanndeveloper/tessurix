@@ -84,7 +84,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `Link` | `Link`, com `replace`, `prefetch`, `scroll`, `onNavigate` e `transitionTypes` | Pronto |
 | `Image` | `Image` | Pronto |
 | `getImageProps` | `getImageProps` | Pronto |
-| `Form` | `Form`, com ação ou caminho | Pronto, sem `prefetch`: a página depende do que foi digitado |
+| `Form` | `Form`, com ação ou caminho | Pronto. `prefetch` prepara a página com `cacheComponents` |
 | `Script` | `Script`, e `loadScript()` no lugar de `onLoad` | Pronto |
 | `next/font/local` | `localFont`, com vários arquivos, `fallback` e `declarations` | Pronto |
 | `next/font/google` | `googleFont` | Pronto |
@@ -121,6 +121,10 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `.env.local`, `.env.production` e os demais, com `$NOME` | Os mesmos arquivos, na mesma ordem | Pronto |
 | `loadEnvConfig` de `@next/env` | `loadEnvironment` de `@tessurix/cli/env` | Pronto |
 | Servidor próprio, `next({ dev })` | `application({ dev })` de `@tessurix/cli/server` | Pronto |
+| Multi-Zones | `basePath` em cada aplicação e `rewrites` na principal | Pronto |
+| Vários domínios (multi-tenant) | `rewrite` no middleware | Pronto |
+| Aplicativo instalável (PWA) | `site.manifest` e um service worker em `public/` | Pronto |
+| `.next/cache` no CI | O build sempre parte do código | Não se aplica |
 | `experimental.sri` | `sri` | Pronto |
 | `next/experimental/testing/server` | `middlewareMatches` e `runMiddleware` em `@tessurix/runtime/testing` | Pronto |
 | `strategy="worker"` em `Script` | Não funciona no App Router do Next.js | Não se aplica |

@@ -229,8 +229,9 @@ try {
     const asked = []
     page.on('request', (request) => asked.push(new URL(request.url()).pathname))
     const count = (path) => asked.filter((item) => item === path).length
+    const prepared = page.waitForResponse((res) => res.url().endsWith('/fixa'))
     await page.getByRole('button', { name: 'Preparar React' }).click()
-    await page.waitForResponse((res) => res.url().endsWith('/fixa'))
+    await prepared
     await page.getByRole('link', { name: 'Fixa' }).click()
     await heading(page, 'Fixa')
     assert.equal(count('/fixa'), 1)

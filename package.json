@@ -44,7 +44,7 @@
     "test:migration": "node test-migration.mjs",
     "test:drawing": "node test-drawing.mjs",
     "test:parity": "node test-parity.mjs && node test-drawing.mjs && node test-hosting.mjs && node test-content.mjs && node test-segments.mjs && node test-extras.mjs && node test-options.mjs && node test-images.mjs && node test-partial.mjs",
-    "test:tooling": "node test-tooling.mjs && node test-commands.mjs && node test-details.mjs && node test-server-extras.mjs",
+    "test:tooling": "node test-tooling.mjs && node test-commands.mjs && node test-details.mjs && node test-server-extras.mjs && node test-guides.mjs",
     "docs": "node tools/docs.mjs",
     "bench:parity": "pnpm run build && node tools/packages.mjs && node bench-next/parity.mjs",
     "bench:partial": "pnpm run build && node tools/packages.mjs && node bench-next/partial.mjs",

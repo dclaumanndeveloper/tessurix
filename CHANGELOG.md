@@ -6,6 +6,9 @@
 - `.env.development`, `.env.production`, `.env.test` e as versões `.local`, com `$NOME` dentro dos valores. `tessurix dev` percebe quando eles mudam. **Mudou:** `tessurix test` não lê mais `.env.local`, e um `$` comum em um valor precisa ser escrito `\$`.
 - `loadEnvironment()` em `@tessurix/cli/env`, para ferramentas fora dos comandos.
 - `application()` em `@tessurix/cli/server`: a aplicação dentro de um servidor seu, com WebSocket ou outro framework.
+- Com `cacheComponents`, `Form` prepara a página de destino antes do envio. `prefetch={false}` desliga.
+- Um link para outra aplicação do mesmo domínio, separada por `basePath`, abre o documento dela. Antes, uma página sem JavaScript dessa aplicação podia aparecer com o CSS da atual.
+- Guias: várias aplicações no mesmo domínio, vários domínios na mesma aplicação e aplicativo instalável.
 - `sri` confere a integridade de todos os scripts.
 - `middlewareMatches` e `runMiddleware` para testar o middleware.
 - Com `cacheComponents`, um link traz a parte estática da página antes do clique, também para quem tem cookies. No clique ela aparece na hora. O servidor confirma a versão e envia só o que falta.
