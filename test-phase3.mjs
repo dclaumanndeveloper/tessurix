@@ -20,7 +20,8 @@ try {
   assert.match(body, /srcset=.*320w/)
   assert.match(r.headers.get('cache-control'), /s-maxage=30/)
   assert.equal((await get('/seo/en', { 'If-None-Match': r.headers.get('etag') })).status, 304)
-  assert.equal((await get('/seo/en', { cookie: 'test=1' })).headers.get('cache-control'), 'no-store')
+  // With a cookie nothing goes to a shared cache. The browser asks each time if the stored page changed.
+  assert.equal((await get('/seo/en', { cookie: 'test=1' })).headers.get('cache-control'), 'private, no-cache')
   assert.equal((await get('/seo/fr')).status, 404)
   assert.equal((await get('/phase', { 'X-Tessurix-Prefetch': '1' })).status, 204)
   const xml = await (await get('/sitemap.xml')).text()
