@@ -13,6 +13,8 @@ const { app, put, build, serve, remove } = await installedApp('react', {
   '@types/react': root['@types/react'],
   '@types/react-dom': root['@types/react-dom'],
   '@types/node': root['@types/node'],
+  // Only for the last part, which turns the compiler on.
+  '@babel/core': '^7.29.0', 'babel-plugin-react-compiler': '^1.0.0',
 })
 // Biome comes ready in each new project, and the project already follows it.
 const biome = (...args) =>
@@ -394,6 +396,49 @@ try {
     assert.deepEqual(problems, [])
     assert.equal((await (await fetch(url + '/api/pacotes')).json()).modo, 'development')
   })
+  // The compiler keeps the child that did not change. Without it, each click draws both.
+  const manifest = join(app, 'package.json')
+  const pkg = JSON.parse(await readFile(manifest, 'utf8'))
+  const compiler = async (reactCompiler) => {
+    await writeFile(manifest, JSON.stringify({ ...pkg, tessurix: { ...pkg.tessurix, reactCompiler } }))
+    return build()
+  }
+  await put('src/lib/dobro.ts', `import { useState } from 'react'
+export function useDobro(n: number): { valor: number } { 'use memo'; const [um] = useState(2); return { valor: n * um } }`)
+  await put('src/components/memo.tsx', react + `import { useState } from 'react'
+import { useDobro } from '../lib/dobro.js'
+declare global { var desenhos: number | undefined }
+function Filho({ dado }: { dado: { valor: number } }) { globalThis.desenhos = (globalThis.desenhos ?? 0) + 1; return <i>{dado.valor}</i> }
+export function Memo({ base }: { base: number }) { 'use memo'
+  const [n, mudar] = useState<number>(0)
+  const dado = useDobro(base)
+  return <p><button onClick={() => mudar(n + 1)}>memo {n}</button><Filho dado={dado} /></p>
+}`)
+  await put('src/pages/memo.client.tsx', `import { reactComponent } from '@tessurix/react'\nimport { Memo } from '../components/memo.js'\nexport default reactComponent(Memo)`)
+  await put('src/pages/memo.server.tsx', `import { h } from '@tessurix/runtime'\nimport Memo from './memo.client.js'\nexport default () => <Memo base={4} />`)
+  const draws = () =>
+    serve('start', async (url) => {
+      const page = await browser.newPage()
+      const problems = []
+      page.on('pageerror', (error) => problems.push(error.message))
+      await page.goto(url + '/memo')
+      assert.equal(await page.textContent('i'), '8')
+      await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length > 0)
+      for (const n of [0, 1, 2]) await page.getByRole('button', { name: 'memo ' + n }).click()
+      await page.getByRole('button', { name: 'memo 3' }).waitFor()
+      assert.deepEqual(problems, [])
+      const all = await page.evaluate(() => globalThis.desenhos)
+      await page.close()
+      counted.push(all)
+    })
+  const counted = []
+  for (const mode of [false, true, { compilationMode: 'annotation' }]) {
+    const made = await compiler(mode)
+    assert.equal(made.status, 0, made.stdout + made.stderr)
+    await draws()
+  }
+  assert.deepEqual(counted, [4, 1, 1])
+  assert.match((await compiler('sim')).stderr, /reactCompiler needs true/)
 } finally {
   await browser.close()
   await remove()

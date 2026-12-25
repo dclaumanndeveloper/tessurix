@@ -157,7 +157,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `exposeTestingApiInProductionBuild`, `instant()` do Playwright | `exposeTestingApi` e `instant()` em `@tessurix/runtime/playwright` | Pronto |
 | `goRoutes`, `route.go`, `proxy.go` | Experimento em outra linguagem. `rewrites` leva a um servidor em Go | Não se aplica |
 | `next/experimental/image-optimizer-transform` | Peça para quem hospeda o Next.js. Aqui, use `sharp` direto | Não se aplica |
-| `reactCompiler` |  | Falta |
+| `reactCompiler` | `tessurix.reactCompiler` no `package.json`, para as ilhas React. Componentes Tessurix não têm nova renderização para evitar | Pronto |
 | `webpack`, `turbopack*` |  | Não se aplica |
 
 ## Desempenho das funções desta etapa

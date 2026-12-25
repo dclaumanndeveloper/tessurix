@@ -27,6 +27,7 @@ import { imageOf } from './images.mjs'
 import { prepareFonts } from './fonts.mjs'
 import { mdxComponents, mdxModule } from './mdx.mjs'
 import { imageSettings } from './images.mjs'
+import { reactCompiler } from './react-compiler.mjs'
 import { setLives } from './data.mjs'
 import { publicVariables, checkEnvironment, cssModules } from './project.mjs'
 /** Options of the build in the package.json of the project. */
@@ -36,6 +37,7 @@ const salt = (options.hashSalt ?? '') + (process.env.TESSURIX_HASH_SALT ?? '')
 // Part of the content of each file, so every name and version changes with it.
 const salted = salt ? '/*' + createHash('sha256').update(salt).digest('hex').slice(0, 16) + '*/' : ''
 const footer = salted && { footer: { js: salted } }
+const memoized = await reactCompiler(options.reactCompiler)
 const tsconfig = options.typescript?.tsconfigPath && { tsconfig: options.typescript.tsconfigPath }
 const islands = new Map()
 const routes = []
@@ -117,7 +119,7 @@ let images = files.includes('_routes.server.ts') ? {} : await buildAssets()
  */
 const vendor = await reactVendor()
 async function reactVendor() {
-  const modules = ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime']
+  const modules = ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', ...(memoized ? ['react/compiler-runtime'] : [])]
   const local = createRequire(resolve('package.json'))
   let names
   try {
@@ -178,12 +180,13 @@ const banner = {
 const adapter = (client, owner, notes) => ({
   name: 'tsx-adapter',
   setup(b) {
-    b.onLoad({ filter: /\.js$/ }, (args) => {
+    b.onLoad({ filter: /\.js$/ }, async (args) => {
       if (!args.path.startsWith(resolve('dist') + sep)) return
       const source = resolve('src', args.path.slice(resolve('dist').length + 1, -3))
       if (!existsSync(source + '.ts') && !existsSync(source + '.tsx'))
         throw Error('Missing source for ' + args.path)
-      if (client) return checkEnvironment(args.path)
+      if (client) await checkEnvironment(args.path)
+      return memoized?.(existsSync(source + '.tsx') ? source + '.tsx' : source + '.ts')
     })
     b.onLoad({ filter: /\.mdx?$/ }, async (args) => {
       if (args.path.startsWith(resolve('dist') + sep)) return { contents: await mdxModule(args.path), resolveDir: dirname(args.path) }
@@ -220,7 +223,7 @@ const adapter = (client, owner, notes) => ({
       }))
     }
     if (client && vendor)
-      b.onResolve({ filter: /^react(-dom)?(\/(client|jsx-runtime))?$/ }, ({ path }) =>
+      b.onResolve({ filter: /^react(-dom)?(\/(client|jsx-runtime|compiler-runtime))?$/ }, ({ path }) =>
         vendor.shims[path] === undefined ? undefined : { path, namespace: 'tx-vendor' },
       )
     b.onLoad({ filter: /.*/, namespace: 'tx-vendor' }, ({ path }) => ({ contents: vendor.shims[path] }))

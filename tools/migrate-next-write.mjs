@@ -1121,6 +1121,11 @@ function nextRules(base, general) {
       else options[to] = value
       return true
     }
+    if (name === 'reactCompiler' && top) {
+      if (literal(initializer) === true) options.reactCompiler = true
+      else if (literal(initializer) !== false) general(file, 'configuração', 'reactCompiler: escreva as opções em "tessurix.reactCompiler", no package.json.')
+      return true
+    }
     if (name === 'typescript' && top && ts.isObjectLiteralExpression(initializer)) {
       for (const prop of initializer.properties) {
         const [key, value] = [prop.name?.getText(), ts.isPropertyAssignment(prop) ? literal(prop.initializer) : undefined]
@@ -1272,6 +1277,7 @@ export function writeMigration(root, target, { force = false } = {}) {
     pkg.dependencies['@tessurix/react'] ??= version
     Object.assign(pkg.devDependencies, { '@types/react': '^19.0.0', '@types/react-dom': '^19.0.0' })
   }
+  if (result.options.reactCompiler) Object.assign(pkg.devDependencies, { 'babel-plugin-react-compiler': '^1.0.0', '@babel/core': '^7.29.0' })
   if (result.mdx) pkg.devDependencies['@mdx-js/mdx'] = '^3.1.1'
   if (result.devHosts) pkg.tessurix = { ...pkg.tessurix, devHosts: result.devHosts }
   if (result.distDir) pkg.tessurix = { ...pkg.tessurix, distDir: result.distDir }
