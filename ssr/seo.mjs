@@ -189,17 +189,18 @@ export async function metadata(route, props) {
             '">',
         )
     }
+  return { title, locale, viewport: viewportText(m.viewport), dir: m.dir ?? direction(locale), html: tags.join(''), fonts: fontTags() }
+}
+const direction = (locale) => (/^(ar|he|fa|ur)(-|$)/.test(locale) ? 'rtl' : 'ltr')
+/** The head of a page whose metadata arrives later. */
+export const laterHead = ({ locale }) => ({ title: null, locale, dir: direction(locale), html: '', fonts: fontTags() })
+function fontTags() {
+  const tags = []
   const { css, preload } = fonts()
   for (const src of preload)
     tags.push('<link data-tx-head rel="preload" as="font" type="font/' + (src.endsWith('2') ? 'woff2' : 'woff') + '" crossorigin href="' + e(src.startsWith('/_tessurix/') ? withAssets(src) : withBase(src)) + '">')
   if (css) tags.push('<link data-tx-fonts rel="stylesheet" href="' + withVersion('/_tessurix/fonts.css') + '">')
-  return {
-    title,
-    locale,
-    viewport: viewportText(m.viewport),
-    dir: m.dir ?? (/^(ar|he|fa|ur)(-|$)/.test(locale) ? 'rtl' : 'ltr'),
-    html: tags.join(''),
-  }
+  return tags.join('')
 }
 function based(manifest) {
   const local = (item, names) =>

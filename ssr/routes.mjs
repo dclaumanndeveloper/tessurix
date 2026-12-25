@@ -1,4 +1,4 @@
-import { metadata, viewportText, imageList, picturesOf, pictureKey, iconSize, resources, language, unknownMetadata, sitemapFiles } from './seo.mjs'
+import { metadata, laterHead, viewportText, imageList, picturesOf, pictureKey, iconSize, resources, language, unknownMetadata, sitemapFiles } from './seo.mjs'
 import {
   match,
   pathname,
@@ -113,16 +113,17 @@ const partialFrame = (route, props, regions) => async ({ draw }) => {
   )
   return [...html.split(outletMark), value, (part) => fillHoles(part, (key) => ready.get(key))]
 }
+const framesOf = (route, props, regions) => Promise.all(layoutParts(route, props).map(route.partial ? partialFrame(route, props, regions) : ({ whole }) => whole()))
 /** frames: the layouts, when they are already drawn. */
 async function documentParts(route, props, meta = {}, regions, frames) {
   const { page, layouts, serverOnly } = route
   const parts = selected(route.tree ?? [], props.params ?? {})
   const places = regionsOf(route, props)
-  frames ??= await Promise.all(layoutParts(route, props).map(route.partial ? partialFrame(route, props, regions) : ({ whole }) => whole()))
+  frames ??= await framesOf(route, props, regions)
   const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="' + withVersion('/style.css') + '">'
   const script = serverOnly ? '' : withAssets('/_tessurix/' + route.asset + '.js')
   const preload = script ? '<link rel="modulepreload" href="' + script + '">' : ''
-  let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"><head><meta charset="utf-8"><meta name="viewport" content="${escape(meta.viewport ?? viewportText())}"><title>${escape(meta.title ?? page.title ?? 'Tessurix')}</title>${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${preload}${boot()}</script></head><body><div id="tessurix">`
+  let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"><head><meta charset="utf-8"><meta name="viewport" content="${escape(meta.viewport ?? viewportText())}">${meta.title === null ? '' : '<title>' + escape(meta.title ?? page.title ?? 'Tessurix') + '</title>'}${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${meta.fonts ?? ''}${preload}${boot()}</script></head><body><div id="tessurix">`
   let tail = '</div></body></html>'
   frames.forEach(([before, after, changes, fill = (part) => part], i) => {
     // The browser keeps a layout, and the state inside it, while its HTML is the same.
@@ -190,12 +191,16 @@ const withoutMarks = (html) => html.replace(/<!--tx-region:[\w-]+-->/g, '')
  * frame: the document, when it is known. */
 async function output(route, props, regions, frame) {
   locate(at(props, 'p'))
+  // The layouts may read it before the metadata is ready.
+  props.locale ??= language(route.site, props.params)
+  const head = frame ? undefined : metadata(route, props)
+  head?.catch(() => {})
   const regional = auxiliary(route, props, regions)
   // As in the other pages, the loading file covers only the page.
   const loading = regions && route.serverOnly && route.boundaries?.loading
   const later = loading && regions.push({ view: () => route.page.default(props) }) - 1
   const jobs = await Promise.allSettled([
-    frame ?? metadata(route, props).then((meta) => documentParts(route, props, meta, regions)),
+    frame ? undefined : framesOf(route, props, regions),
     (async () =>
       loading ? route.settle(await loading(props)) : route.serverOnly ? route.settle(await route.page.default(props), regions) : route.hydrated(() => route.page.default(props)))(),
     ...regional.map(([, p]) => p),
@@ -203,12 +208,33 @@ async function output(route, props, regions, frame) {
   // A redirect in the layout must win over an error in the page it protects.
   const failed = jobs.find((job) => job.status === 'rejected')
   if (failed) throw failed.reason
-  const [[head, tail], tree, ...views] = jobs.map((job) => job.value)
+  const [frames, tree, ...views] = jobs.map((job) => job.value)
+  const [top, tail] = frame ?? (await documentParts(route, props, await headFor(props, head, regions), regions, frames))
   let body = route.render(tree, at(props, loading ? 'w' : 'p'))
   if (loading) body = '<div class="contents" data-tx-defer="' + later + '" aria-busy="true"><div role="status">' + body + '</div></div>'
-  const whole = arrange([head, body, tail], views.map((view, i) => [regional[i][0], view === undefined ? '' : route.render(view, at(props, 's' + i))]))
-  return regions?.length ? [streamed(whole[0]), whole[1], whole[2]] : whole.join('')
+  const whole = arrange([top, body, tail], views.map((view, i) => [regional[i][0], view === undefined ? '' : route.render(view, at(props, 's' + i))]))
+  return regions?.length || regions?.head ? [streamed(whole[0]), whole[1], whole[2]] : whole.join('')
 }
+/** The metadata, or an empty head when all the rest is ready before it. Then the metadata goes with the regions. */
+async function headFor(props, job, regions) {
+  if (!regions || props.whole || props.fresh) return job
+  const ready = await Promise.race([job, new Promise((done) => setImmediate(done))])
+  if (ready) return ready
+  regions.head = job
+  return laterHead(props)
+}
+/** The metadata after the page. A page that does not exist is asked again, and the server answers with the right one. */
+const lateHead = (route, props, job) =>
+  job
+    .then(({ title, html, viewport }) => '<title>' + escape(title ?? route.page.title ?? 'Tessurix') + '</title>' + html + '<meta name="viewport" content="' + escape(viewport) + '">')
+    .catch((error) => {
+      if (error?.txRedirect) return leave(route, error)
+      if (!error?.txNotFound && !error?.txDenied) props.reportFailure?.('render', error)
+      return '<meta data-tx-head name="robots" content="noindex"><template data-tx-again></template>'
+    })
+    .then((html) => ({ name: 'head', html: '<div hidden data-tx-late>' + html + '</div><template data-tx-done></template>' }))
+/** A redirect after the answer started. It works without JavaScript too. */
+const leave = (route, error) => '<meta data-tx-head http-equiv="refresh" content="0;url=' + escape(destination(error.txRedirect, route.origins)) + '">'
 /** Puts each region where its layout asks for it. */
 function arrange([head, body, tail], views) {
   for (const [name, inside] of views) {
@@ -234,6 +260,7 @@ function pageParts(route, props, here) {
     },
     {
       key: 'head',
+      late: true,
       async draw() {
         const value = await metadata(route, props)
         return { html: JSON.stringify(value), value }
@@ -261,7 +288,7 @@ async function shellOf(route, params, path) {
   // A failure may pass, such as a database that was away.
   if (why) return { text: 'null\n', why, tags: [], life: failed ? 60 : undefined }
   const frames = route.wrappers.map((_, i) => [...parts['l' + i].split(outletMark), values['l' + i], fill])
-  const [head, tail] = await documentParts(route, here, values.head, undefined, frames)
+  const [head, tail] = await documentParts(route, here, values.head ?? laterHead(here), undefined, frames)
   const views = slots(route, here).map(([name]) => [name, fill(parts['s-' + name])])
   const whole = arrange([head, fill(parts.p), tail], views)
   if (holes.length) whole[0] = streamed(whole[0])
@@ -272,11 +299,13 @@ function resumed(route, props, here, { holes, shapes, data, v8, edition }, html,
   // The regions that the browser kept, while the shared part is still the one it knows.
   const known = have?.startsWith(edition + ':') ? have.slice(edition.length + 1).split(',') : []
   const kept = holes.filter((key) => known.includes(key))
+  const late = holes.includes('head')
+  const waiting = holes.length - kept.length > (late ? 1 : 0)
   return {
     cache: 'PARTIAL',
     progressive: !route.page.interceptFrom,
     async *chunks(progressive = false) {
-      const regions = Object.assign([], { edition })
+      const regions = Object.assign([], { edition, ...(late && { head: metadata(route, props) }) })
       // The format of the data belongs to the version of Node.js that wrote it.
       const stored = v8 === process.versions.v8 ? data : {}
       // Only the views with regions run again. When one of them has another text, the shared part is old.
@@ -293,7 +322,7 @@ function resumed(route, props, here, { holes, shapes, data, v8, edition }, html,
       }
       const jobs = new Map(
         pageParts(route, props, here)
-          .filter(({ key }) => kept.length < holes.length && Object.hasOwn(shapes, key))
+          .filter(({ key }) => waiting && Object.hasOwn(shapes, key))
           .map((part) => [part.key, withData(stored, () => follow(part)).then(() => ({ name: part.key, html: '' }))]),
       )
       for (const job of jobs.values()) job.catch(() => {})
@@ -317,6 +346,7 @@ function resumed(route, props, here, { holes, shapes, data, v8, edition }, html,
 const boot = () => '<script type="module" src="' + withVersion('/_tessurix/navigation.js') + '">'
 const streamed = (head) => head.replace(boot(), boot().replace(' src', ' async data-tx-stream src'))
 async function fallbackView(route, props, error) {
+  if (error?.txRedirect) return leave(route, error)
   const answer = route.boundaries[denied[error?.txDenied] ?? (error?.txNotFound ? 'not-found' : '')]
   if (answer) return route.render(await route.settle(await answer(props)), at(props, 'e'))
   props.reportFailure?.('slot', error)
@@ -324,12 +354,15 @@ async function fallbackView(route, props, error) {
     ? route.render(await route.settle(await route.boundaries.error(props)), at(props, 'e'))
     : '<p role="alert">Falha ao carregar conteúdo.</p>'
 }
+const limitedBots =
+  /[\w-]-Google|Google-[\w-]|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight/i
 const denied = { 401: 'unauthorized', 403: 'forbidden' }
 /** For how long the browser may show the region again, and with which shared part. */
 const lasting = ({ stale, live }, edition) => (edition && !live && stale > 0 && stale < Infinity ? ' data-tx-stale="' + stale + ' ' + edition + '"' : '')
 /** Yields each part as soon as it is ready, with the regions that the parts declare. */
 async function* arrivals(route, props, jobs, regions) {
   let next = 0
+  if (regions.head) jobs.set('head', lateHead(route, props, regions.head))
   const start = () => {
     for (; next < regions.length; next++) {
       const { view, key: id = next, around = (run) => run() } = regions[next]
@@ -605,6 +638,8 @@ export async function loadRoutes(redis, waitUntil) {
   const outer = await compileRules(config, true)
   const draftSecret = await readFile('.tessurix/draft', 'utf8').catch(() => undefined)
   const origins = redirectOrigins(config.redirectOrigins)
+  const bots = config.htmlLimitedBots ?? limitedBots
+  if (!(bots instanceof RegExp) || bots.global || bots.sticky) throw Error('htmlLimitedBots needs a regular expression, without g and y')
   const pages = routes.filter((r) => r.kind === 'page')
   const cdn = new Map()
   const closed = (path) => covers(config.protectedPaths, canonicalPath(path))
@@ -614,6 +649,7 @@ export async function loadRoutes(redis, waitUntil) {
     // The layouts of every page then agree about what stays in the browser.
     r.partial = config.cacheComponents === true
     r.nonce = usesNonce(config)
+    r.origins = origins
     if (r.page.cdn !== undefined) {
       const age = r.page.cdn
       if (
@@ -934,6 +970,7 @@ export async function loadRoutes(redis, waitUntil) {
     const { found, html } = known
     if (!found) return
     found.edition ??= digest(html)
+    if (context.whole && found.holes.includes('head')) return
     if (!found.holes.length) return { body: html, cache: state }
     return resumed(route, props, { ...publicProps(params, path), locale: props.locale }, found, html, () => {
       if (missed.size >= 1024) missed.delete(missed.keys().next().value)
@@ -954,8 +991,16 @@ export async function loadRoutes(redis, waitUntil) {
     })).map(withoutMarks)
     return { status, body: head + route.render(await route.settle(await view(props)), at(props, 'b')) + tail }
   }
+  /** The document of a page that is sent in parts. */
+  async function framed(route, props, regions) {
+    const job = metadata(route, props)
+    job.catch(() => {})
+    const frames = await framesOf(route, props)
+    return documentParts(route, props, await headFor(props, job, regions), undefined, frames)
+  }
   async function streaming(route, props, frame) {
-    const [head, tail] = (frame ?? (await documentParts(route, props, await metadata(route, props)))).map(withoutMarks)
+    const regions = frame?.regions ?? []
+    const [head, tail] = (frame ?? (await framed(route, props, regions))).map(withoutMarks)
     return {
       progressive: !route.page.interceptFrom,
       async *chunks(progressive = false) {
@@ -965,9 +1010,9 @@ export async function loadRoutes(redis, waitUntil) {
           if (route.page.stream) {
             let parts = 0
             for await (const block of route.page.default(props)) yield route.render(await route.settle(block), at(props, 'c' + parts++))
+            yield* arrivals(route, props, new Map(), regions)
           } else {
             const jobs = new Map()
-            const regions = []
             for (const [name, task] of [
               [
                 'main',
@@ -1038,6 +1083,8 @@ export async function loadRoutes(redis, waitUntil) {
     cdn,
     config,
     origins,
+    /** Robots that only read the head of the document. */
+    whole: (agent) => bots.test(agent ?? ''),
     senders: senders(config.allowedOrigins),
     expire,
     logging: development(config.logging),
@@ -1117,18 +1164,19 @@ export async function loadRoutes(redis, waitUntil) {
           return boundary(route, props, 'not-found', 404)
         const parallel = route.serverOnly && Object.keys(route.boundaries).some((k) => k.startsWith('slot:'))
         let frame
+        const waited = []
         if (parallel && !route.page.stream && route.shell === undefined && !route.placed) {
           // The layouts decide whether the regions are inside them. It is learned once for each page.
-          frame = await documentParts(route, props, await metadata(route, props))
+          frame = Object.assign(await framed(route, props, waited), { regions: waited })
           route.placed = frame.some((part) => part.includes('<!--tx-region:'))
         }
         if (!route.placed && (route.shell !== undefined || route.page.stream || parallel || (route.serverOnly && route.boundaries.loading)))
           return { status, ...(await streaming(route, props, frame)) }
         await admit()
         if (response?.destroyed) return
-        const regions = []
+        const regions = frame?.regions ?? []
         const body = await output(route, props, regions, frame)
-        return { status, ...(regions.length ? deferred(route, props, body, regions) : { body }) }
+        return { status, ...(regions.length || regions.head ? deferred(route, props, body, regions) : { body }) }
       } catch (error) {
         if (error?.txRedirect) throw error
         if (error?.txNotFound) return boundary(route, props, 'not-found', 404)

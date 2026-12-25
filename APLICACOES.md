@@ -201,6 +201,8 @@ O tipo `Metadata` aceita todas as chaves do Next.js, mais `canonical`, `dir`, `t
 
 - Layouts também aceitam `metadata` e `generateMetadata`. A página completa o que os layouts definem, e cada chave é substituída por inteiro, como no Next.js.
 - `title` aceita um texto ou `{ default, template, absolute }`. O `template` vale para as páginas dentro do layout.
+- Quando `generateMetadata` demora mais que a página, o título e as tags são enviados depois dela. Robôs que só leem o `<head>`, como os de redes sociais, esperam e recebem tudo junto. `htmlLimitedBots`, uma expressão regular em `_routes.server.ts`, troca a lista desses robôs. Com `/.*/`, todos esperam.
+- Nesses metadados, `redirect()` e `notFound()` funcionam depois que a página já apareceu, com a resposta 200.
 - `generateMetadata(props, parent)` recebe em `parent` uma promessa com os metadados dos níveis acima.
 - Endereços relativos usam `site.origin`, no lugar de `metadataBase`. `./` parte do endereço da página.
 - `openGraph.title` de um layout vale mais que o `title` da página. Para trocar, defina `openGraph.title` na página.
@@ -517,7 +519,7 @@ Coloque essas leituras em um `Defer`, ou use `_loading.server.tsx`. Um `Defer` q
 - Se a parte estática mudar sem que uma tag avise, o navegador pede a página de novo, completa.
 - Sem JavaScript, o visitante vê a parte estática e os textos de espera.
 - `prerender`, `revalidate`, `cdn`, `stream`, `identity` e `staticShell` continuam valendo na página que os exporta.
-- Metadados que leem a requisição e um `nonce` lido no layout deixam a página inteira dinâmica.
+- Metadados que leem a requisição, ou dados sem `cache()`, chegam depois da parte estática. Um `nonce` lido no layout deixa a página inteira dinâmica.
 
 ## Dados de um só visitante
 

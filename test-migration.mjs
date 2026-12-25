@@ -22,6 +22,7 @@ const config: NextConfig = {
   images: { remotePatterns: [] },
   cacheMaxMemorySize: 10 * 1024 * 1024,
   expireTime: 3600,
+  htmlLimitedBots: /MeuRobo|Outro/i,
   distDir: 'saida/site',
   cacheComponents: true,
   devIndicators: { position: 'top-right' },
@@ -279,7 +280,7 @@ for (const expected of ['middleware.ts', 'next.config.ts', 'app/antigo.ts', 'Con
 assert.match(await read('src/pages/_routes.server.ts'), /googleFont\(\{ family: 'Inter', weight: '100\.\.900', subsets: \['latin'\] \}\)/)
 assert.match(await read('src/pages/guia/index.mdx'), /from '\.\.\/react\/contador\.client\.js'[\s\S]*from '@tessurix\/runtime'/)
 const settings = await read('src/pages/_routes.server.ts')
-for (const line of ['cacheMaxMemorySize = 10485760', 'expireTime = 3600', 'browserSourceMaps = true', "allowedOrigins = ['https://proxy.example']", 'staleTimes = { dynamic: 0, static: 60 }', "logging = { fetches: true, requests: { ignore: [/^\\/saude/] }, browser: 'warn' }"])
+for (const line of ['cacheMaxMemorySize = 10485760', 'expireTime = 3600', 'htmlLimitedBots = /MeuRobo|Outro/i', 'browserSourceMaps = true', "allowedOrigins = ['https://proxy.example']", 'staleTimes = { dynamic: 0, static: 60 }', "logging = { fetches: true, requests: { ignore: [/^\\/saude/] }, browser: 'warn' }"])
   assert(settings.includes('export const ' + line + '\n'), line)
 assert.deepEqual(JSON.parse(await read('package.json')).tessurix.devHosts, ['*.tunel.example'])
 assert(settings.includes('export const cacheComponents = true\n'))

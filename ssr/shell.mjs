@@ -72,8 +72,8 @@ function watch() {
     if (process.listenerCount('unhandledRejection') === 1) throw error
   })
 }
-function begin(shell, { key, draw, fallback = '' }) {
-  const region = { key, fallback, tags: new Set(), used: new Map(), children: [] }
+function begin(shell, { key, draw, fallback = '', late }) {
+  const region = { key, fallback, late, tags: new Set(), used: new Map(), children: [] }
   requests
     .run({ place: 'shell', shell, region }, () => recordTags(region.tags, async () => draw()))
     .then((drawn) => {
@@ -160,7 +160,7 @@ async function warm(shell, start) {
   }
 }
 /**
- * list: the parts of the page, as { key, draw }. draw() returns { html, holes, value }, and each hole is one more part.
+ * list: the parts of the page, as { key, draw }. The shared part does not wait for one with late. draw() returns { html, holes, value }, and each hole is one more part.
  * Without a shared part, the result has only why.
  */
 export async function drawShell(list) {
@@ -177,6 +177,10 @@ export async function drawShell(list) {
     const result = { parts: {}, values: {}, holes: [], shapes: {}, data: new Map(), tags: [] }
     for (const region of regions) {
       const why = reason(region, moving)
+      if (why && region.late && (region.dynamic || !region.error)) {
+        result.holes.push(region.key)
+        continue
+      }
       if (why) return { why, failed: !!region.error && !region.dynamic && !region.error.txRedirect && !region.error.txNotFound && !region.error.txDenied }
       const part = close(region, moving)
       merge(result, part)
