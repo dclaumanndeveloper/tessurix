@@ -19,12 +19,21 @@ const files = {
   'next.config.ts': `import path from 'node:path'
 import type { NextConfig } from 'next'
 const config: NextConfig = {
-  images: { remotePatterns: [] },
+  images: { remotePatterns: [new URL('https://fotos.example/loja/**'), { protocol: 'https', hostname: '**.cdn.example' }], domains: ['antigo.example'], deviceSizes: [640, 1200], imageSizes: [64], minimumCacheTTL: 60 * 60, dangerouslyAllowSVG: true, loaderFile: './x.js' },
   cacheMaxMemorySize: 10 * 1024 * 1024,
   expireTime: 3600,
   htmlLimitedBots: /MeuRobo|Outro/i,
   distDir: 'saida/site',
+  crossOrigin: 'anonymous',
+  generateEtags: false,
+  reactStrictMode: true,
+  agentRules: false,
+  outputHashSalt: 'sal',
+  serverExternalPackages: ['pacote-nativo'],
+  typescript: { ignoreBuildErrors: false, tsconfigPath: 'outro.json' },
+  instrumentationInject: ['./lib/rastro.js'],
   cacheComponents: true,
+  partialPrefetching: true,
   devIndicators: { position: 'top-right' },
   productionBrowserSourceMaps: true,
   allowedDevOrigins: ['*.tunel.example'],
@@ -251,6 +260,19 @@ export async function enviar(id: string, _antes: Estado, form: FormData): Promis
   'lib/recados.ts': `import { EventEmitter } from 'node:events'
 export const recados: string[] = ['primeiro']
 export const avisos = new EventEmitter()`,
+  'app/etapas/[lingua]/page.tsx': `import { Suspense } from 'react'
+import Link from 'next/link'
+import { navigation as espera } from 'next/cache'
+import { lingua } from 'next/root-params'
+export const prefetch = 'partial'
+export const instant = false
+export const ensureStatic = 'prefetch'
+export function generateStaticParams() { return [{ lingua: 'pt' }] }
+async function Depois() { await espera(); return <b>depois</b> }
+export default async function Page() {
+  return <main><h1>{await lingua()}</h1><Link href="/agora" prefetch>Agora</Link><Suspense fallback={null}><Depois /></Suspense></main>
+}
+`,
   'app/agora/page.tsx': `import { Suspense } from 'react'
 import { io } from 'next/cache'
 import { connection } from 'next/server'
@@ -284,10 +306,24 @@ for (const line of ['cacheMaxMemorySize = 10485760', 'expireTime = 3600', 'htmlL
   assert(settings.includes('export const ' + line + '\n'), line)
 assert.deepEqual(JSON.parse(await read('package.json')).tessurix.devHosts, ['*.tunel.example'])
 assert(settings.includes('export const cacheComponents = true\n'))
+assert(settings.includes('export const partialPrefetching = true\n'))
+{
+  const stages = await read('src/pages/etapas/[lingua]/index.server.tsx').catch(() => read('src/pages/etapas/[lingua].server.tsx'))
+  for (const text of ["prefetch = 'partial'", 'instant = false', "ensureStatic = 'prefetch'", 'navigation as espera', 'prefetch="full"', "useParams().get()['lingua']"]) assert(stages.includes(text), text)
+}
 const now = await read('src/pages/agora/index.server.tsx')
 assert.match(now, /import \{[^}]*connection[^}]*io[^}]*\} from '@tessurix\/runtime'|import \{[^}]*io[^}]*connection[^}]*\} from '@tessurix\/runtime'/)
 assert.match(report, /"use cache" não guarda nada aqui/)
-assert.equal(JSON.parse(await read('package.json')).tessurix.distDir, 'saida/site')
+{
+  const { distDir, hashSalt, external, agentRules, typescript } = JSON.parse(await read('package.json')).tessurix
+  assert.deepEqual([distDir, hashSalt, external, agentRules, typescript], ['saida/site', 'sal', ['pacote-nativo'], false, undefined])
+  const rules = await read('src/pages/_routes.server.ts')
+  assert.match(rules, /export const crossOrigin = 'anonymous'\n/)
+  assert.match(rules, /export const generateEtags = false\n/)
+  assert(rules.includes("export const images = { remote: ['https://fotos.example/loja/**', 'https://**.cdn.example/', 'https://antigo.example/'], maxAge: 3600, allowSVG: true, widths: [64, 640, 1200] }\n"), rules)
+  assert.doesNotMatch(rules, /reactStrictMode/)
+  for (const text of ['typescript.tsconfigPath', 'instrumentationInject: importe', 'images.loaderFile']) assert.ok(report.includes(text), text)
+}
 assert(settings.includes("export const devIndicators = { position: 'top-right' }\n"))
 assert.match(settings, /csp = \{ 'script-src': \['https:\/\/www\.googletagmanager\.com'\].*'frame-src': \['https:\/\/www\.youtube-nocookie\.com'\]/)
 assert.match(await read('src/pages/_layout.server.tsx'), /<GoogleAnalytics gaId="G-XYZ" \/><\/div>/)

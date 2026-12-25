@@ -17,10 +17,10 @@ export function withData(stored, run) {
   const request = requests.get()
   return request ? requests.run(Object.assign(Object.create(request), { stored }), run) : run()
 }
-/** Runs a region that takes note of what privateCache() allows. */
-export function withFill(fill, run) {
+/** Runs a region that takes note of what privateCache() allows. early: before the click. */
+export function withFill(fill, run, early) {
   const request = requests.get()
-  return request ? requests.run(Object.assign(Object.create(request), { fill }), run) : run()
+  return request ? requests.run(Object.assign(Object.create(request), { fill, early }), run) : run()
 }
 export const digest = (html) => createHash('sha256').update(html).digest('base64url').slice(0, 22)
 export const fillHoles = (html, find) => html.replace(mark, (whole, key) => find(key) ?? whole)

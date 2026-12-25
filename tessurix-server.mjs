@@ -2,6 +2,7 @@ import { operations } from './ssr/operations.mjs'
 import { endpoint, cookies } from './ssr/http.mjs'
 import { localPath, destination } from './ssr/patterns.mjs'
 import { contentSecurityPolicy } from './ssr/csp.mjs'
+import { pauses } from './ssr/instant.mjs'
 import { inlineStyles } from './ssr/inline.mjs'
 import { describe, errorPage } from './ssr/errors.mjs'
 import { auth } from './ssr/auth.mjs'
@@ -53,6 +54,16 @@ export function createApp({
 } = {}) {
   const store = redis ?? connectStore(process.env.TESSURIX_REDIS_URL)
   const config = router?.config ?? {}
+  const tags = new Map()
+  /** The same page is sent many times. */
+  const tagOf = (body) => {
+    let tag = tags.get(body)
+    if (!tag) {
+      if (tags.size >= 256) tags.clear()
+      tags.set(body, (tag = '"' + createHash('sha256').update(body).digest('hex') + '"'))
+    }
+    return tag
+  }
   const rules = router?.rules
   // {'/old': '/new'}. Lists and functions are patterns, in ssr/rules.mjs.
   const fixed = (value) =>
@@ -82,8 +93,10 @@ export function createApp({
   api = { ...api, '/api/me': (_, ctx) => ({ name: ctx.user }) }
   let builtins
   const later = background(router?.waitUntil)
+  const test = process.env.TESSURIX_DEV || config.exposeTestingApi === true ? pauses() : undefined
   const server = createServer((req, res) => {
     const [whole, search] = req.url.split(/\?(.*)/s)
+    if (test && whole === '/_tessurix/instant') return test.answer(req, res, search)
     const outer = router?.outside
     if (outer) {
       const query = new URLSearchParams(search)
@@ -233,13 +246,22 @@ export function createApp({
           !router?.api?.(path) &&
           !router?.middleware?.matches(path)
         if (age) res.setHeader('Vary', 'Cookie, Authorization')
-        if (req.headers['x-tessurix-prefetch'] && (!share || req.method !== 'GET'))
-          return res.writeHead(204).end()
+        // What a link shows before the click: the shared part, or also the data of this visitor that the browser may keep.
+        const early = ['shell', 'full'].includes(req.headers['x-tessurix-prefetch']) && req.method === 'GET' ? req.headers['x-tessurix-prefetch'] : undefined
+        const nothing = () => res.writeHead(204, { 'Cache-Control': 'no-store' }).end()
+        if (req.headers['x-tessurix-prefetch'] && !early && (!share || req.method !== 'GET')) return res.writeHead(204).end()
+        if (early && (!router || external || ctx.external || redirects.has(original) || Object.hasOwn(api, path) || router.api?.(path) || router.assets?.get(path) || /^\/(_|(login|conta|style\.css)$)/.test(path)))
+          return nothing()
+        /** The browser already has this content. */
+        const unchanged = (tag) =>
+          req.headers['if-none-match']
+            ?.split(/,\s*/)
+            .some((v) => v === '*' || v.replace(/^W\//, '') === tag)
         function cached(type, body, seconds, hash, browser = 0) {
           if (res.hasHeader('Set-Cookie')) return finish(type, body, 200)
           const tag = '"' + (hash ?? createHash('sha256').update(body).digest('hex')) + '"'
           // The compressed and the original bytes share a weak validator.
-          res.setHeader('ETag', (zip.enabled(type) ? 'W/' : '') + tag)
+          if (config.generateEtags !== false || !type.startsWith('text/html')) res.setHeader('ETag', (zip.enabled(type) ? 'W/' : '') + tag)
           if (!extra.has('cache-control')) res.setHeader('Cache-Control',
             // Without a time for shared caches, the address changes with the content.
             browser && !seconds
@@ -248,12 +270,7 @@ export function createApp({
                 // expireTime: the CDN may send the old page while it asks for the new one.
                 (seconds && router?.expire > seconds ? ', stale-while-revalidate=' + (router.expire - seconds) : ''),
           )
-          if (
-            req.headers['if-none-match']
-              ?.split(/,\s*/)
-              .some((v) => v === '*' || v.replace(/^W\//, '') === tag)
-          )
-            return res.writeHead(304).end()
+          if (res.hasHeader('ETag') && unchanged(tag)) return res.writeHead(304).end()
           return finish(type, body, 200, tag)
         }
         if (target !== undefined && !asked) {
@@ -263,11 +280,15 @@ export function createApp({
         }
         // Vercel answers /_vercel/image itself. Here it keeps the same build working outside Vercel.
         if (router?.image && ['/_tessurix/image', '/_vercel/image'].includes(path)) {
-          const { type, body } = await router.image(query, req.headers.accept)
+          const { type, body, age } = await router.image(query, req.headers.accept, 'http://127.0.0.1:' + req.socket.localPort)
           res.appendHeader('Vary', 'Accept')
-          return cached(type, body, router.image.maxAge, undefined, router.image.maxAge)
+          // Opened alone, an image from outside runs nothing with the address of this site.
+          res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+          if (type === 'image/svg+xml') res.setHeader('Content-Disposition', 'attachment; filename="image.svg"')
+          return cached(type, body, age, undefined, age)
         }
-        if (external) return forward(external, req, res)
+        const outside = ctx.external ?? external
+        if (outside) return forward(outside, req, res)
         if (redirects.has(original))
           return res.writeHead(307, { Location: redirects.get(original) }).end()
         if (path.startsWith('/_actions/'))
@@ -286,6 +307,7 @@ export function createApp({
           path: ctx.original,
           fresh: req.headers['x-tessurix-fresh'] === '1',
           have: req.headers['x-tessurix-have'],
+          early,
           whole: router?.whole?.(req.headers['user-agent']),
           notFound() {
             throw Object.assign(Error('not found'), { txNotFound: true })
@@ -343,8 +365,19 @@ export function createApp({
         const route =
           posted ?? (await routes?.resolve(path, query, ctx.user, session.ssoEnabled, res, context))
         if (res.destroyed) return
+        if (early && (!route || route.redirect || route.status !== 200)) return nothing()
         if (route?.redirect) return res.writeHead(route.permanent ? 308 : 303, { Location: route.redirect }).end()
         if (route?.cache) res.setHeader('X-Tessurix-Cache', route.cache)
+        const edition = route?.status === 200 ? (route.edition ?? router?.editionOf?.(route)) : undefined
+        if (edition) res.setHeader('X-Tessurix-Edition', edition)
+        // The browser already shows this version of the shared part, so only the rest goes.
+        const same = !!edition && req.headers.accept === 'application/x-tessurix-stream' && req.headers['x-tessurix-shell'] === edition
+        if (same) res.setHeader('X-Tessurix-Shell', 'same')
+        if (same && !route.chunks) return send('application/x-tessurix-stream', 'null\n')
+        // The static part goes, and the rest waits. A page that has none waits as a whole.
+        const held = !early && route && !['SSG', 'HIT', 'STALE'].includes(route.cache) ? test?.wait(req) : undefined
+        const partly = route?.cache === 'PARTIAL' && route.chunks
+        if (held && !partly) await held
         if (route?.chunks) {
           const progressive = route.progressive && req.headers.accept === 'application/x-tessurix-stream'
           const type = progressive ? 'application/x-tessurix-stream' : 'text/html'
@@ -355,12 +388,19 @@ export function createApp({
           const sent = coder && pipe(coder, res).catch(() => {})
           if (req.method !== 'HEAD') {
             let first = !progressive
+            let skip = same && progressive
             for await (let chunk of route.chunks(progressive)) {
               if (res.destroyed) return
+              if (skip) {
+                skip = false
+                await held
+                continue
+              }
               if (first) chunk = styles.document(req, res, chunk)
               first = false
               const data = progressive ? JSON.stringify(chunk) + '\n' : chunk
               if (!out.write(data)) await once(out, 'drain', { signal: AbortSignal.timeout(15000) })
+              if (partly) await held
             }
             if (progressive) out.write('null\n')
           }
@@ -374,6 +414,13 @@ export function createApp({
         const stored = ['SSG', 'HIT', 'STALE'].includes(route?.cache)
         if (route) {
           const body = styles.document(req, res, route.body, stored)
+          // The browser keeps a page that is the same for everyone, and asks if it changed. After the login nothing stays in it.
+          if (stored && route.status === 200 && config.generateEtags !== false && !ctx.user && !res.hasHeader('Set-Cookie') && res.getHeader('Cache-Control') === 'no-store') {
+            const tag = tagOf(body)
+            res.setHeader('Cache-Control', 'private, no-cache')
+            res.setHeader('ETag', (zip.enabled('text/html') ? 'W/' : '') + tag)
+            if (unchanged(tag)) return res.writeHead(304).end()
+          }
           return send('text/html', body, route.status, stored ? body : undefined)
         }
         if (Object.hasOwn(pages, path)) {

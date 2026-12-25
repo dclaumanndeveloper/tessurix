@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { resolve, join } from 'node:path'
 const name = process.argv[2]
 if (!name || name === '--help') {
-  console.log('pnpm create tessurix@alpha meu-app')
+  console.log('pnpm create tessurix@alpha meu-app [--no-agents-md]')
   process.exit(0)
 }
 if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw Error('Nome de projeto inválido')
@@ -12,6 +12,7 @@ const root = resolve(name),
   template = fileURLToPath(new URL('./template/', import.meta.url))
 const pkg = JSON.parse(await readFile(join(template, 'app.json'), 'utf8'))
 pkg.name = name
+if (process.argv.includes('--no-agents-md')) pkg.tessurix = { ...pkg.tessurix, agentRules: false }
 await mkdir(root)
 await mkdir(join(root, 'src/pages'), { recursive: true })
 for (const path of [

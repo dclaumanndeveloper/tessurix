@@ -290,9 +290,16 @@ export function convertNext(root) {
         if (known.length < values.length) report(node, 'cache', 'Só revalidatePath e revalidateTag são convertidos. Para guardar dados use cache() de @tessurix/runtime.')
         return known.length ? [`import { ${known.map(text).join(', ')} } from '@tessurix/react/actions-server'`] : []
       }
-      if (spec === 'next/cache' && server && values.length && values.every((el) => /^(io|unstable_noStore)$/.test((el.propertyName ?? el.name).text))) {
-        for (const el of values) runtime.add(el.name.text === 'io' ? 'io' : 'io as ' + el.name.text)
+      if (spec === 'next/cache' && server && values.length && values.every((el) => /^(io|unstable_noStore|navigation)$/.test((el.propertyName ?? el.name).text))) {
+        for (const el of values) {
+          const name = (el.propertyName ?? el.name).text.replace('unstable_noStore', 'io')
+          runtime.add(el.name.text === name ? name : name + ' as ' + el.name.text)
+        }
         return []
+      }
+      if (spec === 'next/root-params' && server && values.length) {
+        runtime.add('useParams')
+        return values.map((el) => `const ${el.name.text} = async () => useParams().get()['${(el.propertyName ?? el.name).text}'] as string`)
       }
       if (spec === 'next/cache') {
         report(node, 'cache', 'Troque unstable_cache por cache() de @tessurix/runtime. Em handlers, revalidatePath e revalidateTag estão no contexto.')
@@ -504,7 +511,11 @@ export function convertNext(root) {
               else if (/^on[A-Z]/.test(name)) report(prop, 'evento', name + ' em um componente do servidor não funciona. Mova-o para um componente do cliente.')
               else if (name !== 'className' && !/^(overrideSrc|blurDataURL)$/.test(name) && attribute(name) !== name) edit.replace(prop.name, attribute(name))
             }
-            if (tag === local.link && name === 'prefetch') edit.replace(prop, /false/.test(prop.getText()) ? 'prefetch="none"' : 'prefetch="visible"')
+            if (tag === local.link && name === 'prefetch') {
+              const value = prop.initializer?.getText() ?? 'true'
+              if (/auto|shell|null/.test(value)) edit.remove(prop)
+              else edit.replace(prop, /false/.test(value) ? 'prefetch="none"' : 'prefetch="full"')
+            }
             if (tag === local.form && name === 'action' && prop.initializer && ts.isJsxExpression(prop.initializer) && !ts.isStringLiteralLike(prop.initializer.expression))
               report(prop, 'ação', 'Form do servidor com uma ação. Use defineAction e o nome dela em action, ou mova o formulário para um arquivo "use client".')
             if (tag === local.form && name === 'prefetch') edit.remove(prop)
@@ -655,6 +666,7 @@ export function convertNext(root) {
           const name = d.name.getText()
           const value = d.initializer?.getText()
           if (['maxDuration', 'preferredRegion'].includes(name) && ['page', 'layout', 'route'].includes(kind) && !/global/.test(value)) continue
+          if (['prefetch', 'ensureStatic', 'instant'].includes(name) && ['page', 'layout'].includes(kind)) continue
           if (settings.has(name)) {
             edit.remove(s)
             if (name === 'dynamic' && /force-static|error/.test(value) && kind === 'page') edit.add(s.getStart(), s.getStart(), 'export const prerender = true\n')
@@ -940,7 +952,7 @@ ${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = tru
   const next = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
   if (next) {
     const text = readFileSync(join(base, next), 'utf8')
-    for (const [name, to] of Object.entries({ images: 'images.remote', ...(/ (redirects|rewrites|headers) = /.test(rules.text) ? {} : { redirects: 'redirects', rewrites: 'rewrites', headers: 'headers' }), i18n: 'site.locales', ...(rules.base ? {} : { basePath: 'basePath' }) }))
+    for (const [name, to] of Object.entries({ ...(rules.options ? {} : { images: 'images.remote' }), ...(/ (redirects|rewrites|headers) = /.test(rules.text) ? {} : { redirects: 'redirects', rewrites: 'rewrites', headers: 'headers' }), i18n: 'site.locales', ...(rules.base ? {} : { basePath: 'basePath' }) }))
       if (new RegExp('\\b' + name + '\\b').test(text)) general(next, 'configuração', name + ': use ' + to + ' em _routes.server.ts.')
     const output = /\boutput:\s*['"](export|standalone)['"]/.exec(text)?.[1]
     if (output) general(next, 'configuração', 'output: use tessurix build --' + output + '.')
@@ -954,7 +966,7 @@ ${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = tru
   const code = [...output].filter(([path]) => !/\.css$/.test(path))
   const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
   return {
-    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, mdx: texts.length > 0, markdown, data: [...data], dependencies, devDependencies,
+    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options: rules.options ?? {}, mdx: texts.length > 0, markdown, data: [...data], dependencies, devDependencies,
     review: review.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
     react: usesActions || code.some(([, text]) => text.includes('@tessurix/react')),
     counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
@@ -992,6 +1004,15 @@ function googleSources(names) {
   }
   return csp
 }
+const manual = {
+  instrumentationInject: 'importe os módulos no começo de src/pages/_instrumentation.server.ts.',
+  instrumentationClientInject: 'importe os módulos no começo de src/pages/_instrumentation.client.ts.',
+  httpAgentOptions: 'o fetch do servidor é o do Node. Troque o agente dele com setGlobalDispatcher(), do undici, em src/pages/_instrumentation.server.ts.',
+  webpack: 'o build usa esbuild e não lê estas regras.',
+  turbopack: 'o build usa esbuild e não lê estas regras.',
+  cacheHandler: 'exporte cacheHandler em _routes.server.ts. O contrato é próprio.',
+  cacheHandlers: 'exporte cacheHandler em _routes.server.ts. O contrato é próprio.',
+}
 function nextRules(base, general) {
   const file = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
   if (!file) return { text: '' }
@@ -1011,6 +1032,8 @@ function nextRules(base, general) {
   let sass
   let devHosts
   let distDir
+  /** The ones that go to "tessurix", in package.json. */
+  const options = {}
   /** The options written with values, and the paths made with path.join(__dirname, ...). */
   const literal = (node) => {
     if (ts.isStringLiteralLike(node)) return node.text
@@ -1031,7 +1054,8 @@ function nextRules(base, general) {
     return ts.isNumericLiteral(node) ? Number(node.text) : parts.length && !parts.includes(undefined) ? parts[0] * parts[1] : undefined
   }
   /** Options with a value that Tessurix reads with the same meaning. */
-  const converted = ({ initializer }, name) => {
+  const converted = (node, name) => {
+    const { initializer } = node
     const add = (key, value) => {
       if (value === undefined) general(file, 'configuração', name + ': exporte ' + key + ' em _routes.server.ts.')
       else text += 'export const ' + key + ' = ' + (typeof value === 'string' ? value : json(value)) + '\n'
@@ -1041,7 +1065,80 @@ function nextRules(base, general) {
     if (name === 'productionBrowserSourceMaps') return initializer.kind === K.TrueKeyword ? add('browserSourceMaps', true) : true
     if (name === 'skipTrailingSlashRedirect') return initializer.kind === K.TrueKeyword ? add(name, true) : true
     if (name === 'htmlLimitedBots') return add(name, initializer.kind === K.RegularExpressionLiteral ? initializer.getText() : undefined)
-    if (name === 'cacheComponents') return initializer.kind === K.TrueKeyword ? add(name, true) : true
+    if (name === 'cacheComponents' || name === 'partialPrefetching') return initializer.kind === K.TrueKeyword ? add(name, true) : true
+    const top = !ts.isPropertyAssignment(node.parent.parent)
+    if (name === 'crossOrigin' && top) {
+      const value = literal(initializer)
+      return add(name, typeof value === 'string' ? quote(value) : undefined)
+    }
+    if (name === 'images' && top && ts.isObjectLiteralExpression(initializer)) {
+      const parts = []
+      const widths = []
+      const say = (key, text) => general(file, 'configuração', 'images.' + key + ': ' + text)
+      /** An object of remotePatterns or localPatterns, or new URL(). */
+      const pattern = (item) => {
+        if (ts.isNewExpression(item) && item.expression.getText() === 'URL' && item.arguments?.length === 1) return literal(item.arguments[0])
+        if (!ts.isObjectLiteralExpression(item)) return
+        const own = Object.fromEntries(item.properties.map((prop) => [prop.name?.getText(), ts.isPropertyAssignment(prop) ? literal(prop.initializer) : undefined]))
+        if (Object.values(own).includes(undefined)) return
+        const { protocol = 'https', hostname, port, pathname = '/', search } = own
+        return (hostname ? protocol.replace(':', '') + '://' + hostname + (port ? ':' + port : '') : '') + pathname + (search ?? '')
+      }
+      for (const prop of initializer.properties) {
+        const key = prop.name?.getText()
+        const value = ts.isPropertyAssignment(prop) ? prop.initializer : undefined
+        const plain = value && (literal(value) ?? number(value))
+        const list = value && ts.isArrayLiteralExpression(value) ? value.elements : undefined
+        const same = { minimumCacheTTL: 'maxAge', maximumRedirects: 'maxRedirects', maximumResponseBody: 'maxBytes', maximumDiskCacheSize: 'maxDiskBytes', dangerouslyAllowSVG: 'allowSVG', dangerouslyAllowLocalIP: 'allowLocalIP', unoptimized: 'unoptimized', formats: 'formats' }[key]
+        if (key === 'remotePatterns' || key === 'domains') {
+          const found = list?.map((item) => (key === 'domains' ? (literal(item) ? 'https://' + literal(item) + '/' : undefined) : pattern(item)))
+          if (!found || found.includes(undefined)) say(key, 'escreva os endereços em images.remote, em _routes.server.ts.')
+          else if (found.length) parts.push(['remote', found])
+        } else if (key === 'localPatterns') say(key, 'arquivos de public/ não precisam dela. Para imagens feitas por um handler, use images.local.')
+        else if (key === 'loaderFile') say(key, 'escreva a função em src/image-loader.ts, como exportação padrão.')
+        else if (key === 'loader') continue
+        else if (same && plain !== undefined) parts.push([same, plain])
+        else if (['deviceSizes', 'imageSizes', 'qualities'].includes(key) && list?.length && list.every((item) => number(item) !== undefined)) {
+          if (key === 'qualities') parts.push([key, list.map(number)])
+          else widths.push(...list.map(number))
+        } else say(key, 'confira images em _routes.server.ts.')
+      }
+      if (widths.length) parts.push(['widths', [...new Set(widths)].sort((a, b) => a - b)])
+      const merged = {}
+      for (const [key, value] of parts) merged[key] = key === 'remote' ? [...(merged.remote ?? []), ...value] : value
+      return parts.length ? add(name, '{ ' + Object.entries(merged).map(([key, value]) => key + ': ' + json(value)).join(', ') + ' }') : true
+    }
+    // The other value of these options is the default of both.
+    for (const [option, plain] of [['generateEtags', true], ['reactStrictMode', true], ['compress', true]])
+      if (name === option && top) return literal(initializer) === plain ? true : add(name, literal(initializer))
+    if (name === 'agentRules' && top) {
+      if (literal(initializer) === false) options.agentRules = false
+      return true
+    }
+    if (name === 'outputHashSalt' || name === 'serverExternalPackages') {
+      const [to, value] = [name === 'outputHashSalt' ? 'hashSalt' : 'external', literal(initializer)]
+      if (value === undefined) general(file, 'configuração', name + ': escreva o valor em "tessurix.' + to + '", no package.json.')
+      else options[to] = value
+      return true
+    }
+    if (name === 'reactCompiler' && top) {
+      if (literal(initializer) === true) options.reactCompiler = true
+      else if (literal(initializer) !== false) general(file, 'configuração', 'reactCompiler: escreva as opções em "tessurix.reactCompiler", no package.json.')
+      return true
+    }
+    if (name === 'typescript' && top && ts.isObjectLiteralExpression(initializer)) {
+      for (const prop of initializer.properties) {
+        const [key, value] = [prop.name?.getText(), ts.isPropertyAssignment(prop) ? literal(prop.initializer) : undefined]
+        if (key === 'ignoreBuildErrors' && value === false) continue
+        if (key === 'ignoreBuildErrors' && value) options.typescript = { ...options.typescript, ignoreBuildErrors: true }
+        else general(file, 'configuração', 'typescript.' + key + ': confira o tsconfig do destino e use "tessurix.typescript", no package.json.')
+      }
+      return true
+    }
+    if (manual[name] && top) {
+      general(file, 'configuração', name + ': ' + manual[name])
+      return true
+    }
     if (name === 'viewTransition') return initializer.kind === K.TrueKeyword ? add('viewTransitions', true) : true
     if (name === 'allowedOrigins') {
       const list = literal(initializer)
@@ -1086,7 +1183,6 @@ function nextRules(base, general) {
       }
       return parts.length ? add(name, '{ ' + parts.join(', ') + ' }') : true
     }
-    if (name === 'unoptimized' && initializer.kind === K.TrueKeyword) return add('images', '{ unoptimized: true }')
   }
   visit(source, (node) => {
     if (!(ts.isMethodDeclaration(node) || ts.isPropertyAssignment(node)) || !ts.isIdentifier(node.name)) return
@@ -1136,7 +1232,7 @@ function nextRules(base, general) {
     text += 'export const ' + name + ' = async () => ' + body + '\n'
     general(file, 'conferir', name + ' foi copiado para _routes.server.ts. locale e destinos com partes variáveis no domínio não são aceitos.')
   })
-  return { text, base: prefix, sass, devHosts, distDir }
+  return { text, base: prefix, sass, devHosts, distDir, options }
 }
 
 export function reportText({ review, counts }) {
@@ -1181,9 +1277,11 @@ export function writeMigration(root, target, { force = false } = {}) {
     pkg.dependencies['@tessurix/react'] ??= version
     Object.assign(pkg.devDependencies, { '@types/react': '^19.0.0', '@types/react-dom': '^19.0.0' })
   }
+  if (result.options.reactCompiler) Object.assign(pkg.devDependencies, { 'babel-plugin-react-compiler': '^1.0.0', '@babel/core': '^7.29.0' })
   if (result.mdx) pkg.devDependencies['@mdx-js/mdx'] = '^3.1.1'
   if (result.devHosts) pkg.tessurix = { ...pkg.tessurix, devHosts: result.devHosts }
   if (result.distDir) pkg.tessurix = { ...pkg.tessurix, distDir: result.distDir }
+  if (Object.keys(result.options).length) pkg.tessurix = { ...pkg.tessurix, ...result.options }
   if (result.sass) pkg.tessurix = { ...pkg.tessurix, sass: { ...result.sass, ...pkg.tessurix?.sass } }
   if (result.markdown) pkg.tessurix = { ...pkg.tessurix, mdx: { ...pkg.tessurix?.mdx, md: true } }
   if (result.data.length) pkg.tessurix = { ...pkg.tessurix, files: [...new Set([...(pkg.tessurix?.files ?? []), ...result.data])] }

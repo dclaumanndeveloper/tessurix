@@ -11,6 +11,8 @@ export async function pipeline(stack,ctx,endpoint){
   await run(0)
   if(!ctx.res.writableEnded && !ctx.res.destroyed) throw Error('Middleware returned without a response')
 }
+// They describe the connection and the body, or were already read.
+const fixed = new Set(['host', 'cookie', 'connection', 'content-length', 'transfer-encoding', 'expect', 'upgrade', 'origin'])
 /** Runs src/pages/_middleware.server.ts for the paths selected by its matcher. */
 export function fileMiddleware(router, origin, guard) {
   return async function middleware(ctx, next) {
@@ -21,7 +23,9 @@ export function fileMiddleware(router, origin, guard) {
     url.search = req.url.split('?').slice(1).join('?')
     const headers = new Headers()
     let target
-    const response = await router.middleware.run(new Request(url, { method: req.method, headers: req.headers }), {
+    const request = new Request(url, { method: req.method, headers: req.headers })
+    const before = new Headers(request.headers)
+    const response = await router.middleware.run(request, {
       path: canonicalPath(ctx.original),
       requestId: ctx.requestId,
       cookies: ctx.cookies,
@@ -30,12 +34,18 @@ export function fileMiddleware(router, origin, guard) {
       redirect: (path, status = 303) =>
         new Response(null, { status, headers: { location: destination(path, router.origins) } }),
       rewrite(path) {
-        target = localPath(path)
+        // Another server needs to be in redirectOrigins, so an address of the visitor never chooses it.
+        const outside = /^https?:/i.test(path) ? new URL(destination(path, router.origins)) : undefined
+        target = outside ? undefined : localPath(path)
+        ctx.external = outside
       },
     })
     copyHeaders(headers, res, router)
     if (response !== undefined) return writeResponse(response, req, res, router, ctx.zip)
-    if (!target) return next()
+    // What it changed in request.headers is what the page, the handler or the other server reads.
+    for (const [name, value] of request.headers) if (before.get(name) !== value && !fixed.has(name)) req.headers[name] = value
+    for (const [name] of before) if (!request.headers.has(name) && !fixed.has(name)) delete req.headers[name]
+    if (!target || ctx.external) return next()
     ctx.path = target
     // The new address may be a protected path.
     return guard(ctx, next)

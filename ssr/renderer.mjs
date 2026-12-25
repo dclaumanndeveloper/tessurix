@@ -8,10 +8,10 @@ export const Link = /* @__PURE__ */ makeLink(h)
 import { h as dom, mount as domMount, focusSnapshot } from '../dist/runtime.js'
 import { eachAttribute, activateAttributes, svgTags, withBase } from '../dist/runtime.js'
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
-import { effect as domEffect, superviseView, keepContext, read } from '../dist/runtime.js'
+import { effect as domEffect, superviseView, keepContext, living, read } from '../dist/runtime.js'
 import { signal as createSignal, computed as derive, here as whereabouts } from '../dist/runtime.js'
 export { sendGAEvent, sendGTMEvent, mapAddress, videoAddress, basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, imageParts, lateImage, getImageProps, loadScript, imageSizes, pageUrl, here } from '../dist/runtime.js'
-export { computed, batch, untrack, createContext, defineAction, navigate, prefetch, isBinding, read } from '../dist/runtime.js'
+export { computed, batch, untrack, createContext, defineAction, navigate, prefetch, isBinding, lifeNow, read } from '../dist/runtime.js'
 
 let collecting
 export function capture(signals, mount) {
@@ -218,9 +218,10 @@ export function effect(run) {
   if (typeof document === 'undefined') return () => {}
   if (!declared) return domEffect(run)
   let stop
+  const start = keepContext(() => domEffect(run))
   declared.push(() => {
     if (stop) return
-    stop = domEffect(run)
+    stop = start()
     return stop
   })
   return () => {
@@ -239,9 +240,11 @@ function hydrateItems(root, { tree, effects: declared }) {
   visitItems(root, normalize([tree]), effects)
   return activate(effects, declared)
 }
+/** The function that releases a part also hides it and shows it again. */
+const withLife = (dispose, { hide, show }) => Object.assign(dispose, { hide, show })
 /** A shared page may return one element, a fragment or text. */
 export function hydratePage(root, view) {
-  return hydrateItems(root, starting(root, () => collect(view)))
+  return living((life) => withLife(hydrateItems(root, starting(root, () => collect(view))), life))
 }
 function visit(el, node, effects) {
   if (el?.localName !== node.tag) throw Error('Hydration mismatch: ' + node.tag)
@@ -551,6 +554,7 @@ export function Script({ src, children, strategy, ...attrs }) {
   const lazy = strategy === 'lazyOnload'
   if (lazy && attrs.type && attrs.type !== 'module') throw Error('Unsupported type with lazyOnload')
   if (strategy === 'afterInteractive') attrs.async ??= true
+  if (src) attrs.crossorigin ??= globalThis[Symbol.for('tessurix.crossorigin')]
   let html = lazy ? '<script type="tessurix/lazy" data-src="' + escape(withBase(src)) + '"' : '<script' + (data ? '' : ' data-tx-script')
   for (const [name, value] of Object.entries({ src: lazy ? undefined : src && withBase(src), ...attrs, type: lazy ? undefined : attrs.type })) {
     if (value == null || value === false) continue
@@ -637,6 +641,15 @@ function postpone(name) {
 export function asksRequest(name) {
   if (typeof document === 'undefined' && current()?.region) postpone(name)
 }
+/** A prefetch does not bring what is new on each request. */
+function waitForClick(name) {
+  throw Object.assign(Error(name + ' waits for the navigation'), { txDynamic: name })
+}
+/** What comes after it is never part of <Link prefetch="full">. The shared part of the page may have it. */
+export async function navigation() {
+  serverOnly('navigation()')
+  if (current()?.early) waitForClick('navigation()')
+}
 // use() of React reads a promise with this shape at once.
 const arrived = () => Object.assign(Promise.resolve(), { status: 'fulfilled', value: undefined })
 /** What comes after it runs on each request, never in the part that cacheComponents prepares. */
@@ -644,6 +657,7 @@ export function io() {
   const request = typeof document === 'undefined' ? current() : undefined
   const region = request?.region
   if (request?.fill && request.place !== 'private') request.fill.live = true
+  if (request?.early && request.place !== 'cache') waitForClick('io()')
   if (!region) return arrived()
   region.dynamic ??= 'io()'
   return new Promise(() => {})
@@ -925,14 +939,25 @@ function slotNodes(node) {
   }
   return node.nodes
 }
-export function hydrateIsland(root, View) {
+const viewOf = (root, View) => {
   const slots = (root.dataset.slots?.split(' ') ?? []).map((name) => {
     const node = slotNode(name, [])
     node.template = [...root.children].find((el) => el.localName === 'template' && el.dataset.slot === name)
     return [name, node]
   })
-  const { tree, effects } = starting(root, () =>
-    collect(() => rooted(View({ ...JSON.parse(root.dataset.props), ...Object.fromEntries(slots) }))),
-  )
-  return hydrate(root.firstElementChild, tree, effects)
+  return starting(root, () => collect(() => rooted(View({ ...JSON.parse(root.dataset.props), ...Object.fromEntries(slots) }))))
+}
+export function hydrateIsland(root, View) {
+  return living((life) => {
+    const { tree, effects } = viewOf(root, View)
+    const release = withLife(hydrate(root.firstElementChild, tree, effects), life)
+    const { element } = tree
+    // A component of React takes the props and the children of its next version, and keeps its state.
+    if (element?.update)
+      release.update = (fresh) => {
+        element.update(viewOf(fresh, View).tree.element, fresh.firstElementChild)
+        root.dataset.props = fresh.dataset.props
+      }
+    return release
+  })
 }

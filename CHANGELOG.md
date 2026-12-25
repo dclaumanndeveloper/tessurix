@@ -2,6 +2,22 @@
 
 ## Não publicado
 
+- Com `cacheComponents`, um link traz a parte estática da página antes do clique, também para quem tem cookies. No clique ela aparece na hora. O servidor confirma a versão e envia só o que falta.
+- `partialPrefetching` prepara todos os links visíveis. `<Link prefetch="full">` e `prefetch(caminho, { full: true })` trazem também os dados do visitante. `navigation()` deixa uma região para depois do clique.
+- Quando a página recebe dados novos, os componentes React recebem as propriedades e os filhos novos sem perder o estado. Com outra `key`, começam de novo. Uma região `Defer` mostra os dados anteriores até os novos chegarem.
+- Páginas iguais para todos têm `ETag`: ao reabrir uma, o navegador só confirma se ela mudou. `generateEtags = false` desliga.
+- `images.remote` aceita `*` e `**`, e segue redirecionamentos sem sair para a rede interna. `images.local`, `allowSVG`, `src/image-loader.ts` e versões guardadas em disco.
+- O middleware muda os cabeçalhos da requisição e pode responder com outro servidor.
+- `localFont` aceita vários arquivos, uma lista em `fallback` e `declarations`.
+- `tessurix.reactCompiler` liga o React Compiler nas ilhas React.
+- `instant()` em `@tessurix/runtime/playwright`: o teste vê o que aparece antes de os dados chegarem.
+- Em desenvolvimento, salvar um arquivo redesenha a página com as respostas que `fetch` já tinha. `serverComponentsHmrCache = false` desliga.
+- `crossOrigin`, `reactStrictMode` (ligado em desenvolvimento), `tessurix.typescript` e `tessurix.hashSalt`.
+- `tessurix dev` escreve em `AGENTS.md` onde os agentes de código encontram o guia da versão instalada. `tessurix.agentRules` desliga.
+- `prefetch`, `ensureStatic` e `instant` em páginas e layouts, como no Next.js.
+- Com `cacheComponents`, as três últimas páginas continuam vivas ao sair delas: componentes, campos, `<details>` e rolagem voltam como estavam. Voltar e avançar não pedem nada ao servidor. Os efeitos param na saída e rodam de novo na volta, em Tessurix e em React.
+- Mudar só a consulta do endereço, como `?pagina=2`, mantém o estado dos componentes da página.
+- `useRouter().bfcacheId` em `@tessurix/react/navigation`.
 - Os metadados que demoram, ou que dependem da requisição, não seguram mais a página: o título e as tags chegam depois dela. Robôs que só leem o `<head>` continuam recebendo tudo junto, e `htmlLimitedBots` troca a lista deles.
 - `redirect()` dentro de `Defer` agora leva ao novo endereço, em vez de mostrar uma falha.
 - `privateCache()`: dados de um só visitante, lidos uma vez por requisição. Com `cacheComponents`, o navegador guarda o `Defer` que os usa pelo tempo de `stale`.

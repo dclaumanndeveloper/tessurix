@@ -389,8 +389,8 @@ try {
   await folder('saida/site')
 
   // The server of development: address, port, HTTPS and what it prints.
-  const child = spawn(process.execPath, [cli, 'dev', '-p', '43917', '-H', '0.0.0.0'], {
-    cwd: app, env: { ...process.env, FONTE: 'http://127.0.0.1:43917/ignorada' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+  const child = spawn(process.execPath, [cli, 'dev', '-p', '23917', '-H', '0.0.0.0'], {
+    cwd: app, env: { ...process.env, FONTE: 'http://127.0.0.1:23917/ignorada' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   })
   let log = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => (log += data))
@@ -399,20 +399,20 @@ try {
     assert.match(log, pattern)
   }
   try {
-    await until(/Tessurix dev 43917/)
+    await until(/Tessurix dev 23917/)
     const outside = Object.values(networkInterfaces()).flat().find((item) => item.family === 'IPv4' && !item.internal)?.address
-    if (outside) await until(new RegExp('Na rede: http://' + outside.replaceAll('.', '\\.') + ':43917'))
-    for (const base of ['http://localhost:43917', ...(outside ? ['http://' + outside + ':43917'] : [])]) {
+    if (outside) await until(new RegExp('Na rede: http://' + outside.replaceAll('.', '\\.') + ':23917'))
+    for (const base of ['http://localhost:23917', ...(outside ? ['http://' + outside + ':23917'] : [])]) {
       const res = await fetch(base + '/form?_action=somar', { method: 'POST', redirect: 'manual', headers: { origin: base }, body: new URLSearchParams({ v: '1' }) })
       assert.equal(res.status, 303, base)
       assert.equal((await fetch(base + '/form?_action=somar', { method: 'POST', redirect: 'manual', headers: { origin: 'http://evil.example' }, body: new URLSearchParams({ v: '1' }) })).status, 403)
       assert.equal((await fetch(base + '/_tessurix/dev', { method: 'POST', headers: { origin: 'http://evil.example' }, body: '{}' })).status, 403)
     }
     await until(/POST \/form\?_action=somar 303 em \d+ ms/)
-    const base = 'http://127.0.0.1:43917'
+    const base = 'http://127.0.0.1:23917'
     for (let i = 0; i < 2; i++) assert.equal((await fetch(base + '/api/busca')).status, 200)
-    await until(/fetch GET http:\/\/127\.0\.0\.1:43917\/ignorada 200 em \d+ ms\n/)
-    await until(/fetch GET http:\/\/127\.0\.0\.1:43917\/ignorada 200 em \d+ ms \(cache\)/)
+    await until(/fetch GET http:\/\/127\.0\.0\.1:23917\/ignorada 200 em \d+ ms\n/)
+    await until(/fetch GET http:\/\/127\.0\.0\.1:23917\/ignorada 200 em \d+ ms \(cache\)/)
     assert.doesNotMatch(log, /^GET \/ignorada/m)
     const page = await browser.newPage()
     await page.goto(base + '/')
@@ -435,15 +435,15 @@ try {
   }
   assert((await readdir(join(app, 'saida/site'))).some((name) => name.startsWith('release-')))
   // HTTPS with a certificate of its own, trusted only through its authority.
-  const secure = spawn(process.execPath, [cli, 'dev', '-p', '43918', '--https'], { cwd: app, env: { ...process.env, FONTE: 'http://127.0.0.1:9/' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  const secure = spawn(process.execPath, [cli, 'dev', '-p', '23918', '--https'], { cwd: app, env: { ...process.env, FONTE: 'http://127.0.0.1:9/' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   log = ''
   for (const stream of [secure.stdout, secure.stderr]) stream.on('data', (data) => (log += data))
   try {
-    await until(/Tessurix dev 43918/)
+    await until(/Tessurix dev 23918/)
     await until(/Certificado criado[^\n]*\n[^\n]*ca\.pem/)
     const ca = await readFile(join(app, 'saida/site/https/ca.pem'))
     const status = (options) =>
-      new Promise((ok, fail) => secureGet('https://localhost:43918/fixa', { agent: false, ...options }, (res) => ok(res.resume().statusCode)).on('error', fail))
+      new Promise((ok, fail) => secureGet('https://localhost:23918/fixa', { agent: false, ...options }, (res) => ok(res.resume().statusCode)).on('error', fail))
     assert.equal(await status({ ca }), 200)
     await assert.rejects(status({}), /certificate/)
   } finally {

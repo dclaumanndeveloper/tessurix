@@ -98,7 +98,7 @@ for (const entry of await readdir(staticDir, { withFileTypes: true })) {
   }
 }
 for (const [name, bytes] of outputs) await writeFile(staticDir + '/' + name, bytes)
-const { allow, widths, maxAge, qualities, formats } = JSON.parse(await readFile('.tessurix/images.json', 'utf8'))
+const { allow, widths, maxAge, qualities, formats, allowSVG } = JSON.parse(await readFile('.tessurix/images.json', 'utf8'))
 const exact = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const images = {
   sizes: widths,
@@ -106,15 +106,11 @@ const images = {
   qualities,
   formats,
   minimumCacheTTL: maxAge,
-  remotePatterns: allow.map((prefix) => {
-    const url = new URL(prefix)
-    return {
-      protocol: url.protocol.slice(0, -1),
-      hostname: '^' + exact(url.hostname) + '$',
-      port: url.port,
-      pathname: '^' + exact(url.pathname) + '.*$',
-    }
-  }),
+  remotePatterns: allow.filter(({ protocol }) => protocol).map(({ protocol, hostname, port, pathname, search }) => ({ protocol, hostname, port, pathname, ...(search !== undefined && { search }) })),
+  ...(allow.some(({ protocol }) => !protocol) && { localPatterns: allow.filter(({ protocol }) => !protocol).map(({ pathname, search }) => ({ pathname, ...(search !== undefined && { search }) })) }),
+  dangerouslyAllowSVG: allowSVG,
+  contentDispositionType: 'attachment',
+  contentSecurityPolicy: "default-src 'none'; style-src 'unsafe-inline'; sandbox",
 }
 const packages = new Set(JSON.parse(await readFile('.tessurix/externals.json', 'utf8')))
 const draws = await drawsImages(manifest)

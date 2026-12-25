@@ -35,6 +35,9 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `route.ts` | Handler com `Request` e `Response` |
 | `Suspense` | `Defer` |
 | `cacheComponents` | O mesmo nome em `_routes.server.ts`. `"use cache"` vira `cache()`, e `"use cache: private"` vira `privateCache()`, à mão |
+| `partialPrefetching`, `ensureStatic`, `instant`, `prefetch`, `navigation()` | Os mesmos nomes |
+| `next/root-params` | `useParams()`. Em `generateStaticParams`, use o parâmetro que a função recebe |
+| `<Link prefetch>` | `prefetch="full"` |
 | `className`, `htmlFor`, `style` com objeto | Atributos HTML |
 | Rotas paralelas em `@nome` e `default` | `_slot-nome/` e `_default.server.tsx`. O layout recebe as regiões com o mesmo nome |
 | Rotas interceptadas em `(.)foto`, `(..)foto` e `(...)foto` | As mesmas pastas, com `index.server.tsx` |
@@ -44,9 +47,11 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `redirects`, `rewrites` e `headers` do `next.config` | As mesmas funções em `_routes.server.ts`, quando não usam outros valores do arquivo |
 | `after`, `cookies`, `draftMode`, `forbidden`, `headers`, `permanentRedirect`, `unauthorized`, `userAgent` | Os mesmos nomes em `@tessurix/runtime` |
 | `getImageProps`, `useOffline`, `catchError`, `unstable_rethrow`, `useServerInsertedHTML` e as funções `experimental_taint*` | Os nomes correspondentes em `@tessurix/runtime` ou `@tessurix/react` |
-| `cacheMaxMemorySize`, `expireTime`, `htmlLimitedBots`, `logging`, `productionBrowserSourceMaps`, `skipTrailingSlashRedirect`, `staleTimes`, `allowedOrigins`, `images.unoptimized` | Opções em `_routes.server.ts`, quando o valor está escrito no arquivo |
+| `cacheMaxMemorySize`, `expireTime`, `htmlLimitedBots`, `logging`, `productionBrowserSourceMaps`, `skipTrailingSlashRedirect`, `staleTimes`, `allowedOrigins`, `images` | Opções em `_routes.server.ts`, quando o valor está escrito no arquivo |
 | `maxDuration` e `preferredRegion` | Os mesmos nomes |
 | `@next/third-parties/google` | Os mesmos nomes, com as origens em `csp` |
+| `crossOrigin`, `generateEtags`, `reactStrictMode`, `compress` | Os mesmos nomes em `_routes.server.ts` |
+| `outputHashSalt`, `serverExternalPackages`, `typescript.ignoreBuildErrors`, `agentRules`, `reactCompiler` | `tessurix.hashSalt`, `external`, `typescript`, `agentRules` e `reactCompiler` no `package.json` |
 | `distDir`, `devIndicators` | `tessurix.distDir` no `package.json` e `devIndicators` |
 | `allowedDevOrigins` | `tessurix.devHosts` no `package.json` |
 | Arquivos lidos de `process.cwd()` | `tessurix.files` no `package.json` |

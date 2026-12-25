@@ -20,15 +20,25 @@ import { generateStatic, pathMatcher } from './routes.mjs'
 import { parseSegments, isGroup, canonicalPath } from './patterns.mjs'
 import { iconSize, imageList, unknownMetadata } from './seo.mjs'
 import { compileRules } from './rules.mjs'
-import { assetPrefix, basePath, setAssets, setBase, setSlash, trailingSlash } from './base.mjs'
+import { assetPrefix, basePath, setAssets, setBase, setCrossOrigin, setSlash, trailingSlash } from './base.mjs'
 import { bySegments, intercepted, markPart, shape, slotPart } from './slots.mjs'
 import { compileSass, globalSass } from './sass.mjs'
 import { imageOf } from './images.mjs'
 import { prepareFonts } from './fonts.mjs'
 import { mdxComponents, mdxModule } from './mdx.mjs'
 import { imageSettings } from './images.mjs'
+import { reactCompiler } from './react-compiler.mjs'
 import { setLives } from './data.mjs'
 import { publicVariables, checkEnvironment, cssModules } from './project.mjs'
+/** Options of the build in the package.json of the project. */
+const options = JSON.parse(await readFile('package.json', 'utf8')).tessurix ?? {}
+if (options.hashSalt !== undefined && typeof options.hashSalt !== 'string') throw Error('tessurix.hashSalt needs a text')
+const salt = (options.hashSalt ?? '') + (process.env.TESSURIX_HASH_SALT ?? '')
+// Part of the content of each file, so every name and version changes with it.
+const salted = salt ? '/*' + createHash('sha256').update(salt).digest('hex').slice(0, 16) + '*/' : ''
+const footer = salted && { footer: { js: salted } }
+const memoized = await reactCompiler(options.reactCompiler)
+const tsconfig = options.typescript?.tsconfigPath && { tsconfig: options.typescript.tsconfigPath }
 const islands = new Map()
 const routes = []
 const seen = new Map()
@@ -49,10 +59,13 @@ let settings = {}
 const mdx = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.mdx?.md === true ? /\.mdx?$/ : /\.mdx$/
 let remote = 'undefined'
 let transitions = false
+let activity = false
+let eager = false
 let stale = 'null'
 let maps = false
 let browserLog = 'false'
 let corner = JSON.stringify(indicator())
+let strict = true
 let vercel = {}
 const functions = {}
 const environment = await publicVariables()
@@ -106,7 +119,7 @@ let images = files.includes('_routes.server.ts') ? {} : await buildAssets()
  */
 const vendor = await reactVendor()
 async function reactVendor() {
-  const modules = ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime']
+  const modules = ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', ...(memoized ? ['react/compiler-runtime'] : [])]
   const local = createRequire(resolve('package.json'))
   let names
   try {
@@ -131,7 +144,7 @@ async function reactVendor() {
     platform: 'browser',
     define: { 'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production') },
   })
-  const text = outputFiles[0].text
+  const text = outputFiles[0].text + salted
   const name = 'chunk-' + createHash('sha256').update(text).digest('hex').slice(0, 24).toUpperCase() + '.js'
   const from = " from './" + name + "'"
   const shims = Object.fromEntries(
@@ -167,12 +180,13 @@ const banner = {
 const adapter = (client, owner, notes) => ({
   name: 'tsx-adapter',
   setup(b) {
-    b.onLoad({ filter: /\.js$/ }, (args) => {
+    b.onLoad({ filter: /\.js$/ }, async (args) => {
       if (!args.path.startsWith(resolve('dist') + sep)) return
       const source = resolve('src', args.path.slice(resolve('dist').length + 1, -3))
       if (!existsSync(source + '.ts') && !existsSync(source + '.tsx'))
         throw Error('Missing source for ' + args.path)
-      if (client) return checkEnvironment(args.path)
+      if (client) await checkEnvironment(args.path)
+      return memoized?.(existsSync(source + '.tsx') ? source + '.tsx' : source + '.ts')
     })
     b.onLoad({ filter: /\.mdx?$/ }, async (args) => {
       if (args.path.startsWith(resolve('dist') + sep)) return { contents: await mdxModule(args.path), resolveDir: dirname(args.path) }
@@ -209,7 +223,7 @@ const adapter = (client, owner, notes) => ({
       }))
     }
     if (client && vendor)
-      b.onResolve({ filter: /^react(-dom)?(\/(client|jsx-runtime))?$/ }, ({ path }) =>
+      b.onResolve({ filter: /^react(-dom)?(\/(client|jsx-runtime|compiler-runtime))?$/ }, ({ path }) =>
         vendor.shims[path] === undefined ? undefined : { path, namespace: 'tx-vendor' },
       )
     b.onLoad({ filter: /.*/, namespace: 'tx-vendor' }, ({ path }) => ({ contents: vendor.shims[path] }))
@@ -251,6 +265,11 @@ const adapter = (client, owner, notes) => ({
       })
   },
 })
+// src/image-loader.ts writes the address of every image of the site.
+const loaderFile = ['ts', 'js'].map((end) => 'src/image-loader.' + end).find((file) => existsSync(file))
+if (loaderFile)
+  await writeFile('.tessurix/image-loader.mjs', `import loader from ${JSON.stringify('../' + loaderFile)}\nif (typeof loader !== 'function') throw Error('${loaderFile} needs a function as its default export')\nglobalThis[Symbol.for('tessurix.loader')] = loader\n`)
+const inject = loaderFile && { inject: ['./.tessurix/image-loader.mjs'] }
 const defines = (client, track) => ({
   __TX_IMAGES__: JSON.stringify(JSON.stringify(images)),
   __TX_CAPTURE__: String(track),
@@ -297,6 +316,7 @@ function sharedModule(path, owner) {
           entryPoints: [path.slice(process.cwd().length + 1)],
           bundle: true,
           define: defines(false, false),
+          ...tsconfig,
           format: 'esm',
           minify: true,
           write: false,
@@ -330,6 +350,7 @@ for (const path of files) {
   const { outputFiles } = await bundle('icon:' + path, {
     bundle: true,
     define: defines(false, false),
+    ...tsconfig,
     format: 'esm',
     minify: true,
     write: false,
@@ -577,6 +598,7 @@ for (const [path, source] of sources) {
       ...(client ? { splitting: true, outdir: 'assets', chunkNames: 'chunk-[hash]' } : {}),
       bundle: true,
       define: defines(client, track),
+      ...tsconfig,
       format: 'esm',
       minify: true,
       write: false,
@@ -585,8 +607,10 @@ for (const [path, source] of sources) {
         ? { sourcemap: track ? 'inline' : maps && 'external', sourcesContent: true }
         : { sourcemap: 'inline', sourcesContent: false, banner, outfile: '.tessurix/' + id + '.mjs' }),
       platform: client ? 'browser' : 'node',
+      ...(client && footer),
       ...(client ? {} : { mainFields }),
       stdin: { contents: contents + hot, resolveDir: '.' },
+      ...inject,
       plugins: [adapter(client, undefined, notes)],
     }
     const result = await bundle((client ? 'client:' : 'server:') + path, options, notes, unchanged())
@@ -621,14 +645,21 @@ for (const [path, source] of sources) {
     setBase(page.basePath)
     setSlash(page.trailingSlash)
     setAssets(page.assetPrefix)
+    setCrossOrigin(page.crossOrigin)
     setLives(page.cacheLife)
     transitions = page.viewTransitions === true
+    activity = page.cacheComponents === true
+    if (page.partialPrefetching !== undefined && typeof page.partialPrefetching !== 'boolean') throw Error('partialPrefetching needs true or false')
+    if (page.partialPrefetching && !activity) throw Error('partialPrefetching needs cacheComponents')
+    eager = page.partialPrefetching === true
     stale = JSON.stringify(staleTimes(page.staleTimes))
     browserLog = JSON.stringify(browserLevel(page.logging))
     corner = JSON.stringify(indicator(page.devIndicators))
+    for (const name of ['reactStrictMode', 'generateEtags', 'exposeTestingApi']) if (page[name] !== undefined && typeof page[name] !== 'boolean') throw Error(name + ' needs true or false')
+    strict = page.reactStrictMode !== false
     vercel = vercelOptions(page)
     maps = page.browserSourceMaps === true && !process.env.TESSURIX_DEV_ID
-    const { allow, maxAge, qualities, formats, widths, unoptimized } = imageSettings(page.images)
+    const { allow, maxAge, qualities, formats, widths, unoptimized, allowSVG } = imageSettings(page.images)
     images = await buildAssets(unoptimized ? false : page.images?.widths && widths, page.images?.qualities)
     // No file of public/ has this name.
     if (page.images?.qualities && !unoptimized) images[''] = qualities
@@ -640,8 +671,8 @@ for (const [path, source] of sources) {
     if (extra) throw Error('Unknown metadata key: ' + extra)
     const path = process.env.TESSURIX_TARGET === 'vercel' ? '/_vercel/image' : '/_tessurix/image'
     if (formats.includes('image/avif')) await buildAvif(page.images?.qualities)
-    if (allow.length || (page.images?.widths && !unoptimized)) remote = JSON.stringify(JSON.stringify({ allow, widths, path, qualities }))
-    await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge, qualities, formats }))
+    if (allow.length || (page.images?.widths && !unoptimized)) remote = JSON.stringify(JSON.stringify({ allow: allow.map(({ whole }) => whole), widths, path, qualities, svg: allowSVG }))
+    await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge, qualities, formats, allowSVG }))
   }
   if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher)
   // The module runs in the build only when it has something to say.
@@ -676,13 +707,17 @@ const client = await build({
     ...defines(true, false),
     __TX_DEV__: JSON.stringify(process.env.TESSURIX_DEV_ID || ''),
     __TX_TRANSITIONS__: String(transitions),
+    __TX_ACTIVITY__: String(activity),
+    __TX_EAGER__: String(eager),
     __TX_STALE__: stale,
     __TX_BROWSER_LOG__: browserLog,
     __TX_INDICATOR__: corner,
+    __TX_STRICT__: String(strict),
   },
   logOverride: { 'import-is-undefined': 'silent' },
   plugins: [browserHooks, adapter(true)],
   entryPoints: ['ssr/navigation.mjs'],
+  ...footer,
   bundle: true,
   format: 'esm',
   minify: true,
@@ -709,6 +744,7 @@ await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
 if ((await styled)[0] !== 0) throw Error('Tailwind failed')
 for (const path of await globalSass()) await appendFile('dist/style.css', '\n' + (await compileSass(path)))
 if (modules.css) await appendFile('dist/style.css', '\n' + modules.css)
+if (salted) await appendFile('dist/style.css', salted)
 // The standalone DOM demo shares one runtime with the bundled component library.
 if ((await readdir('dist')).includes('ui.js'))
   await build({

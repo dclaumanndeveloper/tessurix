@@ -1,9 +1,12 @@
 import { existsSync, rmSync } from 'node:fs'
-import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { lookup } from 'node:dns/promises'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { BlockList, isIP } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { withBase } from './base.mjs'
 import { drawing } from './drawing.mjs'
 import { fontInfo } from './fonts.mjs'
 import { sfnt } from './sfnt.mjs'
@@ -12,35 +15,60 @@ import { escape } from './renderer.mjs'
 const standard = [320, 640, 960, 1280, 1920]
 const formats = new Set(['png', 'jpeg', 'webp', 'heif', 'gif'])
 
-/** Validated `images` of _routes.server.ts. Each entry is an origin, with an optional path prefix. */
-export function imageSettings({ remote = [], maxBytes = 10 * 1024 * 1024, maxAge = 86400, qualities = [75], formats = ['image/webp'], widths = standard, unoptimized = false, ...rest } = {}) {
+const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+// ** any number of parts, * only one.
+const wild = (text, one) => text.split(/(\*\*|\*)/).map((part) => (part === '**' ? '.*' : part === '*' ? one : literal(part))).join('')
+/**
+ * An entry of images.remote or images.local: a prefix, or a pattern with * and **.
+ * The parts are regular expressions, as Vercel reads them. whole is the one of the full address.
+ */
+export function imagePattern(entry, local) {
+  const parts = typeof entry === 'string' ? /^(?:(https?):\/\/([a-z0-9.*-]+|\[[0-9a-f:]+\])(?::(\d+))?)?(\/[^?#\s\\]*)?(\?[^#\s]+)?$/i.exec(entry) : null
+  const [, protocol, host, port, path = '/', search] = parts ?? []
+  const labels = host?.split('.') ?? []
+  if (
+    !parts ||
+    local !== !protocol ||
+    /\*{3}|[^/]\*\*|\*\*./.test(path) ||
+    path.split('/').includes('..') ||
+    // * is a whole label. ** is one or more, only at the start.
+    labels.some((label, i) => label.includes('*') && label !== '*' && !(label === '**' && i === 0)) ||
+    (local && /^\/(_|\/|$)/.test(path))
+  )
+    throw Error('Invalid images.' + (local ? 'local' : 'remote') + ' entry: ' + entry)
+  const exact = path.includes('*') || search !== undefined
+  // The final slash keeps /fotos from matching /fotos-privadas.
+  const folder = exact || path.endsWith('/') ? path : path + '/'
+  const pathname = wild(folder, '[^/?]+').replaceAll('.*', '[^?]*') + (exact ? '' : '[^?]*')
+  const hostname = host?.toLowerCase().split('.').map((label) => (label === '**' ? '(?:[^./:@?#]+\\.)*[^./:@?#]+' : label === '*' ? '[^./:@?#]+' : literal(label))).join('\\.')
+  const plain = port && Number(port) !== (protocol?.toLowerCase() === 'https' ? 443 : 80) ? port : ''
+  return {
+    ...(protocol && { protocol: protocol.toLowerCase(), hostname: '^' + hostname + '$', port: plain }),
+    pathname: '^' + pathname + '$',
+    ...(search !== undefined && { search }),
+    /** The project wrote this very host, so a private address is a choice. */
+    named: !!host && !host.includes('*') && (host === 'localhost' || !!isIP(host.replace(/^\[|\]$/g, ''))),
+    whole: '^' + (protocol ? protocol.toLowerCase() + '://' + hostname + (plain && ':' + plain) : '') + pathname + (search === undefined ? '(?:\\?.*)?' : literal(search)) + '$',
+  }
+}
+/** Validated `images` of _routes.server.ts. */
+export function imageSettings({ remote = [], local = [], maxBytes = 10 * 1024 * 1024, maxAge = 86400, maxRedirects = 3, maxDiskBytes = 512 * 1024 * 1024, allowSVG = false, allowLocalIP = false, qualities = [75], formats = ['image/webp'], widths = standard, unoptimized = false, ...rest } = {}) {
   if (Object.keys(rest).length) throw Error('Unknown images option: ' + Object.keys(rest)[0])
   for (const [name, value] of Object.entries({ maxBytes, maxAge }))
     if (!Number.isSafeInteger(value) || value < 1) throw Error('Invalid images.' + name)
-  if (typeof unoptimized !== 'boolean') throw Error('images.unoptimized must be true or false')
-  if (!Array.isArray(remote)) throw Error('images.remote must be a list')
-  const allow = remote.map((entry) => {
-    const url = typeof entry === 'string' && URL.canParse(entry) ? new URL(entry) : null
-    const local = ['localhost', '127.0.0.1'].includes(url?.hostname)
-    if (
-      !url ||
-      !(url.protocol === 'https:' || (local && url.protocol === 'http:')) ||
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash
-    )
-      throw Error('Invalid images.remote entry: ' + entry)
-    // The final slash keeps https://cdn.example from matching https://cdn.example.evil.
-    return url.href.endsWith('/') ? url.href : url.href + '/'
-  })
+  for (const [name, value] of Object.entries({ maxRedirects, maxDiskBytes }))
+    if (!Number.isSafeInteger(value) || value < 0) throw Error('Invalid images.' + name)
+  for (const [name, value] of Object.entries({ unoptimized, allowSVG, allowLocalIP }))
+    if (typeof value !== 'boolean') throw Error('images.' + name + ' must be true or false')
+  for (const [name, value] of Object.entries({ remote, local })) if (!Array.isArray(value)) throw Error('images.' + name + ' must be a list')
+  const allow = [...remote.map((entry) => imagePattern(entry, false)), ...local.map((entry) => imagePattern(entry, true))]
   if (!Array.isArray(qualities) || !qualities.length || qualities.some((q) => !Number.isSafeInteger(q) || q < 1 || q > 100))
     throw Error('Invalid images.qualities')
   if (!Array.isArray(formats) || !formats.length || formats.some((f) => !['image/avif', 'image/webp'].includes(f)))
     throw Error('images.formats accepts image/avif and image/webp')
   if (!Array.isArray(widths) || !widths.length || widths.length > 25 || widths.some((w) => !Number.isSafeInteger(w) || w < 16 || w > 3840))
     throw Error('images.widths needs 1 to 25 widths, from 16 to 3840')
-  return { allow: unoptimized ? [] : allow, unoptimized, maxBytes, maxAge, qualities, formats, widths: [...new Set(widths)].sort((a, b) => a - b) }
+  return { allow: unoptimized ? [] : allow, unoptimized, maxBytes, maxAge, maxRedirects, maxDiskBytes, allowSVG, allowLocalIP, qualities, formats, widths: [...new Set(widths)].sort((a, b) => a - b) }
 }
 
 const packaged = fileURLToPath(new URL('./inter.woff2', import.meta.url))
@@ -210,8 +238,11 @@ async function renderPng(svg) {
   return (await sharp(Buffer.from(source), { limitInputPixels: 40000000 })).png().toBuffer()
 }
 
-/** Byte-limited cache, one job per key and few jobs at a time: decoding images is expensive. */
-export function imageCache({ bytes = 64 * 1024 * 1024, parallel = 4, waiting = 64 } = {}) {
+/**
+ * Byte-limited cache, one job per key and few jobs at a time: decoding images is expensive.
+ * stale: an old image is sent while the new one is made. disk: of imageDisk().
+ */
+export function imageCache({ bytes = 64 * 1024 * 1024, parallel = 4, waiting = 64, stale = false, disk } = {}) {
   const entries = new Map(),
     jobs = new Map(),
     line = []
@@ -231,49 +262,83 @@ export function imageCache({ bytes = 64 * 1024 * 1024, parallel = 4, waiting = 6
       else running--
     }
   }
-  return function get(key, maxAge, produce) {
-    const hit = entries.get(key)
-    if (hit && hit.until > Date.now()) {
-      entries.delete(key)
-      entries.set(key, hit)
-      return Promise.resolve(hit.value)
+  function keep(key, value, until) {
+    if (entries.has(key)) used -= entries.get(key).value.body.length
+    entries.delete(key)
+    if (value.body.length > bytes / 4) return
+    entries.set(key, { value, until })
+    used += value.body.length
+    for (const [old, { value: { body } }] of entries) {
+      if (used <= bytes) break
+      entries.delete(old)
+      used -= body.length
     }
+  }
+  /** One at a time for each key. */
+  function make(key, maxAge, produce) {
     if (!jobs.has(key))
       jobs.set(
         key,
         run(produce)
-          .then((value) => {
-            if (entries.has(key)) used -= entries.get(key).value.body.length
-            entries.delete(key)
-            if (value.body.length <= bytes / 4) {
-              entries.set(key, { value, until: Date.now() + maxAge * 1000 })
-              used += value.body.length
-              for (const [old, { value: { body } }] of entries) {
-                if (used <= bytes) break
-                entries.delete(old)
-                used -= body.length
-              }
-            }
+          .then(async (value) => {
+            const until = Date.now() + (value.age ?? maxAge) * 1000
+            keep(key, value, until)
+            await disk?.write(key, value, until)
             return value
           })
           .finally(() => jobs.delete(key)),
       )
     return jobs.get(key)
   }
+  return async function get(key, maxAge, produce) {
+    let hit = entries.get(key)
+    if (!hit && disk && !jobs.has(key)) {
+      hit = await disk.read(key)
+      if (hit) keep(key, hit.value, hit.until)
+    } else if (hit) {
+      entries.delete(key)
+      entries.set(key, hit)
+    }
+    if (hit && hit.until > Date.now()) return hit.value
+    const job = make(key, maxAge, produce)
+    if (!hit || !stale) return job
+    // The old one goes now, and the new one is for the next visitor.
+    job.catch(() => {})
+    return hit.value
+  }
 }
 
 const refuse = (status, message) => Object.assign(Error(message), { txStatus: status })
-async function download(url, maxBytes) {
+// Networks that a visitor cannot reach alone, so the server does not reach them for one.
+const inner = new BlockList()
+for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]])
+  inner.addSubnet(net, bits, 'ipv4')
+for (const [net, bits] of [['::', 127], ['64:ff9b::', 96], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8]]) inner.addSubnet(net, bits, 'ipv6')
+async function reachesInside({ hostname }) {
+  const host = hostname.replace(/^\[|\]$/g, '')
+  // Without an answer, the download fails with its own message.
+  const list = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true }).catch(() => [])
+  return list.some(({ address, family }) => inner.check(address, family === 6 ? 'ipv6' : 'ipv4'))
+}
+/** own: an image of this site. named: a private address that the project wrote. */
+async function download(url, { maxBytes, maxRedirects, allowLocalIP, allowSVG }, { own, named }) {
   let response
-  try {
-    // A redirect could leave the allowed origins, so it is not followed.
-    response = await fetch(url, {
-      redirect: 'manual',
-      headers: { accept: 'image/webp,image/avif,image/*;q=0.8' },
-      signal: AbortSignal.timeout(10000),
-    })
-  } catch (error) {
-    throw Object.assign(refuse(502, 'Image origin unavailable'), { cause: error })
+  for (let left = own ? 0 : maxRedirects, first = true; ; left--, first = false) {
+    if (!own && !allowLocalIP && !(first && named) && (await reachesInside(url))) throw refuse(first ? 400 : 502, 'Image in a private network')
+    try {
+      response = await fetch(url, {
+        redirect: 'manual',
+        headers: { accept: 'image/webp,image/avif,image/*;q=0.8' },
+        signal: AbortSignal.timeout(10000),
+      })
+    } catch (error) {
+      throw Object.assign(refuse(502, 'Image origin unavailable'), { cause: error })
+    }
+    const to = [301, 302, 303, 307, 308].includes(response.status) && response.headers.get('location')
+    if (!to || left < 1 || !URL.canParse(to, url)) break
+    await response.body?.cancel().catch(() => {})
+    url = new URL(to, url)
+    if (!/^https?:$/.test(url.protocol)) throw refuse(502, 'Image origin answered with another protocol')
   }
   const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? ''
   const cancel = () => response.body?.cancel().catch(() => {})
@@ -281,7 +346,7 @@ async function download(url, maxBytes) {
     await cancel()
     throw refuse(response.status === 404 ? 404 : 502, 'Image origin answered ' + response.status)
   }
-  if (!/^image\/(png|jpe?g|webp|avif|gif)$/.test(type)) {
+  if (!/^image\/(png|jpe?g|webp|avif|gif)$/.test(type) && !(allowSVG && type === 'image/svg+xml')) {
     await cancel()
     throw refuse(415, 'Unsupported remote image type: ' + type)
   }
@@ -296,32 +361,92 @@ async function download(url, maxBytes) {
     if (error.txStatus) throw error
     throw Object.assign(refuse(502, 'Image download failed'), { cause: error })
   }
-  return { type, data: Buffer.concat(chunks) }
+  const control = response.headers.get('cache-control') ?? ''
+  const age = Number((/(?:^|[,\s])s-maxage="?(\d+)/i.exec(control) ?? /(?:^|[,\s])max-age="?(\d+)/i.exec(control))?.[1] ?? 0)
+  return { type, data: Buffer.concat(chunks), age: Math.min(age, 31536000) }
 }
-export function remoteImages(settings) {
-  const cache = imageCache()
-  const { maxAge } = settings
-  return Object.assign(image, { maxAge })
-  async function image(query, accept = '') {
+/** The resized images in a folder, so a server that starts again does not make them again. */
+export function imageDisk(folder, limit) {
+  if (!folder || !limit) return
+  const own = /^[a-f0-9]{64}$/
+  const at = (key) => join(folder, createHash('sha256').update(key).digest('hex'))
+  let used, cleaning
+  async function clean() {
+    const files = []
+    for (const name of await readdir(folder)) {
+      const info = own.test(name) && (await stat(join(folder, name)).catch(() => undefined))
+      if (info) files.push({ name, size: info.size, at: info.mtimeMs })
+    }
+    used = files.reduce((sum, { size }) => sum + size, 0)
+    if (used <= limit) return
+    // Down to 90%, so the next image does not clean it again.
+    for (const { name, size } of files.sort((a, b) => a.at - b.at)) {
+      if (used <= limit * 0.9) break
+      await rm(join(folder, name), { force: true })
+      used -= size
+    }
+  }
+  return {
+    async read(key) {
+      try {
+        const file = at(key)
+        const bytes = await readFile(file)
+        const end = bytes.indexOf(10)
+        const { key: saved, type, age, until } = JSON.parse(bytes.subarray(0, end))
+        if (saved !== key) return
+        // The time of the file says which ones are still used.
+        const now = new Date()
+        utimes(file, now, now).catch(() => {})
+        return { value: { type, age, body: bytes.subarray(end + 1) }, until }
+      } catch {}
+    },
+    async write(key, { type, age, body }, until) {
+      try {
+        const bytes = Buffer.concat([Buffer.from(JSON.stringify({ key, type, age, until }) + '\n'), body])
+        if (bytes.length > limit) return
+        await mkdir(folder, { recursive: true })
+        const file = at(key)
+        const draft = file + '.' + randomUUID()
+        await writeFile(draft, bytes)
+        await rename(draft, file)
+        if (used !== undefined) used += bytes.length
+        if (used === undefined || used > limit) await (cleaning ??= clean().finally(() => (cleaning = undefined)))
+      } catch {
+        // A folder that only reads. The memory is enough.
+      }
+    },
+  }
+}
+export function remoteImages(settings, folder) {
+  const cache = imageCache({ stale: true, disk: imageDisk(folder, settings.maxDiskBytes) })
+  const allow = settings.allow.map(({ whole, named }) => ({ test: new RegExp(whole), named }))
+  /** own: the address of this server, for the images of images.local. */
+  return async function image(query, accept = '', own) {
     const params = new URLSearchParams(query)
     const width = Number(params.get('w'))
     const quality = Number(params.get('q') ?? settings.qualities[0])
     const avif = settings.formats.includes('image/avif') && accept.includes('image/avif')
     const source = params.get('url') ?? ''
-    const url = URL.canParse(source) ? new URL(source) : null
+    const local = /^\/(?![/\\])/.test(source) && !!own
+    const url = local ? new URL(source, own) : URL.canParse(source) ? new URL(source) : null
+    if (url) url.hash = ''
+    const address = url && (local ? url.pathname + url.search : url.href)
+    const found = address && allow.find(({ test }) => test.test(address))
     if (
-      !url ||
+      !found ||
       url.username ||
       url.password ||
+      (local && url.origin !== new URL(own).origin) ||
       !settings.widths.includes(width) ||
       !settings.qualities.includes(quality) ||
-      /(%2f|%5c)\.\.|\.\.(%2f|%5c)/i.test(url.pathname) ||
-      !settings.allow.some((prefix) => url.href.startsWith(prefix))
+      /(%2f|%5c)\.\.|\.\.(%2f|%5c)/i.test(url.pathname)
     )
       throw refuse(400, 'Image is not allowed')
-    url.hash = ''
-    return cache([width, quality, avif, url.href].join(' '), settings.maxAge, async () => {
-      const { type, data } = await download(url, settings.maxBytes)
+    if (local) url.pathname = withBase(url.pathname)
+    return cache([width, quality, avif, address].join(' '), settings.maxAge, async () => {
+      const { type, data, age: given } = await download(url, settings, { own: local, named: found.named })
+      const age = Math.max(settings.maxAge, given)
+      if (type === 'image/svg+xml') return { type, body: data, age }
       let image, info
       try {
         image = await sharp(data, { limitInputPixels: 40000000 })
@@ -332,11 +457,11 @@ export function remoteImages(settings) {
       }
       if (!formats.has(info.format)) throw refuse(415, 'Unsupported remote image type: ' + info.format)
       // Resizing would drop the animation.
-      if (info.pages > 1 && info.format !== 'heif') return { type, body: data }
+      if (info.pages > 1 && info.format !== 'heif') return { type, body: data, age }
       const sized = image.rotate().resize({ width, withoutEnlargement: true })
       // AVIF looks the same with a lower number.
       const body = await (avif ? sized.avif({ quality: Math.max(1, quality - 20), effort: 3 }) : sized.webp({ quality })).toBuffer()
-      return { type: avif ? 'image/avif' : 'image/webp', body }
+      return { type: avif ? 'image/avif' : 'image/webp', body, age }
     })
   }
 }

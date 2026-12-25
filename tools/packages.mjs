@@ -64,9 +64,12 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     await copy('dist/runtime.js')
     await copy('src/testing.ts')
     await copy('dist/testing.js')
+    await copy('src/playwright.ts')
+    await copy('dist/playwright.js')
     spec.exports = {
       '.': { types: './src/runtime.ts', default: './dist/runtime.js' },
       './testing': { types: './src/testing.ts', default: './dist/testing.js' },
+      './playwright': { types: './src/playwright.ts', default: './dist/playwright.js' },
     }
   }
   if (name === 'ui') {
@@ -152,6 +155,8 @@ export async function createApplication({origin,waitUntil}={}){
     await copy('tools/certificate.mjs')
     for (const file of ['migrate-next', 'migrate-next-write', 'next-source']) await copy('tools/' + file + '.mjs')
     spec.bin = { tessurix: 'tools/project.mjs' }
+    // Read by coding agents, in the version of the project.
+    for (const name of ['APLICACOES', 'FUNDAMENTOS', 'REACT', 'FERRAMENTAS', 'MIGRACAO', 'PARIDADE', 'CHANGELOG']) await copy(name + '.md', 'docs/' + name + '.md')
   }
   if (name === 'create-tessurix') {
     await copy('tools/create.mjs', 'create.mjs')

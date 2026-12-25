@@ -13,6 +13,8 @@ const { app, put, build, serve, remove } = await installedApp('react', {
   '@types/react': root['@types/react'],
   '@types/react-dom': root['@types/react-dom'],
   '@types/node': root['@types/node'],
+  // Only for the last part, which turns the compiler on.
+  '@babel/core': '^7.29.0', 'babel-plugin-react-compiler': '^1.0.0',
 })
 // Biome comes ready in each new project, and the project already follows it.
 const biome = (...args) =>
@@ -162,6 +164,39 @@ await put('src/pages/busca/index.server.tsx', page('../'))
 await put('src/pages/item/[id].server.tsx', page('../'))
 await put('src/pages/sobre.server.tsx', `import { h } from '@tessurix/runtime'
 export default function Page() { return <main><h1>Sobre</h1></main> }`)
+// New data for components that are already in the page.
+await put('src/components/ficha.tsx', react + `import { useId, useState, type ReactNode } from 'react'
+export function Ficha({ nome, preco, children }: { nome: string; preco: number; children?: ReactNode }) {
+  const [n, mudar] = useState(0)
+  const [primeiro] = useState(preco)
+  return <article id={nome} data-id={useId()}>
+    <button onClick={() => mudar(n + 1)}>{nome} {n}</button>
+    <data value={preco}>{primeiro}</data>
+    <input aria-label={nome} />
+    {children}
+  </article>
+}`)
+await put('src/pages/ficha.client.tsx', `import { reactComponent } from '@tessurix/react'
+import { Ficha } from '../components/ficha.js'
+export default reactComponent(Ficha)`)
+await put('src/pages/clique.client.tsx', `import { h, signal } from '@tessurix/runtime'
+export default function Clique({ nome }: { nome: string }) {
+  const n = signal(0)
+  return <button onClick={() => n.set(n.get() + 1)}>{nome} {n.bind(String)}</button>
+}`)
+await put('src/pages/precos.server.tsx', `import { h, Defer, Link, type ServerProps } from '@tessurix/runtime'
+import Ficha from './ficha.client.js'
+import Clique from './clique.client.js'
+export default function Precos({ query }: ServerProps) {
+  const v = Number(query.get('v') ?? 1)
+  return <main><h1>Preços {v}</h1>
+    <Link href={'/precos?v=' + (v + 1)}>mais</Link>
+    <Ficha nome="fora" preco={v}><p>texto {v}</p><Clique nome="interno" /></Ficha>
+    <Ficha nome="chave" preco={v} key={v} />
+    <label>Nota <input id="nota" /></label>
+    <Defer fallback={<i>esperando</i>}>{async () => { await new Promise((ok) => setTimeout(ok, 300)); return <section><Ficha nome="tarde" preco={v}><b>junto {v}</b></Ficha></section> }}</Defer>
+  </main>
+}`)
 // Packages in CommonJS that load modules of Node, and packages with compiled code.
 await put('src/pages/api/pacotes.server.ts', `import comum from 'pacote-comum'
 import nativo from 'pacote-nativo'
@@ -305,6 +340,44 @@ try {
     await named('raro').click()
     await slow.locator('strong', { hasText: 'raro' }).waitFor()
     assert.deepEqual(problems, [])
+    // A new version of the same page: the components take the new data and keep their state.
+    const same = await context.newPage()
+    same.on('pageerror', (error) => problems.push(error.message))
+    same.on('console', (message) => message.type() === 'error' && problems.push(message.text()))
+    await same.goto(url + '/precos')
+    const button = (name) => same.getByRole('button', { name, exact: true })
+    await same.locator('#tarde').waitFor()
+    for (const name of ['fora', 'interno', 'tarde', 'chave'])
+      await same.waitForFunction((name) => {
+        const el = [...document.querySelectorAll('button')].find(({ textContent }) => textContent.startsWith(name))
+        if (el.textContent === name + ' 0') el.click()
+        return el.textContent === name + ' 1'
+      }, name)
+    for (const name of ['fora', 'tarde']) await same.getByLabel(name, { exact: true }).fill('meu ' + name)
+    await same.fill('#nota', 'minha nota')
+    await same.evaluate(() => (globalThis.antes = [...document.querySelectorAll('#fora, #tarde, #fora button')]))
+    for (const v of [2, 3]) {
+      await same.getByRole('link', { name: 'mais' }).click()
+      await same.getByRole('heading', { name: 'Preços ' + v }).waitFor()
+      // What the region showed stays there until the new data arrives.
+      assert.equal(await same.locator('#tarde').count(), 1)
+      assert.equal(await same.getByText('esperando').count(), 0)
+      await same.getByText('junto ' + v).waitFor()
+      assert.deepEqual(
+        await same.evaluate(() => [...document.querySelectorAll('article')].map((el) => [el.querySelector('button').textContent, el.querySelector('data').value, el.querySelector('data').textContent, el.querySelector('input').value])),
+        [['fora 1', String(v), '1', 'meu fora'], ['chave 0', String(v), String(v), ''], ['tarde 1', String(v), '1', 'meu tarde']],
+      )
+      assert.equal(await same.getByText('texto ' + v).count(), 1)
+      assert.equal(await button('interno 1').count(), 1)
+      assert.equal(await same.inputValue('#nota'), 'minha nota')
+      assert(await same.evaluate(() => globalThis.antes.every((el) => el.isConnected)))
+      assert.equal(new Set(await same.locator('article').evaluateAll((all) => all.map((el) => el.dataset.id))).size, 3)
+    }
+    for (const name of ['fora', 'interno', 'tarde']) {
+      await button(name + ' 1').click()
+      await button(name + ' 2').waitFor()
+    }
+    assert.deepEqual(problems, [])
     await context.close()
     const plain = await (await browser.newContext({ javaScriptEnabled: false })).newPage()
     await plain.goto(url + '/busca?q=sem-js')
@@ -323,6 +396,49 @@ try {
     assert.deepEqual(problems, [])
     assert.equal((await (await fetch(url + '/api/pacotes')).json()).modo, 'development')
   })
+  // The compiler keeps the child that did not change. Without it, each click draws both.
+  const manifest = join(app, 'package.json')
+  const pkg = JSON.parse(await readFile(manifest, 'utf8'))
+  const compiler = async (reactCompiler) => {
+    await writeFile(manifest, JSON.stringify({ ...pkg, tessurix: { ...pkg.tessurix, reactCompiler } }))
+    return build()
+  }
+  await put('src/lib/dobro.ts', `import { useState } from 'react'
+export function useDobro(n: number): { valor: number } { 'use memo'; const [um] = useState(2); return { valor: n * um } }`)
+  await put('src/components/memo.tsx', react + `import { useState } from 'react'
+import { useDobro } from '../lib/dobro.js'
+declare global { var desenhos: number | undefined }
+function Filho({ dado }: { dado: { valor: number } }) { globalThis.desenhos = (globalThis.desenhos ?? 0) + 1; return <i>{dado.valor}</i> }
+export function Memo({ base }: { base: number }) { 'use memo'
+  const [n, mudar] = useState<number>(0)
+  const dado = useDobro(base)
+  return <p><button onClick={() => mudar(n + 1)}>memo {n}</button><Filho dado={dado} /></p>
+}`)
+  await put('src/pages/memo.client.tsx', `import { reactComponent } from '@tessurix/react'\nimport { Memo } from '../components/memo.js'\nexport default reactComponent(Memo)`)
+  await put('src/pages/memo.server.tsx', `import { h } from '@tessurix/runtime'\nimport Memo from './memo.client.js'\nexport default () => <Memo base={4} />`)
+  const draws = () =>
+    serve('start', async (url) => {
+      const page = await browser.newPage()
+      const problems = []
+      page.on('pageerror', (error) => problems.push(error.message))
+      await page.goto(url + '/memo')
+      assert.equal(await page.textContent('i'), '8')
+      await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length > 0)
+      for (const n of [0, 1, 2]) await page.getByRole('button', { name: 'memo ' + n }).click()
+      await page.getByRole('button', { name: 'memo 3' }).waitFor()
+      assert.deepEqual(problems, [])
+      const all = await page.evaluate(() => globalThis.desenhos)
+      await page.close()
+      counted.push(all)
+    })
+  const counted = []
+  for (const mode of [false, true, { compilationMode: 'annotation' }]) {
+    const made = await compiler(mode)
+    assert.equal(made.status, 0, made.stdout + made.stderr)
+    await draws()
+  }
+  assert.deepEqual(counted, [4, 1, 1])
+  assert.match((await compiler('sim')).stderr, /reactCompiler needs true/)
 } finally {
   await browser.close()
   await remove()

@@ -35,6 +35,20 @@ A página usa `<Contador inicio={2} />` como qualquer componente de cliente. O s
 
 Em uma página `.server.tsx`, `reactComponent` fora de um arquivo `.client.tsx` gera somente HTML, sem JavaScript. Com o nome de uma tag, como `reactComponent('div')`, a página pode usar `dangerouslySetInnerHTML`. O conteúdo não é tratado: use apenas HTML confiável.
 
+## React Compiler
+
+O compilador guarda sozinho o que `useMemo`, `useCallback` e `memo` guardariam. Ele é opcional:
+
+```sh
+pnpm add -D babel-plugin-react-compiler @babel/core@7
+```
+
+```json
+{ "tessurix": { "reactCompiler": true } }
+```
+
+Só passam por ele os arquivos do projeto escritos para React. `{ "compilationMode": "annotation" }` compila apenas as funções com `'use memo'`, e `'use no memo'` deixa uma de fora. Componentes do Tessurix não precisam dele: um sinal muda só o texto ou o atributo que o usa.
+
 ## Navegação, links e imagens
 
 | Import | Conteúdo |
@@ -97,6 +111,7 @@ Cada função exportada vira um endereço público, por isso `authorize` é obri
 - Cada ilha é uma raiz React separada. Um contexto React não passa de uma ilha para outra. Coloque o provedor e quem o usa no mesmo componente.
 - Os filhos recebidos de uma página Tessurix aparecem uma única vez dentro do componente.
 - Formulários com função em `action` precisam de JavaScript. Para funcionar sem ele, use `defineAction` e `Form`.
-- Quando uma ação atualiza a página, as ilhas React com as mesmas propriedades mantêm o estado. Ao navegar para outra página, ilhas dentro de um layout que imprime `path` começam de novo.
+- Quando a mesma página recebe dados novos (uma ação, `router.refresh()`, outra consulta no endereço), as ilhas React recebem as propriedades e os filhos novos e mantêm o estado, o foco e os campos. Para começar de novo, mude a `key` do componente. Enquanto uma região `Defer` espera, ela continua mostrando os dados anteriores. Ao navegar para outra página, ilhas dentro de um layout que imprime `path` começam de novo.
 - Páginas guardadas no build são geradas sem os parâmetros da busca. `useSearchParams` recebe o valor depois da hidratação.
+- Em desenvolvimento as ilhas rodam no Strict Mode do React, que repete os efeitos para mostrar os que não se limpam. `export const reactStrictMode = false` em `_routes.server.ts` desliga.
 - React e ReactDOM são enviados uma vez e compartilhados pelas ilhas. Só as páginas com ilhas React carregam o arquivo.

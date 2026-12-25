@@ -39,6 +39,28 @@ pnpm exec tessurix test --test-reporter=dot
 - `tessurix test` não verifica tipos. `tessurix build` verifica, inclusive nos arquivos de teste.
 - Importar módulos `node:` em TypeScript exige `@types/node` no projeto. `test` e `assert` de `@tessurix/runtime/testing` não exigem.
 
+### O que aparece antes dos dados
+
+Com `cacheComponents`, `instant()` segura os dados de cada visita enquanto o teste do Playwright confere a parte que aparece na hora:
+
+```ts
+import { expect, test } from '@playwright/test'
+import { instant } from '@tessurix/runtime/playwright'
+
+test('o painel aparece na hora', async ({ page }) => {
+  await page.goto('/')
+  await instant(page, async () => {
+    await page.getByRole('link', { name: 'Painel' }).click()
+    await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible()
+  })
+  await expect(page.getByText('Pedidos de hoje')).toBeVisible()
+})
+```
+
+- Para conferir a primeira visita, faça `page.goto()` dentro da função e passe `{ baseURL }` como terceiro argumento.
+- Uma página sem parte estática não aparece dentro de `instant()`, e o teste falha por tempo.
+- Funciona em `tessurix dev`. Para testar o build, exporte `exposeTestingApi = true` em `_routes.server.ts` só no servidor de teste, por exemplo `process.env.TESTE === '1'`. Deixe desligado no site publicado.
+
 ## Instrumentação
 
 `src/pages/_instrumentation.server.ts` é opcional. `register` termina antes de o servidor carregar as páginas, e não roda durante o build:
@@ -107,6 +129,8 @@ No canto da página, um indicador mostra se a rota é estática ou dinâmica e q
 
 Os builds ficam em `.tessurix-releases`. Para outra pasta dentro do projeto, use `"tessurix": { "distDir": "build" }` no `package.json` e inclua a pasta no `.gitignore`.
 
+Quando um arquivo muda, a página é redesenhada com as respostas que os `fetch` dela já tinham, para não repetir chamadas lentas ou pagas. Recarregar a página busca tudo de novo. `export const serverComponentsHmrCache = false` em `_routes.server.ts` desliga.
+
 O que aparece no terminal é escolhido em `_routes.server.ts`, e vale só no desenvolvimento:
 
 ```ts
@@ -114,3 +138,11 @@ export const logging = { requests: { ignore: [/^\/saude/] }, fetches: true, brow
 ```
 
 `requests: true` mostra todas as requisições. `fetches` mostra as chamadas feitas pelo servidor, com `(cache)` nas que não saíram dele. `browser` traz o console do navegador: `'error'`, `'warn'` ou `true` para tudo, com o arquivo e a linha em `src/`.
+
+## Opções do build
+
+Ficam em `"tessurix"`, no `package.json`:
+
+- `"typescript": { "tsconfigPath": "tsconfig.build.json" }` escolhe outro arquivo da raiz para conferir os tipos. Com `"ignoreBuildErrors": true` o build não confere, e um erro de tipo pode chegar à produção.
+- `"hashSalt": "2"` muda o nome de todos os scripts e a versão do CSS, sem mudar o código. Serve para descartar o que uma CDN guardou. `TESSURIX_HASH_SALT` no ambiente do build se soma a ele.
+- `"agentRules": false` impede `tessurix dev` de escrever em `AGENTS.md`. O bloco diz aos agentes de código onde está o guia da versão instalada, em `node_modules/@tessurix/cli/docs/`. O resto do arquivo não muda.

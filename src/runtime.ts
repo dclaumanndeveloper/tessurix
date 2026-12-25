@@ -222,6 +222,7 @@ export function effect(run: () => void | (() => void)): () => void {
   const links: Links = new Map()
   let clean: void | Job
   let stopped = false
+  let hidden = false
   const release = () => {
     const last = clean
     clean = undefined
@@ -229,13 +230,13 @@ export function effect(run: () => void | (() => void)): () => void {
   }
   const start = () => {
     guarded(handler, () => {
-      if (stopped || (deps && unchanged(deps))) return
+      if (stopped || hidden || (deps && unchanged(deps))) return
       release()
       const next = new Map<Source, unknown>()
       try {
         clean = track(next, run)
       } finally {
-        if (stopped) release()
+        if (stopped || hidden) release()
         else {
           relink(links, next, stale)
           deps = next
@@ -247,12 +248,28 @@ export function effect(run: () => void | (() => void)): () => void {
     flush()
   }
   const stale = () => void queue.add(start)
-  const stop = () => {
-    if (stopped) return
-    stopped = true
+  const quiet = () => {
     queue.delete(start)
     relink(links, new Map(), stale)
     release()
+  }
+  // A page that leaves with its state: the effect is cleaned up, and runs again when the page returns.
+  const leave = life.use()?.add({
+    hide() {
+      hidden = true
+      quiet()
+      deps = undefined
+    },
+    show() {
+      hidden = false
+      start()
+    },
+  })
+  const stop = () => {
+    if (stopped) return
+    stopped = true
+    leave?.()
+    quiet()
   }
   if (scope) {
     scope.cleanups.add(stop)
@@ -278,6 +295,36 @@ export function createContext<T>(fallback: T) {
     use: (): T => (context?.has(id) ? (context.get(id) as T) : fallback),
     provide: <R>(value: T, view: () => R): R => within(new Map(context).set(id, value), view),
   }
+}
+interface Activity {
+  hide(): void
+  show(): void
+}
+/** What a part of the page does while it is out of the document, with its state. */
+interface Life extends Activity {
+  add(part: Activity): () => void
+}
+const life = createContext<Life | undefined>(undefined)
+/** The life of the part of the page that is being built. */
+export const lifeNow = (): Life | undefined => life.use()
+/** Runs with a life of its own. */
+export function living<T>(run: (own: Life) => T): T {
+  const parts = new Set<Activity>()
+  let away = false
+  const change = (name: keyof Activity) => {
+    if (away === (name === 'hide')) return
+    away = !away
+    for (const part of [...parts]) part[name]()
+  }
+  const own: Life = {
+    add(part) {
+      parts.add(part)
+      return () => void parts.delete(part)
+    },
+    hide: () => change('hide'),
+    show: () => change('show'),
+  }
+  return life.provide(own, () => run(own))
 }
 /** Views created later, such as list rows, still see the context of the place that declared them. */
 export function keepContext<A extends unknown[], R>(view: (...args: A) => R): (...args: A) => R {
@@ -1042,8 +1089,8 @@ export interface MiddlewareContext {
   /** Headers added to the final response. */
   headers: Headers
   locals: Locals
-  redirect(path: string, status?: 302 | 303 | 307 | 308): Response
-  /** Answer with another page of the application, keeping the address. */
+  redirect(path: string, status?: 301 | 302 | 303 | 307 | 308): Response
+  /** Answer with another page of the application, or with another server of redirectOrigins, keeping the address. */
   rewrite(path: string): void
 }
 export interface Viewport {
@@ -1347,17 +1394,20 @@ export function imageSet(src: string, quality?: number) {
   const own = quality !== undefined && widths[''] ? 'q' + nearest(widths['']!, quality) : ''
   return widths[src]?.map((w) => '/_tessurix/img/' + w + own + src + '.webp ' + w + 'w').join(', ') ?? ''
 }
-/** Resized versions of an image whose origin is listed in images.remote (_routes.server.ts). */
+/** Resized versions of an image listed in images.remote or images.local (_routes.server.ts). */
 export function remoteSet(src: string, width: number, quality?: number) {
-  if (typeof __TX_REMOTE__ === 'undefined' || !/^https?:/i.test(src) || !URL.canParse(src)) return
-  const { allow, widths, path, qualities } = JSON.parse(__TX_REMOTE__) as {
+  const own = /^\/(?!\/)/.test(src)
+  if (typeof __TX_REMOTE__ === 'undefined' || !(own || (/^https?:/i.test(src) && URL.canParse(src)))) return
+  const { allow, widths, path, qualities, svg } = JSON.parse(__TX_REMOTE__) as {
     allow: string[]
+    svg: boolean
     qualities: number[]
     widths: number[]
     path: string
   }
-  const url = new URL(src).href
-  if (!allow.some((prefix) => url.startsWith(prefix))) return
+  const url = own ? src.replace(/#.*/, '') : new URL(src).href
+  // A drawing needs no sizes.
+  if ((!svg && /\.svg([?#]|$)/i.test(url)) || !allow.some((pattern) => new RegExp(pattern).test(url))) return
   const q = quality === undefined ? qualities[0] : nearest(qualities, quality)
   const list = fitting(widths, width)
   const at = (w: number) => path + '?url=' + encodeURIComponent(url) + '&w=' + w + '&q=' + q
@@ -1367,7 +1417,9 @@ export function remoteSet(src: string, width: number, quality?: number) {
 export type ImageLoader = (image: { src: string; width: number; quality?: number | undefined }) => string
 /** The sizes of an image, from its loader or from images.remote. */
 export function imageSizes(src: string, width = 0, quality?: number, loader?: ImageLoader) {
-  if (!loader) return remoteSet(src, width, quality)
+  loader ??= (globalThis as unknown as Record<symbol, ImageLoader | undefined>)[Symbol.for('tessurix.loader')]
+  // src/image-loader.ts leaves alone what is already an address of a drawing or of data.
+  if (!loader || /^(data|blob):/i.test(src)) return remoteSet(src, width, quality)
   const all =
     typeof __TX_REMOTE__ === 'undefined' ? [320, 640, 960, 1280, 1920] : (JSON.parse(__TX_REMOTE__) as { widths: number[] }).widths
   const list = fitting(all, width)
@@ -1437,6 +1489,7 @@ export function imageParts({ src, alt, width, height, quality, loader, priority,
   checkImage(alt, fill, [width, height])
   const look = { fill, fit, placeholder, blurDataURL }
   const remote = unoptimized ? undefined : imageSizes(src, width, quality, loader)
+  // A file of public/ is already resized by the build, unless a loader takes its place.
   const set = unoptimized ? '' : (remote?.set ?? imageSet(src, quality))
   const main = priority || preload
   return {
@@ -1514,7 +1567,7 @@ type Fits<T extends string, P extends string> = P extends `[...${string}]`
 export function makeLink(create: typeof h) {
   return function Link<T extends string>({
     href,
-    prefetch = 'intent',
+    prefetch = 'auto',
     scroll = true,
     replace = false,
     transitionTypes,
@@ -1522,7 +1575,11 @@ export function makeLink(create: typeof h) {
     ...rest
   }: Omit<Attrs, 'href'> & {
     href: Route<T>
-    prefetch?: 'intent' | 'visible' | 'none'
+    /**
+     * When the page is prepared: 'intent' when the visitor points at the link, 'visible' when it is on the screen, or 'none'.
+     * 'full' is like 'visible', and also brings the data of the visitor. 'auto' is 'intent', or 'visible' with partialPrefetching.
+     */
+    prefetch?: 'auto' | 'intent' | 'visible' | 'full' | 'none'
     /** Takes the place of the current page in the history. */
     replace?: boolean
     /** With viewTransitions: names for the CSS, in :active-view-transition-type(name). */
@@ -1937,6 +1994,13 @@ export function io(): Promise<void> {
 export async function connection(): Promise<void> {
   throw Error('connection() only works in .server files')
 }
+/**
+ * With cacheComponents, what comes after `await navigation()` in a <Defer> is left out of <Link prefetch="full"> and arrives
+ * after the click. The shared part of the page may still have it.
+ */
+export async function navigation(): Promise<void> {
+  throw Error('navigation() only works in .server files')
+}
 /** @internal For the libraries that read the address by themselves. */
 export function asksRequest(_name: string): void {}
 /** Cookies of the request. Set them before the answer starts, in a handler, action or page. */
@@ -2024,9 +2088,9 @@ export function navigate<T extends string>(
   if (detail.replace) location.replace(url)
   else location.assign(url)
 }
-/** Loads a page before the visitor asks for it, such as the next step of a form. Only pages with cdn can be prepared. */
-export function prefetch<T extends string>(path: Route<T>): void {
-  document.dispatchEvent(new CustomEvent('tessurix:prefetch', { detail: new URL(pageUrl(path), location.href) }))
+/** Prepares a page before the visitor asks for it, such as the next step of a form. full: also with the data of the visitor. */
+export function prefetch<T extends string>(path: Route<T>, { full = false }: { full?: boolean } = {}): void {
+  document.dispatchEvent(new CustomEvent('tessurix:prefetch', { detail: { url: new URL(pageUrl(path), location.href), full } }))
 }
 /** True while the server cannot be reached. Pages asked meanwhile, and forms, wait for the connection. */
 export function useOffline(): Readable<boolean> {
@@ -2082,11 +2146,23 @@ interface FontOptions {
   preload?: boolean
   /** Name of a CSS variable with this font and its fallback, such as --font-text. */
   variable?: `--${string}`
-  /** System font that takes the measures of this one while it loads. Default: chosen from the file. */
-  fallback?: 'Arial' | 'Times New Roman' | boolean
+  /** System font that takes the measures of this one while it loads. Default: chosen from the file. A list also goes at the end of the variable. */
+  fallback?: 'Arial' | 'Times New Roman' | boolean | readonly string[]
 }
-/** A file of public/. In a variable font, weight is a range such as '100 900'. */
-export function localFont(options: FontOptions & { src: string; weight?: number | string; style?: 'normal' | 'italic' }) {
+interface FontFace {
+  /** In a variable font, a range such as '100 900'. Default: 400. */
+  weight?: number | string
+  style?: 'normal' | 'italic'
+}
+/** One or more files of public/. */
+export function localFont(
+  options: FontOptions &
+    FontFace & {
+      src: string | readonly (FontFace & { path: string })[]
+      /** Other descriptors of @font-face, such as { 'ascent-override': '90%' }. */
+      declarations?: Readonly<Record<string, string>>
+    },
+) {
   return { ...options, preload: options.preload ?? true }
 }
 /** A family of Google Fonts, downloaded by the build and served by the site. */
