@@ -2,6 +2,19 @@
 
 ## Não publicado
 
+- `migrate-next` converte projetos com MUI, Mantine, Ant Design, Chakra UI e HeroUI: partes como `<Card.Content>` e `<Alert.Root>` em páginas do servidor, o tema que vem de um arquivo `"use client"`, `{...mantineHtmlProps}` em `<html>` e componentes no `<head>`, como `<ColorSchemeScript>`.
+- Correção: com um registro de estilos no layout, como o do MUI, do Ant Design ou do `styled-components`, o CSS dos componentes da página não vinha no HTML. Agora vem, e a página aparece pronta antes do JavaScript.
+- O Emotion funciona sem registro, como no Chakra UI. O CSS dele chega em um só `<style>` por região, aceito pela CSP por hash.
+- Em `reactComponent()`, os componentes do MUI aceitam `component="h1"` e os atributos desse elemento.
+- `migrate-next` leva o Prisma: `schema.prisma`, as migrações, o `prisma.config.ts` e o cliente gerado, com `prisma generate` a cada instalação.
+- Páginas do Next.js com `"use client"` que leem `params` e `searchParams` com `use()` funcionam depois da conversão, com `pageView()`. Páginas que passam todas as propriedades adiante usam `pageProps()`.
+- `migrate-next` leva para dentro da ação as funções do componente que ela chama.
+- Correção: `router.push('/x')` seguido de `router.refresh()` ficava na mesma página. Agora abre `/x` com dados novos.
+- Correção: o código embutido em `Script`, de `@tessurix/react`, era bloqueado pela CSP. A política agora leva o hash dele.
+- Um pacote com código nativo que só outro pacote usa, como o `libsql` do `@prisma/adapter-libsql`, roda a partir de `node_modules` sem configuração, também com `--standalone` e na Vercel.
+- `import './arquivo.ts'`, com a extensão, funciona em todos os arquivos do projeto.
+- Pacotes que escrevem `JSX.Element` nos tipos, como os do `@dnd-kit`, passam na verificação ao lado dos componentes do Tessurix.
+- Correção: em desenvolvimento, abrir uma página React por um link mostrava um aviso de hidratação por causa do foco no título.
 - `new Worker(new URL('./tarefa.ts', import.meta.url))` e `new URL('./arquivo', import.meta.url)`, no navegador e no servidor. Pacotes que leem os próprios arquivos assim, como `@react-pdf/renderer`, funcionam sem configuração.
 - `migrate-next` converte `instrumentation.ts`, `instrumentation-client.ts` e `global-error.tsx`. `requestErrors()` adapta funções como `Sentry.captureRequestError`.
 - `migrate-next` mantém em React os componentes que vão para um e-mail ou um PDF.

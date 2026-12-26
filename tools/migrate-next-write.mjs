@@ -6,8 +6,9 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
 import { cacheImports, mainOf, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, oldImage, oldImages, periodOf, richServer, searchText, serverRules, useRules } from './next-rules.mjs'
 import { cspText, servicesOf } from './next-csp.mjs'
+import { writePrisma } from './next-prisma.mjs'
 import { pagesImports } from './next-pages.mjs'
-import { clientComponent, onlyEdge, packageFont, placeOf, readProject, slash, ts, walk } from './next-source.mjs'
+import { clientComponent, onlyEdge, packageFont, packageObject, placeOf, readProject, slash, ts, walk } from './next-source.mjs'
 
 const K = ts.SyntaxKind
 const svgNames = new Set(
@@ -176,7 +177,8 @@ export function convertNext(root, target) {
   /** The component counts its children or draws each one apart. */
   const eachChild = (file) => /\bChildren\.(map|forEach|toArray|count|only)\b|\bchildren\b[!?]?(\.(map|length|filter|slice|at)\b|\[)/.test(file.text)
   /** file: a file of the project, or the name of a package. */
-  function island(file, name, called = name) {
+  /** wrap: a function of @tessurix/react around the component. */
+  function island(file, name, called = name, wrap) {
     const own = typeof file !== 'string'
     const key = (own ? file.path : file) + '#' + name
     if (!islands.has(key)) {
@@ -185,7 +187,7 @@ export function convertNext(root, target) {
       for (let n = 2; output.has(path); n++) path = 'src/pages/react/' + label + '-' + n + '.client.tsx'
       islands.set(key, path)
       const view = own ? link(path, outOf(file, 'browser')) : file
-      output.set(path, `import { reactComponent } from '@tessurix/react'\nimport ${name === 'default' ? 'View' : `{ ${name} as View }`} from '${view}'\n\nexport default reactComponent(View${own && eachChild(file) ? ", { children: 'list' }" : ''})\n`)
+      output.set(path, `import { ${wrap ? wrap + ', ' : ''}reactComponent } from '@tessurix/react'\nimport ${name === 'default' ? 'View' : `{ ${name} as View }`} from '${view}'\n\nexport default reactComponent(${wrap ? wrap + '(View)' : 'View'}${own && eachChild(file) ? ", { children: 'list' }" : ''})\n`)
     }
     return islands.get(key)
   }
@@ -308,6 +310,10 @@ export function convertNext(root, target) {
           return []
         }
         return [`import '${other ? link(out, outOf(other, where)) : spec}'`]
+      }
+      if (item.generated) {
+        both(link(out, posix.join('src', slash(relative(base, item.generated)).replace(/^src\//, ''))))
+        return lines
       }
       const texts = intlImports({ item, server, views, local, intl, report })
       if (texts) {
@@ -1030,9 +1036,18 @@ export function convertNext(root, target) {
       const meta = metadataOf(file)
       if (meta && own) edit.replace(meta.object, metadata(file, meta.object, exported(file, 'viewport')))
       else if (meta && kind === 'layout') edit.remove(meta.statement)
+      /** PageProps<'/blog/[slug]'> */
+      function routeType(node, promises) {
+        const name = node.typeName.getText() !== 'PageProps' ? 'LayoutProps' : promises ? 'PromisedProps' : 'ServerProps'
+        runtime.add('type ' + name)
+        const route = node.typeArguments?.[0] && ts.isLiteralTypeNode(node.typeArguments[0]) ? node.typeArguments[0].literal.text : undefined
+        const values = [...(route ?? '').matchAll(/(\[?)\[(\.\.\.)?(\w+)\]/g)].map(([, open, many, key]) => `${key}${open ? '?' : ''}: string${many ? '[]' : ''}`)
+        return name + (values.length ? '<{ ' + values.join('; ') + ' }>' : '')
+      }
+      const routeTypes = (type) => (ts.isTypeReferenceNode(type) && type.typeName.getText() === 'PageProps' && !file.imports.some((i) => i.node.importClause?.getText().includes('PageProps')) ? routeType(type, true) : type.getText())
       // Pages and layouts: only they receive values. Their children keep the promises.
       const entries = picture || kind === 'route' ? [] : entriesOf(file)
-      if (entries.length) entryRules({ file, edit, runtime, report, entries })
+      const whole = entries.length > 0 && entryRules({ file, edit, runtime, entries, routeTypes, page: kind === 'page' })
       walk(file.source, (node) => {
         if (ts.isFunctionDeclaration(node) && node.name?.text === 'generateMetadata')
           walk(node.body, (inner) => {
@@ -1064,12 +1079,7 @@ export function convertNext(root, target) {
           })
         }
         if (ts.isTypeReferenceNode(node) && /^(PageProps|LayoutProps)$/.test(node.typeName.getText()) && !file.imports.some((i) => i.node.importClause?.getText().includes(node.typeName.getText()))) {
-          const name = node.typeName.getText() === 'PageProps' ? 'ServerProps' : 'LayoutProps'
-          runtime.add('type ' + name)
-          // PageProps<'/blog/[slug]'>
-          const route = node.typeArguments?.[0] && ts.isLiteralTypeNode(node.typeArguments[0]) ? node.typeArguments[0].literal.text : undefined
-          const values = [...(route ?? '').matchAll(/(\[?)\[(\.\.\.)?(\w+)\]/g)].map(([, open, many, key]) => `${key}${open ? '?' : ''}: string${many ? '[]' : ''}`)
-          edit.replace(node, name + (values.length ? '<{ ' + values.join('; ') + ' }>' : ''))
+          edit.replace(node, routeType(node, whole))
         }
         if (kind === 'layout' && ts.isJsxElement(node) && node.openingElement.tagName.getText() === 'html') documentOf(node)
       })
@@ -1079,6 +1089,16 @@ export function convertNext(root, target) {
         if (lang && ts.isStringLiteral(lang)) site.lang ??= lang.text
         else if (lang) site.param ??= parts.map((part) => /^\[(\w+)\]$/.exec(part)?.[1]).find((name) => name && new RegExp('\\b' + name + '\\b').test(lang.getText())) ?? parts.map((part) => /^\[(\w+)\]$/.exec(part)?.[1]).find(Boolean)
         for (const prop of html.openingElement.attributes.properties) {
+          // {...mantineHtmlProps}
+          if (ts.isJsxSpreadAttribute(prop) && ts.isIdentifier(prop.expression)) {
+            const from = file.imports.find((item) => !item.file && item.node.importClause?.namedBindings?.elements?.some((el) => el.name.text === prop.expression.text))
+            const el = from?.node.importClause.namedBindings.elements.find((el) => el.name.text === prop.expression.text)
+            const list = el && packageObject(folders, from.spec, (el.propertyName ?? el.name).text)?.properties.map((item) => [item.name?.text, item.initializer && ts.isStringLiteralLike(item.initializer) ? item.initializer.text : undefined]).filter(([name]) => name !== 'suppressHydrationWarning')
+            if (list?.every(([name, value]) => value !== undefined && /^data-[\w-]+$/.test(name))) {
+              if (list.length) Object.assign((site.html ??= {}), Object.fromEntries(list))
+              continue
+            }
+          }
           const name = prop.name?.getText()
           if (/^(lang|suppressHydrationWarning)$/.test(name)) continue
           const text = !prop.name ? undefined : prop.initializer ? textOf(file, ts.isJsxExpression(prop.initializer) ? prop.initializer.expression : prop.initializer) : ''
@@ -1103,10 +1123,12 @@ export function convertNext(root, target) {
       function headOf(head) {
         // The scripts go before all that is visible, so they still run before the first paint.
         const isScript = (node) => (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && (node.tagName.getText() === 'script' || file.imports.some((item) => item.spec === 'next/script' && item.node.importClause?.name?.text === node.tagName.getText()))
+        const isDrawn = (node) => ts.isJsxSelfClosingElement(node) && /^[A-Z]/.test(node.tagName.getText())
         const first = head.children.filter((child) => {
           let found = false
           walk(child, (node) => { if (isScript(node)) found = true })
-          return found
+          // <ColorSchemeScript /> of a package draws one.
+          return found || (isDrawn(child) && !isGoogle(child))
         })
         walk(head, (node) => {
           if (!ts.isJsxSelfClosingElement(node) && !ts.isJsxElement(node)) return
@@ -1207,11 +1229,16 @@ export default reactComponent(({ errorId }: { errorId: string }) => {
       output.set(out, `import { h, type ErrorProps } from '@tessurix/runtime'\nimport ErrorView from '${link(out, view)}'\n\nexport default function ErrorPage({ errorId }: ErrorProps) {\n  return <ErrorView errorId={errorId} />\n}\n`)
       continue
     }
-    const view = link(out, island(file, 'default'))
     const slot = kind === 'layout'
+    // Written in the props of the page: its type or its names.
+    const [asked] = mainOf(file)?.parameters ?? []
+    const wide = asked && (ts.isIdentifier(asked.name) || asked.name.elements.some((item) => item.dotDotDotToken))
+    const reads = (name) => (slot || kind === 'page') && asked && (new RegExp('\\b' + name + '\\b').test(asked.getText()) || (wide && new RegExp('\\b' + name + '\\b').test(file.text)))
+    const given = [reads('params') && 'params', !slot && reads('searchParams') && 'query'].filter(Boolean)
+    const view = link(out, island(file, 'default', undefined, given.length ? 'pageView' : undefined))
     if (slot && !parts.length) note(file, undefined, 'layout', 'Layout raiz marcado com "use client". Separe <html> e <body> em um layout do servidor.')
-    output.set(out, `import { h, type ${slot ? 'LayoutProps' : 'ServerProps'} } from '@tessurix/runtime'\nimport View from '${view}'\n\nexport default function ${slot ? 'Layout({ children }: LayoutProps' : 'Page(_: ServerProps'}) {\n  return ${slot ? '<View>{children}</View>' : '<View />'}\n}\n`)
-    if (kind === 'page' && /\bparams\b|searchParams/.test(file.text)) note(file, undefined, 'rota', 'Página do cliente que lê params ou searchParams das propriedades. Use useParams() e useSearchParams().')
+    const props = given.map((name) => (name === 'query' ? ' query={searchValues(query)}' : ' params={params}')).join('')
+    output.set(out, `import { h, ${given.includes('query') ? 'searchValues, ' : ''}type ${slot ? 'LayoutProps' : 'ServerProps'} } from '@tessurix/runtime'\nimport View from '${view}'\n\nexport default function ${slot ? `Layout({ ${['children', ...given].join(', ')} }: LayoutProps` : `Page(${given.length ? '{ ' + given.join(', ') + ' }' : '_'}: ServerProps`}) {\n  return ${slot ? `<View${props}>{children}</View>` : `<View${props} />`}\n}\n`)
   }
 
   /** An import of Next.js in a text of React. */
@@ -1602,6 +1629,10 @@ ${app && !/\bcacheComponents:\s*true/.test(nextText(base)) ? "// Each page is ma
     css += `\n.${name} {\n  font-family: '${family}', '${family} Fallback', ${fallback};\n}\n` + (variable ? `.${name}-variable {\n  ${variable}: '${family}', '${family} Fallback', ${fallback};\n}\n` : '')
   // Every partial goes along, so the relative addresses between the files are the same.
   for (const path of project.sheets) copies.set(placeOfText(path), path)
+  if (project.prisma) {
+    writePrisma(base, project.prisma, output, copies)
+    general('prisma', 'conferir', 'Rode npx prisma generate antes do primeiro build. Depois ele roda a cada instalação, pelo postinstall do package.json.')
+  }
   output.set('src/style.css', css.trim().replace(/\n{3,}/g, '\n\n') + '\n')
 
   const next = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
@@ -1632,7 +1663,7 @@ ${app && !/\bcacheComponents:\s*true/.test(nextText(base)) ? "// Each page is ma
   const code = [...output].filter(([path]) => !/\.(css|json)$/.test(path))
   const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
   return {
-    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options, mdx: imported.length > 0 || remoteText, yaml: frontmatter, markdown, data: [...data], dependencies, devDependencies,
+    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options, mdx: imported.length > 0 || remoteText, yaml: frontmatter, markdown, data: [...data], prisma: !!project.prisma, dependencies, devDependencies,
     review: review.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
     react: usesActions || code.some(([, text]) => text.includes('@tessurix/react')),
     counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
@@ -2029,12 +2060,13 @@ export function writeMigration(root, target, { force = false } = {}) {
   if (Object.keys(result.options).length) pkg.tessurix = { ...pkg.tessurix, ...result.options }
   if (result.sass) pkg.tessurix = { ...pkg.tessurix, sass: { ...result.sass, ...pkg.tessurix?.sass } }
   if (result.markdown) pkg.tessurix = { ...pkg.tessurix, mdx: { ...pkg.tessurix?.mdx, md: true } }
+  if (result.prisma) pkg.scripts = { ...pkg.scripts, postinstall: pkg.scripts?.postinstall ?? 'prisma generate' }
   if (result.data.length) pkg.tessurix = { ...pkg.tessurix, files: [...new Set([...(pkg.tessurix?.files ?? []), ...result.data])] }
   writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n')
   // The options that Next.js projects do not use by default.
   const types = join(dest, 'tsconfig.json')
   const options = JSON.parse(readFileSync(types, 'utf8'))
-  Object.assign(options.compilerOptions, { noUncheckedIndexedAccess: false, exactOptionalPropertyTypes: false, noImplicitOverride: false, esModuleInterop: true, resolveJsonModule: true, skipLibCheck: true })
+  Object.assign(options.compilerOptions, { noUncheckedIndexedAccess: false, exactOptionalPropertyTypes: false, noImplicitOverride: false, esModuleInterop: true, resolveJsonModule: true, skipLibCheck: true, noEmit: true, allowImportingTsExtensions: true })
   writeFileSync(types, JSON.stringify(options, null, 2) + '\n')
   writeFileSync(join(dest, 'MIGRACAO-NEXT.md'), reportText(result))
   return result

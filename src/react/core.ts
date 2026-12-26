@@ -8,8 +8,10 @@ import React, {
   useMemo,
   useState,
   useSyncExternalStore,
+  type AllHTMLAttributes,
   type ComponentType,
   type Context,
+  type ElementType,
   type JSX as ReactJSX,
   type ReactElement,
   type ReactNode,
@@ -39,6 +41,13 @@ type Accept<T> =
   | (T extends (...args: infer A) => Promise<infer R> ? (...args: { [K in keyof A]: Known<A[K]> }) => Promise<Known<R>> : never)
 export type ReactProps<P> = { [K in keyof P]: Accept<P[K]> }
 
+/** A component with another call for component="h1", such as the ones of MUI. The attributes of that element come along. */
+type Tagged<V, P> = V extends { (props: infer Other): unknown; (props: infer _): unknown }
+  ? 'component' extends keyof Other
+    ? { component?: ElementType } & ReactProps<Omit<AllHTMLAttributes<HTMLElement>, keyof P | 'component'>>
+    : unknown
+  : unknown
+
 /** Where the region is: [path, search, params]. Kept as text, so equal places are the same value. */
 interface Place {
   text(): string
@@ -66,7 +75,16 @@ export const PlaceContext = (registry?.plain ?? createContext)<Place | undefined
  * A component of React inside the children of another one has its own root, so it needs the contexts of the one around it.
  * The server gives them while it draws the children. The browser keeps them in a room for each place with children.
  */
-type Values = Map<Context<unknown>, unknown>
+type Values = Map<Context<unknown>, unknown> & {
+  /** What useServerInsertedHTML() received in the components around. */
+  inserted?: Inserted[][]
+}
+/** sent: the HTML that the page already has. */
+export interface Inserted {
+  callback: () => ReactNode
+  sent: Set<string>
+}
+export const insertedHere = () => Reflect.get(globalThis, Symbol.for('tessurix.inserted')) as Inserted[] | undefined
 const contextsHere = (): Values => new Map([...(registry ?? [])].map((context) => [context, use(context)]))
 const provide = (values: Values, list: Iterable<Context<unknown>>, view: ReactNode) =>
   [...list].reduceRight<ReactNode>((inside, context) => createElement(context.Provider, { value: values.get(context) }, inside), view)
@@ -97,7 +115,7 @@ function Outside({ room, children }: { room: Room; children?: ReactNode }) {
 }
 
 export interface Engine {
-  toHtml(node: ReactNode, prefix: string | undefined): string
+  toHtml(node: ReactNode, prefix: string | undefined, inserted: Inserted[][]): string
   start(el: HTMLElement, node: ReactNode, prefix: string, hydrate: boolean): { render(node: ReactNode, later?: boolean): void; unmount(): void }
 }
 interface Current {
@@ -141,6 +159,8 @@ function Part({ part }: { part: Embedded }) {
   const place = useContext(PlaceContext)
   const index = place?.index(part)
   const values = contextsHere()
+  const inserted = insertedHere()
+  if (inserted) values.inserted = [...(current()?.context?.inserted ?? []), inserted]
   const [room] = useState(() => new Room())
   useLayoutEffect(() => {
     room.set(values)
@@ -251,10 +271,10 @@ export function bridge({ toHtml, start }: Engine) {
     View: K,
     options?: ComponentOptions,
   ): (props: ReactProps<ReactJSX.IntrinsicElements[K]> & Around) => HTMLElement
-  function reactComponent<P extends object>(
-    View: ComponentType<P>,
+  function reactComponent<P extends object, V>(
+    View: ComponentType<P> & V,
     options?: ComponentOptions,
-  ): (props: ReactProps<P> & Around) => HTMLElement
+  ): (props: ReactProps<P> & Around & Tagged<V, P>) => HTMLElement
   function reactComponent<P extends object>(View: ComponentType<P> | string, { children }: ComponentOptions = {}) {
     return Object.assign(ReactRegion, children === 'list' && { eachChild: true })
     function ReactRegion(props: ReactProps<P> & Around): HTMLElement {
@@ -313,7 +333,7 @@ export function bridge({ toHtml, start }: Engine) {
           const prefix = at?.scope ? 'tx' + at.scope + '-' + at.count++ : 'tx' + Math.random().toString(36).slice(2, 10)
           const around = at?.context
           const view = createElement(PlaceContext.Provider, { value: place }, attrs && Activity && keeping() ? createElement(Activity, { mode: 'visible', children: tree() }) : tree())
-          const html = toHtml(around ? provide(around, around.keys(), view) : view, attrs && prefix)
+          const html = toHtml(around ? provide(around, around.keys(), view) : view, attrs && prefix, around?.inserted ?? [])
           if (attrs) {
             if (around) attrs['data-around'] = ''
             attrs['data-foreign'] = prefix
@@ -413,4 +433,19 @@ export function usePlace(): [
   const server = () => place?.text() ?? here()
   const text = useSyncExternalStore(moved, () => (place?.ready?.() === false ? server() : now()), server)
   return useMemo(() => JSON.parse(text), [text])
+}
+
+/** A promise that use() reads at once. Its values are also in it, for code that does not wait. */
+function ready<T extends object>(value: T) {
+  const promise = Promise.resolve(value)
+  const own = Object.entries(value).filter(([name]) => !(name in promise) && !/^(status|value|reason)$/.test(name))
+  return Object.assign(promise, Object.fromEntries(own), { status: 'fulfilled', value })
+}
+/** For a page of Next.js with "use client": it receives params and searchParams as promises. */
+export function pageView<P extends object>(View: ComponentType<P>) {
+  return function PageView({ params, query, ...rest }: { params?: object; query?: object; children?: ReactNode }) {
+    // The values of the address, and not the objects.
+    const values = useMemo(() => ({ ...(params && { params: ready(params) }), ...(query && { searchParams: ready(query) }) }), [JSON.stringify([params, query])])
+    return createElement(View, { ...rest, ...values } as unknown as P)
+  }
 }

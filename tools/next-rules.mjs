@@ -431,8 +431,46 @@ export function searchText(file, param, query = 'query') {
   look(param?.type)
   return `searchValues${type && !/^(any|unknown)$/.test(type) ? `<${type}>` : ''}(${query})`
 }
+/** props goes whole to somebody else, or only as a type that has the promises. */
+function passesAll(fn) {
+  const name = fn.parameters[0]?.name
+  if (!name) return false
+  if (!ts.isIdentifier(name)) return name.elements.some((item) => item.dotDotDotToken)
+  let found = false
+  walk(fn.body, (node) => {
+    if (!ts.isIdentifier(node) || node.text !== name.text) return
+    const up = node.parent
+    if (ts.isPropertyAccessExpression(up) && (up.name === node || /^(params|searchParams)$/.test(up.name.text))) return
+    if (((ts.isPropertyAssignment(up) || ts.isPropertySignature(up)) && up.name === node) || ts.isJsxAttribute(up)) return
+    found = true
+  })
+  return found
+}
 /** params and searchParams are promises in Next.js. Here they are values: params and query. */
-export function entryRules({ file, edit, runtime, report, entries }) {
+export function entryRules({ file, edit, runtime, entries, routeTypes, page }) {
+  // The page gives all its props to a component: it continues with the names and the promises of Next.js.
+  if (page && entries.some((fn) => passesAll(fn))) {
+    runtime.add('pageProps')
+    runtime.add('type ServerProps')
+    const taken = new Set()
+    walk(file.source, (node) => ts.isIdentifier(node) && taken.add(node.text))
+    let name = 'page'
+    while (taken.has(name)) name = '_' + name
+    for (const fn of entries) {
+      const [param] = fn.parameters
+      if (!param) continue
+      edit.replace(param, name + ': ServerProps')
+      // PageProps<'/a/[id]'> of Next.js has its own rule.
+      const line = `const ${param.name.getText()}${param.type ? ': ' + routeTypes(param.type) : ''} = pageProps(${name})`
+      const open = fn.body.getStart() + 1
+      if (ts.isBlock(fn.body)) edit.add(open, open, '\n  ' + line + (/^[ \t]*\r?\n/.test(file.source.text.slice(open)) ? '' : '\n '))
+      else {
+        edit.add(fn.body.getStart(), fn.body.getStart(), '{\n  ' + line + '\n  return ')
+        edit.add(fn.body.end, fn.body.end, '\n}')
+      }
+    }
+    return true
+  }
   const member = (node) => {
     const name = node.name?.getText()
     if (!ts.isPropertySignature(node) || !node.type || !/^(params|searchParams)$/.test(name)) return
@@ -514,7 +552,7 @@ export function entryRules({ file, edit, runtime, report, entries }) {
             runtime.add('searchValues')
             read(up, searchText(file, param, props + '.query'), true)
           }
-        } else if (/searchParams|params/.test(param.type?.getText() ?? '') || /Props/.test(param.type?.getText() ?? '')) report(up, 'rota', 'Aqui as propriedades da página são { params, query }, com os valores e não com promessas.')
+        }
       })
     }
   }
@@ -632,6 +670,29 @@ function typeOf(name, from) {
   // Only what has the same meaning outside the component.
   return /^(string|number|boolean|Date|bigint)(\[\])?( \| (string|number|boolean|null|undefined))*$/.test(text) ? text : undefined
 }
+/** The functions of the component that an action uses, in the order of the file, and the values that they read. undefined: something cannot go along. */
+function helpersOf(fn, outside) {
+  const list = new Set()
+  const values = new Set()
+  const add = (name, from) => {
+    for (let up = from.parent; up; up = up.parent) {
+      if (!ts.isBlock(up)) continue
+      for (const node of up.statements) {
+        const own = ts.isFunctionDeclaration(node) ? node.name?.text === name && node : ts.isVariableStatement(node) && node.declarationList.declarations.find((item) => item.name.getText() === name)?.initializer
+        if (!own) continue
+        if (ts.isVariableStatement(node) && node.declarationList.declarations.length > 1) return false
+        if (list.has(node)) return true
+        if (useServer(own)) return false
+        list.add(node)
+        return [...captured(own)].every(([inner, plain]) => (plain ? !!values.add(inner) : add(inner, own)))
+      }
+    }
+    return false
+  }
+  for (const [name, plain] of outside) if (!plain && !add(name, fn)) return
+  if (list.size && !ts.isBlock(fn.body)) return
+  return { list: [...list].sort((a, b) => a.pos - b.pos), values }
+}
 const comment = '  // Este formulário é um endereço público. Decida quem pode enviar, pelo usuário e pelo contexto.\n'
 /** Actions in forms of the server: the ones declared inside components and the ones of "use server" files. */
 export function formRules({ file, edit, runtime, extra, report, place }) {
@@ -656,6 +717,8 @@ export function formRules({ file, edit, runtime, extra, report, place }) {
 
   // Declared inside a component.
   const inline = []
+  const moved = new Set()
+  const movers = new Set()
   walk(file.source, (node) => {
     if (isFunction(node) && useServer(node)) inline.push(node)
   })
@@ -663,7 +726,9 @@ export function formRules({ file, edit, runtime, extra, report, place }) {
     const holder = ts.isVariableDeclaration(fn.parent) ? fn.parent : undefined
     const label = fn.name?.getText() ?? holder?.name.getText()
     const outside = captured(fn)
-    const functions = [...outside].filter(([, plain]) => !plain).map(([name]) => name)
+    // The functions of the component that it calls go inside it.
+    const helpers = helpersOf(fn, outside)
+    const functions = helpers ? [] : [...outside].filter(([, plain]) => !plain).map(([name]) => name)
     if (functions.length || (!label && !ts.isJsxExpression(fn.parent))) {
       report(fn, 'ação', functions.length ? 'A ação usa ' + functions.join(', ') + ', de dentro do componente. Mova essa função para fora e use formAction().' : 'Ação declarada dentro do componente. Use formAction() fora dele.')
       continue
@@ -678,7 +743,7 @@ export function formRules({ file, edit, runtime, extra, report, place }) {
     // post.id goes alone, without the rest of post.
     const values = new Map()
     walk(fn.body, (node) => {
-      if (!ts.isIdentifier(node) || !outside.has(node.text)) return
+      if (!ts.isIdentifier(node) || !outside.get(node.text)) return
       const up = node.parent
       if ((ts.isPropertyAccessExpression(up) && up.name === node) || (ts.isPropertyAssignment(up) && up.name === node) || ts.isJsxAttribute(up) || ts.isTypeReferenceNode(up) || ts.isPropertySignature(up)) return
       let whole = node
@@ -690,13 +755,19 @@ export function formRules({ file, edit, runtime, extra, report, place }) {
       if (ts.isShorthandPropertyAssignment(up)) return
       edit.replace(whole, name)
     })
+    for (const name of helpers.values) if (!values.has(name)) values.set(name, { name, type: typeOf(name, fn) })
+    const inside = helpers.list.map((item) => '\n    ' + edit.result(item.getStart(), item.end)).join('')
+    for (const item of helpers.list) {
+      moved.add(item)
+      movers.add(fn)
+    }
     const loose = [...values].filter(([, { type }]) => !type).map(([text]) => text)
     if (loose.length) report(fn, 'conferir', 'Escreva o tipo de ' + loose.join(', ') + ' em formAction(). Ele vem do componente.')
     const params = [...values.values()].map(({ name, type }) => name + ': ' + (type ?? 'any'))
     params.push(...fn.parameters.map((param) => edit.result(param.getStart(), param.end)))
     if (!client && params.length && !isForm(fn.parameters.at(-1)?.type)) params.push((top.has('_form') ? fresh('_form') : '_form') + ': FormData')
     const name = fresh((label ?? 'enviar') + (client ? 'Action' : 'Form'))
-    declare(name, `async (${params.join(', ')}) => ${edit.result(fn.body.getStart(), fn.body.end)}`, client)
+    declare(name, `async (${params.join(', ')}) => ${edit.result(fn.body.getStart(), fn.body.end).replace(/^\{/, () => '{' + inside)}`, client)
     wall(fn, client)
     const given = [...values.keys()]
     if (label) targets.set(label, { form: name, given })
@@ -704,6 +775,18 @@ export function formRules({ file, edit, runtime, extra, report, place }) {
     done.add(fn)
     if (!label) done.add(fn.parent)
     if (label) edit.remove(holder ? holder.parent.parent : fn)
+  }
+  // Nothing else in the component calls it.
+  for (const item of moved) {
+    const name = (ts.isFunctionDeclaration(item) ? item : item.declarationList.declarations[0]).name.getText()
+    let used = false
+    const look = (node) => {
+      if (node === item || movers.has(node) || moved.has(node)) return
+      if (ts.isIdentifier(node) && node.text === name && !onlyName(node)) used = true
+      ts.forEachChild(node, look)
+    }
+    look(file.source)
+    if (!used) edit.remove(item)
   }
 
   // Imported from a "use server" file.

@@ -139,6 +139,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     await copy('ssr/build-shared.mjs')
     await copy('ssr/build-code.mjs')
     await copy('ssr/build-beside.mjs')
+    await copy('ssr/build-nested.mjs')
     await copy('ssr/next-names.mjs')
     await copy('ssr/build-analysis.mjs')
     await copy('ssr/build-metadata.mjs')
@@ -179,7 +180,7 @@ export async function createApplication({origin,waitUntil}={}){
     await copy('tools/project.mjs')
     await copy('tools/test.mjs')
     for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze', 'extract-messages']) await copy('tools/' + file + '.mjs')
-    for (const file of ['migrate-next', 'migrate-next-write', 'next-auth', 'next-csp', 'next-intl', 'next-pages', 'next-react', 'next-rules', 'next-source']) await copy('tools/' + file + '.mjs')
+    for (const file of ['migrate-next', 'migrate-next-write', 'next-auth', 'next-csp', 'next-intl', 'next-pages', 'next-prisma', 'next-react', 'next-rules', 'next-source']) await copy('tools/' + file + '.mjs')
     for (const file of ['environment', 'embed']) await copy('tools/' + file + '.d.ts')
     spec.bin = { tessurix: 'tools/project.mjs' }
     spec.exports = {

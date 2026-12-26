@@ -35,6 +35,30 @@ A página usa `<Contador inicio={2} />` como qualquer componente de cliente. O s
 
 Em uma página `.server.tsx`, `reactComponent` fora de um arquivo `.client.tsx` gera somente HTML, sem JavaScript. Com o nome de uma tag, como `reactComponent('div')`, a página pode usar `dangerouslySetInnerHTML`. O conteúdo não é tratado: use apenas HTML confiável.
 
+## Páginas inteiras em React
+
+Um componente que espera `params` e `searchParams` como promessas, como uma página do Next.js com `"use client"`, vira uma ilha com `pageView`:
+
+```tsx
+// src/pages/react/cliente.client.tsx
+import { pageView, reactComponent } from '@tessurix/react'
+import Cliente from '../../components/cliente.js'
+
+export default reactComponent(pageView(Cliente))
+```
+
+```tsx
+// src/pages/cliente/[id]/index.server.tsx
+import { h, searchValues, type ServerProps } from '@tessurix/runtime'
+import Cliente from '../../react/cliente.client.js'
+
+export default function Page({ params, query }: ServerProps) {
+  return <Cliente params={params} query={searchValues(query)} />
+}
+```
+
+`use(params)` responde na hora, sem mostrar o conteúdo de espera.
+
 ## Componentes que contam os filhos
 
 Os filhos de uma ilha chegam como um só bloco. Para um carrossel ou uma lista de passos, que usa `Children.map` ou `Children.count`, peça um item para cada filho:
@@ -88,7 +112,9 @@ const Limite = catchError(({ titulo }: { titulo: string }, { reset }: ErrorInfo)
 
 ### CSS em JavaScript
 
-Bibliotecas como `styled-components` funcionam com `useServerInsertedHTML`, com o mesmo registro usado no Next.js. O CSS chega com o HTML do servidor. A CSP aceita só esse CSS, por hash, sem `'unsafe-inline'`. Envolva cada ilha no registro.
+Bibliotecas como `styled-components` funcionam com `useServerInsertedHTML`, com o mesmo registro usado no Next.js. O CSS chega com o HTML do servidor. A CSP aceita só esse CSS, por hash, sem `'unsafe-inline'`. Um registro no layout, em volta de `children`, vale para os componentes das páginas também.
+
+O Emotion também funciona sem registro. Na mesma região, o CSS dele chega em um só `<style>`.
 
 Pacotes que escrevem CSS ou scripts na página, como `sonner`, `next-themes` e os componentes do Radix, funcionam sem `'unsafe-inline'`:
 

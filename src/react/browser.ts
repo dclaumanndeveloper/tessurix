@@ -8,6 +8,12 @@ export const reactComponent = bridge({
   start(el, node, identifierPrefix, hydrate) {
     // The CSS of useServerInsertedHTML() is not part of the components. In the head, their library finds it.
     for (const style of el.querySelectorAll(':scope > style[data-tx-style]')) document.head.append(style)
+    // Emotion writes its CSS among the elements only on the server. Its own code moves the one of the first page.
+    if (hydrate)
+      for (const style of el.querySelectorAll('style[data-emotion*=" "][data-tx-code]:not([data-s])')) {
+        style.setAttribute('data-s', '')
+        document.head.append(style)
+      }
     // Only the policy of the page reads this mark. The code of the browser writes it without a value.
     for (const code of el.querySelectorAll('[data-tx-code]')) {
       if (code.localName === 'style') code.setAttribute('data-tx-code', '')
@@ -27,4 +33,5 @@ export const reactComponent = bridge({
     return { render: (next, later) => (later ? startTransition(() => root.render(next)) : flushSync(() => root.render(next))), unmount: () => root.unmount() }
   },
 })
+export { pageView } from './core.js'
 export type { ComponentOptions, ReactProps } from './core.js'

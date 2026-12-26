@@ -86,7 +86,7 @@ export function keepReact({ files, routes, open, folders, onlyTypes }) {
     const { item, original } = found
     if (item.file) return item.file.client ? !item.file.still : holdsBrowser(item.file)
     if (browserSpec.test(item.spec)) return true
-    return isPackage(found) && !!clientComponent(folders, item.spec, original === '*' ? tag.split('.')[1] ?? '*' : original)
+    return isPackage(found) && !!(original === '*' ? clientComponent(folders, item.spec, tag.split('.')[1] ?? '*') : clientComponent(folders, item.spec, original, tag.split('.')[1]))
   }
   const holding = new Map()
   /** A component inside it runs in the browser. */
@@ -145,6 +145,8 @@ export function keepReact({ files, routes, open, folders, onlyTypes }) {
     }
     const attributes = (node) => openingOf(node).attributes.properties.filter(ts.isJsxAttribute)
     const childrenOf = (node) => (ts.isJsxElement(node) ? node.children.filter((child) => !ts.isJsxText(child) || child.text.trim()) : [])
+    const isTag = (node) => ts.isJsxOpeningLikeElement(node.parent) || ts.isJsxClosingElement(node.parent)
+    const fromBrowser = (found) => !!found && !found.type && (found.item.file ? !!found.item.file.client : /^next\/(link|image|form)$/.test(found.item.spec))
     /** React has to see these elements, and not their HTML. */
     const needed = (node) => {
       const tag = openingOf(node).tagName.getText()
@@ -155,7 +157,11 @@ export function keepReact({ files, routes, open, folders, onlyTypes }) {
         if (name === 'asChild' && value?.kind !== ts.SyntaxKind.FalseKeyword && childrenOf(node).some(isElement)) return true
         if (name === 'render' && value && hasJsx(value)) return true
         if (value && !isElement(value) && some(value, (item) => isFunction(item) && hasJsx(item))) return true
+        // theme={theme} of a "use client" file, and component={Link}: the browser has them, and no text of the page could take them.
+        if (value && namesIn(value).some((item) => !isTag(item) && fromBrowser(names.get(item.text)))) return true
       }
+      // <Alert.Root> of import { Alert }.
+      if (tag.includes('.') && sourceOf(tag).original !== '*') return true
       // <Dialog><DialogTrigger /></Dialog>
       const own = sourceOf(tag)
       const place = own.item.target ?? own.item.spec
@@ -321,6 +327,13 @@ export function keepReact({ files, routes, open, folders, onlyTypes }) {
             kept = 'children'
             return
           }
+          // {props.children}
+          if (!attribute && /^\w+\.children$/.test(expression.getText()) && locals.has(expression.expression.getText()) && !own.has(expression.expression.getText())) {
+            if (kept) fine = false
+            kept = expression.getText()
+            swaps.push([expression, 'children'])
+            return
+          }
           const simple = !hasJsx(expression) && !some(expression, isFunction) && !namesIn(expression).some((item) => own.has(item.text))
           const local = outside(expression).some((item) => locals.has(item.text))
           // The server has the result, so its code does not go to the browser.
@@ -422,7 +435,7 @@ export function keepReact({ files, routes, open, folders, onlyTypes }) {
         child.client = true
         if (!browser) child.still = true
         const values = list.map(([key, { value }]) => ` ${key}={${value}}`).join('')
-        edits.push([root.getStart(source), root.end, kept ? `<${name}${values}>{children}</${name}>` : `<${name}${values} />`])
+        edits.push([root.getStart(source), root.end, kept ? `<${name}${values}>{${kept}}</${name}>` : `<${name}${values} />`])
         added.push(`import { ${name} } from './${kebab()}'`)
       }
       const first = source.statements.find(ts.isImportDeclaration)?.getStart(source) ?? 0
