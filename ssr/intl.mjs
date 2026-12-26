@@ -1,6 +1,6 @@
 // src/pages/_intl.server.ts: the texts of each page, read before it is drawn, so the components do not wait.
-import { getLocale } from '../dist/runtime.js'
 import { memoryOf, oneRender } from './fetch.mjs'
+import { firstLocale } from './i18n.mjs'
 import { requests } from './request.mjs'
 
 const slot = Symbol.for('tessurix.intl')
@@ -33,7 +33,7 @@ function load(asked) {
   const memory = memoryOf()
   if (asked === undefined && !memory && requests.get()?.place === 'cache') throw Error('cache() is the same in every language: pass the locale as an argument, and then getTranslations({ locale })')
   if (asked === undefined && memory?.intl.page) return Promise.resolve(memory.intl.page)
-  const locale = asked ?? memory?.intl.locale ?? (getLocale() || undefined)
+  const locale = asked ?? memory?.intl.locale ?? (requests.get()?.locale || firstLocale())
   const all = placeOf()
   if (!all.has(locale)) all.set(locale, read(locale))
   return all.get(locale)

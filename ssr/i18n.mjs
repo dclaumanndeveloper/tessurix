@@ -1,8 +1,9 @@
 // i18n of _routes.server.ts: one address for each language, and the choice of the first one.
 import { basePath, pageUrl } from './base.mjs'
 import { matchLocale } from './locales.mjs'
+import { translatePath } from '../dist/runtime.js'
 
-const keys = ['locales', 'defaultLocale', 'prefix', 'param', 'detect', 'cookie', 'domains']
+const keys = ['locales', 'defaultLocale', 'prefix', 'param', 'detect', 'cookie', 'domains', 'pathnames']
 // The server answers them by itself.
 const reserved = (path) => /^\/(_tessurix|_actions|_vercel|api|auth|\.well-known)(\/|$)/.test(path)
 const isFile = (path) => /\.[^/]*$/.test(path)
@@ -12,7 +13,7 @@ export function readLocales(value) {
   if (!value || typeof value !== 'object') throw Error('i18n needs locales and defaultLocale')
   const extra = Object.keys(value).find((key) => !keys.includes(key))
   if (extra) throw Error('Unknown key in i18n: ' + extra)
-  const { locales, defaultLocale, prefix = 'as-needed', param = 'locale', detect = true, cookie = 'locale', domains = [] } = value
+  const { locales, defaultLocale, prefix = 'as-needed', param = 'locale', detect = true, cookie = 'locale', domains = [], pathnames } = value
   if (!Array.isArray(locales) || !locales.length || locales.some((locale) => typeof locale !== 'string' || !/^[\w-]+$/.test(locale))) throw Error('i18n.locales needs names such as pt-BR')
   if (new Set(locales.map((locale) => locale.toLowerCase())).size !== locales.length) throw Error('Duplicate name in i18n.locales')
   if (!locales.includes(defaultLocale)) throw Error('i18n.defaultLocale needs to be in locales')
@@ -31,9 +32,33 @@ export function readLocales(value) {
     }
   }
   if (domains.length && locales.some((locale) => !homes[locale])) throw Error('Each language of i18n needs a domain: ' + locales.find((locale) => !homes[locale]))
-  return { locales, defaultLocale, prefix, param, detect, cookie, homes: domains.length ? homes : undefined, shared: JSON.stringify({ locales, defaultLocale, prefix, param, detect, homes: domains.length ? homes : undefined }) }
+  const shared = { locales, defaultLocale, prefix, param, detect, homes: domains.length ? homes : undefined, pathnames: readPathnames(pathnames, locales) }
+  return { ...shared, cookie, shared: JSON.stringify(shared) }
 }
+const namesIn = (path) => [...path.matchAll(/\[+(?:\.\.\.)?\w+\]+/g)].map(([part]) => part).sort().join()
+/** As a list, with the most specific addresses first. */
+function readPathnames(value, locales) {
+  if (value === undefined) return
+  const list = Object.entries(value).map(([inner, outer]) => {
+    const own = typeof outer === 'string' ? Object.fromEntries(locales.map((locale) => [locale, outer])) : outer
+    for (const [locale, path] of [['', inner], ...Object.entries(own ?? {})]) {
+      if (typeof path !== 'string' || !/^\/(?!\/)[^?#\s\\]*$/.test(path) || /.\/$/.test(path)) throw Error('i18n.pathnames needs addresses such as /about: ' + path)
+      if (locale && !locales.includes(locale)) throw Error(locale + ', of i18n.pathnames, is not in i18n.locales')
+      if (namesIn(path) !== namesIn(inner)) throw Error('i18n.pathnames needs the same parameters in ' + inner + ' and ' + path)
+    }
+    // What does not change is not sent to the browser, but it still answers before a pattern such as /[slug].
+    return [inner, Object.fromEntries(Object.entries(own).filter(([, path]) => path !== inner))]
+  })
+  const rank = (part = '') => (part.startsWith('[[') ? 3 : part.startsWith('[...') ? 2 : part.startsWith('[') ? 1 : 0)
+  return list.sort(([a], [b]) => {
+    const [x, y] = [a.split('/'), b.split('/')]
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if (rank(x[i]) !== rank(y[i])) return rank(x[i]) - rank(y[i])
+    return y.length - x.length
+  })
+}
+const outside = (i18n, locale, rest) => translatePath(i18n.pathnames, rest, locale) ?? rest
 let current
+export const firstLocale = () => current?.defaultLocale
 /** Address of a page as the visitor sees it: /en/about is /about when en is the default language. */
 export const shown = (path) => shownPath(current, path)
 /** site, with the languages of i18n. Also sets the ones of shown(). */
@@ -52,7 +77,9 @@ const join = (locale, rest) => '/' + locale + (rest === '/' ? '' : rest)
 export function shownPath(i18n, path) {
   if (!i18n) return path
   const { locale, rest } = splitLocale(i18n, path)
-  return locale && isBare(i18n, locale) ? rest : path
+  if (!locale) return path
+  const own = outside(i18n, locale, rest)
+  return isBare(i18n, locale) ? own : own === rest ? path : join(locale, own)
 }
 const isBare = (i18n, locale) => (i18n.homes ? i18n.homes[locale][1] : i18n.prefix === 'as-needed' && locale === i18n.defaultLocale)
 /** Paths of the configuration, such as protectedPaths, are the same in every language. */
@@ -90,9 +117,20 @@ export function localeRouter(i18n, kindOf) {
     return i18n.locales.find((locale) => locale === value)
   }
   const remember = (locale, secure) => cookie && cookie + '=' + locale + '; Path=' + (basePath() || '/') + '; Max-Age=31536000; SameSite=Lax' + (secure ? '; Secure' : '')
+  /** The folder of an address of these languages. */
+  const enter = (rest, locales) => {
+    if (!i18n.pathnames) return rest
+    for (const locale of locales) {
+      const own = translatePath(i18n.pathnames, rest, locale, true)
+      if (own !== undefined) return own
+    }
+    return rest
+  }
   /** The route of an address, without a redirect. */
   function find(path, req) {
-    const { locale, rest } = splitLocale(i18n, path)
+    const { locale, rest: seen } = splitLocale(i18n, path)
+    // revalidatePath() receives the folder, and a preview the address.
+    const rest = translatePath(i18n.pathnames, seen, locale ?? defaultLocale) === undefined ? enter(seen, [locale ?? defaultLocale]) : seen
     return locale ? join(locale, rest) : pathOf(req ? hostOf(req).first : defaultLocale, rest)
   }
   return {
@@ -111,12 +149,15 @@ export function localeRouter(i18n, kindOf) {
     /** What the server does with an address: { moved, cookie, rest }, or { path, locale, rest }. */
     read(path, search, req, secure) {
       const plain = ['GET', 'HEAD'].includes(req.method)
-      const { locale: named, exact, rest } = splitLocale(i18n, path)
+      const { locale: named, exact, rest: seen } = splitLocale(i18n, path)
       const { host, first } = hostOf(req)
+      const rest = enter(seen, named ? [named] : [first, ...i18n.locales])
+      const right = (locale) => outside(i18n, locale, rest) === seen
       const bare = (locale) => (host ? homes[locale][1] : !always && locale === defaultLocale)
       const go = (locale, status = 307) => {
         const origin = host && homes[locale][0] !== host ? homes[locale][0] : ''
-        const local = (bare(locale) ? rest : join(locale, rest)) + (search ? '?' + search : '')
+        const own = outside(i18n, locale, rest)
+        const local = (bare(locale) ? own : join(locale, own)) + (search ? '?' + search : '')
         return { moved: { status, location: origin ? origin + pageUrl(local) : local }, locale, rest }
       }
       if (named) {
@@ -127,7 +168,7 @@ export function localeRouter(i18n, kindOf) {
         }
         // A page outside of [locale], which a link wrote with the language.
         if (plain && !reserved(rest) && !isFile(rest) && pathOf(named, rest) === rest) return { moved: { status: 307, location: rest + (search ? '?' + search : '') }, locale: named, rest }
-        return plain && !exact ? go(named, 308) : { path: join(named, rest), locale: named, rest }
+        return plain && !(exact && right(named)) ? go(named, 308) : { path: join(named, rest), locale: named, rest }
       }
       if (pathOf(first, rest) === rest) return { path, rest }
       // Outside of the list, such as in a preview, the pages still have the links of their domains.
@@ -138,7 +179,7 @@ export function localeRouter(i18n, kindOf) {
       const arrives = detect && plain && req.headers['sec-fetch-site'] !== 'same-origin'
       const varies = detect && (rest === '/' || always)
       const locale = arrives && varies ? (stored(req) ?? matchLocale(req.headers['accept-language'], i18n.locales, first)) : first
-      if (plain && !(locale === first && bare(first))) return go(locale)
+      if (plain && !(locale === first && bare(first) && right(first))) return go(locale)
       return { path: join(locale, rest), locale, rest, varies }
     },
     /** A local address written in a rule, in the language of the visitor. */

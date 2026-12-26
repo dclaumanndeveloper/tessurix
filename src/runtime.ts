@@ -1464,12 +1464,46 @@ export function withoutBase(path: string) {
   return typeof __TX_SLASH__ !== 'undefined' && __TX_SLASH__ && own.length > 1 ? own.replace(/\/$/, '') : own
 }
 declare const __TX_I18N__: string
+/** The folder of each page, and its address in each language. The most specific ones come first. */
+export type Pathnames = readonly (readonly [inner: string, outer: Record<string, string>])[]
+const patterns = new Map<string, RegExp>()
+/** Values of /blog/[slug] in /blog/oi. */
+function valuesIn(pattern: string, path: string) {
+  let known = patterns.get(pattern)
+  if (!known) {
+    let n = 0
+    const text = pattern.replace(/\/\[\[\.\.\.\w+\]\]|\[\.\.\.\w+\]|\[\w+\]|[.*+?^${}()|\\]/g, (part) => (part.startsWith('/') ? '(?<v' + n++ + '>/.+)?' : part.startsWith('[') ? '(?<v' + n++ + '>' + (part[1] === '.' ? '.+' : '[^/]+') + ')' : '\\' + part))
+    patterns.set(pattern, (known = new RegExp('^' + text + '$')))
+  }
+  const found = known.exec(path)
+  if (!found) return
+  const values: Record<string, string> = {}
+  ;[...pattern.matchAll(/\[+(?:\.\.\.)?(\w+)\]+/g)].forEach(([, name], i) => {
+    values[name!] = found.groups?.['v' + i]?.replace(/^\//, '') ?? ''
+  })
+  return values
+}
+/** Changes the address of a page to the one of a language, or back to its folder. */
+export function translatePath(list: Pathnames | undefined, path: string, locale: string, back = false): string | undefined {
+  for (const [inner, outer] of list ?? []) {
+    const other = outer[locale] ?? inner
+    const values = valuesIn(back ? other : inner, path)
+    if (values) return (back ? inner : other).replace(/\[+(?:\.\.\.)?(\w+)\]+/g, (_, name: string) => values[name] ?? '').replace(/(.)\/$/, '$1')
+  }
+}
+/** The same, with a query and a hash that stay. */
+const swapped = (path: string, locale: string, back?: boolean) => {
+  const [address] = path.split(/[?#]/, 1)
+  const next = translatePath(languages()?.pathnames, address!, locale, back)
+  return next === undefined ? undefined : next + path.slice(address!.length)
+}
 interface Languages {
   locales: readonly string[]
   defaultLocale: string
   detect: boolean
   prefix: string
   param: string
+  pathnames?: Pathnames | undefined
   homes?: Record<string, [origin: string, bare: boolean]>
 }
 let written: Languages | undefined
@@ -1493,12 +1527,14 @@ export function localeAt([path, , params]: readonly [path: string, search: strin
   const own = languages()
   return own?.locales.find((locale) => locale === params?.[own.param]) ?? localeOf(path)
 }
-/** /en/about becomes /about. */
+/** /en/about becomes /about. With pathnames, /pt/sobre also becomes /about, which is its folder. */
 export function withoutLocale(path: string): string {
+  const own = languages()
+  if (!own) return path
   const locale = named(path)
-  if (!locale) return path
-  const rest = path.slice(locale.length + 1)
-  return rest.startsWith('/') ? rest : '/' + rest
+  const after = locale ? path.slice(locale.length + 1) : path
+  const rest = after.startsWith('/') ? after : '/' + after
+  return own.pathnames ? (swapped(rest, locale || localeOf(path), true) ?? rest) : locale ? rest : path
 }
 interface Asked {
   place?: string
@@ -1526,7 +1562,9 @@ export function localePath(path: string, locale?: string): string {
   const now = locale === undefined || own.homes ? (locale !== undefined && typeof document === 'undefined' && inCache() ? undefined : getLocale()) : undefined
   const to = locale ?? now!
   if (!own.locales.includes(to)) throw Error('Unknown locale: ' + to)
-  const rest = withoutLocale(path)
+  // What is written in the code is the folder of the page. An address with a language came from the browser.
+  const folder = !own.pathnames || named(path) || swapped(path, to) === undefined ? withoutLocale(path) : path
+  const rest = swapped(folder, to) ?? folder
   const home = own.homes?.[to]
   const [origin, bare] = home ?? ['', own.prefix === 'as-needed' && to === own.defaultLocale]
   // The start page chooses a language, so the prefix says which one the visitor asked for.
@@ -2218,6 +2256,11 @@ export interface I18n {
   detect?: boolean
   /** Cookie with the language that the visitor chose, or false. Default: 'locale'. */
   cookie?: string | false
+  /**
+   * Addresses in each language, with the folder of the page first: { '/about': { 'pt-BR': '/sobre' }, '/blog/[slug]': '/news/[slug]' }.
+   * Links, redirect() and navigate() receive the folder.
+   */
+  pathnames?: Readonly<Record<string, string | Readonly<Record<string, string>>>>
   /** Each language in one domain, which shows its default one without a prefix. http is for development. */
   domains?: readonly { domain: string; defaultLocale: string; locales?: readonly string[]; http?: boolean }[]
 }
