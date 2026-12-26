@@ -29,7 +29,7 @@ export const tried = (node) => {
     return undefined
   }
 }
-const loadersOf = (use) => [use].flat().map((item) => (typeof item === 'string' ? { loader: item } : item))
+const loadersOf = (use) => [use ?? []].flat().map((item) => (typeof item === 'string' ? { loader: item } : item))
 
 /**
  * rules: what goes to tessurix.loaders. drawings: the rules of @svgr/webpack, which the build does by itself. files: loaders of the project.
@@ -52,8 +52,8 @@ export function readLoaders(base) {
       return true
     }
     for (const { loader } of loaders) if (loader.startsWith('.') && !found.files.includes(loader)) found.files.push(loader)
-    const kept = { ...(rule.condition !== undefined && { condition: rule.condition }), loaders: loaders.map((item) => (item.options ? item : item.loader)), ...(rule.as && { as: rule.as }), ...(rule.type && { type: rule.type }) }
-    const own = Object.keys(kept).length === 1 ? kept.loaders : kept
+    const kept = { ...(rule.condition !== undefined && { condition: rule.condition }), ...((loaders.length || !(rule.type || rule.as)) && { loaders: loaders.map((item) => (item.options ? item : item.loader)) }), ...(rule.as && { as: rule.as }), ...(rule.type && { type: rule.type }) }
+    const own = Object.keys(kept).length === 1 && kept.loaders ? kept.loaders : kept
     found.rules[glob] = whole ? [...(found.rules[glob] ?? []), kept] : own
     return true
   }

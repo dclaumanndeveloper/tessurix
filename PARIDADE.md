@@ -203,7 +203,15 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `next/experimental/image-optimizer-transform` | Peça para quem hospeda o Next.js. Aqui, use `sharp` direto | Não se aplica |
 | `reactCompiler` | `tessurix.reactCompiler` no `package.json`, para as ilhas React. Componentes Tessurix não têm nova renderização para evitar | Pronto |
 | `turbopack.rules`, `webpack` com loaders, SVGR | `tessurix.loaders` no `package.json`, e `?component` ou `?react` em SVG. Um loader não produz CSS nem emite arquivos | Pronto |
+| `with { type: 'text' }`, `with { type: 'bytes' }` e `with { turbopackLoader }` | As mesmas palavras | Pronto |
+| `import.meta.glob` | O mesmo nome, com `eager`, `import`, `query`, `base` e `caseSensitive`, também fora de `src` | Pronto |
+| `import.meta.env` | `DEV`, `PROD`, `MODE`, `BASE_URL` e `SSR` | Pronto |
+| Comentários `webpackIgnore`, `turbopackIgnore` e `turbopackOptional` | Os mesmos | Pronto |
 | `turbopack.resolveAlias`, `paths` e `baseUrl` | `paths` e `baseUrl` no `tsconfig.json` | Pronto |
+| `turbopack.resolveExtensions` | `moduleSuffixes` no `tsconfig.json`. `migrate-next` já escolhe os arquivos | Pronto |
+| `postcss.config.*` | O mesmo arquivo. O Tailwind não precisa dele | Pronto |
+| `babel.config.*`, `.babelrc` | O mesmo arquivo, para os arquivos de `src` | Pronto |
+| `browserslist` | O mesmo nome, a partir de Chrome 89 e Safari 15 | Pronto |
 | Plugins de `webpack` e as demais opções de `turbopack*` |  | Não se aplica |
 
 ## Linha de comando e agentes
@@ -212,6 +220,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | --- | --- | --- |
 | `next dev`, `next build`, `next start`, com `[directory]`, `-p` e `-H` | `tessurix dev`, `build` e `start`, com as mesmas opções. `-H` começa em `127.0.0.1` | Pronto |
 | `--experimental-https*` | `--https`, `--https-key` e `--https-cert` | Pronto |
+| `--experimental-https-ca` | `NODE_EXTRA_CA_CERTS` do Node | Pronto |
 | `--keepAliveTimeout` | `--keep-alive-timeout` | Pronto |
 | `--no-mangling`, `--profile` | Os mesmos nomes | Pronto |
 | `next info` | `tessurix info` | Pronto |
@@ -223,6 +232,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `create-next-app` | `create-tessurix`, com `--api`, `--react`, `--react-compiler`, `--no-linter` e `--no-agents-md` | Pronto: TypeScript, Tailwind e Biome já vêm |
 | `--debug-prerender`, `--debug-build-paths` | O build sempre mostra o arquivo e a linha em `src/`, e cada edição em `dev` faz o build inteiro | Não se aplica |
 | `--experimental-cpu-prof`, `--experimental-upload-trace` | `NODE_OPTIONS=--cpu-prof` do Node | Não se aplica |
+| `--experimental-build-mode`, `--experimental-app-only` | O build é um só, e prepara as páginas prontas no mesmo comando | Falta |
 | `--turbopack`, `--webpack`, `--experimental-new-server`, `next telemetry` | Um só compilador e um só servidor, sem telemetria | Não se aplica |
 
 ## Desempenho das funções desta etapa

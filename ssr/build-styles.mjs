@@ -76,9 +76,9 @@ async function sheet(spec, folder) {
 }
 /**
  * src/style.css and what it imports, before Tailwind joins them in one file and the places are lost.
- * A sheet of a package gets a copy in .tessurix/. Only a copy of the project is changed.
+ * change(css, path): the plugins of PostCSS. A sheet of a package gets a copy in .tessurix/. Only a copy of the project is changed.
  */
-export async function placeStyles(entry) {
+export async function placeStyles(entry, change = (css) => css) {
   const [root, src] = [resolve('.tessurix/styles'), resolve('src') + sep]
   const known = new Map()
   let count = 0
@@ -87,7 +87,7 @@ export async function placeStyles(entry) {
     known.set(file, file)
     const text = await readFile(file, 'utf8')
     const folder = dirname(file)
-    let css = await placeUrls(text, folder)
+    let css = await placeUrls(await change(text, file), folder)
     const parts = []
     let at = 0
     for (const found of css.matchAll(/\/\*.*?\*\/|@import\s+(?:url\(\s*)?(["'])([^"'\n]+)\1/gs)) {

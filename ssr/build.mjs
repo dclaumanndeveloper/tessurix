@@ -32,6 +32,7 @@ import { markBrowser, markServer, withCode } from './build-code.mjs'
 import { buildWorker, workerOptions } from './build-worker.mjs'
 import { besideFiles } from './build-beside.mjs'
 import { nestedPackages } from './build-nested.mjs'
+import { babelStep, browserTargets, configFiles, postcssSteps } from './build-config.mjs'
 import { drawingFile, drawingModule, loaderRunner, sourceOf, stamp } from './build-loaders.mjs'
 import { nextNames } from './next-names.mjs'
 import { actionsPath, PackageActions } from './build-actions.mjs'
@@ -60,7 +61,11 @@ const salted = salt ? '/*' + createHash('sha256').update(salt).digest('hex').sli
 const footer = salted && { footer: { js: salted } }
 const compiler = compilerOptions(options.compiler)
 const memoized = await reactCompiler(options.reactCompiler)
-const loaders = loaderRunner(options.loaders, { root: resolve(process.env.TESSURIX_ROOT ?? '.') })
+const loaders = loaderRunner(options.loaders, { root: resolve(process.env.TESSURIX_ROOT ?? '.'), publish: (path) => neighbors.publish(path) })
+const root = resolve(process.env.TESSURIX_ROOT ?? '.')
+const postcss = await postcssSteps(root)
+const babel = await babelStep(root)
+const browsers = await browserTargets(root)
 const tsconfig = options.typescript?.tsconfigPath && { tsconfig: options.typescript.tsconfigPath }
 const islands = new Map()
 const routes = []
@@ -68,7 +73,7 @@ const packageActions = new PackageActions()
 const seen = new Map()
 await mkdir('.tessurix', { recursive: true })
 // Without TESSURIX_ROOT this is the project itself, and not a copy of it.
-if (process.env.TESSURIX_ROOT) await placeStyles('src/style.css')
+if (process.env.TESSURIX_ROOT) await placeStyles('src/style.css', postcss?.before)
 // Reads only src/, so it runs while the pages are built.
 const require = createRequire(import.meta.url)
 const cli = require.resolve('@tailwindcss/cli/package.json')
@@ -80,11 +85,11 @@ const tailwind = spawn(
 const styled = once(tailwind, 'close')
 styled.catch(() => {})
 const analyzing = !!process.env.TESSURIX_ANALYZE
-const reuse = await bundler(process.env.TESSURIX_BUILD_CACHE)
+const reuse = await bundler(process.env.TESSURIX_BUILD_CACHE, configFiles.map((path) => join(root, path)))
 const bundle = (name, options, ...rest) => reuse(name, analyzing ? { ...options, metafile: true } : options, ...rest)
 const analysis = analyzing ? new (await import('./build-analysis.mjs')).Analysis() : undefined
 // Names that a person can read in the browser, with --no-mangling.
-const compact = process.env.TESSURIX_NO_MANGLING ? { minifySyntax: true, minifyWhitespace: true } : { minify: true }
+const compact = { target: browsers.target, ...(process.env.TESSURIX_NO_MANGLING ? { minifySyntax: true, minifyWhitespace: true } : { minify: true }) }
 let site = {}
 let settings = {}
 const mdx = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.mdx?.md === true ? /(?<!\.react)\.mdx?$/ : /(?<!\.react)\.mdx$/
@@ -100,8 +105,8 @@ let strict = true
 let vercel = {}
 const functions = {}
 const environment = await publicVariables()
-const modules = await cssModules()
-const sheets = await Promise.all((await globalSass()).map(async (path) => placeUrls(await compileSass(path), dirname(path))))
+const modules = await cssModules(postcss?.all, browsers.target)
+const sheets = await Promise.all((await globalSass()).map(async (path) => placeUrls(await (postcss?.all ?? ((css) => css))(await compileSass(path), path), dirname(path))))
 const sassNames = Object.entries(modules.names).filter(([path]) => /\.s[ac]ss$/.test(path))
 const sassClasses = sassNames.length > 0 && JSON.stringify(JSON.stringify(sassNames))
 const drawings = {}
@@ -148,7 +153,9 @@ files.sort((a, b) => Number(b.endsWith('.client.tsx')) - Number(a.endsWith('.cli
 const first = ['_intl.server.ts', '_middleware.server.ts', '_routes.server.ts']
 files.sort((a, b) => first.indexOf(b) - first.indexOf(a))
 const finder = importFinder(options.typescript?.tsconfigPath)
-const pictures = await importedImages(finder)
+/** Files outside src/ that import.meta.glob found. */
+const outside = new Set((existsSync('outside.json') ? JSON.parse(await readFile('outside.json', 'utf8')) : []).map((path) => resolve(path)))
+const pictures = await importedImages(finder, [...outside])
 // images.widths is known only after _routes.server.ts, which is built first.
 let images = files.includes('_routes.server.ts') ? {} : await buildAssets()
 /**
@@ -265,7 +272,7 @@ const neighbors = besideFiles({
       write: false,
       outfile: '.tessurix/worker.js',
       platform: browser ? 'browser' : 'node',
-      ...(browser ? footer : { banner, mainFields }),
+      ...(browser ? footer : { banner, mainFields, target: undefined }),
       // It has no page around it, so it brings all that it uses.
       plugins: [adapter(browser && 'worker')],
     })
@@ -280,21 +287,24 @@ const adapter = (client, owner, notes) => ({
   setup(b) {
     // The other rules know the compiled file by its whole address, whatever way TypeScript allows to write it.
     b.onResolve({ filter: /^[^/]/ }, ({ path, importer, kind, resolveDir, namespace, pluginData }) => {
-      if (pluginData === 'tx-found' || kind === 'entry-point' || !importer.startsWith(resolve('dist') + sep)) return
+      if (pluginData === 'tx-found' || kind === 'entry-point' || !(importer.startsWith(resolve('dist') + sep) || outside.has(importer))) return
       const found = finder(path, resolveDir)
-      if (!found || found === resolve(resolveDir, path)) return
+      if (!found || found === resolve(resolveDir, path.replace(/\?.*$/, ''))) return
       const near = relative(resolveDir, found).split(sep).join('/')
       return b.resolve((near.startsWith('../') ? near : './' + near) + (/\?.*$/.exec(path)?.[0] ?? ''), { importer, kind, resolveDir, namespace, pluginData: 'tx-found' })
     })
     b.onLoad({ filter: /\.js$/ }, async (args) => {
-      if (!args.path.startsWith(resolve('dist') + sep)) return
+      // The server draws the island by a module of its own.
+      if (args.namespace === 'tx-client' || !args.path.startsWith(resolve('dist') + sep)) return
       const source = resolve('src', args.path.slice(resolve('dist').length + 1, -3))
       const typed = ['.tsx', '.ts'].map((end) => source + end).find((path) => existsSync(path))
       if (!typed && !existsSync(source + '.js')) throw Error('Missing source for ' + args.path)
       if (client) await checkEnvironment(args.path, definitions(compiler, false))
-      const loaded = typed && (await loaders?.run(typed, '', client, notes))
-      const text = loaded && String(loaded.contents)
-      const made = typed && ((await memoized?.(typed, text)) ?? (loaded && { contents: (await transform(text, { loader: loaded.loader, ...asCompiled })).code }))
+      const loaded = typed && (await loaders?.run(typed, args.suffix ?? '', client, notes))
+      const given = loaded && String(loaded.contents)
+      const changed = typed && babel && /^[jt]sx?$/.test(loaded?.loader ?? 'ts') ? await babel(typed, given ?? (await readFile(typed, 'utf8'))) : loaded
+      const text = changed && String(changed.contents)
+      const made = typed && ((await memoized?.(typed, text)) ?? (changed && { contents: (await transform(text, { loader: changed.loader, ...asCompiled })).code }))
       const contents = await neighbors.beside(made?.contents ?? (await readFile(args.path, 'utf8')), args.path, client, notes, installed(args.path))
       return contents === undefined ? made : { ...made, contents }
     })
@@ -312,7 +322,7 @@ const adapter = (client, owner, notes) => ({
       return contents === undefined && !place ? undefined : { contents: (place || '') + (contents ?? text) }
     })
     b.onLoad({ filter: /\.mdx?$/ }, async (args) => {
-      if (args.path.startsWith(resolve('dist') + sep)) return { contents: await mdxModule(args.path), resolveDir: dirname(args.path) }
+      if (args.path.startsWith(resolve('dist') + sep) || outside.has(args.path)) return { contents: await mdxModule(args.path), resolveDir: dirname(args.path) }
     })
     b.onResolve({ filter: /^tessurix:(react-)?components$/ }, mdxComponents)
     b.onLoad({ filter: /.*/, namespace: 'tx-mdx' }, () => ({ contents: 'export const useMDXComponents=()=>({})' }))
@@ -336,13 +346,13 @@ const adapter = (client, owner, notes) => ({
         const [file, query] = args.path.split(/(?=\?)/)
         const path = resolve(args.resolveDir, file)
         const real = args.kind === 'entry-point' || existsSync(path) ? undefined : sourceOf(path)
-        return real && loaders.covers(real) ? { path: real, suffix: query } : undefined
+        return real && loaders.covers(real, query) ? { path: real, suffix: query } : undefined
       })
       b.onLoad({ filter: /.*/, namespace: 'file' }, ({ path, suffix }) =>
         path.startsWith(resolve('dist') + sep) || path.startsWith(resolve('ssr') + sep) ? undefined : loaders.run(path, suffix, client, notes))
     }
     b.onResolve({ filter: pictureFile }, (args) => {
-      if (!args.kind.includes('import') || !args.importer.startsWith(resolve('dist') + sep)) return
+      if (!args.kind.includes('import') || !(args.importer.startsWith(resolve('dist') + sep) || outside.has(args.importer))) return
       const path = (/^[^./]/.test(args.path) && packagePicture(args.path)) || resolve(args.resolveDir, args.path)
       const real = path.startsWith(resolve('dist') + sep) ? resolve('src', path.slice(resolve('dist').length + 1)) : path
       if (!pictures.has(real)) return { errors: [{ text: 'Image not found: ' + args.path }] }
@@ -475,6 +485,11 @@ const loaderFile = ['ts', 'js'].map((end) => 'src/image-loader.' + end).find((fi
 if (loaderFile)
   await writeFile('.tessurix/image-loader.mjs', `import loader from ${JSON.stringify('../' + loaderFile)}\nif (typeof loader !== 'function') throw Error('${loaderFile} needs a function as its default export')\nglobalThis[Symbol.for('tessurix.loader')] = loader\n`)
 const inject = loaderFile && { inject: ['./.tessurix/image-loader.mjs'] }
+/** import.meta.env, as in Vite and in Turbopack. The names of the project are in process.env. */
+function viteNames(client, development) {
+  const env = { DEV: development, PROD: !development, MODE: development ? 'development' : 'production', BASE_URL: basePath() + '/', SSR: !client }
+  return { 'import.meta.env': JSON.stringify(env), ...Object.fromEntries(Object.entries(env).map(([name, value]) => ['import.meta.env.' + name, JSON.stringify(value)])) }
+}
 const defines = (client, track) => ({
   __TX_IMAGES__: JSON.stringify(JSON.stringify(images)),
   __TX_CAPTURE__: String(track),
@@ -487,6 +502,7 @@ const defines = (client, track) => ({
   // The classes of a Sass file may come from another file, which the bundles do not read.
   ...(sassClasses && { __TX_SASS__: sassClasses }),
   'process.env.NODE_ENV': JSON.stringify(track || process.env.TESSURIX_DEV_ID ? 'development' : 'production'),
+  ...viteNames(client, track || !!process.env.TESSURIX_DEV_ID),
   // Packages for Next.js ask where they run.
   'process.env.NEXT_RUNTIME': client ? '""' : '"nodejs"',
   'process.browser': String(client),
@@ -1090,6 +1106,7 @@ await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
 if (analysis) await writeFile('.tessurix/analysis.json', JSON.stringify(analysis.report(routes, islands)))
 
 if ((await styled)[0] !== 0) throw Error('Tailwind failed')
+if (postcss) await writeFile('dist/style.css', await postcss.after(await readFile('dist/style.css', 'utf8'), resolve('src/style.css')))
 for (const css of sheets) await appendFile('dist/style.css', '\n' + css)
 if (modules.css) await appendFile('dist/style.css', '\n' + modules.css)
 // The CSS of <style jsx>.
@@ -1099,6 +1116,8 @@ if (existsSync('.tessurix/scoped.json')) {
   // @import only works before the rules.
   await writeFile('dist/style.css', early + (await readFile('dist/style.css', 'utf8')) + '\n' + code)
 }
+// Tailwind writes for its own browsers, which may be newer.
+if (browsers.own) await writeFile('dist/style.css', (await transform(await readFile('dist/style.css', 'utf8'), { loader: 'css', target: browsers.target, minifyWhitespace: true, minifySyntax: true })).code)
 if (salted) await appendFile('dist/style.css', salted)
 if (basePath()) await writeFile('dist/style.css', withBase(await readFile('dist/style.css', 'utf8'), basePath()))
 if (worker) {

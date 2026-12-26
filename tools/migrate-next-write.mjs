@@ -13,6 +13,7 @@ import { cacheImports, mainOf, cacheRules, cookieRules, entriesOf, entryRules, f
 import { cspText, servicesOf } from './next-csp.mjs'
 import { writePrisma } from './next-prisma.mjs'
 import { compilerRule, jsxSource, projectTypes, relayFiles, typeOptions } from './next-compiler.mjs'
+import { readConfigs } from './next-configs.mjs'
 import { drawnExports, loaderOf, readLoaders, webpackNote } from './next-loaders.mjs'
 import { pagesImports } from './next-pages.mjs'
 import { clientComponent, onlyEdge, packageFont, packageObject, placeOf, readProject, slash, ts, walk } from './next-source.mjs'
@@ -115,6 +116,8 @@ export function convertNext(root, target) {
   const fonts = new Map()
   const fontPackages = new Set()
   const data = new Set()
+  /** The folder that / names in import.meta.glob. */
+  let globRoot
   const usedFiles = new Set()
   const islands = new Map()
   const clerkGuards = new Set()
@@ -222,7 +225,10 @@ export function convertNext(root, target) {
   }
 
   const placeOfText = (path, where) => {
-    const own = texts.find((item) => item.path === path)?.place
+    const text = texts.find((item) => item.path === path)
+    const own = text?.place
+    // import.meta.glob finds it there.
+    if (text?.outside && where !== 'browser') return text.name
     const place = own ? own + extname(path) : posix.join('src', slash(relative(base, path)).replace(/^src\//, ''))
     return where === 'browser' ? place.replace(/(\.mdx?)$/, '.react$1') : place
   }
@@ -372,6 +378,16 @@ export function convertNext(root, target) {
         const rest = named.filter((el) => !drawn.has((el.propertyName ?? el.name).text)).map(text)
         if (rest.length) lines.push(`import { ${rest.join(', ')} } from '${link(out, outOf(other, where))}'`)
         return lines
+      }
+      // with { type: 'text' } and with { turbopackLoader: 'raw-loader' }: the build has the same words.
+      const asks = Object.fromEntries((node.attributes?.elements ?? []).map((item) => [item.name.text, item.value.text]))
+      if (target && (/^(text|bytes)$/.test(asks.type) || Object.keys(asks).some((name) => name.startsWith('turbopack')))) {
+        const path = other ? outOf(other, where) : posix.join('src', slash(relative(base, target)).replace(/^src\//, ''))
+        if (!other) copies.set(path, target)
+        const loader = asks.turbopackLoader
+        if (loader?.startsWith('.') && existsSync(join(base, loader))) copies.set(posix.normalize(loader), join(base, loader))
+        const given = node.importClause?.getText()
+        return [`import ${given ? given + ' from ' : ''}'${other ? link(out, path) : link(out, path)}' ${node.attributes.getText()}`]
       }
       if (other) {
         if (other.actions && !server) usesActions = true
@@ -742,6 +758,54 @@ export function convertNext(root, target) {
       const path = other ? outOf(other, where) : posix.join('src', slash(relative(base, target)).replace(/^src\//, ''))
       if (!other) copies.set(path, target)
       edit.replace(node, `'${other ? link(out, path).replace(/\.js$/, extname(path)) : link(out, path)}'`)
+    }
+
+    // ---- import.meta.glob
+    const inSrc = !slash(relative(base, app)).startsWith('src/')
+    for (const { node, error, patterns, settings, matched } of file.globs) {
+      if (error) {
+        report(node, 'conferir', 'import.meta.glob ' + error)
+        continue
+      }
+      let same = true
+      const places = matched.map(({ key, target, file: other }) => {
+        const name = slash(relative(base, target))
+        if (name.includes('node_modules/')) return [key, '/' + name]
+        const kept = (inSrc && !name.startsWith('src/') ? 'src/' : '') + name
+        const text = settings.query === undefined && texts.some((item) => item.path === target)
+        const path = other ? (server && other.client ? island(other, settings.import && settings.import !== '*' ? settings.import : 'default') : outOf(other, where)) : text ? placeOfText(target, where) : kept
+        if (!other && !text && !output.has(path)) copies.set(path, target)
+        if (path !== kept) same = false
+        return [key, path]
+      })
+      const { base: given, ...rest } = settings
+      if (same) {
+        const folder = posix.join('/', posix.dirname(file.name), given?.startsWith('/') ? posix.relative(posix.dirname(file.name), given.slice(1)) : (given ?? ''))
+        const wanted = given !== undefined || posix.join(inSrc ? 'src' : '', posix.dirname(file.name)) !== posix.dirname(out)
+        const absolute = [...patterns, folder].some((item) => /^!?\//.test(item))
+        if (inSrc && absolute && (wanted || patterns.some((item) => /^!?\//.test(item)))) globRoot = 'src'
+        if (wanted && patterns.some((item) => !/^!?\//.test(item))) {
+          const options = { ...rest, base: folder }
+          const [list] = node.arguments
+          edit.replace(node, node.getText().slice(0, list.getStart() - node.getStart()) + list.getText() + ', ' + JSON.stringify(options).replace(/"(\w+)":/g, ' $1: ').replaceAll('"', "'").replace(/}$/, ' }') + ')')
+        }
+        continue
+      }
+      // A file has another name here, so the list is written.
+      const query = typeof settings.query === 'object' ? '?' + new URLSearchParams(settings.query) : settings.query ? '?' + settings.query.replace(/^\?/, '') : ''
+      const lines = places.map(([key, path], index) => {
+        const alone = server && matched[index].file?.client
+        const pick = !settings.import || settings.import === '*' ? '' : alone ? 'default' : settings.import
+        const from = quote(link(out, path) + query)
+        if (!settings.eager) return `${quote(key)}: () => import(${from})${pick ? `.then((all) => all.${pick})` : ''}`
+        const local = 'glob' + file.globs.findIndex((item) => item.node === node) + '_' + index
+        heads.push(`import ${pick ? `{ ${pick} as ${local} }` : '* as ' + local} from ${from}`)
+        return `${quote(key)}: ${local}`
+      })
+      const [type] = node.typeArguments ?? []
+      const kind = type ? ` as Record<string, ${settings.eager ? type.getText() : `() => Promise<${type.getText()}>`}>` : ''
+      edit.replace(node, `({ ${lines.join(', ')} }${kind.replace(' as ', ' as unknown as ')})`)
+      report(node, 'conferir', 'import.meta.glob virou uma lista, porque os arquivos mudaram de nome. Escreva nela os arquivos novos.')
     }
 
     // ---- values common to both sides
@@ -1804,11 +1868,15 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
     if (output) general(next, 'configuração', 'output: use tessurix build --' + output + '.')
   }
   const replaced = ownPackages(output, sharedPackages(base, pkg.dependencies ?? {}))
+  const configs = readConfigs(base, pkg)
+  for (const { file, text } of configs.notes) general(file, 'configuração', text)
+  for (const [path, text] of configs.files) output.set(path, text)
   const dropped = /^(next|styled-jsx|next-sitemap|next-pwa|@ducanh2912\/next-pwa|next-intl|use-intl|next-auth|@auth\/core|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*|@svgr\/webpack)$/
   // The packages of MDX stay when the converted code still imports them.
   const kept = (name) => /mdx/.test(name) && !name.startsWith('@types/') && [...output.values()].some((text) => new RegExp(`from '${name}[/']`).test(text))
-  const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => (!dropped.test(name) || kept(name)) && !replaced.has(name) && !(fontPackages.has(name) && [...project.files.values()].every((file) => file.imports.every((item) => item.fonts || (item.spec !== name && !item.spec.startsWith(name + '/')))))))
-  const devDependencies = Object.fromEntries(Object.entries(pkg.devDependencies ?? {}).filter(([name]) => !dropped.test(name) && !replaced.has(name)))
+  const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => (!dropped.test(name) || kept(name) || configs.keep.has(name)) && !replaced.has(name) && !(fontPackages.has(name) && [...project.files.values()].every((file) => file.imports.every((item) => item.fonts || (item.spec !== name && !item.spec.startsWith(name + '/')))))))
+  const devDependencies = Object.fromEntries(Object.entries(pkg.devDependencies ?? {}).filter(([name]) => (!dropped.test(name) || configs.keep.has(name)) && !replaced.has(name)))
+  Object.assign(devDependencies, configs.extra)
   for (const name of project.unused) {
     const kind = /\.(test|spec|stories|cy)\.\w+$/.exec(name)?.[1] ?? (/(^|\/)__tests__\//.test(name) ? 'test' : undefined)
     if (kind) {
@@ -1817,7 +1885,7 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
     }
     if (/^(src\/)?(app|components|lib|pages|hooks|utils)\//.test(name) || /^(src\/)?(?!next-env|.*\.(config|setup|test|spec)\.)[^/]+$/.test(name)) general(name, 'não usado', 'Nenhuma rota importa este arquivo. Ele não foi copiado.')
   }
-  const options = { ...rules.options, ...(Object.keys(loading.rules).length && { loaders: loading.rules }) }
+  const options = { ...rules.options, ...(Object.keys(loading.rules).length && { loaders: loading.rules }), ...(globRoot && { globRoot }) }
   for (const [path, from] of relayFiles(base, options.compiler?.relay)) copies.set(path, from)
   if (options.compiler?.relay) general('package.json', 'conferir', 'Os arquivos do Relay foram para ' + (options.compiler.relay.artifactDirectory ?? 'as pastas __generated__') + '. Leve relay.config para o destino, com src e artifactDirectory em src/.')
   if (extracted?.extract) {
@@ -1834,7 +1902,7 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
   const code = [...output].filter(([path]) => !/\.(css|json)$/.test(path))
   const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
   return {
-    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options, mdx: imported.length > 0 || remoteText, yaml: frontmatter, markdown, data: [...data], prisma: !!project.prisma, generate: project.velite && [veliteCommands], ignored: project.velite && placedIn(base, project.velite.data), dependencies, devDependencies,
+    configs: configs.pkg, output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options, mdx: imported.length > 0 || remoteText, yaml: frontmatter, markdown, data: [...data], prisma: !!project.prisma, generate: project.velite && [veliteCommands], ignored: project.velite && placedIn(base, project.velite.data), dependencies, devDependencies,
     review: review.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
     react: usesActions || code.some(([, text]) => text.includes('@tessurix/react')),
     counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
@@ -2225,6 +2293,7 @@ export function writeMigration(root, target, { force = false } = {}) {
     Object.assign(pkg.devDependencies, { '@types/react': '^19.0.0', '@types/react-dom': '^19.0.0' })
   }
   if (result.options.reactCompiler) Object.assign(pkg.devDependencies, { 'babel-plugin-react-compiler': '^1.0.0', '@babel/core': '^7.29.0' })
+  Object.assign(pkg, result.configs)
   if (result.mdx) pkg.devDependencies['@mdx-js/mdx'] = '^3.1.1'
   if (result.yaml) pkg.devDependencies.yaml ??= '^2.8.0'
   if (result.devHosts) pkg.tessurix = { ...pkg.tessurix, devHosts: result.devHosts }

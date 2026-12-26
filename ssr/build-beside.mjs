@@ -97,7 +97,7 @@ export function besideFiles({ worker, publish, drawings, files }) {
     if (!client && !own) next = ownRequire(next)
     return next === text ? undefined : next
   }
-  return { beside, same }
+  return { beside, same, publish: (path) => once('browser', path, () => makers.browser(path)) }
 }
 /** const require = createRequire(import.meta.url) in a package: the files of the package go in the bundle, as with an import. */
 function ownRequire(text) {

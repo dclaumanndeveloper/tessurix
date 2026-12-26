@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { SourceMap } from 'node:module'
 import { mkdir, rm, cp, writeFile, readFile, readdir, rename, mkdtemp, lstat, realpath } from 'node:fs/promises'
-import { existsSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs'
 import { resolve, join, basename, dirname, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { fork, spawn } from 'node:child_process'
@@ -11,11 +11,15 @@ import { networkInterfaces } from 'node:os'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { copyOutput, note } from './dev-log.mjs'
+import { bundlerPlan } from './bundler-syntax.mjs'
 import { extractMessages } from './extract-messages.mjs'
 import { generate, watchGenerators } from './generate.mjs'
 import { answerTools } from './dev-tools.mjs'
 import { environmentFiles, loadEnvironment } from './environment.mjs'
 import { kindOf, waitOf } from './project-tools.mjs'
+
+/** In development, the build says which other folders it reads. */
+let followPlan = () => {}
 // The folder of the project may come right after the command: tessurix build apps/site.
 if (['dev', 'build', 'start', 'info', 'typegen', 'analyze', 'upgrade', 'requests'].includes(process.argv[2]) && process.argv[3] && process.argv[3][0] !== '-') {
   const [folder] = process.argv.splice(3, 1)
@@ -225,7 +229,30 @@ As APIs, convenções e pastas são próprias. Antes de escrever código, leia o
   if (next + '\n' !== text) await writeFile(file, next + '\n')
 }
 /** What src/tessurix.d.ts does not declare, because the project is older than the feature. */
-async function missingTypes() {
+async function missingTypes(endings = []) {
+  // The names of Vite.
+  const importMeta = `interface ImportMetaEnv {
+  readonly DEV: boolean
+  readonly PROD: boolean
+  readonly MODE: string
+  readonly BASE_URL: string
+  readonly SSR: boolean
+}
+interface ImportMetaGlobOptions {
+  eager?: boolean
+  import?: string
+  query?: string | Record<string, string | boolean>
+  base?: string
+  caseSensitive?: boolean
+}
+interface ImportMeta {
+  readonly env: ImportMetaEnv
+  readonly turbopackHot?: undefined
+  glob<M = unknown>(pattern: string | string[], options: ImportMetaGlobOptions & { eager: true }): Record<string, M>
+  glob<M = unknown>(pattern: string | string[], options?: ImportMetaGlobOptions & { eager?: false | undefined }): Record<string, () => Promise<M>>
+  glob<M = unknown>(pattern: string | string[], options?: ImportMetaGlobOptions): Record<string, M> | Record<string, () => Promise<M>>
+}
+`
   const text = '(props: { components?: Record<string, unknown>; [name: string]: unknown }): HTMLElement'
   const moduleTypes = {
     '*.module.css': '  const classes: Readonly<Record<string, string>>\n  export default classes\n',
@@ -244,12 +271,14 @@ async function missingTypes() {
     const name = '*.' + (/\*\.([\w.]+)$/.exec(glob)?.[1] ?? '')
     if (name !== '*.' && !/\.[cm]?[jt]sx?$/.test(name)) moduleTypes[name] = output === 'text' ? '  const text: string\n  export default text\n' : undefined
   }
+  // The files that one import turns into a module, with "with".
+  for (const end of endings) moduleTypes['*.' + end] ??= undefined
   const texts = (await readdir('src', { recursive: true })).filter((path) => path.endsWith('.d.ts'))
   const own = (await Promise.all(texts.map((path) => readFile(join('src', path), 'utf8')))).join('\n')
   return Object.entries(moduleTypes)
     .filter(([name]) => !own.includes("'" + name + "'") && !own.includes('"' + name + '"'))
     .map(([name, body]) => "declare module '" + name + "'" + (body === undefined ? '\n' : ' {\n' + body + '}\n'))
-    .join('')
+    .join('') + (/\bvite\/client\b|interface ImportMeta\b/.test(own) ? '' : importMeta)
 }
 /** The rules of tessurix.loaders, which turn other files into modules. */
 async function loaders() {
@@ -290,7 +319,7 @@ async function fill(stage) {
   const types = await typescriptOptions()
   for (const path of new Set(['src', 'package.json', 'tsconfig.json', types.config])) await copy(root, path)
   for (const path of ['ssr', 'tessurix-server.mjs']) await copy(source('server'), path)
-  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/build-actions.mjs', 'ssr/build-worker.mjs', 'ssr/build-nested.mjs', 'ssr/build-loaders.mjs', 'ssr/build-compiler.mjs', 'ssr/build-styles.mjs', 'ssr/build-scoped.mjs', 'ssr/next-names.mjs', 'ssr/build-analysis.mjs', 'ssr/build-metadata.mjs', 'ssr/mdx.mjs', 'ssr/sass.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
+  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/build-actions.mjs', 'ssr/build-worker.mjs', 'ssr/build-nested.mjs', 'ssr/build-loaders.mjs', 'ssr/build-compiler.mjs', 'ssr/build-config.mjs', 'ssr/build-styles.mjs', 'ssr/build-scoped.mjs', 'ssr/next-names.mjs', 'ssr/build-analysis.mjs', 'ssr/build-metadata.mjs', 'ssr/mdx.mjs', 'ssr/sass.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
   if(process.argv.includes('--vercel'))await copy(source('compiler'),'tools/package-vercel.mjs')
   if (local && existsSync('orders.txt')) await copy(root, 'orders.txt')
   if (existsSync('application.mjs')) await copy(root, 'application.mjs')
@@ -300,7 +329,8 @@ async function fill(stage) {
   await copy(source('server'), 'server.mjs')
   const { writeRouteTypes } = await import(pathToFileURL(join(stage, 'ssr/route-types.mjs')))
   await writeRouteTypes(root, stage)
-  await writeFile(join(stage, 'src/tessurix-modules.d.ts'), await missingTypes())
+  const plan = await bundlerPlan(root, stage, types.config)
+  await writeFile(join(stage, 'src/tessurix-modules.d.ts'), await missingTypes(plan.types))
   const extracted = await extractMessages(root, stage)
   for (const { locale, count } of extracted.missing) if (cmd !== 'dev') console.log(count + (count === 1 ? ' texto' : ' textos') + ' sem tradução em ' + locale)
   // In development the types are checked by another process, while the page already shows the edit.
@@ -308,6 +338,9 @@ async function fill(stage) {
     await run(stage, [resolve('node_modules/typescript/bin/tsc'), '-p', types.config, '--noEmit', '--jsxFragmentFactory', 'Fragment'], process.env)
   // The types see the texts, and the build sees their keys.
   await extracted.write()
+  await writeFile(join(stage, 'outside.json'), JSON.stringify(await plan.write()))
+  // Texts and other files that import.meta.glob reads outside src/.
+  await followPlan(plan)
   if (!local) await copy(source('runtime'), 'src/runtime.ts')
   await run(stage, ['tools/build-vercel.mjs', '--portable', '--project'], {
     ...process.env,
@@ -376,7 +409,7 @@ async function checkTypes(report) {
   const file = join(base, 'tsconfig.json')
   const up = relative(base, root).replaceAll(sep, '/')
   const include = [up + '/src', './tessurix.d.ts']
-  await writeFile(join(base, 'tessurix.d.ts'), await missingTypes())
+  await writeFile(join(base, 'tessurix.d.ts'), await missingTypes((await bundlerPlan(root, root, (await typescriptOptions()).config)).types))
   await writeFile(
     file,
     JSON.stringify({
@@ -698,6 +731,22 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
     clearTimeout(timer)
     timer = setTimeout(refresh, 40)
   }
+  const followed = new Set()
+  let endings = ''
+  followPlan = async ({ folders, types }) => {
+    if (types.join() !== endings) {
+      endings = types.join()
+      await writeFile(join(base, 'tessurix.d.ts'), await missingTypes(types))
+    }
+    // The root has node_modules, so its folders are watched one by one.
+    for (const folder of folders.flatMap((path) => (path ? path : readdirSync(root, { withFileTypes: true }).filter((item) => item.isDirectory() && !/^(\.|node_modules$|src$)/.test(item.name)).map((item) => item.name)))) {
+      if (followed.has(folder) || !existsSync(join(root, folder))) continue
+      followed.add(folder)
+      watch(join(root, folder), { recursive: true }, (event, name) => {
+        if (!/^(\.tessurix|\.git|\.vercel|node_modules|src)([\\/]|$)/.test(name ?? '')) onChange(event, name)
+      })
+    }
+  }
   // Before the watch of src/, where they write.
   await generate(root)
   const watcher = watch(resolve('src'), { recursive: true }, onChange)
@@ -708,7 +757,8 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
   const near = (await loaders()).flatMap((rule) => rule.loaders).filter(({ loader }) => loader.startsWith('./')).map(({ loader }) => resolve(dirname(loader)))
   for (const path of new Set(near)) if (existsSync(path) && path !== root && path !== resolve('src') && !path.startsWith(resolve('src') + sep)) watch(path, onChange)
   // An editor may replace the file, so the folder is watched.
-  const settings = new Set(environmentFiles('development'))
+  const { configFiles } = await import(local ? '../ssr/build-config.mjs' : pathToFileURL(join(root, 'node_modules/@tessurix/compiler/ssr/build-config.mjs')))
+  const settings = new Set([...environmentFiles('development'), ...configFiles])
   watch(root, (_, name) => {
     if (!settings.has(name)) return
     try {

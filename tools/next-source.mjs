@@ -5,6 +5,7 @@ import { requestFile } from './next-intl.mjs'
 import { keepReact } from './next-react.mjs'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, extname, join, posix, relative, resolve, sep } from 'node:path'
+import { globFiles, globRequest } from './bundler-syntax.mjs'
 import { workerOf } from './next-extras.mjs'
 import { veliteOf } from './next-generate.mjs'
 import { inside, prismaOf } from './next-prisma.mjs'
@@ -94,12 +95,16 @@ export function readProject(root, places = []) {
       }
     return target
   }
+  // turbopack.resolveExtensions and resolve.extensions of webpack, such as ['.web.tsx', '.tsx'].
+  const settings = ['ts', 'js', 'mjs'].map((ext) => join(base, 'next.config.' + ext)).find((path) => existsSync(path))
+  const [, listed = ''] = /\b(?:resolveExtensions|extensions)\s*[:=]\s*\[([^\]]*)\]/.exec(settings ? readFileSync(settings, 'utf8') : '') ?? []
+  const endings = [...listed.matchAll(/['"](\.[\w.-]+)['"]/g)].map(([, end]) => end)
   /** Path of the project file that an import names. undefined for packages. */
   function find(from, name) {
     const target = locate(from, name)
     if (!target || generated(target)) return
     const plain = target.replace(/\.(m?js|jsx)$/, '')
-    for (const path of [target, ...['.tsx', '.ts', '.jsx', '.js', '.mjs'].map((ext) => target + ext), plain + '.ts', plain + '.tsx',
+    for (const path of [target, ...endings.map((ext) => target + ext), ...['.tsx', '.ts', '.jsx', '.js', '.mjs'].map((ext) => target + ext), plain + '.ts', plain + '.tsx',
       ...['.tsx', '.ts', '.jsx', '.js'].map((ext) => join(target, 'index' + ext))])
       if (files.has(path) || (!relative(base, path).startsWith('..') && existsSync(path) && statSync(path).isFile())) return path
   }
@@ -123,6 +128,8 @@ export function readProject(root, places = []) {
       imports: [],
       // import('./file'), usually inside dynamic().
       later: [],
+      // import.meta.glob('./folder/*.mdx')
+      globs: [],
       // new URL('./file', import.meta.url), such as a worker or a font.
       beside: [],
       server: false,
@@ -142,6 +149,19 @@ export function readProject(root, places = []) {
       for (let above = node; above; above = above.parent) if (onlyEdge(above)) return
       const target = find(path, node.arguments[0].text)
       if (target && /\.(m?[jt]s|[jt]sx)$/.test(target)) file.later.push({ node, file: open(target) })
+    })
+    if (text.includes('import.meta.glob')) walk(source, (node) => {
+      if (!ts.isCallExpression(node) || node.expression.getText() !== 'import.meta.glob') return
+      try {
+        const { patterns, settings } = globRequest(node)
+        const matched = globFiles(base, slash(relative(base, path)), patterns, settings).files.map(([key, target]) => {
+          const whole = join(base, target)
+          return { key, target: whole, file: settings.query === undefined && /\.(m?[jt]s|[jt]sx)$/.test(target) && !target.includes('node_modules/') ? open(whole) : undefined }
+        })
+        file.globs.push({ node, patterns: [patterns].flat(), settings, matched })
+      } catch (error) {
+        file.globs.push({ node, error: error.message })
+      }
     })
     walk(source, (node) => {
       const [first, base] = (ts.isNewExpression(node) && node.expression.getText() === 'URL' && node.arguments) || []
@@ -221,9 +241,18 @@ export function readProject(root, places = []) {
     }
     texts.push({ path, name: slash(relative(base, path)), text, imports, place: drawn?.file.place, server: !drawn, browser: !!drawn, parts: page && !inside.startsWith('..') ? (page[1] ?? '').split('/').filter(Boolean) : undefined })
   }
+  // The ones that import.meta.glob finds outside src/ stay there, because their paths are the names that the code reads.
+  if (inside(join(base, 'src'), app))
+    for (const file of files.values())
+      for (const { settings, matched = [] } of file.globs)
+        for (const { target } of settings?.query === undefined ? matched : []) {
+          const text = ofText(target)
+          if (text && !text.name.startsWith('src/')) text.outside = true
+        }
   /** Texts that a file imports, also by a name that only the visit knows. */
   function textsOf(file) {
     const found = file.imports.filter((item) => ofText(item.target)).map((item) => item.target)
+    for (const { settings, matched = [] } of file.globs) if (settings?.query === undefined) found.push(...matched.map((item) => item.target).filter(ofText))
     walk(file.source, (node) => {
       if (!ts.isCallExpression(node) || node.expression.kind !== ts.SyntaxKind.ImportKeyword || !node.arguments[0]) return
       const [from] = node.arguments
@@ -243,6 +272,7 @@ export function readProject(root, places = []) {
       if (item.file && !onlyTypes(item) && !(where === 'server' && item.file.client)) mark(item.file, where)
     for (const item of file.beside) if (item.file) mark(item.file, where)
     for (const item of file.later) if (!(where === 'server' && item.file.client)) mark(item.file, where)
+    for (const { matched = [] } of file.globs) for (const item of matched) if (item.file && !(where === 'server' && item.file.client)) mark(item.file, where)
   }
   /** A file with a place of its own, in the root or in src. */
   const special = (names, where) => {

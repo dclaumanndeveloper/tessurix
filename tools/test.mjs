@@ -2,10 +2,11 @@
 import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { bundlerSyntax } from './bundler-syntax.mjs'
 
 /** args: parts of the paths to run. The ones that start with -- go to the runner of Node. */
 export async function runTests(root, base, args) {
@@ -30,9 +31,12 @@ export async function runTests(root, base, args) {
     names.some(([before, after]) => (after === undefined ? path === before : path.startsWith(before) && path.endsWith(after))) ||
     (options.baseUrl !== undefined && existsSync(join(options.baseUrl, path.split('/')[0])))
   const compiler = await import(pathToFileURL(join(root, 'node_modules/@tessurix/compiler/ssr/build-compiler.mjs')))
+  const { babelStep } = await import(pathToFileURL(join(root, 'node_modules/@tessurix/compiler/ssr/build-config.mjs')))
+  const babel = await babelStep(root)
   const scoped = await import(pathToFileURL(join(root, 'node_modules/@tessurix/compiler/ssr/build-scoped.mjs')))
   const load = scoped.loader(options, join(root, 'src'), ts.sys.readFile)
-  const changes = compiler.compilerOptions(JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.compiler)
+  const { compiler: asked, globRoot } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix ?? {}
+  const changes = compiler.compilerOptions(asked)
   const metadata = !!options.experimentalDecorators && !!options.emitDecoratorMetadata
   const server = join(await realpath(join(root, 'node_modules/@tessurix/server')), 'ssr')
   await mkdir(base, { recursive: true })
@@ -53,18 +57,23 @@ export async function runTests(root, base, args) {
       jsxFragment: 'Fragment',
       sourcemap: 'inline',
       logLevel: 'error',
-      define: compiler.definitions(changes, false),
+      define: { ...compiler.definitions(changes, false), 'import.meta.env': JSON.stringify({ DEV: false, PROD: false, MODE: 'test', BASE_URL: '/', SSR: true }) },
       plugins: [
         {
           name: 'tessurix-test',
           setup(b) {
+            // The content of a file, as import.meta.glob with the query ?raw and the imports with a type ask.
+            b.onResolve({ filter: /^\.\.?\/.*\?(raw|tx-)/ }, ({ path, resolveDir }) => ({ path: resolve(resolveDir, path.replace(/\?.*$/, '')), namespace: 'tx-raw' }))
+            b.onLoad({ filter: /.*/, namespace: 'tx-raw' }, async ({ path }) => ({ contents: await readFile(path), loader: 'text' }))
             b.onLoad({ filter: /\.tsx?$/ }, async ({ path }) => {
               const place = relative(join(root, 'src'), path).split(sep).join('/')
               if (/^\.\.|node_modules/.test(place)) return
-              const text = await readFile(path, 'utf8')
+              const written = await readFile(path, 'utf8')
+              const given = (await babel?.(path, written))?.contents ?? written
+              const text = bundlerSyntax(given, 'src/' + place, { root, globRoot })?.text ?? given
               const own = scoped.scopedStyles(text, place, load)?.text
               const contents = compiler.compileText(own ?? text, place, changes, { metadata: metadata && /^\s*@\w/m.test(text) }) ?? own
-              return contents === undefined ? undefined : { contents, loader: path.endsWith('x') ? 'tsx' : 'ts' }
+              return contents === undefined && text === written ? undefined : { contents: contents ?? text, loader: path.endsWith('x') ? 'tsx' : 'ts' }
             })
             b.onResolve({ filter: /^[^./]/ }, ({ path, kind }) => {
               if (kind === 'entry-point' || /^[a-z]:[\\/]/i.test(path)) return

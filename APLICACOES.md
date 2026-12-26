@@ -541,12 +541,73 @@ Os demais formatos passam por loaders do webpack, instalados no projeto:
 ```
 
 - As regras têm a forma de `turbopack.rules`, do Next.js. A lista roda do último para o primeiro.
-- `as` diz o que sai do último loader: `*.js`, `*.jsx`, `*.ts`, `*.tsx`, `*.json` ou `*.txt`. No lugar dele, `type` aceita `ecmascript`, `typescript`, `json`, `text`, `raw` e `bytes`.
+- `as` diz o que sai do último loader: `*.js`, `*.jsx`, `*.ts`, `*.tsx`, `*.json` ou `*.txt`. No lugar dele, `type` aceita `ecmascript`, `typescript`, `json`, `text`, `raw`, `bytes` e, sem loaders, `asset`, que publica o arquivo e entrega o endereço.
 - `condition` escolhe os arquivos: `browser`, `node`, `foreign` (de um pacote), `development` e `production`, ou `{ "path": … }`, `{ "content": … }` e `{ "query": … }`. `all`, `any` e `not` combinam condições. Uma expressão regular vai entre barras: `"/^src\\/dados/"`.
 - Uma regra que cobre `.ts` ou `.tsx` recebe o código como você o escreveu.
 - Em desenvolvimento, a página muda quando o arquivo, o loader ou o que ele leu com `addDependency()` muda.
 - `emitFile()`, `loadModule()` e `importModule()` não existem aqui, e o resultado não pode ser CSS. Para estilos, use Sass ou CSS.
 - O tipo do módulo é `any` até você o declarar em um `.d.ts` de `src`.
+
+Para um import só, escreva a regra nele. As palavras são as do Turbopack:
+
+```ts
+import termos from './termos.txt' with { type: 'text' }
+import dados from './dados.csv' with { turbopackLoader: './loaders/csv.cjs', turbopackLoaderOptions: '{"separador":";"}', turbopackAs: '*.js' }
+```
+
+`type: 'bytes'` entrega um `Uint8Array`. `turbopackModuleType` equivale a `type`.
+
+## Vários arquivos de uma vez
+
+`import.meta.glob` importa os arquivos de um padrão, no servidor e no navegador:
+
+```tsx
+const textos = import.meta.glob<{ default: () => HTMLElement; metadata: { title: string } }>('/content/*.mdx')
+const fichas = import.meta.glob<Ficha>(['./fichas/*.json', '!**/rascunho-*'], { eager: true, import: 'default' })
+
+const { default: Texto } = await textos['/content/ola.mdx']!()
+```
+
+- `./` e `../` partem do arquivo, e `/` da raiz do projeto. As chaves têm a forma do padrão, em ordem. `!` tira arquivos da lista.
+- Sem `eager`, cada valor é uma função que carrega o arquivo quando é chamada. Com `eager: true`, tudo já vem pronto.
+- `import` escolhe um nome do módulo. `query: '?raw'` traz o texto do arquivo, e outras consultas chegam às regras de `tessurix.loaders`. `base` troca a pasta de onde partem os padrões e as chaves. `caseSensitive: false` ignora maiúsculas.
+- O padrão e as opções são lidos no build, então precisam estar escritos no lugar.
+- O próprio arquivo, os `.d.ts` e as pastas `node_modules` e `.tessurix` ficam de fora. Em desenvolvimento, um arquivo novo entra sozinho, também fora de `src`.
+- `tessurix.globRoot` no `package.json` dá outra pasta a `/`, como `"src"`.
+
+## O ambiente do build
+
+`import.meta.env` tem `DEV`, `PROD`, `MODE`, `BASE_URL` e `SSR`, com os valores fixos de cada build. O que está dentro de `if (import.meta.env.DEV)` não vai para a produção. `BASE_URL` é o `basePath` com uma barra no fim. As suas variáveis continuam em `process.env.PUBLIC_NOME`.
+
+## Imports que o build não acompanha
+
+```ts
+const plugin = await import(/* turbopackIgnore: true */ endereco)
+const extra = await import(/* turbopackOptional: true */ 'pacote-opcional')
+```
+
+O primeiro fica como está, e é resolvido quando o código roda. `webpackIgnore` faz o mesmo. O segundo não para o build se o módulo não existir: a chamada falha com `MODULE_NOT_FOUND`. Valem também em `require()`, e `turbopackIgnore` em `new URL()` e `new Worker()`.
+
+## PostCSS, Babel e navegadores
+
+O build lê estes arquivos na raiz do projeto. Instale os plugins que eles usam: o Tessurix não traz nenhum.
+
+| Arquivo | O que faz |
+| --- | --- |
+| `postcss.config.*`, `.postcssrc*` ou `postcss` no `package.json` | Os plugins mudam `src/style.css`, o Sass e os CSS Modules. Os que estão antes de `@tailwindcss/postcss` na lista rodam antes do Tailwind, e os outros, depois |
+| `babel.config.*`, `.babelrc*` ou `babel` no `package.json` | Os plugins mudam cada arquivo de `src/`, também em `tessurix test`. `next/babel` e os presets `env`, `react` e `typescript` não são usados, porque o build já faz o trabalho deles |
+| `browserslist` no `package.json` ou `.browserslistrc` | Os navegadores para os quais o build escreve o JavaScript e o CSS |
+
+```json
+{ "browserslist": ["chrome >= 100", "safari >= 15.4"] }
+```
+
+- `tailwindcss`, `@tailwindcss/postcss` e `postcss-import` na lista não precisam de pacote: o build já faz o trabalho deles.
+- Sem `browserslist`, o build escreve para Chrome 111, Edge 111, Firefox 111 e Safari 16.4. As páginas funcionam a partir de Chrome 89, Edge 89, Firefox 89 e Safari 15. Se o projeto pede um navegador mais antigo, o build avisa e usa esses números.
+- Consultas como `> 0.5%` ou `last 2 versions` precisam do pacote `browserslist`. Nomes com versão, como no exemplo, não precisam.
+- O Babel roda em cada arquivo e deixa o build mais lento.
+
+`moduleSuffixes`, no `tsconfig.json`, escolhe o arquivo pelo fim do nome. Com `[".web", ""]`, `./botao.js` usa `botao.web.tsx`, se ele existir. É o lugar de `turbopack.resolveExtensions`.
 
 ## Caminhos curtos
 
