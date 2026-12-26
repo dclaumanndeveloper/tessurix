@@ -27,6 +27,9 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `app/**/page.tsx`, `layout`, `loading`, `error`, `not-found` | `src/pages/**` com os nomes do Tessurix |
 | `"use client"` | Componente React mantido, com uma ilha em `src/pages/react/` |
 | Componente de um pacote em um componente do servidor | Uma ilha quando o pacote o marca com `"use client"`, também em `<Tabs.Root>`. Os outros só geram HTML. Instale os pacotes do projeto Next.js antes de converter |
+| `asChild`, `<Dialog>` com suas partes, funções que devolvem elementos, em um componente do servidor | Um componente React em um arquivo ao lado, como `home-dialog.tsx`. Um componente que espera por dados é passado a ele já desenhado. Com um objeto inteiro nas propriedades, o relatório pede para passar só os campos usados |
+| `forwardRef`, `Slot` e `<Comp>` com a tag em uma variável | Componente React mantido, desenhado só no servidor quando nada nele roda no navegador |
+| Pacotes que importam `next/navigation`, `next/link` e outros | Sem mudança: recebem os equivalentes do Tessurix |
 | `"use server"` em um arquivo | Módulo `.server.ts`, rota com `authorize` e chamada para o componente |
 | `"use server"` dentro de um componente do servidor | `formAction` fora do componente, com os valores usados em `with()` |
 | Ação passada como propriedade a um componente do cliente | `clientAction`, com `authorize` |
@@ -126,7 +129,7 @@ Um projeto com `next-intl` é convertido inteiro: `getRequestConfig` vira `src/p
 
 ### O que fica para você
 
-Ficam para você: o restante do `next.config` e pacotes que dependem de `next/*`.
+Ficam para você: o restante do `next.config` e pacotes que dependem de `next/headers`, `next/cache` ou `next/server`.
 
 ## Resultado em dois projetos
 

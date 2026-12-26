@@ -44,7 +44,7 @@
     "test:migration": "node test-migration.mjs && node test-migration-server.mjs && node test-migration-auth.mjs && node test-migration-i18n.mjs && node test-migration-intl.mjs && node test-pages.mjs && node test-migration-pages.mjs",
     "test:drawing": "node test-drawing.mjs",
     "test:parity": "node test-parity.mjs && node test-drawing.mjs && node test-hosting.mjs && node test-content.mjs && node test-segments.mjs && node test-i18n.mjs && node test-intl.mjs && node test-extras.mjs && node test-options.mjs && node test-images.mjs && node test-auth.mjs && node test-login.mjs && node test-server-api.mjs && node test-client-actions.mjs && node test-promises.mjs && node test-drawn-actions.mjs && node test-partial.mjs",
-    "test:tooling": "node test-tooling.mjs && node test-commands.mjs && node test-details.mjs && node test-metadata-files.mjs && node test-common-forms.mjs && node test-context.mjs && node test-packages.mjs && node test-server-extras.mjs && node test-guides.mjs",
+    "test:tooling": "node test-tooling.mjs && node test-commands.mjs && node test-details.mjs && node test-metadata-files.mjs && node test-common-forms.mjs && node test-context.mjs && node test-packages.mjs && node test-components.mjs && node test-server-extras.mjs && node test-guides.mjs",
     "docs": "node tools/docs.mjs",
     "bench:parity": "pnpm run build && node tools/packages.mjs && node bench-next/parity.mjs",
     "bench:partial": "pnpm run build && node tools/packages.mjs && node bench-next/partial.mjs",

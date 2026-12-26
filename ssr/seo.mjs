@@ -78,7 +78,7 @@ const spread = (value) => (value && typeof value === 'object' ? value : {})
 async function levels(route, props) {
   const { site = {}, page, heads = [] } = route
   const list = [site.metadata]
-  for (const { metadata, generateMetadata } of [...heads, page]) {
+  for (const { metadata, generateMetadata, generateViewport } of [...heads, page]) {
     // What the levels above decided, such as the images of openGraph.
     const generated = await generateMetadata?.(props, above(list))
     const extra = unknownMetadata(generated)
@@ -86,9 +86,15 @@ async function levels(route, props) {
       warned.add(extra)
       console.warn('[tessurix] Unknown metadata key: ' + extra)
     }
-    list.push(join(metadata, generated))
+    list.push(join(join(metadata, generated), viewportOf(await generateViewport?.(props, above(list)))))
   }
   return list.map((level) => level ?? {})
+}
+// themeColor and colorScheme are not fields of <meta name="viewport">.
+const viewportOf = (view) => {
+  if (!view) return
+  const { themeColor, colorScheme, ...viewport } = view
+  return { themeColor, colorScheme, viewport }
 }
 const groups = ['openGraph', 'twitter', 'viewport']
 // A level that sets one field keeps the others of the level above.

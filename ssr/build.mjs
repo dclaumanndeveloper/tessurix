@@ -29,6 +29,7 @@ import { siteOf, withoutLocale } from './i18n.mjs'
 import { compileRules, pathMatcher } from './rules.mjs'
 import { scriptHashes } from './inline.mjs'
 import { markBrowser, markServer, withCode } from './build-code.mjs'
+import { nextNames } from './next-names.mjs'
 import { assetPrefix, basePath, setAssets, setBase, setCrossOrigin, setSlash, trailingSlash } from './base.mjs'
 import { bySegments, intercepted, markPart, shape, slotPart } from './slots.mjs'
 import { compileSass, globalSass } from './sass.mjs'
@@ -269,6 +270,7 @@ const adapter = (client, owner, notes) => ({
           "',Reflect.get(Client,'hydrateOn'),props,Reflect.get(Client,'persist'))}",
       }))
     }
+    nextNames(b, client)
     // These packages of React only mark where a module may run.
     b.onResolve({ filter: /^(server|client)-only$/ }, ({ path, importer }) => {
       if (client && path === 'server-only') throw Error('Server module in browser bundle: ' + importer.slice(process.cwd().length + 1) + " imports 'server-only'")
@@ -397,8 +399,9 @@ if (!files.includes('_routes.server.ts')) await prepareFonts()
 const { lists: icons, published } = await metadataImages(files)
 Object.assign(drawings, published)
 for (const path of files) {
-  const [, name] = /^_(icon|apple-icon)\.server\.tsx$/.exec(path.split('/').at(-1)) ?? []
+  const [, name, number] = /^_(icon|apple-icon)(\d*)\.server\.tsx$/.exec(path.split('/').at(-1)) ?? []
   // With a parameter in the address, each page has its own icon.
+  if (name && number && /[[]/.test(path)) throw Error(path + ': em uma pasta com parâmetro, junte os ícones em _' + name + '.server.tsx, com generateImageMetadata')
   if (!name || /[[]/.test(path)) continue
   const folder = path.split('/').slice(0, -1).join('/')
   const outfile = '.tessurix/icon-' + createHash('sha256').update(path).digest('hex').slice(0, 24) + '.mjs'
@@ -653,7 +656,7 @@ for (const [path, source] of sources) {
     ((path.endsWith('.server.ts') && address[0] === 'api') || /^route\.server\.tsx?$/.test(leaf))
   if (
     !(path.endsWith('.tsx') || text || config || api || middleware || instrumentation || intl) ||
-    /^_(layout|loading|error|not-found|forbidden|unauthorized|template|default|icon|apple-icon|opengraph-image|twitter-image|slot-[\w-]+)\.server\.tsx$/.test(leaf) ||
+    /^_(layout|loading|error|not-found|forbidden|unauthorized|template|default|(icon|apple-icon)\d*|opengraph-image|twitter-image|slot-[\w-]+)\.server\.tsx$/.test(leaf) ||
     (inRegion(path) && !island)
   )
     continue

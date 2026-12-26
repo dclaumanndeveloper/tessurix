@@ -1382,6 +1382,8 @@ export interface Metadata {
   classification?: string
 }
 type OpenGraph = NonNullable<Metadata['openGraph']>
+/** What generateViewport returns, in a page or layout: the fields of viewport and the colors of the browser. */
+export type PageViewport = Viewport & Pick<Metadata, 'themeColor' | 'colorScheme'>
 /** Second argument of generateMetadata: what the site and the layouts above decided. */
 export type ResolvingMetadata = Promise<
   Omit<Metadata, 'openGraph'> & { openGraph: Omit<OpenGraph, 'images'> & { images: readonly (MetaUrl | MetaMedia)[] } }

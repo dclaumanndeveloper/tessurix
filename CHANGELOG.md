@@ -2,6 +2,11 @@
 
 ## Não publicado
 
+- `migrate-next` converte sites no estilo do shadcn/ui: `asChild`, componentes compostos como `<Dialog>` e `<Tabs.Root>`, `forwardRef` e `components` do `react-markdown` em componentes do servidor. Cada parte vira um componente React ao lado da página. O que lê o servidor continua no servidor, e o navegador recebe só os campos que a parte mostra.
+- Pacotes que importam `next/navigation`, `next/link`, `next/image`, `next/dynamic`, `next/script`, `next/form`, `next/head` ou `next/router`, como `nuqs/adapters/next/app`, recebem os equivalentes do Tessurix.
+- `generateViewport` em páginas e layouts, com o tipo `PageViewport`.
+- Ícones desenhados por código com número, como `_icon1.server.tsx` e `_icon2.server.tsx`.
+- Correção: `migrate-next` podia juntar duas linhas quando o último `import` de um arquivo saía, e perdia `className` no tipo de componentes com `React.ComponentProps`.
 - `<style>` e `<script>` de componentes React e de pacotes, como `next-themes`, `sonner` e Radix, funcionam com a CSP padrão, sem `'unsafe-inline'`. Os que vêm de um visitante continuam bloqueados, agora também quando imitam o CSS de `useServerInsertedHTML()`.
 - `migrate-next` leva ao navegador os componentes que um pacote marca com `"use client"`. Antes, um `ThemeProvider` ou um `Toaster` importado direto no layout só gerava HTML. Também aceita `import * as Tabs`.
 - Correção: uma ilha dentro de um componente React sem ilha impedia a página de iniciar quando recebia um contexto dele.
