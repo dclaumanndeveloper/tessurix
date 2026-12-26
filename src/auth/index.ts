@@ -1,6 +1,6 @@
 // Sign in with providers, passwords and links by e-mail. The server side: use it in src/auth.server.ts.
 import { randomUUID } from 'node:crypto'
-import { basePath, cookies, type MiddlewareContext, redirect, type ServerCookies, unstable_rethrow, withBase } from '../runtime.js'
+import { basePath, cookies, getLocales, localeOf, localePath, type MiddlewareContext, pageOf, redirect, type ServerCookies, unstable_rethrow, withBase } from '../runtime.js'
 import { type AppRequest, middleware } from '../server.js'
 import { hashOf, random, same, seal, unseal } from './crypto.js'
 import { begin, finish, type Flow } from './oauth.js'
@@ -164,6 +164,8 @@ export interface Auth {
 interface Current {
   req?: { headers: Record<string, string | string[] | undefined>; socket: { remoteAddress?: string } }
   origin?: string
+  /** Language of the page, or the one that the visitor prefers. */
+  locale?: string
   sent?: boolean
 }
 interface Sealed {
@@ -387,7 +389,7 @@ export function createAuth(config: AuthConfig): Auth {
       await events.linkAccount?.({ user, account })
     }
     await openSession(at, user, account, profile, isNew)
-    return isNew && pages.newUser ? pages.newUser : next
+    return isNew && pages.newUser ? inLanguage(pages.newUser, next) : next
   }
 
   // Only of this process. Two servers count apart.
@@ -429,7 +431,14 @@ export function createAuth(config: AuthConfig): Auth {
     const email = text(value).trim().toLowerCase()
     return email.length <= 254 && /^[^\s@"'<>(),;:\\[\]]+@[^\s@"'<>(),;:\\[\]]+\.[^\s@"'<>(),;:\\[\]]+$/.test(email) ? email : undefined
   }
-  const verifyPage = () => pages.verifyRequest ?? path + '/verify-request'
+  /** A page of the project in the language of the address that comes next, or in the one of the visitor. */
+  const inLanguage = (page: string, next = '/') => {
+    if (!getLocales().length) return page
+    const own = localeOf(next)
+    const says = next !== '/' && localePath(next, own, false) === next
+    return localePath(page, says ? own : current()?.locale, false)
+  }
+  const verifyPage = (next: string) => (pages.verifyRequest ? inLanguage(pages.verifyRequest, next) : path + '/verify-request')
   const summary = (token: string) => hashOf(token + secrets()[0])
   async function sendLink(at: Visitor, provider: EmailProvider, given: Record<string, string>, next: string): Promise<string> {
     const to = normal(given.email)
@@ -447,7 +456,7 @@ export function createAuth(config: AuthConfig): Auth {
     } catch (error) {
       throw new AuthError('EmailSignin', undefined, error)
     }
-    return verifyPage()
+    return verifyPage(next)
   }
   async function byLink(at: Visitor, provider: EmailProvider, given: Record<string, string>, next: string): Promise<string> {
     const to = normal(given.email)
@@ -465,7 +474,7 @@ export function createAuth(config: AuthConfig): Auth {
       await events.createUser?.({ user })
     } else if (!user.emailVerified) user = await adapter!.updateUser!({ id: user.id, emailVerified: new Date() })
     await openSession(at, user, account, undefined, isNew)
-    return isNew && pages.newUser ? pages.newUser : next
+    return isNew && pages.newUser ? inLanguage(pages.newUser, next) : next
   }
   // ---- passkeys
   interface Asked {
@@ -549,14 +558,14 @@ export function createAuth(config: AuthConfig): Auth {
       await events.linkAccount?.({ user, account: own })
       if (!about.isNew) return next
       await openSession(at, user, own, undefined, true)
-      return pages.newUser ?? next
+      return pages.newUser ? inLanguage(pages.newUser, next) : next
     } catch (error) {
       throw failure(error, 'PasskeyError')
     }
   }
   const entry = (next: string, error?: string, code?: string) => {
     const query = new URLSearchParams({ ...(error && { error }), ...(code && { code }), ...(next !== '/' && { callbackUrl: next }) }).toString()
-    return (pages.signIn ?? path + '/signin') + (query ? '?' + query : '')
+    return (pages.signIn ? inLanguage(pages.signIn, next) : path + '/signin') + (query ? '?' + query : '')
   }
   /** Address that comes next. The one of a provider starts with https:. */
   async function start(at: Visitor, id: string, given: Record<string, string>, next: string): Promise<string> {
@@ -584,7 +593,7 @@ export function createAuth(config: AuthConfig): Auth {
   }
   const refused = (error: AuthError, next: string) =>
     error.type === 'AccessDenied' || error.type === 'Configuration' || error.type === 'Verification'
-      ? (pages.error ?? path + '/error') + '?error=' + error.type
+      ? (pages.error ? inLanguage(pages.error, next) : path + '/error') + '?error=' + error.type
       : entry(next, error.type, error.code)
   const parts = (request: Request) => {
     const url = new URL(request.url)
@@ -704,7 +713,7 @@ export function createAuth(config: AuthConfig): Auth {
     const answer = (await callbacks.authorized?.({ auth: await auth(), request })) ?? true
     if (typeof answer !== 'boolean') return answer
     // Whoever has no session needs these ones to get it.
-    if (answer || address === pages.signIn || address.startsWith(path + '/')) return
+    if (answer || pageOf(address) === pages.signIn || address.startsWith(path + '/')) return
     return go(entry(address + request.address.search), 307)
   })
 

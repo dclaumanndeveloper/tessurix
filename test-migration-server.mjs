@@ -206,7 +206,38 @@ async function De({ searchParams }: { searchParams: Promise<{ de?: string }> }) 
 export default function Page({ searchParams }: { searchParams: Promise<{ de?: string }> }) { return <Suspense fallback={null}><De searchParams={searchParams} /></Suspense> }`,
   'app/busca/page.tsx': `export default async function Page({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   'use cache'
-  return <p>{(await searchParams).q}</p>
+  const { q } = await searchParams
+  return <p>{JSON.stringify(q)}:{Math.random()}</p>
+}
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
+  return { title: 'Busca ' + [(await searchParams).q].flat().join('+') }
+}`,
+  'app/fotos/page.tsx': `import { use } from 'react'
+import Image from 'next/legacy/image'
+import Nova from 'next/image'
+import { Foto } from '@/components/foto'
+type Busca = Promise<{ de?: string }>
+const autor = async (nome: string) => ({ nome })
+function Autor({ nome }: { nome: string }): React.ReactNode {
+  const { nome: certo } = use(autor(nome))
+  return <b>{certo} {use(autor('eva')).nome}</b>
+}
+export default function Page({ searchParams }: { searchParams: Busca }) {
+  const { de } = use(searchParams)
+  return <main><p>{de?.toUpperCase()}</p><Autor nome="ana" />
+    <Image id="a" src="/a.png" alt="a" width={10} height={20} />
+    <Image id="b" src="/b.png" alt="b" layout="fill" objectFit="cover" objectPosition="top" />
+    <Image id="c" src="/c.png" alt="c" width={10} height={20} layout="responsive" style={{ color: 'red' }} />
+    <Nova id="d" src="/d.png" alt="d" width={10} height={20} />
+    <Foto estilo={{ color: 'blue' }} /></main>
+}`,
+  'components/foto.tsx': `'use client'
+import Image from 'next/legacy/image'
+import { useState, type CSSProperties } from 'react'
+export function Foto({ estilo }: { estilo: CSSProperties }) {
+  const [largura, setLargura] = useState(0)
+  return <div title={String(largura)}><Image id="e" src="/e.png" alt="e" layout="fill" objectFit="contain" lazyBoundary="10px" onLoadingComplete={({ naturalWidth }) => setLargura(naturalWidth)} />
+    <Image id="f" src="/f.png" alt="f" width={10} height={20} style={estilo} /></div>
 }`,
   'app/api/renovar/route.ts': `import { revalidatePath, revalidateTag, unstable_expireTag as expirar } from 'next/cache'
 import { NextResponse, type NextRequest } from 'next/server'
@@ -238,7 +269,7 @@ if (process.env.VER) for (const path of ['MIGRACAO-NEXT.md', 'src/pages/_middlew
   console.log('=====', path + '\n' + (await read(path).catch((error) => error.message)))
 
 const report = await read('MIGRACAO-NEXT.md')
-assert.match(report, /app\/busca\/page\.tsx[\s\S]*"use cache" não aceita searchParams/)
+assert.doesNotMatch(report, /app\/(busca|fotos)\/page\.tsx|foto\.tsx/)
 assert.doesNotMatch(report, /proxy\.ts/)
 const middleware = await read('src/pages/_middleware.server.ts')
 for (const text of ["import { AppResponse, middleware, type AppRequest, type MiddlewareEvent } from '@tessurix/runtime/server'", 'export default middleware(async (request: AppRequest, event: MiddlewareEvent) => {', 'request.address.clone()', "export const matcher = ['/((?!api|_next).*)']"]) assert(middleware.includes(text), text + '\n' + middleware)
@@ -278,6 +309,16 @@ await serve('start', async (base) => {
   assert.notEqual(renewed, post)
   await renew('tag=post-um')
   assert.equal(await body('/post/um'), renewed, 'the product inside has another tag')
+  const search = await body('/busca?q=a&q=b')
+  assert.match(search, /^\[(&quot;|")a(&quot;|"),(&quot;|")b(&quot;|")\]:/)
+  assert.equal(await body('/busca?q=a&q=b'), search, 'the same address has the same answer')
+  assert.match(await body('/busca?q=c'), /^(&quot;|")c(&quot;|"):/)
+  assert.match(await (await fetch(base + '/busca?q=a&q=b')).text(), /<title>Busca a\+b<\/title>/)
+  const photos = (await (await fetch(base + '/fotos?de=rio')).text()).replaceAll(/<!--.*?-->/g, '')
+  assert.match(photos, /<p>RIO<\/p><b>ana eva<\/b>/)
+  const css = (id) => (new RegExp('<img(?=[^>]* id="' + id + '")[^>]*? style="([^"]*)"').exec(photos)?.[1] ?? '').split(';').filter(Boolean)
+  for (const [id, ...list] of [['a', 'max-width:100%', 'height:auto'], ['b', 'position:absolute', 'object-fit:cover', 'object-position:top'], ['c', 'width:100%', 'height:auto', 'color:red'], ['d'], ['e', 'position:absolute', 'object-fit:contain'], ['f', 'max-width:100%', 'height:auto', 'color:blue']])
+    assert(list.length ? list.every((item) => css(id).includes(item)) : !css(id).length, id + ' ' + css(id) + photos)
   // Forms of the server start closed.
   const wall = await (await fetch(base + '/mural/azul')).text()
   const action = (text) => wall.split('<form').find((part) => part.includes(text)).match(/action="([^"]+)"/)[1]

@@ -4,7 +4,7 @@ import { authClient, authImports, authRules, authTypes, optionsImport, readAuth 
 import { intlImports, intlRules, intlTypes, readIntl, routingText } from './next-intl.mjs'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
-import { cacheImports, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, periodOf, richServer, serverRules } from './next-rules.mjs'
+import { cacheImports, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, oldImage, oldImages, periodOf, richServer, searchText, serverRules, useRules } from './next-rules.mjs'
 import { pagesImports } from './next-pages.mjs'
 import { placeOf, readProject, slash, ts, walk } from './next-source.mjs'
 
@@ -27,14 +27,6 @@ const reactTypes = {
   ReactNode: 'Child', ReactElement: 'HTMLElement', PropsWithChildren: null, FC: null, FunctionComponent: null,
 }
 const attrTypes = /^(HTMLAttributes|HTMLProps|SVGProps|SVGAttributes|DetailedHTMLProps|ComponentProps|ComponentPropsWithoutRef|\w+HTMLAttributes)$/
-/** use(params) becomes params. */
-const onlyParams = (file) => {
-  let only = true
-  walk(file.source, (node) => {
-    if (ts.isCallExpression(node) && node.expression.getText() === 'use' && !/^(\w+\.)?(params|searchParams)$/.test(node.arguments[0]?.getText())) only = false
-  })
-  return only
-}
 const kebab = (text) => text.replace(/([a-z\d])([A-Z])/g, '$1-$2').replace(/[^A-Za-z\d]+/g, '-').replace(/^-|-$/g, '').toLowerCase()
 const quote = (text) => "'" + text.replaceAll('\\', '\\\\').replaceAll("'", "\\'") + "'"
 const isProp = (object, name) =>
@@ -186,7 +178,8 @@ export function convertNext(root) {
     const extra = [] // lines after the imports
     const heads = []
     const wrapped = new Map()
-    const local = { link: undefined, image: undefined, suspense: undefined, fragment: undefined, form: undefined }
+    const images = new Map() // name -> it is next/legacy/image
+    const local = { link: undefined, suspense: undefined, fragment: undefined, form: undefined }
     const packages = new Set() // names of components that came from packages
     const report = (node, kind, text) => note(file, node, kind, text)
 
@@ -287,8 +280,8 @@ export function convertNext(root) {
         if (older.rest.some((el) => !same.has(el.name.text))) report(node, 'tipo', 'Tipos de "next" sem equivalente direto.')
         return lines
       }
-      if (['next/link', 'next/image', 'next/form'].includes(spec)) {
-        const name = { 'next/link': 'Link', 'next/image': 'Image', 'next/form': 'Form' }[spec]
+      if (['next/link', 'next/image', 'next/legacy/image', 'next/form'].includes(spec)) {
+        const name = { 'next/link': 'Link', 'next/image': 'Image', 'next/legacy/image': 'Image', 'next/form': 'Form' }[spec]
         const parts = values.filter((el) => el.name.text === 'getImageProps').map(text)
         if (parts.length && views) parts.forEach((part) => runtime.add(part))
         else if (parts.length) lines.push(`import { ${parts.join(', ')} } from '@tessurix/react/image'`)
@@ -296,7 +289,8 @@ export function convertNext(root) {
         if (status.length) lines.push(`import { ${status.join(', ')} } from '@tessurix/react/link'`)
         if (!clause.name) return lines
         const as = clause.name?.text ?? name
-        local[name.toLowerCase()] = as
+        if (name === 'Image') images.set(as, spec === 'next/legacy/image')
+        else local[name.toLowerCase()] = as
         const id = as === name ? name : name + ' as ' + as
         if (views) runtime.add(id)
         else lines.push(`import { ${id} } from '@tessurix/react/${name.toLowerCase()}'`)
@@ -377,7 +371,7 @@ export function convertNext(root) {
           if (el.name.text === 'Suspense') local.suspense = 'Suspense'
           else if (el.name.text === 'Fragment') runtime.add('Fragment')
           else if (/^experimental_taint(ObjectReference|UniqueValue)$/.test((el.propertyName ?? el.name).text)) runtime.add((el.propertyName ?? el.name).text.replace('experimental_', '') + ' as ' + el.name.text)
-          else if (el.name.text === 'use' && onlyParams(file)) continue
+          else if ((el.propertyName ?? el.name).text === 'use') continue
           else if (!(el.name.text in reactTypes) && !attrTypes.test(el.name.text))
             report(node, 'react', el.name.text + ' do React em um componente do servidor. Para repetir uma leitura na mesma página use cache() de @tessurix/runtime.')
         }
@@ -546,7 +540,9 @@ export function convertNext(root) {
           if (whole) edit.replace(whole.closingElement.tagName, name)
           return
         }
-        const known = tag === local.link || tag === local.image || tag === local.form
+        const known = tag === local.link || images.has(tag) || tag === local.form
+        const look = images.has(tag) ? oldImage({ opening, legacy: images.get(tag), edit, report }) : []
+        if (look.length && !opening.attributes.properties.some((prop) => prop.name?.getText() === 'style')) edit.add(opening.tagName.end, opening.tagName.end, ' ' + styleText(look))
         for (const prop of opening.attributes.properties) {
           if (ts.isJsxSpreadAttribute(prop)) continue
           const name = prop.name.getText()
@@ -554,10 +550,10 @@ export function convertNext(root) {
           if (name === 'suppressHydrationWarning') { edit.remove(prop); continue }
           if (known) {
             if (name === 'className') edit.replace(prop.name, 'class')
-            if (tag === local.image) {
+            if (images.has(tag)) {
               // Options that Next.js itself removed.
-              if (/^(layout|objectFit|objectPosition|lazyBoundary|lazyRoot)$/.test(name)) edit.remove(prop)
-              else if (name === 'style') style(prop)
+              if (/^(layout|objectFit|objectPosition|lazyBoundary|lazyRoot)$/.test(name)) continue
+              if (name === 'style') style(prop, look)
               else if (/^on[A-Z]/.test(name)) report(prop, 'evento', name + ' em um componente do servidor não funciona. Mova-o para um componente do cliente.')
               else if (name !== 'className' && !/^(overrideSrc|blurDataURL)$/.test(name) && attribute(name) !== name) edit.replace(prop.name, attribute(name))
             }
@@ -580,11 +576,16 @@ export function convertNext(root) {
           else if (attribute(name) !== name) edit.replace(prop.name, attribute(name))
         }
       }
-      function style(prop) {
+      function styleText(list) {
+        const dynamic = list.some(([, value]) => !ts.isStringLiteralLike(value))
+        const parts = list.map(([name, value]) => name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()) + ':' + (ts.isStringLiteralLike(value) ? value.text : '${' + value.getText() + '}'))
+        return dynamic ? 'style={`' + parts.join(';') + '`}' : 'style="' + parts.join(';') + '"'
+      }
+      function style(prop, before = []) {
         const object = prop.initializer && ts.isJsxExpression(prop.initializer) && objectOf(prop.initializer.expression)
         if (!object?.properties.every((p) => ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name)))
           return report(prop, 'estilo', 'style recebe texto, como "width:10px", e não um objeto.')
-        let dynamic = false
+        let dynamic = before.some(([, value]) => !ts.isStringLiteralLike(value))
         const parts = object.properties.map((p) => {
           const name = ts.isStringLiteral(p.name) ? p.name.text : p.name.text
           const css = name.startsWith('--') ? name : name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())
@@ -596,6 +597,7 @@ export function convertNext(root) {
           if (!unitless.test(name)) report(prop, 'estilo', 'Confira se ' + name + ' já inclui a unidade, como px.')
           return css + ':${' + value.getText() + '}'
         })
+        parts.unshift(...before.map(([name, value]) => name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()) + ':' + (ts.isStringLiteralLike(value) ? value.text : '${' + value.getText() + '}')))
         edit.replace(prop, dynamic ? 'style={`' + parts.join(';') + '`}' : 'style="' + parts.join(';').replaceAll('"', "'") + '"')
       }
       function suspense(node, opening, whole) {
@@ -634,9 +636,13 @@ export function convertNext(root) {
       const login = authRules({ file, edit, heads, runtime, report, kind, auth, link: (other) => link(out, outOf(other, 'server')) })
       serverRules({ file, edit, heads, report, kind, rich: richServer(file, kind === 'middleware' || login.needs.size + wanted.size > 0 || login.rich), done: login.done, needs: new Set([...login.needs, ...wanted]) })
       cookieRules({ file, edit, report })
+      useRules({ file, edit, report, entries: kind ? entriesOf(file) : [] })
       formRules({ file, edit, runtime, extra, report, place: placeOf(file).replace(/^src\//, '') })
     }
-    else authClient({ file, edit, report })
+    else {
+      authClient({ file, edit, report })
+      oldImages({ file, edit, report, images })
+    }
     let drawn = false
     if (views) walk(file.source, (node) => { if (ts.isJsxOpeningLikeElement(node) || ts.isJsxFragment(node)) drawn = true })
     if (drawn) runtime.add('h')
@@ -748,11 +754,14 @@ export function convertNext(root) {
       else if (meta && kind === 'layout') edit.remove(meta.statement)
       // Pages and layouts: only they receive values. Their children keep the promises.
       const entries = picture || kind === 'route' ? [] : entriesOf(file)
-      if (entries.length) entryRules({ file, edit, report, entries })
+      if (entries.length) entryRules({ file, edit, runtime, report, entries })
       walk(file.source, (node) => {
         if (ts.isFunctionDeclaration(node) && node.name?.text === 'generateMetadata')
           walk(node.body, (inner) => {
-            if (ts.isReturnStatement(inner) && objectOf(inner.expression)) edit.replace(objectOf(inner.expression), metadata(file, objectOf(inner.expression)))
+            const props = ts.isReturnStatement(inner) ? (objectOf(inner.expression)?.properties ?? []) : []
+            props.forEach((prop, i) => {
+              if (prop.name?.getText() === 'metadataBase') edit.add(prop.getStart(), props[i + 1]?.getStart() ?? prop.end, '')
+            })
           })
         // params and searchParams are values here, not promises.
         if (ts.isJsxAttribute(node) && node.name.getText() === 'tw') report(node, 'imagem', 'tw não existe em imagens. Escreva o CSS em style.')
@@ -763,14 +772,17 @@ export function convertNext(root) {
         }
         if (!entries.length && ts.isPropertyAccessExpression(node) && node.name.text === 'searchParams' && ts.isIdentifier(node.expression)) {
           const target = ts.isAwaitExpression(node.parent) ? node.parent : node
-          edit.replace(target, `Object.fromEntries(${node.expression.text}.query)`)
+          runtime.add('searchValues')
+          edit.replace(target, `searchValues(${node.expression.text}.query)`)
         }
         if (!entries.length && ts.isBindingElement(node) && node.name.getText() === 'searchParams' && ts.isParameter(node.parent.parent)) {
           edit.replace(node, 'query')
           walk(node.parent.parent.parent, (use) => {
             if (!ts.isIdentifier(use) || use.text !== 'searchParams' || use.parent === node) return
             if (ts.isVariableDeclaration(use.parent) && use.parent.name === use) return
-            if (ts.isAwaitExpression(use.parent)) edit.replace(use.parent, 'Object.fromEntries(query)')
+            if (!ts.isAwaitExpression(use.parent)) return
+            runtime.add('searchValues')
+            edit.replace(use.parent, searchText(file, node.parent.parent))
           })
         }
         if (ts.isTypeReferenceNode(node) && /^(PageProps|LayoutProps)$/.test(node.typeName.getText()) && !file.imports.some((i) => i.node.importClause?.getText().includes(node.typeName.getText()))) {

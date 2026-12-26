@@ -138,8 +138,10 @@ export function localeRouter(i18n, kindOf) {
     /** Language of the page that made the request, such as for an action. */
     of(req) {
       const from = URL.canParse(req.headers.referer ?? '') ? new URL(req.headers.referer) : undefined
-      const own = from?.host === req.headers.host ? splitLocale(i18n, from.pathname.slice(basePath().length) || '/').locale : undefined
-      return own ?? hostOf(req).first
+      const { host, first } = hostOf(req)
+      if (from?.host === req.headers.host) return splitLocale(i18n, from.pathname.slice(basePath().length) || '/').locale ?? first
+      // Without a page, such as after a sign-in in another site, the last choice of the visitor. A domain has its own language.
+      return (host ? undefined : stored(req)) ?? first
     },
     pathOf,
     known: (locale, rest) => {

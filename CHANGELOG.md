@@ -2,6 +2,10 @@
 
 ## Não publicado
 
+- `searchValues(query)`: a consulta como objeto, com uma lista quando o nome se repete.
+- `migrate-next` converte páginas `"use cache"` que leem `searchParams`, `use()` com promessas em componentes do servidor, `next/legacy/image`, e `layout`, `objectFit` e `objectPosition` em `next/image`, que antes eram retirados sem aviso.
+- As páginas de `createAuth()` escritas em `pages` abrem no idioma do visitante. Correção: com `i18n`, `middleware` podia redirecionar a página de entrada para ela mesma.
+- Fora de uma página, `getLocale()` usa o idioma que o visitante escolheu, guardado no cookie de `i18n`.
 - Ações do servidor podem devolver elementos, com as ilhas deles funcionando, também como estado de `useActionState`. `migrate-next` aceita arquivos `"use server"` com JSX.
 - Promessas como propriedade de ilhas: a página não espera, e o componente lê o valor com `use()` quando ele chega. **Mudou:** uma promessa de elementos em uma propriedade que não seja `children` precisa vir de um componente, como `<Icone />`, e não da chamada de uma função assíncrona.
 - `clientAction()`: uma ação do servidor passada como propriedade a uma ilha, em React ou com sinais, com valores cifrados em `with()`. `migrate-next` converte as que antes ficavam para você.

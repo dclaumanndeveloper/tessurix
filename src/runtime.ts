@@ -1594,6 +1594,14 @@ export function pageOf(path: string): string {
   const rest = withoutLocale(path)
   return languages()?.pathnames?.find(([inner]) => valuesIn(inner, rest))?.[0] ?? rest
 }
+/** The query as an object. A name that the address repeats becomes a list. The values come from the visitor, so T is only what you expect. */
+export function searchValues<T = Record<string, string | string[] | undefined>>(query: URLSearchParams): T {
+  const values: [string, string | string[]][] = [...new Set(query.keys())].map((name) => {
+    const all = query.getAll(name)
+    return [name, all.length > 1 ? all : all[0]!]
+  })
+  return Object.fromEntries(values) as T
+}
 /** Address that Link, Form and navigate() open. locale: false keeps it as it is written. */
 export const pagePath = (path: string, locale?: string | false) => (locale === false ? path : localePath(path, locale))
 /** Address, parameters and segments of the page that is in the document, for a component inside el. */
