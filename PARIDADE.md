@@ -85,7 +85,9 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
 | Ação dentro de um componente do servidor, `bind` e `formAction` em botões | `formAction()` e `with()`, com valores cifrados | Pronto |
 | Ação passada como propriedade a um componente do cliente | `clientAction()` e `with()` | Pronto |
-| `Date`, `Map`, `Set`, `BigInt` e bytes nas propriedades, nos argumentos e nas respostas | Os mesmos valores | Pronto. Uma promessa como propriedade ainda não é aceita |
+| `Date`, `Map`, `Set`, `BigInt` e bytes nas propriedades, nos argumentos e nas respostas | Os mesmos valores | Pronto |
+| Promessa como propriedade, lida com `use()` | O mesmo código | Pronto |
+| JSX devolvido por uma ação do servidor | Não há | Falta |
 | `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` | `TESSURIX_ACTION_KEY` | Pronto |
 
 ## Componentes e navegação

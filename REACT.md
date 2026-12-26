@@ -136,6 +136,34 @@ Na ilha, `aoApagar` é uma função comum: `await aoApagar('repetido')`. Funcion
 
 As propriedades das ilhas, os argumentos das ações e as respostas aceitam `Date`, `Map`, `Set`, `BigInt`, `undefined`, `ArrayBuffer` e vetores de bytes, além de JSON. Arquivos e `FormData` vão só do navegador para o servidor. O navegador baixa o leitor desses valores só nas páginas que os usam nas propriedades.
 
+### Promessas
+
+Uma propriedade também pode ser uma promessa. A página não espera por ela, e o componente a lê com `use()`:
+
+```tsx
+// src/pages/produto.server.tsx
+export default async function Produto() {
+  return <Avaliacoes lista={banco.avaliacoes()} />
+}
+```
+
+```tsx
+// src/pages/avaliacoes.client.tsx
+function Lista({ lista }: { lista: Promise<Avaliacao[]> }) {
+  return use(lista).map((item) => <p key={item.id}>{item.texto}</p>)
+}
+export default reactComponent(({ lista }: { lista: Promise<Avaliacao[]> }) => (
+  <Suspense fallback="Carregando…"><Lista lista={lista} /></Suspense>
+))
+```
+
+O visitante vê o `fallback`, já pode usar o resto do componente e recebe o valor na mesma resposta. Em uma página guardada, o HTML já sai completo. Quando a página se atualiza, o conteúdo anterior fica na tela até o novo valor chegar.
+
+- Sem `<Suspense>` em volta de `use()`, a página espera pela promessa.
+- Se a promessa falha, o navegador recebe um erro genérico, que um limite de erro do React pode tratar. O erro original fica só no servidor.
+- Uma promessa em `children` é tratada como conteúdo. Nas outras propriedades ela é um dado e não pode trazer elementos: para isso, passe `<Componente />`.
+- Em uma ilha com sinais, use `lista.then()` dentro de um `effect`.
+
 ## Limites
 
 - Não há React Server Components nem compatibilidade com pacotes que importam `next/*`.

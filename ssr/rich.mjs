@@ -14,4 +14,35 @@ function action(name) {
     )
   return known.get(name)
 }
-globalThis[Symbol.for('tessurix.props')] = (text) => unpack(JSON.parse(text), undefined, action)
+/** A promise of the server. Its value arrives in the hidden element after the island, sometimes later than the page. */
+function later(root, i) {
+  const cell = root.nextElementSibling?.children[i]
+  // The island is not in its place yet, so nobody reads this one.
+  if (!cell) return new Promise(() => {})
+  const answer = () => {
+    const el = cell.matches('[data-tx-value]') ? cell : cell.querySelector('[data-tx-value]')
+    if (el) return Object.assign(Promise.resolve(), { status: 'fulfilled', value: unpack(JSON.parse(el.dataset.txValue), undefined, action) })
+    if (!cell.hasAttribute('data-tx-defer')) return Object.assign(Promise.reject(Error('The server could not read this promise')), { failed: true })
+  }
+  const now = answer()
+  if (now?.failed) {
+    now.catch(() => {})
+    return now
+  }
+  // React reads the value at once, without a fallback.
+  if (now) return Object.assign(Promise.resolve(now.value), now)
+  const promise = new Promise((resolve, reject) => {
+    const watcher = new MutationObserver(() => {
+      const found = answer()
+      if (!found) return
+      watcher.disconnect()
+      if (found.failed) found.catch(reject)
+      else resolve(found.value)
+    })
+    watcher.observe(cell, { childList: true, subtree: true, attributes: true })
+  })
+  // The component may not read it.
+  promise.catch(() => {})
+  return promise
+}
+globalThis[Symbol.for('tessurix.props')] = (text, root) => unpack(JSON.parse(text), undefined, action, (i) => later(root, i))

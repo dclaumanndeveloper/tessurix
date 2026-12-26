@@ -153,6 +153,9 @@ export function Botoes({ quando, tirar, marcar, acoes, direto }: Props) {
   return <div><button id="tirar" onClick={() => tirar()}>tirar</button><button id="marcar" onClick={async () => setNota(await marcar('n1'))}>marcar</button>
     <button id="outro" onClick={() => acoes.remover('sulz')}>outro</button><form action={direto}><input name="v" defaultValue="z" /><button id="direto">direto</button></form><output>{quando.getUTCFullYear()}{nota}</output></div>
 }`,
+  'components/ultimo.tsx': `'use client'
+import { use } from 'react'
+export function Ultimo({ dado }: { dado: Promise<{ texto: string }> }) { return <em id="ultimo">{use(dado).texto}</em> }`,
   'components/caixa.tsx': `import { remover } from '@/lib/acoes'
 import { Botoes } from './botoes'
 export function Caixa({ marcar, direto }: { marcar: (nota: string) => Promise<string>; direto: (form: FormData) => Promise<void> }) {
@@ -162,7 +165,10 @@ export function Caixa({ marcar, direto }: { marcar: (nota: string) => Promise<st
   'app/quadro/[sala]/page.tsx': `import { revalidatePath } from 'next/cache'
 import { connection } from 'next/server'
 import { vistos } from '@/lib/registro'
+import { Suspense } from 'react'
 import { Caixa } from '@/components/caixa'
+import { Ultimo } from '@/components/ultimo'
+const ultimo = async () => ({ texto: 'fim' + vistos.length * 0 })
 export default async function Page({ params }: { params: Promise<{ sala: string }> }) {
   await connection()
   const { sala } = await params
@@ -172,7 +178,7 @@ export default async function Page({ params }: { params: Promise<{ sala: string 
     revalidatePath('/quadro/[sala]', 'page')
     return '-' + nota
   }
-  return <main><p id="vistos">{vistos.filter((texto) => !texto.startsWith('/')).join(',')}</p><Caixa marcar={marcar} direto={async (form: FormData) => { 'use server'; vistos.push(sala + form.get('v')); revalidatePath('/quadro/[sala]', 'page') }} /></main>
+  return <main><p id="vistos">{vistos.filter((texto) => !texto.startsWith('/')).join(',')}</p><Caixa marcar={marcar} direto={async (form: FormData) => { 'use server'; vistos.push(sala + form.get('v')); revalidatePath('/quadro/[sala]', 'page') }} /><Suspense fallback={<i>...</i>}><Ultimo dado={ultimo()} /></Suspense></main>
 }`,
   'app/painel/page.tsx': `export default function Page() { return <p>painel</p> }`,
   'app/entrar/page.tsx': `import { Suspense } from 'react'
@@ -292,6 +298,7 @@ await serve('start', async (base) => {
     await page.goto(base + '/quadro/sul')
     await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
     const shows = (text) => page.waitForFunction((text) => document.querySelector('#vistos').textContent === text, text, { timeout: 5000 }).catch(async () => assert.equal(await page.textContent('#vistos'), text))
+    await page.waitForFunction(() => document.querySelector('#ultimo')?.textContent === 'fim0', null, { timeout: 5000 })
     await page.click('#marcar')
     await shows('suln1')
     await page.waitForFunction(() => document.querySelector('output').textContent === '1970-n1')
