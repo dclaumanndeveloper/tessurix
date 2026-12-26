@@ -30,6 +30,7 @@ pnpm dev
 | [Migração](MIGRACAO.md) | Conversão de um projeto Next.js |
 | [Estado](ESTADO.md) | Estado compartilhado e guardado, estado no endereço, tema, barra de progresso e classes |
 | [Consultas](CONSULTAS.md) | Dados no navegador com cache, novas tentativas, páginas e mudanças que aparecem antes da resposta |
+| [Formulários](FORMULARIOS.md) | Campos com regras, erros enquanto se digita, linhas que entram e saem, e esquemas do Zod, Valibot e Yup |
 | [Bibliotecas](BIBLIOTECAS.md) | As mais usadas com o Next.js: quais funcionam e o equivalente de cada uma |
 | [Suporte](SUPORTE.md) | Versões, depreciação e Node |
 

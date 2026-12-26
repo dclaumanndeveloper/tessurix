@@ -10,6 +10,8 @@ const search = '@tessurix/react/search'
 const query = '@tessurix/react/query'
 const tools = '@tessurix/react/query-tools'
 const swr = '@tessurix/react/swr'
+const fields = '@tessurix/react/fields'
+const resolvers = '@tessurix/react/resolvers'
 /** The same names, in another place. */
 const same = (place, names) => Object.fromEntries(names.split(' ').map((name) => [name, [place]]))
 const parsers = 'createLoader createMultiParser createParser createSerializer debounce defaultRateLimit GenericParser GenericParserBuilder inferParserType LimitUrlUpdates MultiParser MultiParserBuilder Nullable Options ParserMap parseAsArrayOf parseAsBoolean parseAsFloat parseAsHex parseAsIndex parseAsInteger parseAsIsoDate parseAsIsoDateTime parseAsJson parseAsNativeArrayOf parseAsNumberLiteral parseAsString parseAsStringEnum parseAsStringLiteral parseAsTimestamp SearchParams SingleParser SingleParserBuilder throttle UrlKeys'
@@ -18,6 +20,8 @@ const queries =
 const queriesOfReact =
   'DefinedInitialDataOptions DefinedUseInfiniteQueryResult DefinedUseQueryResult HydrationBoundary HydrationBoundaryProps IsRestoringProvider QueriesOptions QueriesResults QueryClientContext QueryClientProvider QueryClientProviderProps QueryErrorResetBoundary QueryErrorResetBoundaryProps SuspenseQueriesResults UndefinedInitialDataOptions UseBaseQueryOptions UseBaseQueryResult UseInfiniteQueryOptions UseInfiniteQueryResult UseMutateAsyncFunction UseMutateFunction UseMutationOptions UseMutationResult UsePrefetchQueryOptions UseQueryOptions UseQueryResult UseSuspenseInfiniteQueryOptions UseSuspenseInfiniteQueryResult UseSuspenseQueryOptions UseSuspenseQueryResult infiniteQueryOptions mutationOptions queryOptions useInfiniteQuery useIsFetching useIsMutating useIsRestoring useMutation useMutationState usePrefetchInfiniteQuery usePrefetchQuery useQueries useQuery useQueryClient useQueryErrorResetBoundary useSuspenseInfiniteQuery useSuspenseQueries useSuspenseQuery'
 const swrTypes = 'Arguments BareFetcher Cache CacheData Fetcher Key KeyedMutator Middleware MutatorCallback MutatorOptions Revalidator RevalidatorOptions SWRConfiguration SWRHook SWRResponse ScopedMutator State SWRConfig useSWRConfig mutate preload unload Unloader UnloadOptions SWRConfigValue'
+const forms =
+  'ArrayPath BrowserNativeObject ChangeHandler Control Controller ControllerFieldState ControllerProps ControllerRenderProps CriteriaMode CustomElement DeepMap DeepPartial DeepPartialSkipArrayKey DeepRequired DefaultValues EmptyObject ErrorMessage ErrorMessageProps ErrorNamespacePath ErrorOption EventType ExtractObjects Field FieldArray FieldArrayMethodProps FieldArrayPath FieldArrayPathByValue FieldArrayPathValue FieldArrayProps FieldArrayWithId FieldElement FieldError FieldErrors FieldErrorsImpl FieldName FieldNamesMarkedBoolean FieldPath FieldPathByValue FieldPathError FieldPathValue FieldPathValues FieldValue FieldValues Form FormProps FormProvider FormProviderProps FormState FormStateProps FormStateProxy FormStateSubscribe FormStateSubscribeProps FormSubmitHandler FormValidateResult GetValuesConfig GlobalError InputValidationRules InternalFieldErrors InternalFieldName IsAny IsEqual IsFlatObject IsNever KeepStateOptions LiteralUnion MaxType Merge Message MinType Mode MultipleFieldErrors NativeFieldValue NestedValue NonUndefined Noop OpaqueType OpaqueTypes Path PathValue Primitive ReadFormState Ref RefCallBack RegisterOptions ResetFieldConfig Resolver ResolverError ResolverOptions ResolverResult ResolverSuccess SetFocusOptions SetValueConfig SubmitErrorHandler SubmitHandler TriggerConfig UseControllerProps UseControllerReturn UseFieldArrayAppend UseFieldArrayInsert UseFieldArrayMove UseFieldArrayPrepend UseFieldArrayProps UseFieldArrayRemove UseFieldArrayReplace UseFieldArrayReturn UseFieldArraySwap UseFieldArrayUpdate UseFormClearErrors UseFormGetErrors UseFormGetFieldState UseFormGetValues UseFormHandleSubmit UseFormProps UseFormRegister UseFormRegisterReturn UseFormReset UseFormResetDefaultValues UseFormResetField UseFormReturn UseFormSetError UseFormSetFocus UseFormSetValue UseFormSetValues UseFormStateProps UseFormStateReturn UseFormSubscribe UseFormTrigger UseFormUnregister UseFormWatch UseWatchProps Validate ValidateForm ValidateFormEventType ValidateResult ValidationMode ValidationRule ValidationValue ValidationValueMessage Watch WatchDefaultValue WatchName WatchObserver WatchProps WatchRenderValue WatchValue appendErrors createFormControl get set useController useFieldArray useForm useFormContext useFormState useWatch'
 const adapter = { NuqsAdapter: [search, 'SearchProvider'] }
 /** package → where each name is now. A name that is not here keeps the package in the whole project. */
 export const own = {
@@ -48,11 +52,24 @@ export const own = {
   'swr/infinite': { ...same(swr, 'SWRInfiniteConfiguration SWRInfiniteFetcher SWRInfiniteHook SWRInfiniteKeyLoader SWRInfiniteKeyedMutator SWRInfiniteResponse'), default: [swr, 'useSWRInfinite'], unstable_serialize: [swr, 'unstable_serialize_infinite'] },
   'swr/mutation': { ...same(swr, 'MutationFetcher SWRMutationConfiguration SWRMutationResponse TriggerWithArgs TriggerWithOptionsArgs TriggerWithoutArgs'), default: [swr, 'useSWRMutation'] },
   'swr/subscription': { ...same(swr, 'SWRSubscription SWRSubscriptionOptions SWRSubscriptionResponse'), default: [swr, 'useSWRSubscription'] },
+  'react-hook-form': same(fields, forms),
+  '@hookform/error-message': same(fields, 'ErrorMessage'),
+  '@hookform/resolvers': same(resolvers, 'toNestErrors validateFieldsNatively'),
+  '@hookform/resolvers/zod': same(resolvers, 'zodResolver'),
+  '@hookform/resolvers/yup': same(resolvers, 'yupResolver'),
+  '@hookform/resolvers/valibot': same(resolvers, 'valibotResolver'),
+  '@hookform/resolvers/standard-schema': same(resolvers, 'standardSchemaResolver'),
+  '@hookform/resolvers/arktype': same(resolvers, 'arktypeResolver'),
+  '@hookform/resolvers/superstruct': same(resolvers, 'superstructResolver'),
+  '@hookform/resolvers/joi': same(resolvers, 'joiResolver'),
 }
 /** The same names in one place, so import('…') changes too. */
-const whole = { '@tanstack/react-query-devtools': tools }
+const whole = { '@tanstack/react-query-devtools': tools, 'react-hook-form': fields }
 /** What only works together. */
-const together = ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools']
+const together = [
+  ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools'],
+  ['react-hook-form', '@hookform/resolvers', '@hookform/error-message'],
+]
 const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
 const known = new Set(Object.keys(own).map(packageOf))
 
@@ -67,7 +84,7 @@ export function sharedPackages(base, dependencies) {
     const file = join(base, 'node_modules', name, 'package.json')
     const { peerDependencies, dependencies: inner } = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
     for (const peer of Object.keys(peerDependencies ?? {})) if (known.has(peer)) kept.add(peer)
-    for (const one of together) if (inner?.[one]) kept.add(one)
+    for (const one of together.flat()) if (inner?.[one]) kept.add(one)
   }
   return kept
 }
@@ -108,7 +125,7 @@ export function ownPackages(output, kept = new Set()) {
     })(source)
     files.push({ path, text, changes })
   }
-  if (together.some((name) => kept.has(name))) for (const name of together) kept.add(name)
+  for (const group of together) if (group.some((name) => kept.has(name))) for (const name of group) kept.add(name)
   for (const { path, text, changes } of files) {
     let next = text
     for (const { name, start, end, line } of changes.sort((a, b) => b.start - a.start)) if (!kept.has(name)) next = next.slice(0, start) + line + next.slice(end)

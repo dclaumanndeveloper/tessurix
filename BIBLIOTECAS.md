@@ -44,8 +44,9 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | axios, ky | Sim | `fetch` | Não |
 | tRPC, next-safe-action | Sim | `action`, `clientAction` e `callServer`, com tipos dos dois lados | Pronto |
 | nuqs | Convertido | [Estado no endereço](ESTADO.md) | Pronto |
-| React Hook Form, TanStack Form, Formik | Sim | `Form` e `formAction`, com erros por campo | Médio: validação enquanto se digita e listas de campos |
-| Zod, Valibot, Yup | Sim | Não | Não. Elas já funcionam com `Form` |
+| React Hook Form | Convertido, com os resolvedores | [Formulários](FORMULARIOS.md) | Pronto |
+| TanStack Form, Formik | Sim | [Formulários](FORMULARIOS.md) | Pronto, com outros nomes |
+| Zod, Valibot, Yup | Sim | Não | Não. Elas já funcionam com `Form` e com os [resolvedores](FORMULARIOS.md) |
 | TanStack Table | Sim | `data-table` | Pronto |
 | TanStack Virtual | Sim | `List` com altura virtual | Pronto |
 | date-fns, Day.js, Luxon, Moment | Sim | `getFormatter` e `useFormatter` | Pronto para mostrar datas. Contas com datas continuam externas |

@@ -80,6 +80,7 @@ if (report.at(-1).status === 'passed') {
     node('test-migration-styles.mjs')
     node('test-own-packages.mjs')
     node('test-own-queries.mjs')
+    node('test-own-fields.mjs')
     node('test-guides.mjs')
     node('test-parity.mjs')
     node('test-drawing.mjs')
