@@ -7,6 +7,7 @@
 - `@tessurix/runtime/query`: [consultas no navegador](CONSULTAS.md) com cache, novas tentativas, páginas, mudanças otimistas e respostas em partes, sem pacotes externos. `@tessurix/react/query` e `@tessurix/react/swr` têm os nomes do TanStack Query 5 e do SWR 2, e `migrate-next` faz a troca.
 - `@tessurix/runtime/fields` e `resolvers`: [formulários no navegador](FORMULARIOS.md) com regras, listas e esquemas do Zod, Valibot, Yup e outros, sem pacotes externos. `@tessurix/react/fields` tem os nomes do React Hook Form 7, e `migrate-next` faz a troca.
 - `@tessurix/runtime/helpers` e `drop`: [utilitários do navegador](NAVEGADOR.md) para dados guardados, atalhos, consultas de mídia, espera, o que está visível e arquivos. `migrate-next` troca `usehooks-ts`, `use-debounce`, `react-intersection-observer`, `react-hotkeys-hook` e `react-dropzone`.
+- `@tessurix/runtime/motion`: [animações](ANIMACOES.md) de entrada e saída, gestos, molas, mudança de lugar, listas e rolagem, sem pacotes externos. `@tessurix/react/motion` tem os nomes do Motion, e `migrate-next` troca `motion`, `framer-motion` e `@formkit/auto-animate`.
 - `migrate-next` mantém no projeto as versões antigas dos pacotes que ele troca, como `zustand` 4 e TanStack Query 4.
 - O evento `tessurix:route` avisa também o fim da navegação, com `phase: 'end'`.
 - `<style jsx>`, `css`, `css.global` e `css.resolve`, em componentes do Tessurix e do React. O build os transforma em CSS comum: nada roda no navegador. `migrate-next` mantém os do `styled-jsx`.

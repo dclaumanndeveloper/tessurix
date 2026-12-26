@@ -83,4 +83,4 @@ Cada ilha hidrata sozinha. O primeiro desenho dela usa os dados que o servidor t
 
 - outro pacote usa o mesmo cliente, como tRPC, `@tanstack/react-query-next-experimental` ou os que guardam o cache no disco;
 - o código usa um nome sem equivalente: `QueriesObserver`, `timeoutManager` ou um middleware do SWR importado pelo nome;
-- o código usa `import * as` ou `require()`.
+- o código usa `require()`, ou `import * as` com um nome sem equivalente.

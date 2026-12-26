@@ -1,6 +1,6 @@
 // tessurix migrate-next <next project> --write <tessurix project>
 // Edits the source text in place, so names, comments and format are kept. What needs a decision goes to a report.
-import { ownPackages, sharedPackages } from './next-own.mjs'
+import { bags, ownPackages, sharedPackages } from './next-own.mjs'
 import { authClient, authImports, authRules, authTypes, optionsImport, readAuth } from './next-auth.mjs'
 import { extraction, fromPo, intlImports, intlRules, intlTypes, readIntl, routingText } from './next-intl.mjs'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -199,7 +199,7 @@ export function convertNext(root, target) {
   const missing = new Set()
   /** A component that a package marks with "use client" runs in the browser, as in Next.js. */
   const isClient = (spec, name) => {
-    const found = clientComponent(folders, spec, name)
+    const found = clientComponent(folders, spec, name) ?? (bags[spec] ? true : undefined)
     if (found === undefined) missing.add(spec.split('/').slice(0, spec[0] === '@' ? 2 : 1).join('/'))
     return found
   }

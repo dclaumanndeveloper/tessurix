@@ -75,4 +75,4 @@ Diferenças dos originais, todas de propósito:
 - `Dropzone` é uma exportação com nome, e não padrão.
 - O tipo de um arquivo que o navegador não reconhece vem de uma lista com as extensões mais comuns.
 
-`tessurix migrate-next` faz a troca. O pacote continua no projeto quando a versão é mais antiga, quando o código usa um nome sem equivalente, com `import * as` ou com `require()`.
+`tessurix migrate-next` faz a troca. O pacote continua no projeto quando a versão é mais antiga, quando o código usa um nome sem equivalente ou com `require()`.

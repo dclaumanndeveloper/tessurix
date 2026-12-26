@@ -14,6 +14,7 @@ const fields = '@tessurix/react/fields'
 const resolvers = '@tessurix/react/resolvers'
 const helpers = '@tessurix/react/helpers'
 const drop = '@tessurix/react/drop'
+const motion = '@tessurix/react/motion'
 /** The same names, in another place. */
 const same = (place, names) => Object.fromEntries(names.split(' ').map((name) => [name, [place]]))
 const parsers = 'createLoader createMultiParser createParser createSerializer debounce defaultRateLimit GenericParser GenericParserBuilder inferParserType LimitUrlUpdates MultiParser MultiParserBuilder Nullable Options ParserMap parseAsArrayOf parseAsBoolean parseAsFloat parseAsHex parseAsIndex parseAsInteger parseAsIsoDate parseAsIsoDateTime parseAsJson parseAsNativeArrayOf parseAsNumberLiteral parseAsString parseAsStringEnum parseAsStringLiteral parseAsTimestamp SearchParams SingleParser SingleParserBuilder throttle UrlKeys'
@@ -26,6 +27,10 @@ const forms =
   'ArrayPath BrowserNativeObject ChangeHandler Control Controller ControllerFieldState ControllerProps ControllerRenderProps CriteriaMode CustomElement DeepMap DeepPartial DeepPartialSkipArrayKey DeepRequired DefaultValues EmptyObject ErrorMessage ErrorMessageProps ErrorNamespacePath ErrorOption EventType ExtractObjects Field FieldArray FieldArrayMethodProps FieldArrayPath FieldArrayPathByValue FieldArrayPathValue FieldArrayProps FieldArrayWithId FieldElement FieldError FieldErrors FieldErrorsImpl FieldName FieldNamesMarkedBoolean FieldPath FieldPathByValue FieldPathError FieldPathValue FieldPathValues FieldValue FieldValues Form FormProps FormProvider FormProviderProps FormState FormStateProps FormStateProxy FormStateSubscribe FormStateSubscribeProps FormSubmitHandler FormValidateResult GetValuesConfig GlobalError InputValidationRules InternalFieldErrors InternalFieldName IsAny IsEqual IsFlatObject IsNever KeepStateOptions LiteralUnion MaxType Merge Message MinType Mode MultipleFieldErrors NativeFieldValue NestedValue NonUndefined Noop OpaqueType OpaqueTypes Path PathValue Primitive ReadFormState Ref RefCallBack RegisterOptions ResetFieldConfig Resolver ResolverError ResolverOptions ResolverResult ResolverSuccess SetFocusOptions SetValueConfig SubmitErrorHandler SubmitHandler TriggerConfig UseControllerProps UseControllerReturn UseFieldArrayAppend UseFieldArrayInsert UseFieldArrayMove UseFieldArrayPrepend UseFieldArrayProps UseFieldArrayRemove UseFieldArrayReplace UseFieldArrayReturn UseFieldArraySwap UseFieldArrayUpdate UseFormClearErrors UseFormGetErrors UseFormGetFieldState UseFormGetValues UseFormHandleSubmit UseFormProps UseFormRegister UseFormRegisterReturn UseFormReset UseFormResetDefaultValues UseFormResetField UseFormReturn UseFormSetError UseFormSetFocus UseFormSetValue UseFormSetValues UseFormStateProps UseFormStateReturn UseFormSubscribe UseFormTrigger UseFormUnregister UseFormWatch UseWatchProps Validate ValidateForm ValidateFormEventType ValidateResult ValidationMode ValidationRule ValidationValue ValidationValueMessage Watch WatchDefaultValue WatchName WatchObserver WatchProps WatchRenderValue WatchValue appendErrors createFormControl get set useController useFieldArray useForm useFormContext useFormState useWatch'
 const hooks =
   'useBoolean useClickAnyWhere useCopyToClipboard useCountdown useCounter useDarkMode useDebounceCallback useDebounceValue useDocumentTitle useEventCallback useEventListener useHover useIntersectionObserver useInterval useIsClient useIsMounted useIsomorphicLayoutEffect useLocalStorage useMap useMediaQuery useOnClickOutside useReadLocalStorage useResizeObserver useScreen useScript useScrollLock useSessionStorage useStep useTernaryDarkMode useTimeout useToggle useUnmount useWindowSize DebouncedState TernaryDarkMode TernaryDarkModeOptions TernaryDarkModeReturn'
+const animations =
+  'AnimatePresence AnimatePresenceProps AnimateSharedLayout AnimationDefinition AnimationGeneratorType AnimationOptions AnimationPlaybackControls AnimationPlaybackControlsWithThen AnimationScope AnimationSequence AnimationType At Axis BezierDefinition Box CycleState DOMKeyframesDefinition DragControls DragOptions DraggableProps DynamicOption Easing EasingDefinition EasingFunction EasingModifier ElementOrSelector EventInfo EventOptions FeatureBundle ForwardRefComponent FrameData GeneratorFactory HTMLMotionProps InertiaOptions InterpolateOptions KeyframeGenerator LayoutGroup LayoutGroupContext LazyFeatureBundle LazyMotion LegacyAnimationControls MotionConfig MotionConfigContext MotionConfigProps MotionGlobalConfig MotionNodeOptions MotionProps MotionStyle MotionValue MotionValueEventCallbacks MotionValueOptions ObjectTarget PanInfo Point PresenceContext PresenceContextProps PressOptions ReducedMotionConfig Reorder RepeatType ResolvedValues SVGMotionProps SequenceOptions SpringOptions StaggerOptions StaggerOrigin TapInfo Target TargetAndTransition TargetResolver TransformOptions TransformTemplate Transition UseInViewOptions UseScrollOptions ValueTransition Variant VariantLabels Variants ViewportOptions animate animateLayout animateMini animationControls anticipate attachFollow backIn backInOut backOut cancelFrame circIn circInOut circOut clamp createScopedAnimate cubicBezier delay distance distance2D domAnimation domMax domMin easeIn easeInOut easeOut easingDefinitionToFunction followValue frame frameData hover inView inertia interpolate isBrowser isDragActive isMotionComponent isMotionValue keyframes m mirrorEasing mix mixNumber motion motionValue noop pipe press progress resize resolveElements reverseEasing scroll scrollInfo spring springValue stagger steps time transform unwrapMotionComponent useAnimate useAnimateMini useAnimation useAnimationControls useAnimationFrame useComposedRefs useCycle useDomEvent useDragControls useElementScroll useFollowValue useForceUpdate useInView useInstantLayoutTransition useInstantTransition useIsPresent useIsomorphicLayoutEffect useMotionTemplate useMotionValue useMotionValueEvent usePageInView usePresence usePresenceData useReducedMotion useReducedMotionConfig useScroll useSpring useTime useTransform useUnmountEffect useVelocity useViewportScroll useWillChange wrap'
+const animationsOfPages =
+  'AnimationDefinition AnimationGeneratorType AnimationOptions AnimationPlaybackControls AnimationPlaybackControlsWithThen AnimationScope AnimationSequence AnimationType At Axis BezierDefinition Box DOMKeyframesDefinition DragOptions DraggableProps DynamicOption Easing EasingDefinition EasingFunction EasingModifier ElementOrSelector EventInfo EventOptions FrameData GeneratorFactory InertiaOptions InterpolateOptions KeyframeGenerator LegacyAnimationControls MotionGlobalConfig MotionNodeOptions MotionStyle MotionValue MotionValueEventCallbacks MotionValueOptions ObjectTarget PanInfo Point PresenceContextProps PressOptions ReducedMotionConfig RepeatType ResolvedValues SequenceOptions SpringOptions StaggerOptions StaggerOrigin TapInfo Target TargetAndTransition TargetResolver TransformOptions TransformTemplate Transition ValueTransition Variant VariantLabels Variants ViewportOptions animate animateLayout anticipate attachFollow backIn backInOut backOut cancelFrame circIn circInOut circOut clamp createScopedAnimate cubicBezier delay distance distance2D easeIn easeInOut easeOut easingDefinitionToFunction followValue frame frameData hover inView inertia interpolate isDragActive isMotionValue keyframes mirrorEasing mix mixNumber motionValue noop pipe press progress resize resolveElements reverseEasing scroll scrollInfo spring springValue stagger steps time transform wrap'
 const adapter = { NuqsAdapter: [search, 'SearchProvider'] }
 /** package → where each name is now. A name that is not here keeps the package in the whole project. */
 export const own = {
@@ -71,16 +76,26 @@ export const own = {
   'react-intersection-observer': same(helpers, 'InView InViewHookResponse IntersectionChangeEffect IntersectionEffectOptions IntersectionObserverInitWithOptions IntersectionObserverProps IntersectionOptions ObserverInstanceCallback PlainChildrenProps defaultFallbackInView observe useInView useOnInView'),
   'react-hotkeys-hook': { ...same(helpers, 'HotkeyCallback HotkeysProvider Keys isHotkeyPressed useHotkeys useHotkeysContext useRecordHotkeys'), Options: [helpers, 'ShortcutOptions'] },
   'react-dropzone': { ...same(drop, 'Accept AcceptGroup DragFileRejection DropEvent DropzoneInputProps DropzoneOptions DropzoneProps DropzoneRef DropzoneRootProps DropzoneState ErrorCode FileError FileRejection FileWithPath ValidatorResult useDropzone'), default: [drop, 'Dropzone'] },
+  'motion/react': same(motion, animations),
+  'framer-motion': same(motion, animations),
+  motion: same('@tessurix/runtime/motion', animationsOfPages),
+  'framer-motion/dom': same('@tessurix/runtime/motion', animationsOfPages),
+  'motion/mini': same('@tessurix/runtime/motion', 'animate'),
+  'motion/react-mini': { useAnimate: [motion] },
+  '@formkit/auto-animate': { default: ['@tessurix/runtime/motion', 'autoAnimate'], autoAnimate: ['@tessurix/runtime/motion'], AutoAnimateOptions: ['@tessurix/runtime/motion'], AnimationController: ['@tessurix/runtime/motion'] },
+  '@formkit/auto-animate/react': { useAutoAnimate: [motion] },
 }
+/** import * as motion from 'motion/react-client': the name inside the own module. */
+export const bags = { 'motion/react-client': 'motion', 'framer-motion/client': 'motion', 'motion/react-m': 'm', 'framer-motion/m': 'm' }
 /** The same names in one place, so import('…') changes too. */
-const whole = { '@tanstack/react-query-devtools': tools, 'react-hook-form': fields }
+const whole = { '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion }
 /** What only works together. */
 const together = [
   ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools'],
   ['react-hook-form', '@hookform/resolvers', '@hookform/error-message'],
 ]
 /** The first version with the names of today. An older one stays in the project. */
-const since = { zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12 }
+const since = { zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10 }
 const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
 const known = new Set(Object.keys(own).map(packageOf))
 
@@ -116,7 +131,7 @@ export function ownPackages(output, kept = new Set()) {
         const name = packageOf(spec)
         seen.add(name)
         // The code of a server component gets the request itself, and not only its answer.
-        const lines = linesOf(node, spec === 'swr' && /\.server\.tsx?$/.test(path) ? { ...own.swr, preload: [swr, 'preloadOnServer'] } : own[spec])
+        const lines = linesOf(node, spec === 'swr' && /\.server\.tsx?$/.test(path) ? { ...own.swr, preload: [swr, 'preloadOnServer'] } : own[spec], spec)
         if (lines) changes.push({ name, start: node.getStart(), end: node.end, line: lines.join('\n') })
         else kept.add(name)
         return
@@ -154,8 +169,27 @@ function placeOf({ body }, table) {
   return places.size === 1 ? [...places][0] || undefined : undefined
 }
 /** The new lines of an import, or nothing when a name of it has no equivalent. */
-function linesOf(node, table) {
+function linesOf(node, table, spec) {
   const places = new Map()
+  const bag = node.importClause?.namedBindings
+  if (bag && ts.isNamespaceImport(bag) && !node.importClause.name) {
+    const local = bag.name.text
+    if (bags[spec]) return [`import { ${bags[spec] === local ? local : bags[spec] + ' as ' + local} } from '${motion}'`]
+    // import * as M from 'motion/react', when all that it takes from there has the same name here.
+    const used = new Set()
+    let whole = true
+    ;(function visit(at) {
+      if (ts.isIdentifier(at) && at.text === local && at !== bag.name) {
+        const { parent } = at
+        const name = ts.isPropertyAccessExpression(parent) && parent.expression === at ? parent.name.text : ts.isQualifiedName(parent) && parent.left === at ? parent.right.text : undefined
+        if (name) used.add(name)
+        else whole = whole && (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)) && parent.name === at
+      }
+      ts.forEachChild(at, visit)
+    })(node.getSourceFile())
+    const found = new Set([...used].map((name) => (table?.[name] && !table[name][1] ? table[name][0] : undefined)))
+    return whole && found.size === 1 && !found.has(undefined) ? [`import * as ${local} from '${[...found][0]}'`] : undefined
+  }
   const add = (from, local, type) => {
     const found = table?.[from]
     if (!found) return false
@@ -171,6 +205,9 @@ function linesOf(node, table) {
   }
   const { importClause: clause } = node
   if (!clause || (clause.namedBindings && !ts.isNamedImports(clause.namedBindings))) return
+  // import { h1 as View } from 'motion/react-client'
+  if (bags[spec] && !clause.name && !clause.isTypeOnly)
+    return [`import { ${bags[spec]} as elements } from '${motion}'`, `const { ${clause.namedBindings.elements.map((el) => (el.propertyName ? el.propertyName.text + ': ' : '') + el.name.text).join(', ')} } = elements`]
   if (clause.name && !add('default', clause.name.text, clause.isTypeOnly)) return
   for (const el of clause.namedBindings?.elements ?? []) if (!add((el.propertyName ?? el.name).text, el.name.text, clause.isTypeOnly || el.isTypeOnly)) return
   return [...places].map(([key, names]) => `import ${key.startsWith('type ') ? 'type ' : ''}{ ${names.join(', ')} } from '${key.replace('type ', '')}'`)
