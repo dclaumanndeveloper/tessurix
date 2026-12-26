@@ -15,6 +15,7 @@ const resolvers = '@tessurix/react/resolvers'
 const helpers = '@tessurix/react/helpers'
 const drop = '@tessurix/react/drop'
 const motion = '@tessurix/react/motion'
+const drag = '@tessurix/react/drag'
 /** The same names, in another place. */
 const same = (place, names) => Object.fromEntries(names.split(' ').map((name) => [name, [place]]))
 const parsers = 'createLoader createMultiParser createParser createSerializer debounce defaultRateLimit GenericParser GenericParserBuilder inferParserType LimitUrlUpdates MultiParser MultiParserBuilder Nullable Options ParserMap parseAsArrayOf parseAsBoolean parseAsFloat parseAsHex parseAsIndex parseAsInteger parseAsIsoDate parseAsIsoDateTime parseAsJson parseAsNativeArrayOf parseAsNumberLiteral parseAsString parseAsStringEnum parseAsStringLiteral parseAsTimestamp SearchParams SingleParser SingleParserBuilder throttle UrlKeys'
@@ -84,18 +85,23 @@ export const own = {
   'motion/react-mini': { useAnimate: [motion] },
   '@formkit/auto-animate': { default: ['@tessurix/runtime/motion', 'autoAnimate'], autoAnimate: ['@tessurix/runtime/motion'], AutoAnimateOptions: ['@tessurix/runtime/motion'], AnimationController: ['@tessurix/runtime/motion'] },
   '@formkit/auto-animate/react': { useAutoAnimate: [motion] },
+  '@dnd-kit/core': same(drag, 'Activator Activators Active Announcements AutoScrollActivator AutoScrollOptions CancelDrop ClientRect Collision CollisionDescriptor CollisionDetection Data DataRef DistanceMeasurement DndContext DndContextDescriptor DndContextProps DndMonitorArguments DndMonitorListener DragAbortEvent DragCancelEvent DragEndEvent DragMoveEvent DragOverEvent DragOverlay DragOverlayProps DragPendingEvent DragStartEvent DraggableAttributes DraggableMeasuring DraggableNode DraggableSyntheticListeners DropAnimation DropAnimationFunction DropAnimationFunctionArguments DropAnimationKeyframeResolver DropAnimationSideEffects DroppableContainer DroppableContainers DroppableMeasuring KeyboardCode KeyboardCodes KeyboardCoordinateGetter KeyboardSensor KeyboardSensorOptions KeyboardSensorProps MeasuringConfiguration MeasuringFrequency MeasuringStrategy Modifier Modifiers MouseSensor MouseSensorOptions Over PointerActivationConstraint PointerEventHandlers PointerSensor PointerSensorOptions PointerSensorProps ScreenReaderInstructions Sensor SensorContext SensorDescriptor SensorHandler SensorInstance SensorOptions SensorProps SensorResponse Sensors TouchSensor TouchSensorOptions Translate TraversalOrder UniqueIdentifier UseDndContextReturnValue UseDraggableArguments UseDroppableArguments applyModifiers closestCenter closestCorners defaultAnnouncements defaultCoordinates defaultDropAnimation defaultDropAnimationSideEffects defaultKeyboardCoordinateGetter defaultScreenReaderInstructions getClientRect getFirstCollision getScrollableAncestors pointerWithin rectIntersection useDndContext useDndMonitor useDraggable useDroppable useSensor useSensors'),
+  '@dnd-kit/sortable': same(drag, 'AnimateLayoutChanges NewIndexGetter SortableContext SortableContextProps SortableData SortingStrategy UseSortableArguments arrayMove arraySwap defaultAnimateLayoutChanges defaultNewIndexGetter hasSortableData horizontalListSortingStrategy rectSortingStrategy rectSwappingStrategy sortableKeyboardCoordinates useSortable verticalListSortingStrategy'),
+  '@dnd-kit/utilities': same(drag, 'Arguments CSS Coordinates DeepRequired FirstArgument Transform Transition Without add canUseDOM findFirstFocusableNode getEventCoordinates getOwnerDocument getWindow hasViewportRelativeCoordinates isDocument isHTMLElement isKeyboardEvent isNode isSVGElement isTouchEvent isWindow subtract useCombinedRefs useEvent useInterval useIsomorphicLayoutEffect useLatestValue useLazyMemo useNodeRef usePrevious useUniqueId'),
+  '@dnd-kit/modifiers': same(drag, 'createSnapModifier restrictToFirstScrollableAncestor restrictToHorizontalAxis restrictToParentElement restrictToVerticalAxis restrictToWindowEdges snapCenterToCursor'),
 }
 /** import * as motion from 'motion/react-client': the name inside the own module. */
 export const bags = { 'motion/react-client': 'motion', 'framer-motion/client': 'motion', 'motion/react-m': 'm', 'framer-motion/m': 'm' }
 /** The same names in one place, so import('…') changes too. */
-const whole = { '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion }
+const whole = { '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag }
 /** What only works together. */
 const together = [
   ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools'],
   ['react-hook-form', '@hookform/resolvers', '@hookform/error-message'],
+  ['@dnd-kit/core', '@dnd-kit/sortable', '@dnd-kit/utilities', '@dnd-kit/modifiers'],
 ]
 /** The first version with the names of today. An older one stays in the project. */
-const since = { zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10 }
+const since = { zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
 const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
 const known = new Set(Object.keys(own).map(packageOf))
 
