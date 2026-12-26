@@ -65,13 +65,15 @@ export async function soma(a: number, b: number) {
   cacheLife('days')
   return a + b
 }
-export const dobro = async (a: number) => a * 2
+const dobro = async (a: number) => a * 2
+export { dobro, triplo as tres }
+async function triplo(a: number) { return a * 3 }
 `,
   'app/layout.tsx': `export default function Layout({ children }: { children: React.ReactNode }) { return <html lang="pt-BR"><body>{children}</body></html> }`,
   'app/page.tsx': `import { Suspense } from 'react'
 import { cookies, headers } from 'next/headers'
 import { antiga, doUsuario, primeiro, produto, total } from '@/lib/dados'
-import { dobro, soma } from '@/lib/arquivo'
+import { dobro, soma, tres } from '@/lib/arquivo'
 async function Moldura({ children, titulo }: { children: React.ReactNode; titulo: string }) {
   'use cache'
   return <section title={titulo}>{children}</section>
@@ -92,7 +94,7 @@ export default async function Page() {
   return (
     <main>
       <p>{vez}/{await total()}/{await antiga('a')}/{await doUsuario('u')}</p>
-      <i>{await soma(1, 2)} {await dobro(4)} {await vezes(5)} {await primeiro(['z', 'y'])}</i>
+      <i>{await soma(1, 2)} {await dobro(4)} {await tres(2)} {await vezes(5)} {await primeiro(['z', 'y'])}</i>
       <Moldura titulo="caixa"><Suspense fallback={null}><Quem /></Suspense></Moldura>
     </main>
   )
@@ -218,6 +220,25 @@ export default async function Layout({ children, ...resto }: { children: React.R
   'use cache'
   return <section><aside>{resto.lado}</aside>{children}</section>
 }`,
+  'app/nota/layout.tsx': `import { cookies } from 'next/headers'
+async function Conta() { return <u>{(await cookies()).get('eu')?.value}</u> }
+export default async function Layout({ children }: { children: React.ReactNode }) {
+  const nome = 'nota'
+  async function Caixa() {
+    'use cache'
+    return <section title={nome}><s>{Math.random()}</s>{children}</section>
+  }
+  async function Outra({ children }: { children: React.ReactNode }) {
+    'use cache'
+    return <div>{children}</div>
+  }
+  return <Outra><Caixa /><Conta /></Outra>
+}`,
+  'app/nota/[id]/page.tsx': `'use cache'
+export { Nota as default, generateMetadata }
+async function Nota({ params }: { params: Promise<{ id: string }> }) { return <p>nota {(await params).id} {Math.random()}</p> }
+async function generateMetadata({ params }: { params: Promise<{ id: string }> }) { return { title: 'Nota ' + (await params).id } }
+`,
   'app/guia/@lado/[nome]/page.tsx': `export default function Lado() { return <em>ao lado</em> }`,
   'app/guia/[nome]/page.tsx': `import type { Metadata, ResolvingMetadata } from 'next'
 type Props = { params: Promise<{ nome: string }> }
@@ -285,11 +306,11 @@ for (const [path, text] of Object.entries(files)) {
 const done = spawnSync(process.execPath, [cli, 'migrate-next', next, '--write', '.'], { cwd: app, encoding: 'utf8' })
 assert.equal(done.status, 0, done.stderr)
 const read = (path) => readFile(join(app, path), 'utf8')
-if (process.env.VER) for (const path of ['MIGRACAO-NEXT.md', 'src/pages/_middleware.server.ts', 'src/lib/dados.ts', 'src/lib/arquivo.ts', 'src/pages/index.server.tsx', 'src/pages/post/[slug]/index.server.tsx', 'src/pages/api/renovar/route.server.ts', 'src/pages/api/simples/route.server.ts', 'src/pages/_routes.server.ts', 'src/pages/mural/[sala]/index.server.tsx', 'src/lib/fichas.server.tsx', 'src/components/fichas.tsx', 'src/components/remover.tsx', 'src/pages/quadro/[sala]/index.server.tsx', 'src/components/caixa.tsx', 'src/lib/acoes.server.ts', 'src/pages/guia/_layout.server.tsx', 'src/pages/guia/[nome]/index.server.tsx'])
+if (process.env.VER) for (const path of ['MIGRACAO-NEXT.md', 'src/pages/_middleware.server.ts', 'src/lib/dados.ts', 'src/lib/arquivo.ts', 'src/pages/index.server.tsx', 'src/pages/post/[slug]/index.server.tsx', 'src/pages/api/renovar/route.server.ts', 'src/pages/api/simples/route.server.ts', 'src/pages/_routes.server.ts', 'src/pages/mural/[sala]/index.server.tsx', 'src/lib/fichas.server.tsx', 'src/components/fichas.tsx', 'src/components/remover.tsx', 'src/pages/quadro/[sala]/index.server.tsx', 'src/components/caixa.tsx', 'src/lib/acoes.server.ts', 'src/pages/guia/_layout.server.tsx', 'src/pages/guia/[nome]/index.server.tsx', 'src/pages/nota/_layout.server.tsx', 'src/pages/nota/[id]/index.server.tsx'])
   console.log('=====', path + '\n' + (await read(path).catch((error) => error.message)))
 
 const report = await read('MIGRACAO-NEXT.md')
-assert.doesNotMatch(report, /app\/(busca|fotos)\/page\.tsx|guia\/layout|foto\.tsx|Com "use cache"/)
+assert.doesNotMatch(report, /app\/(busca|fotos)\/page\.tsx|guia\/layout|app\/nota|\*\*cache\*\*|foto\.tsx|Com "use cache"/)
 assert.doesNotMatch(report, /proxy\.ts/)
 const middleware = await read('src/pages/_middleware.server.ts')
 for (const text of ["import { AppResponse, middleware, type AppRequest, type MiddlewareEvent } from '@tessurix/runtime/server'", 'export default middleware(async (request: AppRequest, event: MiddlewareEvent) => {', 'request.address.clone()', "export const matcher = ['/((?!api|_next).*)']"]) assert(middleware.includes(text), text + '\n' + middleware)
@@ -303,6 +324,14 @@ assert.equal(result.status, 0, result.stdout + result.stderr)
 await serve('start', async (base) => {
   const body = async (path, tag = 'p', headers) => new RegExp(`<${tag}>(.*?)</${tag}>`, 's').exec((await (await fetch(base + path, { headers })).text()).split('</head>')[1])?.[1].replaceAll(/<!--.*?-->/g, '')
   const renew = async (search) => (await fetch(base + '/api/renovar?' + search, { method: 'POST', headers: { cookie: 'eu=ana' } }))
+  const notes = async (id, eu) => (await (await fetch(base + '/nota/' + id, { headers: { cookie: 'eu=' + eu } })).text()).replaceAll(/<!--.*?-->/g, '')
+  const [one, again, two] = [await notes(1, 'ana'), await notes(1, 'bia'), await notes(2, 'ana')]
+  const parts = (html) => /<title>(.*?)<\/title>[\s\S]*<div>\s*<section title="nota">\s*<s>([\d.]+)<\/s>[\s\S]*?<p>nota (\d) ([\d.]+)<\/p>\s*[\s\S]*?<\/section>[\s\S]*?<u>(.*?)<\/u>/.exec(html)?.slice(1) ?? html
+  const [title, box, id, number, person] = parts(one)
+  assert.deepEqual([title, id, person], ['Nota 1', '1', 'ana'])
+  assert.deepEqual(parts(again), ['Nota 1', box, '1', number, 'bia'])
+  assert.deepEqual([parts(two)[0], parts(two)[1], parts(two)[2]], ['Nota 2', box, '2'])
+  assert.notEqual(parts(two)[3], number)
   const guide = await fetch(base + '/guia/sul')
   assert.match(guide.headers.get('x-tessurix-cache'), /^(SSG|HIT)$/)
   const shown = (await guide.text()).replaceAll(/<!--.*?-->/g, '')
@@ -311,7 +340,7 @@ await serve('start', async (base) => {
   const numbers = await body('/')
   assert.match(numbers, /^\d+\/\d+\/\d+\/u\d+$/)
   assert.equal(await body('/'), numbers)
-  assert.equal(await body('/', 'i'), '3 8 15 z')
+  assert.equal(await body('/', 'i'), '3 8 6 15 z')
   const whole = await fetch(base + '/')
   assert.deepEqual(whole.headers.getSetCookie(), ['visita=1; Path=/; Max-Age=60'])
   assert.match((await whole.text()).replaceAll(/<!--.*?-->/g, ''), /<section title="caixa">[\s\S]*<b>1\|visita=1\|\/\|false<\/b>/)

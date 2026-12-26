@@ -175,6 +175,26 @@ export function cacheRules({ file, edit, runtime, report, place, kind }) {
     // The query makes the page wait for the visitor, so a type that does not have it leaves it out.
     return all.filter((name) => whole || new RegExp('\\b' + name + '\\b').test(known))
   }
+  // export default Page and export { read, Page as default }: function -> the statement and its names.
+  const byName = new Map()
+  const foreign = []
+  const local = new Map()
+  for (const node of file.source.statements) {
+    if (ts.isFunctionDeclaration(node) && node.name && node.body) local.set(node.name.text, node)
+    if (ts.isVariableStatement(node)) for (const item of node.declarationList.declarations) if (item.initializer && isFunction(item.initializer)) local.set(item.name.getText(), item.initializer)
+  }
+  for (const node of file.source.statements) {
+    const pairs = ts.isExportAssignment(node) && !isFunction(node.expression)
+      ? [[node.expression.getText(), 'default']]
+      : ts.isExportDeclaration(node) && !node.moduleSpecifier && !node.isTypeOnly && node.exportClause && ts.isNamedExports(node.exportClause)
+        ? node.exportClause.elements.filter((el) => !el.isTypeOnly).map((el) => [(el.propertyName ?? el.name).text, el.name.text])
+        : []
+    for (const [from, to] of pairs) {
+      const fn = local.get(from)
+      if (!fn) foreign.push(node)
+      else byName.set(fn, { node, names: [...(byName.get(fn)?.names ?? []), to] })
+    }
+  }
   const keyNames = new Map()
   function convert(fn, mode) {
     if (done.has(fn) || !fn.body) return
@@ -187,7 +207,8 @@ export function cacheRules({ file, edit, runtime, report, place, kind }) {
     keyNames.set(plain, count)
     const name = count > 1 ? plain + '-' + count : plain
     const isDefault = defaultNode(fn) || ts.isExportAssignment(fn.parent)
-    const routed = top && ((page && (isDefault || plain === 'generateMetadata')) || (kind && plain === 'generateStaticParams'))
+    const listed = byName.get(fn)
+    const routed = top && ((page && (isDefault || listed?.names.includes('default') || plain === 'generateMetadata')) || (kind && plain === 'generateStaticParams'))
     if (routed) {
       const given = received(fn)
       // What the levels above decided. The cache needs the value, and not its promise.
@@ -202,7 +223,8 @@ export function cacheRules({ file, edit, runtime, report, place, kind }) {
       const { call, options } = settings(fn, mode, name)
       const label = plain === 'default' ? (kind === 'layout' ? 'Layout' : 'Page') : plain
       const inside = 'cached' + label[0].toUpperCase() + label.slice(1)
-      const head = isDefault ? 'export default function ' : 'export function '
+      // The list of exports stays, and a function may come after it.
+      const head = isDefault ? 'export default function ' : listed ? 'function ' : 'export function '
       const some = given.map((key) => (key === 'searchParams' ? 'query' : key)).map((key) => key + ': props.' + key).join(', ')
       const outer = above
         ? `${head.replace('function', 'async function')}${label}(${given.length ? '' : '_'}props: Parameters<typeof ${inside}>[0], parent: Parameters<typeof ${inside}>[1]) {\n  return ${inside}({ ${some} } as Parameters<typeof ${inside}>[0], (await parent) as never)\n}`
@@ -215,6 +237,8 @@ export function cacheRules({ file, edit, runtime, report, place, kind }) {
       return edit.add(fn.end, statement.end, options + `)\n\n${outer}`)
     }
     if (ts.isFunctionDeclaration(fn) && top) {
+      // A constant does not exist before its line, and export default reads it at once.
+      if (listed && ts.isExportAssignment(listed.node) && listed.node.pos < fn.pos) return report(listed.node, 'cache', 'Passe este export para depois da função, porque cache() a transforma em constante.')
       const { call, options } = settings(fn, mode, name)
       const label = fn.name?.text ?? 'cached'
       return arrow(fn, `${exportedNode(fn) && !isDefault ? 'export ' : ''}const ${label} = ${call}(`, options + ')' + (isDefault ? `\n\nexport default ${label}` : ''))
@@ -228,12 +252,14 @@ export function cacheRules({ file, edit, runtime, report, place, kind }) {
     // Inside another function: the list says what makes each result different.
     const list = new Set([...outside].filter(([, value]) => value).map(([key]) => key))
     for (const param of fn.parameters) bound(param.name, list)
-    if (list.has('children')) return report(fn, 'cache', 'Uma função com "use cache" dentro de outra usa children. Mova-a para fora e receba children como propriedade.')
+    // Elements are not data. They go in an argument of their own, and are drawn again each time.
+    const elements = list.delete('children')
+    if (elements) runtime.add('type Child')
     const hidden = [...outside].filter(([, value]) => !value).map(([key]) => key)
     if (hidden.length) report(fn, 'conferir', 'A função guardada usa ' + hidden.join(', ') + ', de fora dela. Confira se o resultado depende de algo que não está na lista de argumentos.')
     const { call, options } = settings(fn, mode, name)
-    edit.add(fn.body.getStart(), fn.body.getStart(), `{\n  return ${call}(async (_key: unknown[]) => `)
-    edit.add(fn.end, fn.end, options + `)([${[...list].join(', ')}])\n}`)
+    edit.add(fn.body.getStart(), fn.body.getStart(), `{\n  return ${call}(async (_key: unknown[]${elements ? ', { children }: { children?: Child }' : ''}) => `)
+    edit.add(fn.end, fn.end, options + `)([${[...list].join(', ')}]${elements ? ', { children }' : ''})\n}`)
   }
 
   walk(file.source, (node) => {
@@ -249,9 +275,11 @@ export function cacheRules({ file, edit, runtime, report, place, kind }) {
       else if (ts.isVariableStatement(node) && exportedNode(node)) {
         for (const item of node.declarationList.declarations) if (item.initializer && isFunction(item.initializer)) convert(item.initializer, whole.name)
       } else if (ts.isExportAssignment(node) && isFunction(node.expression)) convert(node.expression, whole.name)
-      else if (ts.isExportAssignment(node) || (ts.isExportDeclaration(node) && !node.moduleSpecifier && !node.isTypeOnly))
-        report(node, 'cache', 'O arquivo tem "use cache" e exporta por nome. Envolva essas funções em cache(), com key e life.')
     }
+  if (whole) {
+    for (const fn of byName.keys()) convert(fn, whole.name)
+    for (const node of new Set(foreign)) report(node, 'cache', 'O arquivo tem "use cache" e exporta algo que não é uma função escrita nele. Envolva a função em cache(), com key e life.')
+  }
 
   /** unstable_cache(run, ['key'], { revalidate, tags }) */
   function stored(node) {
@@ -374,6 +402,10 @@ export function entriesOf(file) {
   }
   for (const node of file.source.statements)
     if (ts.isExportAssignment(node)) main = ts.isIdentifier(node.expression) ? named.get(node.expression.text) : isFunction(node.expression) ? node.expression : undefined
+    else if (ts.isExportDeclaration(node) && !node.moduleSpecifier && node.exportClause && ts.isNamedExports(node.exportClause)) {
+      const el = node.exportClause.elements.find((item) => item.name.text === 'default')
+      if (el) main = named.get((el.propertyName ?? el.name).text)
+    }
   return main ? [main, named.get('generateMetadata')].filter(Boolean) : []
 }
 /** query as the object that searchParams was, with the type that the page gave it. */
