@@ -16,7 +16,7 @@ const chunks = {}
 const sourceMaps = {}
 import { build } from 'esbuild'
 import { readdir, mkdir, writeFile, appendFile } from 'node:fs/promises'
-import { resolve, sep } from 'node:path'
+import { isAbsolute, resolve, sep } from 'node:path'
 import { setActionKeys } from './form-actions.mjs'
 import { installIntl } from './intl.mjs'
 import { generateAnswers, generateStatic } from './routes.mjs'
@@ -145,6 +145,8 @@ const vendor = await reactVendor()
 function withContexts(react) {
   return `if(!${react}.createContext[Symbol.for('tessurix.contexts')]){const plain=${react}.createContext,all=new Set();all.plain=plain;${react}.createContext=Object.assign((value)=>{const context=plain(value);if(all.size<1000)all.add(context);globalThis[Symbol.for('tessurix.context')]=true;return context},{[Symbol.for('tessurix.contexts')]:all})}`
 }
+/** Outside React Server Components, cache() of React keeps nothing. Here it keeps the result during one render. */
+const withCache = (react) => `${react}.cache=run=>(...args)=>{const {once}=globalThis[Symbol.for('tessurix.rendering')]??{};return once?once(run,args):run(...args)};`
 async function reactVendor() {
   const modules = ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', ...(memoized ? ['react/compiler-runtime'] : [])]
   const local = createRequire(resolve('package.json'))
@@ -244,7 +246,7 @@ const adapter = (client, owner, notes) => ({
         return found.errors.length || found.external ? found : { path: found.path, namespace: 'tx-react', pluginData: path }
       })
       b.onLoad({ filter: /.*/, namespace: 'tx-react' }, ({ path, pluginData }) => ({
-        contents: 'const React=require(' + JSON.stringify(path) + ');' + (pluginData === 'react' ? withContexts('React') + withCode('React', ['createElement']) : withCode('React', ['jsx', 'jsxs'])) + 'module.exports=React',
+        contents: 'const React=require(' + JSON.stringify(path) + ');' + (pluginData === 'react' ? withContexts('React') + withCache('React') + withCode('React', ['createElement']) : withCode('React', ['jsx', 'jsxs'])) + 'module.exports=React',
         resolveDir: dirname(path),
       }))
       b.onResolve({ filter: /\.server\.js$/ }, async (args) => {
@@ -307,6 +309,13 @@ const adapter = (client, owner, notes) => ({
         resolve(args.resolveDir, args.path) === resolve('dist/runtime.js')
       )
         return { path: resolve('ssr/renderer.mjs') }
+    })
+    // Without the type of package.json, the default of a CommonJS package is its exports.default, as its types say.
+    b.onResolve({ filter: /\.js$/ }, (args) => {
+      if (args.kind !== 'entry-point' && !/^\.\.?\//.test(args.path) && !isAbsolute(args.path)) return
+      const path = resolve(args.resolveDir, args.path)
+      const source = path.startsWith(resolve('dist') + sep) && resolve('src', path.slice(resolve('dist').length + 1, -3))
+      return source && (existsSync(source + '.ts') || existsSync(source + '.tsx')) ? { path } : undefined
     })
     b.onLoad({ filter: /[\\/]ui-kit[\\/].*\.js$/ }, async (args) => ({
       contents: (await readFile(args.path, 'utf8')).replace(

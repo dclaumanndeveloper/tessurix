@@ -2328,6 +2328,13 @@ export function cache<A extends unknown[], T>(
   throw Error('cache() only works in .server files')
 }
 /**
+ * Runs once for the same arguments while a page is drawn, for the layout, the metadata and the components that need the same data.
+ * Nothing is kept for another visitor or another page. Outside a page, such as in an action, it always runs.
+ */
+export function remember<A extends unknown[], T>(run: (...args: A) => T): (...args: A) => T {
+  return (...args) => run(...args)
+}
+/**
  * Adds tags to the cache() function that is running, when they depend on what it read:
  * const post = await db.post(slug); cacheTag('post:' + post.id)
  */

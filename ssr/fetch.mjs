@@ -13,6 +13,29 @@ globalThis[Symbol.for('tessurix.rendering')] = {
   at: () => made.getStore()?.at,
   /** A layout knows the parts of the address below it. */
   run: (at, view) => made.run({ ...made.getStore(), at }, view),
+  /** The result of a function for the same arguments, once in each render. An error is also the same. */
+  once(run, args) {
+    const memory = made.getStore()
+    if (!memory) return run(...args)
+    let step = memory.once.get(run)
+    if (!step) memory.once.set(run, (step = { next: new Map() }))
+    for (const arg of args) {
+      let next = step.next.get(arg)
+      if (!next) step.next.set(arg, (next = { next: new Map() }))
+      step = next
+    }
+    if (!step.done) {
+      step.done = {}
+      try {
+        step.done.value = run(...args)
+      } catch (error) {
+        step.done.error = error
+        step.done.failed = true
+      }
+    }
+    if (step.done.failed) throw step.done.error
+    return step.done.value
+  },
 }
 /** Tells the components of this render where they are. */
 export function locate(at) {
@@ -21,7 +44,7 @@ export function locate(at) {
 }
 /** The same GET of one render runs once. What answers in parts keeps the same memory until the end. intl: texts that it already has. */
 export async function oneRender(run, intl = { all: new Map() }) {
-  const memory = { requests: new Map(), intl, contexts: {} }
+  const memory = { requests: new Map(), once: new Map(), intl, contexts: {} }
   const result = await made.run(memory, run)
   if (!result?.chunks) return result
   return {

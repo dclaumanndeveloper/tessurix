@@ -830,6 +830,16 @@ O estado também sobrevive à troca de usuário. Ao sair da conta, abra o endere
 
 ## Dados de um só visitante
 
+`remember()` evita repetir uma leitura enquanto uma página é montada. O layout, `metadata` e os componentes recebem o mesmo resultado para os mesmos argumentos, e nada fica guardado para outro visitante:
+
+```ts
+import { remember } from '@tessurix/runtime'
+
+export const usuario = remember(async (id: string) => banco.usuario(id))
+```
+
+Os argumentos são comparados como em `===`: um objeto novo é outro argumento. Fora de uma página, como em uma ação, a função roda sempre.
+
 `privateCache()` lê dados que dependem do visitante. A função pode usar `cookies()` e `headers()`, roda uma vez por requisição para cada grupo de argumentos e nunca fica guardada no servidor.
 
 ```tsx

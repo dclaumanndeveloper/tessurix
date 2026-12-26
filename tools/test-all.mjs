@@ -60,6 +60,7 @@ if (report.at(-1).status === 'passed') {
     node('test-context.mjs')
     node('test-packages.mjs')
     node('test-components.mjs')
+    node('test-next-packages.mjs')
     node('test-server-extras.mjs')
     node('test-guides.mjs')
     node('test-parity.mjs')

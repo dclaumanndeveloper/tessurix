@@ -306,7 +306,7 @@ for (const [path, text] of Object.entries(files)) {
 const done = spawnSync(process.execPath, [cli, 'migrate-next', next, '--write', '.'], { cwd: app, encoding: 'utf8' })
 assert.equal(done.status, 0, done.stderr)
 const read = (path) => readFile(join(app, path), 'utf8')
-if (process.env.VER) for (const path of ['MIGRACAO-NEXT.md', 'src/pages/_middleware.server.ts', 'src/lib/dados.ts', 'src/lib/arquivo.ts', 'src/pages/index.server.tsx', 'src/pages/post/[slug]/index.server.tsx', 'src/pages/api/renovar/route.server.ts', 'src/pages/api/simples/route.server.ts', 'src/pages/_routes.server.ts', 'src/pages/mural/[sala]/index.server.tsx', 'src/lib/fichas.server.tsx', 'src/components/fichas.tsx', 'src/components/remover.tsx', 'src/pages/quadro/[sala]/index.server.tsx', 'src/components/caixa.tsx', 'src/lib/acoes.server.ts', 'src/pages/guia/_layout.server.tsx', 'src/pages/guia/[nome]/index.server.tsx', 'src/pages/nota/_layout.server.tsx', 'src/pages/nota/[id]/index.server.tsx'])
+if (process.env.VER) for (const path of ['MIGRACAO-NEXT.md', 'src/pages/_middleware.server.ts', 'src/lib/dados.server.ts', 'src/lib/arquivo.ts', 'src/pages/index.server.tsx', 'src/pages/post/[slug]/index.server.tsx', 'src/pages/api/renovar/route.server.ts', 'src/pages/api/simples/route.server.ts', 'src/pages/_routes.server.ts', 'src/pages/mural/[sala]/index.server.tsx', 'src/lib/fichas.server.tsx', 'src/components/fichas.tsx', 'src/components/remover.tsx', 'src/pages/quadro/[sala]/index.server.tsx', 'src/components/caixa.tsx', 'src/lib/acoes.server.ts', 'src/pages/guia/_layout.server.tsx', 'src/pages/guia/[nome]/index.server.tsx', 'src/pages/nota/_layout.server.tsx', 'src/pages/nota/[id]/index.server.tsx'])
   console.log('=====', path + '\n' + (await read(path).catch((error) => error.message)))
 
 const report = await read('MIGRACAO-NEXT.md')
@@ -314,7 +314,7 @@ assert.doesNotMatch(report, /app\/(busca|fotos)\/page\.tsx|guia\/layout|app\/not
 assert.doesNotMatch(report, /proxy\.ts/)
 const middleware = await read('src/pages/_middleware.server.ts')
 for (const text of ["import { AppResponse, middleware, type AppRequest, type MiddlewareEvent } from '@tessurix/runtime/server'", 'export default middleware(async (request: AppRequest, event: MiddlewareEvent) => {', 'request.address.clone()', "export const matcher = ['/((?!api|_next).*)']"]) assert(middleware.includes(text), text + '\n' + middleware)
-const data = await read('src/lib/dados.ts')
+const data = await read('src/lib/dados.server.ts')
 for (const text of ["export const produto = cache(async (id: string)", "key: 'lib/dados#produto', life: 'blog' }", "cacheTag('produtos', `produto-", "{ key: 'lib/dados#total', revalidate: 60, stale: 3540, tags: ['produtos'] }", 'async <T extends string>(', "{ key: 'lib/dados#antiga:antiga', revalidate: 3600, stale: 2592000, tags: ['antiga'] }"]) assert(data.includes(text), text + '\n' + data)
 assert((await read('src/pages/_routes.server.ts')).includes('export const cacheLife = { blog: { revalidate: 900, stale: 85500 }, curta: { revalidate: 900, stale: 2700 } }'))
 assert.doesNotMatch(await read('src/pages/api/simples/route.server.ts'), /runtime\/server/)
