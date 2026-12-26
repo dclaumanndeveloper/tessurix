@@ -290,7 +290,7 @@ async function fill(stage) {
   const types = await typescriptOptions()
   for (const path of new Set(['src', 'package.json', 'tsconfig.json', types.config])) await copy(root, path)
   for (const path of ['ssr', 'tessurix-server.mjs']) await copy(source('server'), path)
-  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/build-actions.mjs', 'ssr/build-worker.mjs', 'ssr/build-nested.mjs', 'ssr/build-loaders.mjs', 'ssr/build-compiler.mjs', 'ssr/next-names.mjs', 'ssr/build-analysis.mjs', 'ssr/build-metadata.mjs', 'ssr/mdx.mjs', 'ssr/sass.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
+  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/build-actions.mjs', 'ssr/build-worker.mjs', 'ssr/build-nested.mjs', 'ssr/build-loaders.mjs', 'ssr/build-compiler.mjs', 'ssr/build-styles.mjs', 'ssr/build-scoped.mjs', 'ssr/next-names.mjs', 'ssr/build-analysis.mjs', 'ssr/build-metadata.mjs', 'ssr/mdx.mjs', 'ssr/sass.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
   if(process.argv.includes('--vercel'))await copy(source('compiler'),'tools/package-vercel.mjs')
   if (local && existsSync('orders.txt')) await copy(root, 'orders.txt')
   if (existsSync('application.mjs')) await copy(root, 'application.mjs')

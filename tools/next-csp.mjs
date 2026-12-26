@@ -45,7 +45,7 @@ const services = [
   [/^(react-youtube|react-lite-youtube-embed)$/, videos],
   [/^react-player(\/|$)/, [...videos, ['script-src', ['https://www.youtube.com']]]],
 ]
-const senders = /^(fetch|WebSocket|EventSource|sendBeacon|ky|ofetch|axios|get|post|put|patch|delete|head|request|create|extend|init|createClient|createBrowserClient)$/
+const senders = /^(fetch|WebSocket|EventSource|io|sendBeacon|ky|ofetch|axios|get|post|put|patch|delete|head|request|create|extend|init|createClient|createBrowserClient)$/
 const web = /^(https?|wss?):\/\/[a-z0-9.-]+(:\d+)?/i
 
 /**
@@ -84,7 +84,9 @@ export function servicesOf(files) {
         if (ts.isTemplateHead(node) && !/^\w+:\/\/[^/]+\//.test(node.text)) return
         const call = calledWith(node)
         if (call === undefined) return
-        allow('connect-src', [new URL(node.text).origin])
+        const { origin } = new URL(node.text)
+        // socket.io starts with http and goes on with WebSocket.
+        allow('connect-src', call === 'io' ? [origin, origin.replace(/^http/, 'ws')] : [origin])
       })
     }
     if (!file.tsx) continue

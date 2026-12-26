@@ -58,6 +58,8 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | Serviços que o navegador chama | `csp` em `_routes.server.ts`, com as origens dos pacotes conhecidos, dos endereços escritos no código e das variáveis `PUBLIC_*_URL`, `_HOST` e `_DSN` |
 | `process.env.SEGREDO` em um arquivo dos dois lados, como o `env.ts` do `@t3-oss/env-nextjs` | A leitura só acontece no servidor. `NEXT_PUBLIC_` vira `PUBLIC_` |
 | `import 'pacote/style.css'` | `@import` em `src/style.css` |
+| `<style jsx>` e `styled-jsx/css` | Os mesmos, resolvidos no build. `StyleRegistry` não é mais necessário |
+| Testes do Jest e do Vitest, histórias e testes do Cypress | Não são copiados. O relatório diz o que fazer com cada um |
 | Componente do cliente que usa `Children` | Ilha com `{ children: 'list' }` |
 | `cacheComponents` | O mesmo nome em `_routes.server.ts`. Suas páginas precisam de `Defer` nos mesmos lugares de `Suspense` |
 | `"use cache"`, `"use cache: remote"`, `unstable_cache` | `cache()` com `key`, prazo e tags. Em uma função dentro de outra, os valores de fora entram na lista de argumentos |

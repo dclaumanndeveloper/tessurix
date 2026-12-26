@@ -5,7 +5,7 @@ import { bundler } from './build-cache.mjs'
 import { buildShared } from './build-shared.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { createRequire } from 'node:module'
+import { createRequire, isBuiltin } from 'node:module'
 import { dirname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -38,6 +38,7 @@ import { actionsPath, PackageActions } from './build-actions.mjs'
 import { assetPrefix, basePath, setAssets, setBase, setCrossOrigin, setSlash, trailingSlash } from './base.mjs'
 import { bySegments, intercepted, markPart, shape, slotPart } from './slots.mjs'
 import { compileSass, globalSass } from './sass.mjs'
+import { placeStyles, placeUrls, withBase } from './build-styles.mjs'
 import { imageOf } from './images.mjs'
 import { prepareFonts } from './fonts.mjs'
 import { mdxComponents, mdxModule } from './mdx.mjs'
@@ -45,7 +46,7 @@ import { imageSettings } from './images.mjs'
 import { compilerOptions, definitions } from './build-compiler.mjs'
 import { reactCompiler } from './react-compiler.mjs'
 import { setLives } from './data.mjs'
-import { publicVariables, checkEnvironment, cssModules, importedImages, importFinder, pictureFile } from './project.mjs'
+import { publicVariables, checkEnvironment, cssModules, importedImages, importFinder, packagePicture, pictureFile } from './project.mjs'
 
 // Signs the cookie of draftMode() and closes the values of formAction(). A new build ends the drafts that were open.
 const secret = randomBytes(32).toString('hex')
@@ -66,6 +67,8 @@ const routes = []
 const packageActions = new PackageActions()
 const seen = new Map()
 await mkdir('.tessurix', { recursive: true })
+// Without TESSURIX_ROOT this is the project itself, and not a copy of it.
+if (process.env.TESSURIX_ROOT) await placeStyles('src/style.css')
 // Reads only src/, so it runs while the pages are built.
 const require = createRequire(import.meta.url)
 const cli = require.resolve('@tailwindcss/cli/package.json')
@@ -98,6 +101,7 @@ let vercel = {}
 const functions = {}
 const environment = await publicVariables()
 const modules = await cssModules()
+const sheets = await Promise.all((await globalSass()).map(async (path) => placeUrls(await compileSass(path), dirname(path))))
 const sassNames = Object.entries(modules.names).filter(([path]) => /\.s[ac]ss$/.test(path))
 const sassClasses = sassNames.length > 0 && JSON.stringify(JSON.stringify(sassNames))
 const drawings = {}
@@ -203,7 +207,7 @@ async function reactVendor() {
 const externals = new Set()
 const machine = new Set()
 // These start another file of theirs, or change how Node loads modules.
-const loose = new Set(['pino', 'pino-pretty', 'pino-roll', 'thread-stream', 'jsdom', 'puppeteer', 'puppeteer-core', 'playwright', 'playwright-core', '@sparticuz/chromium', '@sparticuz/chromium-min', 'import-in-the-middle', 'require-in-the-middle', 'typescript', 'ts-morph', 'newrelic', 'dd-trace', '@appsignal/nodejs', '@highlight-run/node'])
+const loose = new Set(['pino', 'pino-pretty', 'pino-roll', 'thread-stream', 'jsdom', 'puppeteer', 'puppeteer-core', 'playwright', 'playwright-core', '@sparticuz/chromium', '@sparticuz/chromium-min', 'import-in-the-middle', 'require-in-the-middle', 'typescript', 'ts-morph', 'newrelic', 'dd-trace', '@appsignal/nodejs', '@highlight-run/node', 'firebase-admin', 'google-gax', 'config', 'express', 'keyv', 'node-cron', 'ts-node', 'eslint', 'webpack', 'prettier'])
 const natives = new Map()
 function native(path) {
   const name = path.split('/').slice(0, path[0] === '@' ? 2 : 1).join('/')
@@ -214,8 +218,8 @@ const packageFolder = (name) =>
   createRequire(resolve('package.json')).resolve.paths(name)
     ?.map((base) => resolve(base, name))
     .find((path) => existsSync(resolve(path, 'package.json')))
-const machineCode = (spec, folder) => !!(spec.gypfile || spec.binary || spec.napi || spec.neon || existsSync(resolve(folder, 'binding.gyp')))
-const nested = nestedPackages({ externals, compiled: (spec, folder) => machineCode(spec, folder) && !!machine.add(spec.name) })
+const machineCode = (spec, folder) => !!(spec.gypfile || spec.binary || spec.napi || spec.neon || ['.', 'src'].some((at) => existsSync(resolve(folder, at, 'binding.gyp'))))
+const nested = nestedPackages({ externals, compiled: (spec, folder) => loose.has(spec.name) || (machineCode(spec, folder) && !!machine.add(spec.name)) })
 /** The folder of a package that must run outside the bundle. */
 async function inspect(name) {
   const own = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.external ?? []
@@ -234,6 +238,12 @@ async function holdsWasm(folder, depth = 0) {
     if (item.isDirectory() && item.name !== 'node_modules' && depth < 3 && (await holdsWasm(resolve(folder, item.name), depth + 1))) return true
   }
   return false
+}
+/** __dirname and __filename of a package in CommonJS, which modules do not have. */
+function ownPlace(text, path) {
+  if (text.startsWith('#!') || !/\b__(dir|file)name\b/.test(text) || /\b(var|let|const)\s[^;=]*\b__(dir|file)name\b|\bimport\.meta\b/.test(text)) return ''
+  const near = JSON.stringify(relative(process.cwd(), path).replaceAll('\\', '/'))
+  return "var __filename=require('node:path').resolve(" + near + "),__dirname=require('node:path').dirname(__filename);"
 }
 // Packages in CommonJS still load the modules of Node.
 const banner = {
@@ -298,7 +308,8 @@ const adapter = (client, owner, notes) => ({
       const asks = client && packageActions.replace(path, text, notes)
       if (asks) return { contents: asks, resolveDir: process.cwd() }
       const contents = await neighbors.beside(text, path, client, notes, installed(path))
-      return contents === undefined ? undefined : { contents }
+      const place = !client && ownPlace(text, path)
+      return contents === undefined && !place ? undefined : { contents: (place || '') + (contents ?? text) }
     })
     b.onLoad({ filter: /\.mdx?$/ }, async (args) => {
       if (args.path.startsWith(resolve('dist') + sep)) return { contents: await mdxModule(args.path), resolveDir: dirname(args.path) }
@@ -332,7 +343,7 @@ const adapter = (client, owner, notes) => ({
     }
     b.onResolve({ filter: pictureFile }, (args) => {
       if (!args.kind.includes('import') || !args.importer.startsWith(resolve('dist') + sep)) return
-      const path = resolve(args.resolveDir, args.path)
+      const path = (/^[^./]/.test(args.path) && packagePicture(args.path)) || resolve(args.resolveDir, args.path)
       const real = path.startsWith(resolve('dist') + sep) ? resolve('src', path.slice(resolve('dist').length + 1)) : path
       if (!pictures.has(real)) return { errors: [{ text: 'Image not found: ' + args.path }] }
       return { path: real }
@@ -443,6 +454,14 @@ const adapter = (client, owner, notes) => ({
         '= /* @__PURE__ */ uiComponent(',
       ),
     }))
+    // A package may ask for others that are not installed, such as the drivers of knex. It fails only when that part runs.
+    b.onResolve({ filter: /^(@[\w.-]+\/)?[\w.-]+(\/.*)?$/ }, ({ path, kind, importer, resolveDir }) => {
+      if (!/^(require-call|dynamic-import)$/.test(kind) || !importer.includes(sep + 'node_modules' + sep) || isBuiltin(path) || path.startsWith('next/')) return
+      const name = path.split('/').slice(0, path[0] === '@' ? 2 : 1).join('/')
+      const known = createRequire(resolve(resolveDir, 'x.js')).resolve.paths(name + '/').some((base) => existsSync(resolve(base, name)))
+      return known ? undefined : { path, namespace: 'tx-lost' }
+    })
+    b.onLoad({ filter: /.*/, namespace: 'tx-lost' }, ({ path }) => ({ contents: `const error=Error(${JSON.stringify("Cannot find module '" + path + "'")});error.code='MODULE_NOT_FOUND';throw error` }))
     if (client)
       b.onLoad({ filter: /\.server\.[cm]?js$/ }, () => {
         throw Error('Server module in browser bundle')
@@ -1069,9 +1088,17 @@ await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
 if (analysis) await writeFile('.tessurix/analysis.json', JSON.stringify(analysis.report(routes, islands)))
 
 if ((await styled)[0] !== 0) throw Error('Tailwind failed')
-for (const path of await globalSass()) await appendFile('dist/style.css', '\n' + (await compileSass(path)))
+for (const css of sheets) await appendFile('dist/style.css', '\n' + css)
 if (modules.css) await appendFile('dist/style.css', '\n' + modules.css)
+// The CSS of <style jsx>.
+if (existsSync('.tessurix/scoped.json')) {
+  const { css, early } = JSON.parse(await readFile('.tessurix/scoped.json', 'utf8'))
+  const { code } = await transform(css, { loader: 'css', minifyWhitespace: true, minifySyntax: true })
+  // @import only works before the rules.
+  await writeFile('dist/style.css', early + (await readFile('dist/style.css', 'utf8')) + '\n' + code)
+}
 if (salted) await appendFile('dist/style.css', salted)
+if (basePath()) await writeFile('dist/style.css', withBase(await readFile('dist/style.css', 'utf8'), basePath()))
 if (worker) {
   const code = await Promise.all(routes.filter(({ kind }) => kind !== 'island').map(({ id }) => readFile('.tessurix/' + id + '.mjs', 'utf8')))
   await buildWorker({

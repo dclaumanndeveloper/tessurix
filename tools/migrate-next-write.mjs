@@ -78,6 +78,15 @@ function usesWhole(source, name) {
   return found
 }
 /** target: the project that receives the files, which may have the packages when the other one does not. */
+/** import 'swiper/css': the name of a style sheet in the exports of the package. */
+function styleOf(base, spec) {
+  const [, name, rest] = /^((?:@[^/]+\/)?[^./@][^/]*)\/(.+)$/.exec(spec) ?? []
+  const file = name && join(base, 'node_modules', name, 'package.json')
+  if (!file || !existsSync(file)) return false
+  const leads = (value) => (typeof value === 'string' ? value.endsWith('.css') : !!value && typeof value === 'object' && Object.values(value).some(leads))
+  return leads(JSON.parse(readFileSync(file, 'utf8')).exports?.['./' + rest])
+}
+
 export function convertNext(root, target) {
   const folders = [resolve(root), ...(target ? [resolve(target)] : []), process.cwd()]
   const project = readProject(root, folders.slice(1))
@@ -335,7 +344,7 @@ export function convertNext(root, target) {
           else sass.add(target)
           return []
         }
-        if (/\.css$/.test(spec)) {
+        if (/\.css$/.test(spec) || styleOf(base, spec)) {
           packageStyles.add(spec)
           return []
         }
@@ -558,6 +567,13 @@ export function convertNext(root, target) {
       if (login) return login
       const apollo = apolloImports({ item, server })
       if (apollo) return apollo
+      if (spec === 'styled-jsx/css' && clause.name) return [`import { css${clause.name.text === 'css' ? '' : ' as ' + clause.name.text} } from '@tessurix/runtime'`]
+      // The build puts the CSS of <style jsx> in the style sheet, so nothing collects it while the page is drawn.
+      if (spec === 'styled-jsx') {
+        const parts = { StyleRegistry: '({ children }: { children?: any; registry?: unknown }) => children', createStyleRegistry: '() => ({ styles: () => null, flush() {} })' }
+        for (const el of values) if (parts[(el.propertyName ?? el.name).text]) extra.push(`const ${el.name.text} = ${parts[(el.propertyName ?? el.name).text]}`)
+        if (values.every((el) => parts[(el.propertyName ?? el.name).text])) return []
+      }
       if (/^next\//.test(spec) || spec.startsWith('@auth/')) {
         const why = spec.startsWith('@auth/')
           ? spec + ' faz parte do Auth.js. Use @tessurix/runtime/auth.'
@@ -856,7 +872,7 @@ export function convertNext(root, target) {
         const intrinsic = /^[a-z][^.]*$/.test(tag)
         const raw = opening.attributes.properties.find((p) => p.name?.getText() === 'dangerouslySetInnerHTML')
         if (tag === 'script' || (raw && file.imports.some((item) => item.spec === 'next/script' && item.node.importClause?.name?.text === tag))) return scriptOf(node, opening, whole, raw)
-        if (intrinsic && /^(style|link|meta|base|object|embed|template|iframe)$/.test(tag) && tag !== 'iframe' && !insideDocument(node))
+        if (intrinsic && /^(style|link|meta|base|object|embed|template|iframe)$/.test(tag) && tag !== 'iframe' && !(tag === 'style' && opening.attributes.properties.some((p) => p.name?.getText() === 'jsx')) && !insideDocument(node))
           report(node, 'html', `<${tag}> não é aceito no TSX. Scripts usam Script, metadados usam metadata e estilos ficam em src/style.css.`)
         if (intrinsic && raw) {
           const name = 'Raw' + tag[0].toUpperCase() + tag.slice(1)
@@ -1780,13 +1796,19 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
     const output = /\boutput:\s*['"](export|standalone)['"]/.exec(text)?.[1]
     if (output) general(next, 'configuração', 'output: use tessurix build --' + output + '.')
   }
-  const dropped = /^(next|next-sitemap|next-pwa|@ducanh2912\/next-pwa|next-intl|use-intl|next-auth|@auth\/core|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*|@svgr\/webpack)$/
+  const dropped = /^(next|styled-jsx|next-sitemap|next-pwa|@ducanh2912\/next-pwa|next-intl|use-intl|next-auth|@auth\/core|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*|@svgr\/webpack)$/
   // The packages of MDX stay when the converted code still imports them.
   const kept = (name) => /mdx/.test(name) && !name.startsWith('@types/') && [...output.values()].some((text) => new RegExp(`from '${name}[/']`).test(text))
   const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => (!dropped.test(name) || kept(name)) && !(fontPackages.has(name) && [...project.files.values()].every((file) => file.imports.every((item) => item.fonts || (item.spec !== name && !item.spec.startsWith(name + '/')))))))
   const devDependencies = Object.fromEntries(Object.entries(pkg.devDependencies ?? {}).filter(([name]) => !dropped.test(name)))
-  for (const name of project.unused)
+  for (const name of project.unused) {
+    const kind = /\.(test|spec|stories|cy)\.\w+$/.exec(name)?.[1] ?? (/(^|\/)__tests__\//.test(name) ? 'test' : undefined)
+    if (kind) {
+      general(name, 'testes', kind === 'cy' ? 'Os testes do Cypress continuam os mesmos: eles só abrem o site. Copie a pasta.' : kind === 'stories' ? 'O Storybook desenha os componentes React de src/components. Copie o arquivo e use o framework @storybook/react-vite.' : 'Copie o teste para perto do componente. Um componente React continua no Vitest, com @tessurix/react/navigation no lugar de next/navigation em vi.mock(). O que só roda no servidor usa "tessurix test".')
+      continue
+    }
     if (/^(src\/)?(app|components|lib|pages|hooks|utils)\//.test(name) || /^(src\/)?(?!next-env|.*\.(config|setup|test|spec)\.)[^/]+$/.test(name)) general(name, 'não usado', 'Nenhuma rota importa este arquivo. Ele não foi copiado.')
+  }
   const options = { ...rules.options, ...(Object.keys(loading.rules).length && { loaders: loading.rules }) }
   for (const [path, from] of relayFiles(base, options.compiler?.relay)) copies.set(path, from)
   if (options.compiler?.relay) general('package.json', 'conferir', 'Os arquivos do Relay foram para ' + (options.compiler.relay.artifactDirectory ?? 'as pastas __generated__') + '. Leve relay.config para o destino, com src e artifactDirectory em src/.')

@@ -30,6 +30,8 @@ export async function runTests(root, base, args) {
     names.some(([before, after]) => (after === undefined ? path === before : path.startsWith(before) && path.endsWith(after))) ||
     (options.baseUrl !== undefined && existsSync(join(options.baseUrl, path.split('/')[0])))
   const compiler = await import(pathToFileURL(join(root, 'node_modules/@tessurix/compiler/ssr/build-compiler.mjs')))
+  const scoped = await import(pathToFileURL(join(root, 'node_modules/@tessurix/compiler/ssr/build-scoped.mjs')))
+  const load = scoped.loader(options, join(root, 'src'), ts.sys.readFile)
   const changes = compiler.compilerOptions(JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.compiler)
   const metadata = !!options.experimentalDecorators && !!options.emitDecoratorMetadata
   const server = join(await realpath(join(root, 'node_modules/@tessurix/server')), 'ssr')
@@ -60,7 +62,8 @@ export async function runTests(root, base, args) {
               const place = relative(join(root, 'src'), path).split(sep).join('/')
               if (/^\.\.|node_modules/.test(place)) return
               const text = await readFile(path, 'utf8')
-              const contents = compiler.compileText(text, place, changes, { metadata: metadata && /^\s*@\w/m.test(text) })
+              const own = scoped.scopedStyles(text, place, load)?.text
+              const contents = compiler.compileText(own ?? text, place, changes, { metadata: metadata && /^\s*@\w/m.test(text) }) ?? own
               return contents === undefined ? undefined : { contents, loader: path.endsWith('x') ? 'tsx' : 'ts' }
             })
             b.onResolve({ filter: /^[^./]/ }, ({ path, kind }) => {

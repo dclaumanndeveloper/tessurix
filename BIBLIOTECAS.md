@@ -1,0 +1,111 @@
+# Bibliotecas do Next.js
+
+As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tessurix, se já existe um equivalente próprio e o que falta para criar um.
+
+**Como foi testado.** Cada biblioteca entrou em um projeto Next.js pequeno, que foi convertido com `migrate-next`, compilado com `tessurix build` e aberto no Chromium. O teste confere o HTML do servidor, a tela depois de um clique, a chegada por um link e o console sem erros. Serviços com conta, como Clerk, Stripe e OpenAI, foram testados até a chamada: nenhum foi usado com uma conta real.
+
+**Colunas.** *Funciona* quer dizer sem mudança no pacote. *Próprio* é o que o Tessurix já traz, sem pacote externo. *Plano* diz se vale criar um equivalente e o esforço: pequeno (um arquivo), médio (um módulo com testes) ou grande (várias etapas).
+
+## Interface
+
+| Biblioteca | Funciona | Próprio | Plano |
+|---|---|---|---|
+| shadcn/ui, Radix UI, Headless UI | Sim | `@tessurix/ui`, com mais de 60 componentes | Pronto |
+| MUI, Mantine, Ant Design, Chakra UI, HeroUI | Sim | `@tessurix/ui` cobre os componentes, não o visual de cada uma | Não. São sistemas de design completos |
+| cmdk, vaul, sonner, react-hot-toast, react-toastify | Sim | `command`, `drawer`, `sonner` e `toast` | Pronto |
+| embla-carousel, swiper | Sim. `import 'swiper/css'` também | `carousel` | Pronto |
+| react-day-picker, input-otp, react-resizable-panels | Sim | `calendar`, `date-picker`, `input-otp` e `resizable` | Pronto |
+| react-select, downshift | Sim | `select` e `combobox` | Pronto |
+| Floating UI | Sim | O posicionamento de `popover`, `tooltip` e dos menus | Pronto nos componentes |
+| Recharts, Chart.js | Sim | `chart` | Pronto |
+| D3, Leaflet, three, react-three-fiber | Sim | Não | Não. São motores de desenho |
+| lucide, Heroicons, Phosphor, Font Awesome | Sim | `import Icone from './icone.svg?component'` | Não. O valor é o desenho dos ícones |
+| Motion, react-spring, GSAP, auto-animate, lottie-react | Sim | Transições entre páginas | Médio: entrada, saída e mudança de lugar. GSAP e Lottie continuam externos |
+| dnd-kit | Sim | Não | Médio: listas e quadros, com teclado |
+| Tiptap, Lexical | Sim | Não | Não. Um editor é um produto à parte |
+| Monaco | Convertido, não aberto: o editor vem de uma CDN que o ambiente do teste bloqueia | Não | Não |
+| react-dropzone | Sim | `attachment` | Pequeno: soltar arquivos em qualquer elemento |
+| react-player | Sim | `YouTubeEmbed` | Não |
+| react-intersection-observer, react-hotkeys-hook, usehooks-ts, react-use, use-debounce | Sim | Não | Pequeno: os mais usados, para sinais |
+| nextjs-toploader, nprogress | Sim | O atributo `data-pending` no link que abre | Pequeno: uma barra pronta |
+| next-themes | Sim | Não | Pequeno |
+| clsx, tailwind-merge, cva | Sim | Não | Pequeno para `clsx` e `cva`. `tailwind-merge` continua externo |
+
+## Dados e estado
+
+| Biblioteca | Funciona | Próprio | Plano |
+|---|---|---|---|
+| Zustand, Jotai, Valtio, MobX, Redux Toolkit, Immer | Sim | `signal`, `computed`, `effect` e `createContext` | Pequeno: guardar um sinal no navegador e entre abas |
+| XState | Sim | Não | Não |
+| SWR, TanStack Query | Sim, também com `<Suspense>` e `HydrationBoundary` | Dados no servidor, `Defer`, `remember` e `cache` | Médio: consultas no navegador com cache, repetição e atualização |
+| Apollo, urql, graphql-request | Sim | Não | Não. São clientes de GraphQL |
+| axios, ky | Sim | `fetch` | Não |
+| tRPC, next-safe-action | Sim | `action`, `clientAction` e `callServer`, com tipos dos dois lados | Pronto |
+| nuqs | Sim | `searchValues` e `useSearchParams` | Pequeno: um sinal ligado ao endereço |
+| React Hook Form, TanStack Form, Formik | Sim | `Form` e `formAction`, com erros por campo | Médio: validação enquanto se digita e listas de campos |
+| Zod, Valibot, Yup | Sim | Não | Não. Elas já funcionam com `Form` |
+| TanStack Table | Sim | `data-table` | Pronto |
+| TanStack Virtual | Sim | `List` com altura virtual | Pronto |
+| date-fns, Day.js, Luxon, Moment | Sim | `getFormatter` e `useFormatter` | Pronto para mostrar datas. Contas com datas continuam externas |
+| Socket.IO no navegador | Sim. A `csp` recebe também a origem `ws` | `EventSource` e rotas com fluxo | Não |
+| superjson | Sim | Datas, `Map`, `Set` e outros valores já passam às ilhas | Pronto |
+
+## Servidor
+
+| Biblioteca | Funciona | Próprio | Plano |
+|---|---|---|---|
+| NextAuth (Auth.js) | Sim | [Login](LOGIN.md), com provedores, senha, link por e-mail e passkeys | Pronto |
+| Better Auth, iron-session, Clerk | Sim | [Login](LOGIN.md) | Pronto |
+| bcryptjs, jose, jsonwebtoken | Sim | O login já guarda senhas e assina sessões | Pronto |
+| Prisma, Drizzle, Kysely, Knex, TypeORM, Mongoose | Sim | Não | Não. Um ORM é um produto à parte |
+| pg, mysql2, better-sqlite3, libsql, PGlite, MongoDB, ioredis, Upstash | Sim | Não | Não. São os clientes dos bancos |
+| Supabase, Firebase, firebase-admin | Sim | Não | Não. São serviços |
+| Sanity, Contentful, Prismic, Portable Text | Sim | Não | Não. São serviços |
+| Stripe, S3, UploadThing, Vercel Blob | Sim | Não | Não. São serviços |
+| OpenAI, AI SDK | Sim | Rotas com fluxo, `message` e `message-scroller` | Médio: a conversa em sinais, ligada à rota |
+| Nodemailer, Resend | Sim | O login envia e-mails | Não |
+| React Email, React PDF | Sim | `renderToString` | Pequeno para e-mail: os elementos que os programas de e-mail aceitam |
+| BullMQ, Inngest | Sim | `after` | Não. Filas pedem um serviço à parte |
+| Hono | Sim | `handler` | Pronto |
+| Winston, Pino, Sentry | Sim | `_instrumentation.server.ts` e `requestErrors` | Pronto |
+| sharp | Sim | `Image` | Pronto |
+| t3-env | Sim | `.env` e `PUBLIC_` | Pequeno: conferir as variáveis ao iniciar |
+
+## Conteúdo, SEO e idiomas
+
+| Biblioteca | Funciona | Próprio | Plano |
+|---|---|---|---|
+| next-seo, next-sitemap | Convertidos | Metadados, `_sitemap.server.ts` e `_robots.server.ts` | Pronto |
+| next-intl | Convertido | [Textos](TEXTOS.md) | Pronto |
+| next-i18next | Sim | [Textos](TEXTOS.md) | Pronto |
+| next-mdx-remote, gray-matter, react-markdown | Sim | `@tessurix/runtime/mdx` | Pronto |
+| Shiki, react-syntax-highlighter, KaTeX | Sim. As fontes do KaTeX são publicadas pelo build | `code-block` | Não |
+| Velite | Sim | `tessurix.generate` | Pronto |
+| Fumadocs, Nextra, Contentlayer | **Não**. São ligados aos componentes de servidor do React | `@tessurix/runtime/mdx` | Grande: componentes de servidor do React desenhados pelo Tessurix |
+| next-pwa, Serwist | Convertidos | `_service-worker.ts` | Pronto |
+| Vercel Analytics, Speed Insights, Flags, PostHog | Sim | `GoogleAnalytics` e `GoogleTagManager` | Não. São serviços |
+
+## Estilo
+
+| Biblioteca | Funciona | Próprio | Plano |
+|---|---|---|---|
+| Tailwind CSS | Sim | Já vem no projeto | Pronto |
+| styled-jsx | Convertido | `<style jsx>`, `css.global` e `css.resolve`, resolvidos no build | Pronto |
+| styled-components, Emotion | Sim | `<style jsx>` e CSS Modules | Pronto |
+| Sass | Sim | `tessurix.sass` | Pronto |
+| Geist e outras fontes | Sim | `localFont` e `googleFont` | Pronto |
+
+## Testes e ferramentas
+
+| Biblioteca | Funciona | Próprio | Plano |
+|---|---|---|---|
+| Vitest, Testing Library, MSW | Sim, em componentes React e em ilhas do Tessurix. Veja [Ferramentas](FERRAMENTAS.md) | `tessurix test`, para o que roda no servidor | Médio: abrir ilhas em `tessurix test`, sem o Vitest |
+| Jest | Não testado. `next/jest` não existe no Tessurix | `tessurix test` | Use o Vitest |
+| Playwright | Sim. É o que os testes do próprio Tessurix usam | `instant()` em `@tessurix/runtime/playwright` | Pronto |
+| Cypress | Não testado. Ele só abre o site | Não | Não |
+| Storybook | Não testado. `@storybook/nextjs` não serve: use `@storybook/react-vite` nos componentes React | Não | Grande |
+| ESLint com `eslint-config-next` | Não se aplica | Biome, já configurado no projeto | Pronto |
+
+## O que muda ao usar um pacote React
+
+Um componente React funciona dentro de uma ilha e leva o React ao navegador. Um equivalente próprio usa sinais e não leva. Por isso a ordem dos próximos é a dos pacotes que aparecem em quase todo projeto: tema, estado guardado, endereço, consultas, formulários e animações.

@@ -1,9 +1,10 @@
 import { build, transform } from 'esbuild'
-import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { existsSync, statSync } from 'node:fs'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, join, resolve, sep } from 'node:path'
+import { readdir, readFile } from 'node:fs/promises'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
+import { addressIn, publishFile } from './build-styles.mjs'
 import { compileSass, sassFile } from './sass.mjs'
 
 // Build-time checks and transformations of the project files.
@@ -89,6 +90,12 @@ export function importFinder(config = 'tsconfig.json') {
   }
 }
 export const pictureFile = /\.(png|jpe?g|webp|avif|gif|svg|ico|bmp)$/i
+/** 'leaflet/dist/images/marker-icon.png': a picture of a package. */
+export function packagePicture(spec) {
+  try {
+    return createRequire(resolve('package.json')).resolve(spec.replace(/\?.*$/, ''))
+  } catch {}
+}
 /**
  * Images that the code imports: path in the disk -> { src, width, height }.
  * One of src/ goes to public/_media with the hash of its content in the name. One of public/ keeps its address.
@@ -99,21 +106,14 @@ export async function importedImages(finder) {
     const text = await readFile('src/' + file, 'utf8')
     for (const [, spec] of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]([^'"\n]+)['"]/g)) {
       if (!pictureFile.test(spec)) continue
-      const place = /^\.{1,2}\//.test(spec) ? resolve('src', dirname(file), spec) : finder(spec)
+      const place = /^\.{1,2}\//.test(spec) ? resolve('src', dirname(file), spec) : (finder(spec) ?? packagePicture(spec))
       const path = place?.startsWith(resolve('dist') + sep) ? resolve('src', place.slice(resolve('dist').length + 1)) : place
       if (!path || found.has(path)) continue
       // An import inside a comment or a text does not stop the build. The real one fails in the bundle.
       if (!existsSync(path)) continue
       const data = await readFile(path)
       const shared = path.startsWith(resolve('public') + sep)
-      const end = extname(path)
-      const hash = createHash('sha256').update(data).digest('hex').slice(0, 12)
-      const name = basename(path, end).replace(/[^\w-]+/g, '-').replace(/^-+/, '') || 'imagem'
-      const src = shared ? path.slice(resolve('public').length).split(sep).join('/') : '/_media/' + name + '.' + hash + end.toLowerCase()
-      if (!shared) {
-        await mkdir('public/_media', { recursive: true })
-        await writeFile('public' + src, data)
-      }
+      const src = shared ? path.slice(resolve('public').length).split(sep).join('/') : await publishFile(path, data)
       const { default: sharp } = await import('sharp')
       // Some formats, such as .ico, have no size here.
       const { width, height, orientation } = await sharp(data).metadata().catch(() => ({}))
@@ -150,11 +150,13 @@ export async function cssModules() {
           })),
       },
       {
-        // Files used by the styles come from public/, so the address stays as written.
+        // An address that starts with / comes from public/, so it stays as written. The other files are beside the styles.
         name: 'public-urls',
-        setup: (b) => b.onResolve({ filter: /.*/ }, ({ kind, path }) =>
-          kind === 'url-token' ? { path, external: true } : undefined,
-        ),
+        setup: (b) => b.onResolve({ filter: /.*/ }, async ({ kind, path, resolveDir }) => {
+          if (kind !== 'url-token') return
+          const folder = resolve('src', relative(resolve('dist'), resolveDir))
+          return { path: (await addressIn(folder, path)) ?? path, external: true }
+        }),
       },
     ],
     minifyWhitespace: true,

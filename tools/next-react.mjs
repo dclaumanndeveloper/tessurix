@@ -6,6 +6,7 @@ import { clientComponent, ts, walk } from './next-source.mjs'
 const isFunction = (node) => ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isMethodDeclaration(node)
 const isElement = (node) => ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)
 const openingOf = (node) => (ts.isJsxElement(node) ? node.openingElement : node)
+const plain = (node) => (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node) ? plain(node.expression) : node)
 const hasJsx = (node) => some(node, (item) => isElement(item) || ts.isJsxFragment(item))
 function some(node, test) {
   let found = false
@@ -161,6 +162,7 @@ export function keepReact({ files, routes, open, folders, onlyTypes }) {
         if (value && ts.isObjectLiteralExpression(value) && value.properties.some((item) => ts.isPropertyAssignment(item) && hasJsx(item.initializer))) return true
         // theme={theme} of a "use client" file, and component={Link}: the browser has them, and no text of the page could take them.
         if (value && namesIn(value).some((item) => !isTag(item) && fromBrowser(names.get(item.text)))) return true
+        if (value && drawers(value, tag)) return true
       }
       // <SignInButton><button /></SignInButton> gives onClick to the element inside it.
       if (sourceOf(tag).item.spec === '@clerk/nextjs' && /Button$/.test(sourceOf(tag).original) && childrenOf(node).some(isElement)) return true
@@ -177,6 +179,14 @@ export function keepReact({ files, routes, open, folders, onlyTypes }) {
         const other = sourceOf(inside)
         return !!other && (other.item.target ?? other.item.spec) === place && inBrowser(other, inside)
       }))
+    }
+    /** components={components}: an object of this file, or of another one, with functions that draw. */
+    const drawers = (value, tag) => {
+      if (!ts.isIdentifier(value) || /^next-mdx-remote(\/|$)/.test(sourceOf(tag).item.spec)) return false
+      const found = names.get(value.text)
+      const list = found ? (found.item.file && !found.type && !found.item.file.client ? found.item.file.source.statements : []) : [topLevel.get(value.text)]
+      const name = found && found.original !== 'default' ? found.original : value.text
+      return list.some((node) => node && ts.isVariableStatement(node) && node.declarationList.declarations.some((item) => item.name.getText() === name && item.initializer && ts.isObjectLiteralExpression(plain(item.initializer)) && some(item.initializer, (part) => isFunction(part) && hasJsx(part))))
     }
     const made = []
     const failed = []

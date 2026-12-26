@@ -39,6 +39,29 @@ pnpm exec tessurix test --test-reporter=dot
 - `tessurix test` não verifica tipos. `tessurix build` verifica, inclusive nos arquivos de teste.
 - Importar módulos `node:` em TypeScript exige `@types/node` no projeto. `test` e `assert` de `@tessurix/runtime/testing` não exigem.
 
+### Cliques e eventos
+
+O Vitest abre ilhas e componentes React em um navegador simulado. Instale `vitest` e `jsdom`, e crie `vitest.config.ts`:
+
+```ts
+import { defineConfig } from 'vitest/config'
+export default defineConfig({ test: { environment: 'jsdom' }, resolve: { tsconfigPaths: true } })
+```
+
+```tsx
+import { expect, test } from 'vitest'
+import { h, mount, signal } from '@tessurix/runtime'
+
+test('soma', () => {
+  const vezes = signal(1)
+  mount(document.body, () => <button onClick={() => vezes.set(vezes.get() + 1)}>{vezes}</button>)
+  document.querySelector('button')?.click()
+  expect(document.body.textContent).toBe('2')
+})
+```
+
+`@testing-library/react` e `msw` funcionam do mesmo jeito que em um projeto Next.js. Troque `next/navigation` por `@tessurix/react/navigation` em `vi.mock()`. `<style jsx>` é tirado pelo build do Tessurix, e não pelo Vitest: nesses testes ele aparece como um elemento comum. Não use `@vitejs/plugin-react`, que troca o JSX do Tessurix.
+
 ### Middleware
 
 ```ts

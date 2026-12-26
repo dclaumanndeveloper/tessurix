@@ -28,6 +28,7 @@ pnpm dev
 | [React](REACT.md) | Componentes React dentro do Tessurix |
 | [Aplicação React](PAGES.md) | O equivalente do Pages Router |
 | [Migração](MIGRACAO.md) | Conversão de um projeto Next.js |
+| [Bibliotecas](BIBLIOTECAS.md) | As mais usadas com o Next.js: quais funcionam e o equivalente de cada uma |
 | [Suporte](SUPORTE.md) | Versões, depreciação e Node |
 
 O Tessurix não é compatível com a API do Next.js. Um projeto Next.js precisa ser convertido.

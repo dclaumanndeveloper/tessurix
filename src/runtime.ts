@@ -362,6 +362,16 @@ type SvgTag =
   | 'feComponentTransfer' | 'feConvolveMatrix' | 'feDiffuseLighting' | 'feDisplacementMap' | 'feDistantLight'
   | 'feFuncA' | 'feFuncB' | 'feFuncG' | 'feFuncR' | 'feMorphology' | 'fePointLight' | 'feSpecularLighting'
   | 'feSpotLight' | 'feTile' | 'feTurbulence'
+type Css = (text: TemplateStringsArray, ...values: (string | number)[]) => string
+function onlyBuilt(): never {
+  throw Error('css`` only works in files that the build of Tessurix compiles')
+}
+/**
+ * CSS for <style jsx>{css`p { color: red }`}</style>, in a constant or in another file. The build takes it out of the code.
+ * css.resolve`` gives a class for elements of another component.
+ */
+export const css: Css & { global: Css; resolve: (text: TemplateStringsArray, ...values: (string | number)[]) => { className: string; styles: null } } =
+  /* @__PURE__ */ Object.assign(() => onlyBuilt(), { global: () => onlyBuilt(), resolve: () => onlyBuilt() })
 /** Elements that would bypass the document head, CSP or escaping are rejected by the type checker. */
 type UnsupportedTag =
   | 'html' | 'head' | 'body' | 'base' | 'link' | 'meta' | 'script' | 'style' | 'noscript' | 'template'
@@ -566,7 +576,10 @@ export declare namespace h {
           | (K extends `on${string}` | 'ref' | 'children' | 'method' ? never : Binding)
           | (K extends 'style' ? Readable<Style | null | undefined> : never)
       }
-    >
+    > & {
+      /** CSS of this component: <style jsx>{`p { color: red }`}</style>. The build puts it in the style sheet. */
+      style: { jsx: true; global?: boolean | undefined; children?: unknown }
+    }
   }
 }
 
