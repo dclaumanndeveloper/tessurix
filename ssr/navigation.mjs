@@ -1127,6 +1127,9 @@ async function navigate(url, ...rest) {
   if (refresh) return openPage(url, ...rest)
   if (running) tellRoute('error', running, { cancelled: true })
   const mine = (running = url)
+  looked = true
+  // The answer of a form is already new.
+  restart = rest[1] || rest[3] ? undefined : () => navigate(url, ...rest)
   tellRoute('start', url)
   try {
     return await openPage(url, ...rest)
@@ -1136,6 +1139,21 @@ async function navigate(url, ...rest) {
 }
 /** The page that the browser is opening. */
 let running
+/** Opens it again from the start. */
+let restart
+/** The page being opened that must not use what the browser holds. */
+let newest
+/** router.push('/a') and then router.refresh(): the page that is coming needs new data, and not the one that leaves. */
+function renewComing() {
+  if (!running || bare(running) === bare(location)) return false
+  forget()
+  // Before it looks for what the browser holds, there is nothing to ask twice.
+  if (!looked) newest = running
+  else restart?.()
+  return true
+}
+/** False while the page being opened did not look yet for what the browser holds. */
+let looked = true
 /** For what follows the navigation from outside, such as the router of @tessurix/react. */
 function tellRoute(phase, url, more) {
   document.dispatchEvent(new CustomEvent('tessurix:route', { detail: { phase, url, ...more } }))
@@ -1199,19 +1217,26 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
   }
   // What the visitor left in this page before.
   let back
+  looked = false
   try {
     const hintResponse = !again && !provided && !submitted && !document.cookie ? hints.get(url.href) : undefined
     hints.clear()
-    const memory = lives && !again && !provided && !submitted && !refresh ? recall(bare(url), pop) : undefined
-    const saved = memory ? undefined : await hintResponse
-    const usable = !memory && !saved && !stale && !again && !provided && !submitted && !refresh && pop !== true
+    const recalled = lives && !again && !provided && !submitted && !refresh ? recall(bare(url), pop) : undefined
+    const found = recalled ? undefined : await hintResponse
+    if (seq !== version) return
+    looked = true
+    const renewed = !!running && newest === running
+    newest = undefined
+    const memory = renewed ? undefined : recalled
+    const saved = renewed ? undefined : found
+    const usable = !memory && !saved && !renewed && !stale && !again && !provided && !submitted && !refresh && pop !== true
     const exact = usable ? shells.get(bare(url)) : undefined
     // The shared part does not depend on the query. The server confirms its edition, which a page without one does not have.
     const ready = exact ?? (usable ? shells.get(bare(plain(url))) : undefined)
     const brought = ready && Date.now() - ready.at < minutes ? await ready.page : undefined
     const early = exact || brought?.edition ? brought : undefined
     if (seq !== version) return
-    const have = window.TextDecoderStream && !stale && !again && !provided && !submitted && !refresh ? owned(bare(url), early?.edition) : new Map()
+    const have = window.TextDecoderStream && !renewed && !stale && !again && !provided && !submitted && !refresh ? owned(bare(url), early?.edition) : new Map()
     const { signal } = pending
     const headers = { Accept: window.TextDecoderStream ? streamType : 'text/html', ...(stale && { 'X-Tessurix-Fresh': '1' }), ...(__TX_DEV__ && refresh && { 'X-Tessurix-Refresh': '1' }), ...(have.size && { 'X-Tessurix-Have': [...have.values()][0].edition + ':' + [...have.keys()] }) }
     let asked
@@ -1445,10 +1470,8 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
     }
     complete = true
     if (kept) return performance.mark('tessurix:navigation')
-    const heading = container.querySelector('h1')
-    heading?.setAttribute('tabindex', '-1')
     if (submitted && focusInvalid(container)) return
-    if (!blocks || !page.contains(document.activeElement)) heading?.focus({ preventScroll: true })
+    if (!blocks || !page.contains(document.activeElement)) focusHeading(container.querySelector('h1'), () => seq === version)
     if (submitted && pop) scrollTo(0, top)
     else if ((!blocks || pop) && !still) scrollTo(0, pop ? (history.state?.y ?? 0) : 0)
     if (url.hash) document.getElementById(decodeURIComponent(url.hash.slice(1)))?.scrollIntoView()
@@ -1460,6 +1483,15 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
   } finally {
     if (back) discard(back)
   }
+}
+function focusHeading(heading, current) {
+  const focus = () => {
+    heading?.setAttribute('tabindex', '-1')
+    heading?.focus({ preventScroll: true })
+  }
+  // In development, React compares the attributes of the server with its own, a moment later.
+  if (__TX_DEV__ && heading?.closest('[data-foreign]')) setTimeout(() => current() && focus(), 50)
+  else focus()
 }
 async function redraw(answer) {
   stale = true
@@ -1553,9 +1585,10 @@ document.addEventListener('click', (event) => {
   })
 })
 document.addEventListener('tessurix:navigate', (event) => {
-  const { url, replace, scroll, types, shallow } = event.detail
+  const { url, replace, scroll, types, shallow, refresh } = event.detail
   if (foreign(url)) return
   event.preventDefault()
+  if (refresh && renewComing()) return
   if (shallow) return relabel(url, replace, scroll === false)
   navigate(url, replace && 'replace', undefined, false, false, scroll === false, types)
 })

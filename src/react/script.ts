@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ScriptHTMLAttributes } from 'react'
+import { createElement, useEffect, useRef, useSyncExternalStore, type ReactElement, type ScriptHTMLAttributes } from 'react'
 import { withBase } from '../runtime.js'
 
 export interface ScriptProps extends Omit<ScriptHTMLAttributes<HTMLScriptElement>, 'onLoad' | 'onError'> {
@@ -13,8 +13,11 @@ export interface ScriptProps extends Omit<ScriptHTMLAttributes<HTMLScriptElement
 const loaded = new Map<string, Promise<Event | undefined>>()
 const names: Record<string, string> = { crossOrigin: 'crossorigin', noModule: 'nomodule', referrerPolicy: 'referrerpolicy', fetchPriority: 'fetchpriority', className: 'class' }
 
+const codeOf = ({ children, dangerouslySetInnerHTML }: ScriptProps) => (dangerouslySetInnerHTML?.__html ?? (Array.isArray(children) ? children.join('') : children) ?? '') as string
+const never = () => () => {}
+
 function load({ src, id, children, dangerouslySetInnerHTML, strategy, nonce, onLoad, onReady, onError, ...rest }: ScriptProps): Promise<Event | undefined> {
-  const code = (dangerouslySetInnerHTML?.__html ?? (Array.isArray(children) ? children.join('') : children) ?? '') as string
+  const code = codeOf({ children, dangerouslySetInnerHTML })
   const key = id ?? src ?? code
   const found = loaded.get(key)
   if (found) return found
@@ -41,7 +44,7 @@ function load({ src, id, children, dangerouslySetInnerHTML, strategy, nonce, onL
   return ready
 }
 /** Script inside a component of React. Each address, or id, runs once, also when the page changes. csp needs its origin. */
-export function Script(props: ScriptProps): null {
+export function Script(props: ScriptProps): ReactElement | null {
   const latest = useRef(props)
   useEffect(() => {
     latest.current = props
@@ -70,6 +73,10 @@ export function Script(props: ScriptProps): null {
       removeEventListener('load', idle)
     }
   }, [id, src, strategy])
-  return null
+  // The page brings the code too, without running it, so its policy has the hash. It leaves after the hydration.
+  const first = useSyncExternalStore(never, () => false, () => true)
+  const code = src || !first ? '' : codeOf(props)
+  if (!code || props.nonce || /<\/script|<!--/i.test(code)) return null
+  return createElement('script', { type: 'tessurix/code', 'data-tx-script': '', suppressHydrationWarning: true, dangerouslySetInnerHTML: { __html: code } })
 }
 export default Script

@@ -1,6 +1,5 @@
-import type { ReactNode } from 'react'
 import { renderToStaticMarkup, renderToString } from 'react-dom/server'
-import { bridge } from './core.js'
+import { bridge, type Inserted } from './core.js'
 import { withHead } from './head.js'
 
 // A form with a function in action makes React add this inline script, which the CSP refuses.
@@ -24,19 +23,51 @@ function checked(html: string) {
   })
 }
 
+/** Emotion writes one <style> before each component. Together they need one hash in the policy, and its code in the browser knows this form. */
+function joined(html: string) {
+  const sign = signer()
+  if (!sign || !html.includes('<style data-emotion="')) return html
+  const groups = new Map<string, { names: string[]; css: string }>()
+  const place = (key: string) => '<!--emotion ' + key + '-->'
+  const next = html.replace(/<style data-emotion="([\w-]+) ([\w -]+)" data-tx-code="([\w-]+)">([\s\S]*?)<\/style>/g, (tag, key: string, names: string, mark: string, css: string) => {
+    // It looks for each global one by its name.
+    if (key.endsWith('-global') || !sign(css, mark)) return tag
+    const group = groups.get(key)
+    if (!group) return groups.set(key, { names: names.split(' '), css }) && place(key)
+    const fresh = names.split(' ').filter((name) => !group.names.includes(name))
+    if (fresh.length) {
+      group.names.push(...fresh)
+      group.css += css
+    }
+    return ''
+  })
+  return [...groups].reduce((text, [key, { names, css }]) => text.replace(place(key), () => `<style data-emotion="${key} ${names.join(' ')}" data-tx-code="${String(sign(css))}">${css}</style>`), next)
+}
+
 const slot = Symbol.for('tessurix.inserted')
-/** Runs what useServerInsertedHTML() received while these components were drawn, and puts the result before them. */
-function withStyles(draw: () => string) {
+/**
+ * Runs what useServerInsertedHTML() received while these components were drawn, and puts the result before them.
+ * outer: the ones of the components around, such as a provider of the layout, because their library also has the CSS of these.
+ */
+function withStyles(draw: () => string, outer: Inserted[][]) {
   const previous = Reflect.get(globalThis, slot)
-  const list: (() => ReactNode)[] = []
+  const list: Inserted[] = []
   Reflect.set(globalThis, slot, list)
   try {
     const html = draw()
-    const added = list.map((callback) => renderToStaticMarkup(callback())).join('')
+    const added = [...outer.flat(), ...list]
+      .map(({ callback, sent }) => {
+        const html = renderToStaticMarkup(callback())
+        // A callback that always gives the same.
+        if (sent.has(html)) return ''
+        sent.add(html)
+        return html
+      })
+      .join('')
     // The mark lets the policy of the page accept this CSS.
     const marked = added.replace(/<style([^>]*)>([\s\S]*?)<\/style>/g, (_, attributes: string, css: string) => {
       const mark = signer()?.(css)
-      return `<style data-tx-style=""${attributes}${mark ? ` data-tx-code="${mark}"` : ''}>${css}</style>`
+      return `<style data-tx-style=""${attributes.replace(/ data-tx-code="[^"]*"/, '')}${mark ? ` data-tx-code="${mark}"` : ''}>${css}</style>`
     })
     return marked + html
   } finally {
@@ -45,12 +76,13 @@ function withStyles(draw: () => string) {
 }
 
 export const reactComponent = bridge({
-  toHtml(node, prefix) {
-    const [html, head] = withHead(() => withStyles(() => clean(prefix ? renderToString(node, { identifierPrefix: prefix }) : renderToStaticMarkup(node))))
+  toHtml(node, prefix, outer) {
+    const [html, head] = withHead(() => withStyles(() => joined(clean(prefix ? renderToString(node, { identifierPrefix: prefix }) : renderToStaticMarkup(node))), outer))
     return head + html
   },
   start() {
     throw Error('Use the browser version of @tessurix/react')
   },
 })
+export { pageView } from './core.js'
 export type { ComponentOptions, ReactProps } from './core.js'

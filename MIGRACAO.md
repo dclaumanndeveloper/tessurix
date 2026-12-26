@@ -28,13 +28,15 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `"use client"` | Componente React mantido, com uma ilha em `src/pages/react/` |
 | Componente de um pacote em um componente do servidor | Uma ilha quando o pacote o marca com `"use client"`, também em `<Tabs.Root>`. Os outros só geram HTML. Instale os pacotes do projeto Next.js antes de converter |
 | `asChild`, `<Dialog>` com suas partes, funções que devolvem elementos, em um componente do servidor | Um componente React em um arquivo ao lado, como `home-dialog.tsx`. Um componente que espera por dados é passado a ele já desenhado. Com um objeto inteiro nas propriedades, o relatório pede para passar só os campos usados |
+| `<Card.Content>` de um pacote, ou uma propriedade com um valor de um arquivo `"use client"`, como `theme={theme}`, em um componente do servidor | Um componente React em um arquivo ao lado, que recebe `children` do servidor |
+| `{...mantineHtmlProps}` em `<html>` e componentes no `<head>` | `site.html`, com os atributos que o pacote escreve, e o começo do layout |
 | `forwardRef`, `Slot` e `<Comp>` com a tag em uma variável | Componente React mantido, desenhado só no servidor quando nada nele roda no navegador |
 | `cache` do React | `remember()` |
 | `geist/font/sans` e outros pacotes de fontes | `localFont()` em `site.fonts`, com os arquivos em `public/fonts` |
 | Lista ou contador em memória, em um arquivo do servidor | O arquivo vira `.server.ts`, com uma cópia para o site inteiro |
 | Pacotes que importam `next/navigation`, `next/link`, `next/headers`, `next/server` e outros | Sem mudança: recebem os equivalentes do Tessurix |
 | `"use server"` em um arquivo | Módulo `.server.ts`, rota com `authorize` e chamada para o componente |
-| `"use server"` dentro de um componente do servidor | `formAction` fora do componente, com os valores usados em `with()` |
+| `"use server"` dentro de um componente do servidor | `formAction` fora do componente, com os valores usados em `with()` e as funções que a ação chama dentro dela |
 | Ação passada como propriedade a um componente do cliente | `clientAction`, com `authorize` |
 | `<form action={acao}>`, `formAction={acao}` e `acao.bind(null, id)` no servidor | `Form` e `formAction`, com `authorize` |
 | `metadata`, `generateMetadata`, `generateStaticParams` | Metadados e parâmetros da página |
@@ -65,6 +67,9 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `NextRequest`, `NextResponse` | `AppRequest` e `AppResponse`, de `@tessurix/runtime/server`. `nextUrl` vira `address`. Quando o arquivo só usa `json`, ficam `Request` e `Response` |
 | `cookies().get('x')?.value` | `cookies().get('x')` |
 | `params` e `searchParams` | Valores na página: `params` e `query`, que `searchValues(query)` lê como objeto. Os componentes que recebem as promessas continuam com elas |
+| Página que passa `props` inteiro a uma função | `pageProps(page)`, com os nomes e as promessas do Next.js |
+| Página com `"use client"` que lê `use(params)` ou `use(searchParams)` | Componente mantido, com `pageView()` na ilha |
+| Prisma | `schema.prisma`, migrações e `prisma.config.ts` nos mesmos lugares, com o cliente em `src/generated/`. `prisma generate` roda a cada instalação. Bancos `.db` do seu computador não são copiados |
 | `partialPrefetching`, `ensureStatic`, `instant`, `prefetch`, `navigation()` | Os mesmos nomes |
 | `next/root-params` | `useParams()`. Em `generateStaticParams`, use o parâmetro que a função recebe |
 | `<Link prefetch>` | `prefetch="full"` |

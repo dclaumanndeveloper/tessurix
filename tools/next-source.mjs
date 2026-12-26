@@ -5,6 +5,7 @@ import { requestFile } from './next-intl.mjs'
 import { keepReact } from './next-react.mjs'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, extname, join, posix, relative, resolve, sep } from 'node:path'
+import { inside, prismaOf } from './next-prisma.mjs'
 import { createRequire } from 'node:module'
 
 /** The TypeScript of the project where the command runs, so the CLI installs no package. */
@@ -26,6 +27,11 @@ function exportsOf(source) {
   const types = new Set()
   for (const node of source.statements)
     if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) types.add(node.name.text)
+  // The same name may also have a value, as PrismaClient does.
+  for (const node of source.statements) {
+    if (ts.isVariableStatement(node)) for (const { name } of node.declarationList.declarations) types.delete(name.getText(source))
+    if (ts.isFunctionDeclaration(node) && node.name) types.delete(node.name.text)
+  }
   for (const node of source.statements) {
     if (ts.isExportAssignment(node)) found.set('default', 'value')
     else if (ts.isExportDeclaration(node) && node.exportClause && ts.isNamedExports(node.exportClause))
@@ -57,9 +63,13 @@ export function readProject(root, places = []) {
   const aliases = Object.entries(options.paths ?? {}).map(([from, to]) => [from, to[0]])
   const files = new Map()
   const all = []
+  const prisma = prismaOf(base)
+  /** Code that Prisma writes, which may not be there. */
+  const generated = (path) => prisma?.folders.some((folder) => path === folder || inside(folder, path))
   ;(function list(dir) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isSymbolicLink() || skipped.has(entry.name)) continue
+      if (generated(join(dir, entry.name))) continue
       if (entry.isDirectory()) list(join(dir, entry.name))
       else if (entry.isFile()) all.push(join(dir, entry.name))
     }
@@ -82,7 +92,7 @@ export function readProject(root, places = []) {
   /** Path of the project file that an import names. undefined for packages. */
   function find(from, name) {
     const target = locate(from, name)
-    if (!target) return
+    if (!target || generated(target)) return
     const plain = target.replace(/\.(m?js|jsx)$/, '')
     for (const path of [target, ...['.tsx', '.ts', '.jsx', '.js', '.mjs'].map((ext) => target + ext), plain + '.ts', plain + '.tsx',
       ...['.tsx', '.ts', '.jsx', '.js'].map((ext) => join(target, 'index' + ext))])
@@ -119,7 +129,8 @@ export function readProject(root, places = []) {
       const spec = node.moduleSpecifier.text
       const target = find(path, spec)
       const code = target && /\.(m?[jt]s|[jt]sx)$/.test(target)
-      file.imports.push({ node, spec, target, file: code ? open(target) : undefined })
+      const made = target ? undefined : locate(path, spec)
+      file.imports.push({ node, spec, target, file: code ? open(target) : undefined, ...(made && generated(made) && { generated: made }) })
     }
     walk(source, (node) => {
       if (!ts.isCallExpression(node) || node.expression.kind !== ts.SyntaxKind.ImportKeyword || !node.arguments[0] || !ts.isStringLiteralLike(node.arguments[0])) return
@@ -271,7 +282,7 @@ export function readProject(root, places = []) {
   const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
   /** Files with types only, which no import names. */
   const declarations = () => all.filter((path) => (path.endsWith('.d.ts') || /(^|\/)global\.ts$/.test(slash(path))) && !/^next-env/.test(slash(relative(base, path)))).map((path) => ({ name: slash(relative(base, path)), path, source: ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true) }))
-  return { kept, declarations, base, app, pages, mixed: !!own && !!pages, pkg, dependencies, files, routes, middleware, instrumentation, other, texts, sheets, unused, find, locate }
+  return { prisma, kept, declarations, base, app, pages, mixed: !!own && !!pages, pkg, dependencies, files, routes, middleware, instrumentation, other, texts, sheets, unused, find, locate }
 }
 
 /** if (process.env.NEXT_RUNTIME === 'edge') { … }, which never runs on Node. */
@@ -375,53 +386,77 @@ export function packageFont(folders, spec, name) {
   }
 }
 /**
- * Whether a component of a package is marked with "use client", in the file that defines it or in one that passes it on.
- * undefined: the package is in none of the folders.
+ * What an export of a package is: { client, value }. client: a file with "use client" defines it or passes it on. value: what a const has.
+ * member: Root, for <Tabs.Root>. undefined: the package is in none of the folders.
  */
-export function clientComponent(folders, spec, name) {
+function exportIn(folders, spec, name, member) {
   for (const folder of folders) {
     const inputs = graphOf(folder, spec)
     if (!inputs) continue
     const seen = new Set()
-    const from = (path, name) => {
-      if (!path || !inputs[path] || seen.has(path + '#' + name)) return
-      seen.add(path + '#' + name)
+    const from = (path, name, member) => {
+      const key = path + '#' + name + '.' + member
+      if (!path || !inputs[path] || seen.has(key)) return
+      seen.add(key)
       const source = parse(join(folder, path))
-      if (directive(source.statements, 'use client')) return true
+      const { statements } = source
+      const constant = (name) => statements.filter(ts.isVariableStatement).flatMap((node) => [...node.declarationList.declarations]).find((item) => item.name.getText() === name)?.initializer
+      if (directive(statements, 'use client')) return { client: true, value: constant(name) }
       // Everything else is inside this file.
-      if (inputs[path].format === 'cjs') return false
-      const next = (node, name) => from(inputs[path].imports.find((item) => item.original === node.moduleSpecifier.text)?.path, name)
+      if (inputs[path].format === 'cjs') return { client: false }
+      const next = (node, name, member) => from(inputs[path].imports.find((item) => item.original === node.moduleSpecifier.text)?.path, name, member)
+      // The member is one of the names of the other file.
+      const space = (node) => next(node, member ?? '*')
       let local = name
-      for (const node of source.statements) {
+      for (const node of statements) {
         if (!ts.isExportDeclaration(node) || !node.exportClause) continue
         if (ts.isNamespaceExport(node.exportClause)) {
-          if (node.exportClause.name.text === name) return next(node, '*')
+          if (node.exportClause.name.text === name) return space(node)
           continue
         }
         const item = node.exportClause.elements.find((el) => el.name.text === name)
         if (!item) continue
         local = (item.propertyName ?? item.name).text
-        if (node.moduleSpecifier) return next(node, local) ?? false
+        if (node.moduleSpecifier) return next(node, local, member) ?? { client: false }
       }
-      for (const node of source.statements) {
-        if (!ts.isImportDeclaration(node) || !node.importClause) continue
-        const { name: whole, namedBindings } = node.importClause
-        if (whole?.text === local) return next(node, 'default') ?? false
-        if (!namedBindings) continue
-        if (ts.isNamespaceImport(namedBindings)) {
-          if (namedBindings.name.text === local) return next(node, '*') ?? false
-          continue
+      const imported = (local, member) => {
+        for (const node of statements) {
+          if (!ts.isImportDeclaration(node) || !node.importClause) continue
+          const { name: whole, namedBindings } = node.importClause
+          if (whole?.text === local) return next(node, 'default', member) ?? { client: false }
+          if (!namedBindings) continue
+          if (ts.isNamespaceImport(namedBindings)) {
+            if (namedBindings.name.text === local) return space(node) ?? { client: false }
+            continue
+          }
+          const item = namedBindings.elements.find((el) => el.name.text === local)
+          if (item) return next(node, (item.propertyName ?? item.name).text, member) ?? { client: false }
         }
-        const item = namedBindings.elements.find((el) => el.name.text === local)
-        if (item) return next(node, (item.propertyName ?? item.name).text) ?? false
       }
-      if (exportsOf(source).has(name) || name === '*') return false
-      for (const node of source.statements)
+      const found = imported(local, member)
+      if (found) return found
+      const value = constant(local)
+      // const Card = Object.assign(CardRoot, { Content: CardContent })
+      if (value) {
+        const list = ts.isCallExpression(value) && value.expression.getText() === 'Object.assign' ? value.arguments : [value]
+        const part = member ? list.filter(ts.isObjectLiteralExpression).flatMap((item) => [...item.properties]).find((item) => item.name?.getText() === member) : undefined
+        const target = part ? (ts.isPropertyAssignment(part) ? part.initializer : part.name) : list[0]
+        return (target && ts.isIdentifier(target) && imported(target.text)) || { client: false, value }
+      }
+      if (exportsOf(source).has(name) || name === '*') return { client: false }
+      for (const node of statements)
         if (ts.isExportDeclaration(node) && !node.exportClause) {
-          const found = next(node, name)
+          const found = next(node, name, member)
           if (found !== undefined) return found
         }
     }
-    return from(inputs['<stdin>'].imports[0]?.path, name) ?? false
+    return from(inputs['<stdin>'].imports[0]?.path, name, member) ?? { client: false }
   }
+}
+/** Whether a component of a package is marked with "use client". undefined: the package is in none of the folders. */
+export const clientComponent = (folders, spec, name, member) => exportIn(folders, spec, name, member)?.client
+/** The object of a const that a package exports, such as mantineHtmlProps. */
+export function packageObject(folders, spec, name) {
+  const value = exportIn(folders, spec, name)?.value
+  return value && ts.isObjectLiteralExpression(value) ? value : undefined
 }

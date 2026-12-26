@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useSyncExternalStore } from 'react'
 import { asksRequest, localeAt, navigate, prefetch, type PrefetchOptions, type Route } from '../runtime.js'
-import { usePlace, useVisit } from './core.js'
+import { insertedHere, usePlace, useVisit } from './core.js'
 
 /** Path of the page. On the server and after each navigation it is the address of the browser. */
 export const usePathname = (): string => usePlace()[0]
@@ -39,8 +39,7 @@ interface Options {
 }
 /** For libraries that write CSS in JavaScript. The callback runs on the server, after the components are drawn. */
 export function useServerInsertedHTML(callback: () => ReactNode): void {
-  const list = Reflect.get(globalThis, Symbol.for('tessurix.inserted')) as (() => ReactNode)[] | undefined
-  if (typeof document === 'undefined') list?.push(callback)
+  if (typeof document === 'undefined') insertedHere()?.push({ callback, sent: new Set() })
 }
 const router = {
   push: <T extends string>(href: Route<T>, options?: Options) => navigate(href, options),

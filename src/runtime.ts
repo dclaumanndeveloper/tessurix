@@ -530,6 +530,14 @@ declare global {
   interface RequestInit {
     next?: { revalidate?: number | false | undefined; tags?: string[] | undefined } | undefined
   }
+  /** Packages for React write JSX.Element in their types. The JSX of this framework is in h.JSX. */
+  namespace JSX {
+    // biome-ignore lint/suspicious/noExplicitAny: an element of any library
+    type Element = any
+  }
+}
+/** TypeScript reads the types of the elements here. */
+export declare namespace h {
   namespace JSX {
     type Element = HTMLElement
     /** Async components are awaited on the server, in .server.tsx pages and layouts. */
@@ -1689,6 +1697,25 @@ export function searchValues<T = Record<string, string | string[] | undefined>>(
   })
   return Object.fromEntries(values) as T
 }
+/** params and searchParams as promises, the names and shapes of Next.js. */
+export interface PromisedProps<P = RouteParams, Q = Record<string, string | string[] | undefined>> {
+  params: Promise<P>
+  searchParams: Promise<Q>
+}
+/** The props of a page for components that expect promises. The query is only read when somebody waits for it, so a page may still be static. The values come from the visitor, so T is only what you expect. */
+export function pageProps<T extends object = PromisedProps>(props: { params: object; query: URLSearchParams }): T {
+  type Query = Awaited<PromisedProps['searchParams']>
+  let found: Promise<Query> | undefined
+  const read = () => (found ??= new Promise((done) => done(searchValues(props.query))))
+  const searchParams: PromisedProps['searchParams'] = {
+    // biome-ignore lint/suspicious/noThenProperty: it is a promise
+    then: (done, fail) => read().then(done, fail),
+    catch: (fail) => read().catch(fail),
+    finally: (done) => read().finally(done),
+    [Symbol.toStringTag]: 'Promise',
+  }
+  return { params: Promise.resolve(props.params), searchParams } as unknown as T
+}
 /** Address that Link, Form and navigate() open. locale: false keeps it as it is written. */
 export const pagePath = (path: string, locale?: string | false) => (locale === false ? path : localePath(path, locale))
 /** Address, parameters and segments of the page that is in the document, for a component inside el. */
@@ -2597,7 +2624,7 @@ export function navigate<T extends string>(
   } = {},
 ): void {
   const url = new URL(path === undefined ? location.href : pageUrl(pagePath(path, options.locale)), location.href)
-  const detail = { url, replace: options.replace || path === undefined, scroll: options.scroll !== false, types: options.transitionTypes, shallow: options.shallow }
+  const detail = { url, replace: options.replace || path === undefined, scroll: options.scroll !== false, types: options.transitionTypes, shallow: options.shallow, refresh: path === undefined }
   // Without the navigation script, the browser opens the address.
   if (!document.dispatchEvent(new CustomEvent('tessurix:navigate', { detail, cancelable: true }))) return
   if (detail.replace) location.replace(url)

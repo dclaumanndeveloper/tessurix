@@ -30,6 +30,7 @@ import { compileRules, pathMatcher } from './rules.mjs'
 import { scriptHashes } from './inline.mjs'
 import { markBrowser, markServer, withCode } from './build-code.mjs'
 import { besideFiles } from './build-beside.mjs'
+import { nestedPackages } from './build-nested.mjs'
 import { nextNames } from './next-names.mjs'
 import { assetPrefix, basePath, setAssets, setBase, setCrossOrigin, setSlash, trailingSlash } from './base.mjs'
 import { bySegments, intercepted, markPart, shape, slotPart } from './slots.mjs'
@@ -204,13 +205,15 @@ const packageFolder = (name) =>
   createRequire(resolve('package.json')).resolve.paths(name)
     ?.map((base) => resolve(base, name))
     .find((path) => existsSync(resolve(path, 'package.json')))
+const machineCode = (spec, folder) => !!(spec.gypfile || spec.binary || spec.napi || spec.neon || existsSync(resolve(folder, 'binding.gyp')))
+const nested = nestedPackages({ externals, compiled: (spec, folder) => machineCode(spec, folder) && !!machine.add(spec.name) })
 /** The folder of a package that must run outside the bundle. */
 async function inspect(name) {
   const own = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.external ?? []
   const folder = packageFolder(name)
   if (!folder) return own.includes(name) && name
   const spec = JSON.parse(await readFile(resolve(folder, 'package.json'), 'utf8'))
-  const code = own.includes(name) || spec.gypfile || spec.binary || spec.napi || existsSync(resolve(folder, 'binding.gyp'))
+  const code = own.includes(name) || machineCode(spec, folder)
   if (code) machine.add(name)
   // A package for React uses the React of the page.
   if (code || loose.has(name) || (!spec.peerDependencies?.react && (await holdsWasm(folder)))) return realpath(folder)
@@ -253,6 +256,9 @@ const neighbors = besideFiles({
 const adapter = (client, owner, notes) => ({
   name: 'tsx-adapter',
   setup(b) {
+    // import './file.ts' names the source, as TypeScript allows.
+    b.onResolve({ filter: /^\.{1,2}\/.*\.tsx?$/ }, ({ path, importer, kind, resolveDir, namespace }) =>
+      importer.startsWith(resolve('dist') + sep) ? b.resolve(path.replace(/\.tsx?$/, '.js'), { importer, kind, resolveDir, namespace }) : undefined)
     b.onLoad({ filter: /\.js$/ }, async (args) => {
       if (!args.path.startsWith(resolve('dist') + sep)) return
       const source = resolve('src', args.path.slice(resolve('dist').length + 1, -3))
@@ -345,15 +351,17 @@ const adapter = (client, owner, notes) => ({
       const file = resolve('dist/react', name + '.js')
       return existsSync(file) ? { path: file } : undefined
     })
+    if (!client) nested.load(b)
     if (!client)
       b.onResolve({ filter: /^(@[\w.-]+\/)?[\w.-]+(\/.*)?$/ }, async (args) => {
-        const folder = args.pluginData !== 'tx-own' && (await native(args.path))
-        if (!folder) return
+        if (args.pluginData === 'tx-own') return
+        const folder = await native(args.path)
+        if (!folder) return nested.find(args.path, args.importer)
         // Inside another package, only the copy that the project itself finds.
         if (!args.importer.startsWith(resolve('dist') + sep)) {
           const found = await b.resolve(args.path, { importer: args.importer, kind: args.kind, resolveDir: args.resolveDir, namespace: args.namespace, pluginData: 'tx-own' })
           // Windows has a short and a long name for the same folder.
-          if (!(await realpath(found.path).catch(() => '')).startsWith(folder + sep)) return
+          if (!(await realpath(found.path).catch(() => '')).startsWith(folder + sep)) return nested.find(args.path, args.importer)
         }
         externals.add(args.path)
         return { path: args.path, external: true }

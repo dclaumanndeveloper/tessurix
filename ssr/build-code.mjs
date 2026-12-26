@@ -4,11 +4,12 @@ const field = '"data-tx-code":globalThis.__txCode,'
 
 /** files: outputs of esbuild. pattern: the functions that create elements. */
 function mark(files, tags, namesOf) {
+  // createElement('style', { … }), and createElement('style', (props = {}, props[name] = …, props)) of older compilers.
   for (const file of files) {
     if (file.path.endsWith('.map') || !tags.some((tag) => file.text.includes(tag))) continue
     const { text } = file
     const names = ['(?:[.]|\\b)(?:jsxs?|createElement)', ...namesOf(text)].join('|')
-    const call = new RegExp('(?:' + names + ')\\)?\\(\\s*(["\'`])(?:' + tags.join('|') + ')\\1\\s*,\\s*(?:\\{|null(?![\\w$]))', 'g')
+    const call = new RegExp('(?:' + names + ')\\)?\\(\\s*(["\'`])(?:' + tags.join('|') + ')\\1\\s*,\\s*(?:(?:\\(\\s*[\\w$]+\\s*=\\s*)?\\{|null(?![\\w$]))', 'g')
     const places = []
     const next = text.replace(call, (whole, _, at) => {
       const empty = whole.endsWith('null')
