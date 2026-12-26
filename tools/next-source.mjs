@@ -5,6 +5,7 @@ import { requestFile } from './next-intl.mjs'
 import { keepReact } from './next-react.mjs'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, extname, join, posix, relative, resolve, sep } from 'node:path'
+import { workerOf } from './next-extras.mjs'
 import { inside, prismaOf } from './next-prisma.mjs'
 import { createRequire } from 'node:module'
 
@@ -247,6 +248,10 @@ export function readProject(root, places = []) {
   }
   const middleware = special(['middleware', 'proxy'], 'server')
   const instrumentation = { server: special(['instrumentation'], 'server'), browser: special(['instrumentation-client'], 'browser') }
+  // The route of Serwist only builds the worker.
+  const worker = workerOf(base, routes)
+  if (worker?.route) routes.splice(routes.findIndex(({ file }) => file === worker.route), 1)
+  if (worker?.src) mark((worker.file = open(worker.src)), 'browser')
   if (request) mark(request, 'server')
   for (const { file } of routes) if (!file.client) mark(file, 'server')
   for (const file of servers) mark(file, 'server')
@@ -282,7 +287,7 @@ export function readProject(root, places = []) {
   const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
   /** Files with types only, which no import names. */
   const declarations = () => all.filter((path) => (path.endsWith('.d.ts') || /(^|\/)global\.ts$/.test(slash(path))) && !/^next-env/.test(slash(relative(base, path)))).map((path) => ({ name: slash(relative(base, path)), path, source: ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true) }))
-  return { prisma, kept, declarations, base, app, pages, mixed: !!own && !!pages, pkg, dependencies, files, routes, middleware, instrumentation, other, texts, sheets, unused, find, locate }
+  return { prisma, kept, declarations, base, app, pages, mixed: !!own && !!pages, pkg, dependencies, files, routes, middleware, instrumentation, worker, other, texts, sheets, unused, find, locate }
 }
 
 /** if (process.env.NEXT_RUNTIME === 'edge') { … }, which never runs on Node. */
@@ -336,6 +341,8 @@ function graphOf(folder, spec) {
       const { buildSync } = createRequire(join(process.cwd(), 'package.json'))('esbuild')
       const { metafile } = buildSync({
         stdin: { contents: `export * from ${JSON.stringify(spec)}`, resolveDir: folder }, absWorkingDir: folder, bundle: true, write: false, metafile: true, logLevel: 'silent', format: 'esm', platform: 'browser',
+        // The files that a component of the server receives in Next.js.
+        conditions: ['react-server', 'module'],
         external: ['react', 'react-dom', 'react/*', 'react-dom/*', 'next', 'next/*'],
         loader: Object.fromEntries(['.css', '.png', '.svg', '.woff', '.woff2', '.ttf', '.gif', '.jpg'].map((end) => [end, 'empty'])),
       })

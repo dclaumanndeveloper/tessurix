@@ -131,7 +131,7 @@ export default function Visitante() {
     await until('#pintado', 'color', 'rgb(4, 5, 6)')
 
     const answer = await fetch(base + '/visitante')
-    assert.doesNotMatch(await answer.text(), /<style[^>]* data-tx-style|data-tx-code="?x/)
+    assert.doesNotMatch(await answer.text(), /<style[^>]* data-tx-style|data-tx-code="?x["\s>]/)
     await page.goto(base + '/visitante')
     await page.getByText('pronto').waitFor()
     assert.notEqual(await style('#alvo', 'color'), 'rgb(9, 9, 9)')

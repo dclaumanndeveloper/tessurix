@@ -27,7 +27,7 @@ import { senders } from './origins.mjs'
 import { installFetch, locate, memoryOf, oneRender } from './fetch.mjs'
 import { installIntl, prepareIntl, textsOf } from './intl.mjs'
 import { withoutVisitor } from './request.mjs'
-import { escape, styleText } from './renderer.mjs'
+import { complete, escape, styleText } from './renderer.mjs'
 import { basePath, crossOrigin, fillVersions, pageUrl, setAssets, setCrossOrigin, setBase, setSlash, versions, withAssets, withVersion } from './base.mjs'
 import { fonts, loadFonts } from './fonts.mjs'
 import { selected, withProps } from './slots.mjs'
@@ -116,7 +116,7 @@ async function drawPart(route, props, key, view, scope, here = props, layouts, n
   const place = at(here, scope, undefined, name)
   const tree = await globalThis[Symbol.for('tessurix.rendering')].run(place, async () => route.settle(await view(), 'holes'))
   await layouts?.drawn()
-  return { html: tree == null || tree === false ? '' : route.render(tree, { ...place, holes, key }), holes: holesOf(route, props, key, holes, here) }
+  return { html: tree == null || tree === false ? '' : await complete(route.render(tree, { ...place, holes, key })), holes: holesOf(route, props, key, holes, here) }
 }
 /**
  * With cacheComponents, the key of a layout does not have what its regions show, and each region can change alone.
@@ -127,7 +127,7 @@ const partialFrame = (route, props, regions) => async ({ draw }) => {
   const ready = new Map(
     await Promise.all(
       holes.map(async ({ key, view, fallback }) => {
-        if (!regions) return [key, holeView(key, route.render(await route.settle(await view()), at(props, 'r' + key.replaceAll('.', '-'))), false)]
+        if (!regions) return [key, holeView(key, await complete(route.render(await route.settle(await view()), at(props, 'r' + key.replaceAll('.', '-')))), false)]
         regions.push({ view, key })
         return [key, holeView(key, fallback)]
       }),
@@ -244,9 +244,9 @@ async function output(route, props, regions, frame) {
   if (failed) throw failed.reason
   const [frames, tree, ...views] = jobs.map((job) => job.value)
   const [top, tail] = frame ?? (await documentParts(route, props, await headFor(props, head, regions), regions, frames))
-  let body = route.render(tree, at(props, loading ? 'w' : 'p'))
+  let body = await complete(route.render(tree, at(props, loading ? 'w' : 'p')))
   if (loading) body = '<div class="contents" data-tx-defer="' + later + '" aria-busy="true"><div role="status">' + body + '</div></div>'
-  const whole = arrange([top, body, tail], views.map((view, i) => [regional[i][0], view === undefined ? '' : route.render(view, at(props, 's' + i, undefined, 'region:' + regional[i][0]))]))
+  const whole = arrange([top, body, tail], await Promise.all(views.map(async (view, i) => [regional[i][0], view === undefined ? '' : await complete(route.render(view, at(props, 's' + i, undefined, 'region:' + regional[i][0])))])))
   liftHeads(whole)
   return regions?.length || regions?.head ? [streamed(whole[0]), whole[1], whole[2]] : whole.join('')
 }
@@ -424,10 +424,10 @@ const streamed = (head) => head.replace(boot(), boot().replace(' src', ' async d
 async function fallbackView(route, props, error) {
   if (error?.txRedirect) return leave(route, error)
   const answer = route.boundaries[denied[error?.txDenied] ?? (error?.txNotFound ? 'not-found' : '')]
-  if (answer) return route.render(await route.settle(await answer(props)), at(props, 'e'))
+  if (answer) return complete(route.render(await route.settle(await answer(props)), at(props, 'e')))
   props.reportFailure?.('slot', error)
   return route.boundaries.error
-    ? route.render(await route.settle(await route.boundaries.error(props)), at(props, 'e'))
+    ? await complete(route.render(await route.settle(await route.boundaries.error(props)), at(props, 'e')))
     : '<p role="alert">Falha ao carregar conteúdo.</p>'
 }
 const limitedBots =
@@ -444,7 +444,7 @@ async function* arrivals(route, props, jobs, regions) {
       const { view, key: id = next, around = (run) => run() } = regions[next]
       const fill = { stale: Infinity }
       const job = around(() =>
-        withFill(fill, async () => route.render(await route.settle(await view(), regions), at(props, 'r' + String(id).replaceAll('.', '-'))), regions.early),
+        withFill(fill, async () => complete(route.render(await route.settle(await view(), regions), at(props, 'r' + String(id).replaceAll('.', '-')))), regions.early),
       ).catch((error) => {
         fill.live = true
         if (regions.early) return ''
@@ -1229,7 +1229,7 @@ export async function loadRoutes(redis, waitUntil) {
       if (!error?.txNotFound && !error?.txDenied) props.reportFailure?.('render', error)
       return documentParts({ ...plain, wrappers: [], layouts: [] }, props)
     })).map(withoutMarks)
-    return { status, body: head + route.render(await route.settle(await view(props)), at(props, 'b')) + tail }
+    return { status, body: head + await complete(route.render(await route.settle(await view(props)), at(props, 'b'))) + tail }
   }
   /** The document of a page that is sent in parts. */
   async function framed(route, props, regions) {
@@ -1250,7 +1250,7 @@ export async function loadRoutes(redis, waitUntil) {
         try {
           if (route.page.stream) {
             let parts = 0
-            for await (const block of route.page.default(props)) yield route.render(await route.settle(block), at(props, 'c' + parts++))
+            for await (const block of route.page.default(props)) yield await complete(route.render(await route.settle(block), at(props, 'c' + parts++)))
             yield* arrivals(route, props, new Map(), regions)
           } else {
             const jobs = new Map()
@@ -1267,14 +1267,14 @@ export async function loadRoutes(redis, waitUntil) {
               jobs.set(
                 name,
                 task
-                  .then((tree) => (tree === undefined ? '' : route.render(tree, at(props, name === 'main' ? 'p' : 's-' + name, undefined, name === 'main' ? 'p' : 'region:' + name))))
+                  .then((tree) => (tree === undefined ? '' : complete(route.render(tree, at(props, name === 'main' ? 'p' : 's-' + name, undefined, name === 'main' ? 'p' : 'region:' + name)))))
                   .catch((error) => fallbackView(route, props, error))
                   .then((html) => ({ name, html: '<div data-parallel="' + name + '">' + html + '</div>' })),
               )
             }
             const loading = route.boundaries.loading
             if (loading)
-              yield '<div data-tx-loading role="status">' + route.render(await route.settle(await loading(props)), at(props, 'w')) + '</div>'
+              yield '<div data-tx-loading role="status">' + await complete(route.render(await route.settle(await loading(props)), at(props, 'w'))) + '</div>'
             yield* arrivals(route, props, jobs, regions)
           }
         } catch (error) {
@@ -1385,7 +1385,7 @@ export async function loadRoutes(redis, waitUntil) {
       const { title, locale } = await metadata({ site: route.site, page, segments }, props)
       const view = await route.settle(await View(props))
       if (hasContexts()) await framesOf(route, props)
-      const inside = view == null || view === false ? '' : route.render(view, at(props, 'i' + i, undefined, 'region:' + name))
+      const inside = view == null || view === false ? '' : await complete(route.render(view, at(props, 'i' + i, undefined, 'region:' + name)))
       return `<!doctype html><html lang="${escape(locale ?? 'pt-BR')}"><title>${escape(title ?? '')}</title><body><div class="contents" data-intercepted="${name}" data-params="${escape(JSON.stringify(params))}" data-segments="${escape(JSON.stringify(selected(tree, { ...match(route.segments, from), ...params })))}">${inside}</div>`
     } catch (error) {
       if (!error?.txRedirect && !error?.txNotFound && !error?.txDenied) throw error

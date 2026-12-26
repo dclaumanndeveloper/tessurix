@@ -83,6 +83,12 @@ if (lost()) void connected()
 const kept = new Map()
 const lives = __TX_STALE__
 const [param, choice] = __TX_CHOICE__
+// After the page, so that its files do not wait for the ones of the cache.
+if (__TX_WORKER__ && navigator.serviceWorker) {
+  const register = () => navigator.serviceWorker.register(base + '/sw.js', { scope: base + '/' }).catch((error) => console.error(error))
+  if (document.readyState === 'complete') register()
+  else addEventListener('load', register, { once: true })
+}
 /** Who changed the language by a link finds it again in the next visit to the start page. */
 function choose(lang) {
   if (choice && lang !== document.documentElement.lang && JSON.parse(document.querySelector('#tessurix [data-tx-page]')?.dataset.params ?? '{}')[param] === lang)

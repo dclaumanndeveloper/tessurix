@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { withBase } from './base.mjs'
+import { canonicalPath } from './patterns.mjs'
 import { drawing, emojis } from './drawing.mjs'
 import { fontInfo } from './fonts.mjs'
 import { sfnt } from './sfnt.mjs'
@@ -170,7 +171,7 @@ async function picture(address) {
   } else {
     // A file of public/, with the address that the page uses.
     const assets = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
-    const path = address.split(/[?#]/)[0]
+    const path = canonicalPath(address.split(/[?#]/)[0])
     const own = Object.hasOwn(assets, path) ? assets[path] : undefined
     if (!own) throw Error('Image not found in public/: ' + address)
     data = await readFile('.tessurix/' + own.hash + '.asset')

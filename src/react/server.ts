@@ -1,6 +1,7 @@
-import { renderToStaticMarkup, renderToString } from 'react-dom/server'
-import { bridge, type Inserted } from './core.js'
-import { withHead } from './head.js'
+import { createElement, type ReactNode } from 'react'
+import { renderToPipeableStream, renderToStaticMarkup, renderToString } from 'react-dom/server'
+import { bridge, ServerInsertedHTMLContext, type Insert, type Inserted } from './core.js'
+import { headsOf } from './head.js'
 
 // A form with a function in action makes React add this inline script, which the CSP refuses.
 // Without it, a form sent before the page is ready does nothing, the same as with the script refused.
@@ -44,41 +45,92 @@ function joined(html: string) {
   return [...groups].reduce((text, [key, { names, css }]) => text.replace(place(key), () => `<style data-emotion="${key} ${names.join(' ')}" data-tx-code="${String(sign(css))}">${css}</style>`), next)
 }
 
-const slot = Symbol.for('tessurix.inserted')
 /**
- * Runs what useServerInsertedHTML() received while these components were drawn, and puts the result before them.
+ * What useServerInsertedHTML() received while the components were drawn. It goes before them.
  * outer: the ones of the components around, such as a provider of the layout, because their library also has the CSS of these.
  */
-function withStyles(draw: () => string, outer: Inserted[][]) {
-  const previous = Reflect.get(globalThis, slot)
-  const list: Inserted[] = []
-  Reflect.set(globalThis, slot, list)
-  try {
-    const html = draw()
-    const added = [...outer.flat(), ...list]
-      .map(({ callback, sent }) => {
-        const html = renderToStaticMarkup(callback())
-        // A callback that always gives the same.
-        if (sent.has(html)) return ''
-        sent.add(html)
-        return html
-      })
-      .join('')
-    // The mark lets the policy of the page accept this CSS.
-    const marked = added.replace(/<style([^>]*)>([\s\S]*?)<\/style>/g, (_, attributes: string, css: string) => {
+function insertedBy(list: Inserted[], outer: Inserted[][]) {
+  const added = [...outer.flat(), ...list]
+    .map(({ callback, sent }) => {
+      const html = renderToStaticMarkup(callback())
+      // A callback that always gives the same.
+      if (sent.has(html)) return ''
+      sent.add(html)
+      return html
+    })
+    .join('')
+  // The mark lets the policy of the page accept this CSS.
+  return added
+    .replace(/<style([^>]*)>([\s\S]*?)<\/style>/g, (_, attributes: string, css: string) => {
       const mark = signer()?.(css)
       return `<style data-tx-style=""${attributes.replace(/ data-tx-code="[^"]*"/, '')}${mark ? ` data-tx-code="${mark}"` : ''}>${css}</style>`
     })
-    return marked + html
-  } finally {
-    Reflect.set(globalThis, slot, previous)
-  }
+    .replace(/<script(?=[\s>])/g, '<script data-tx-style=""')
 }
+/** The longest time that the page waits for what a component asks for. After it, the browser does the work. */
+const patience = 10_000
+/** The HTML with everything that the components asked for, such as the data of useSuspenseQuery(). */
+function complete(node: ReactNode, prefix: string | undefined): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let html = ''
+    const text = new TextDecoder()
+    const target = {
+      write(chunk: string | Uint8Array) {
+        html += typeof chunk === 'string' ? chunk : text.decode(chunk, { stream: true })
+        return true
+      },
+      end: () => resolve(html),
+      on: () => target,
+      destroy: reject,
+    }
+    const stream = renderToPipeableStream(node, {
+      ...(prefix && { identifierPrefix: prefix }),
+      progressiveChunkSize: Infinity,
+      onAllReady() {
+        clearTimeout(timer)
+        stream.pipe(target as never)
+      },
+      onShellError(error) {
+        clearTimeout(timer)
+        reject(error)
+      },
+      // The browser tries again, as with renderToString().
+      onError() {},
+    })
+    const timer = setTimeout(() => stream.abort(), patience)
+  })
+}
+/** Components that asked for something the last time, and the ones whose <Suspense> only has an error. */
+const slow = new WeakSet<object>()
+const failing = new WeakSet<object>()
+const left = '<!--$!-->'
+const suspended = (error: unknown) => /#426|suspended while responding/.test(String(error))
 
 export const reactComponent = bridge({
-  toHtml(node, prefix, outer) {
-    const [html, head] = withHead(() => withStyles(() => joined(clean(prefix ? renderToString(node, { identifierPrefix: prefix }) : renderToStaticMarkup(node))), outer))
-    return head + html
+  toHtml(node, prefix, outer, view) {
+    const draw = <T>(run: (node: ReactNode) => T) => {
+      const list: Inserted[] = []
+      const heads: ReactNode[] = []
+      // A component may call the function later.
+      const insert: Insert = Object.assign((callback: () => ReactNode) => void list.push({ callback, sent: new Set() }), { list, heads })
+      const drawn = run(createElement(ServerInsertedHTMLContext.Provider, { value: insert }, node))
+      return [drawn, (html: string) => { const main = joined(clean(html)); return headsOf(heads) + insertedBy(list, outer) + main }] as const
+    }
+    const wait = async (before?: string) => {
+      const [job, finish] = draw((node) => complete(node, prefix))
+      const html = await job
+      if (html === before) failing.add(view!)
+      else if (before !== undefined) slow.add(view!)
+      return finish(html)
+    }
+    if (view && slow.has(view)) return wait()
+    try {
+      const [html, finish] = draw((node) => (prefix ? renderToString(node, { identifierPrefix: prefix }) : renderToStaticMarkup(node)))
+      return view && html.includes(left) && !failing.has(view) ? wait(html) : finish(html)
+    } catch (error) {
+      if (!view || !suspended(error)) throw error
+      return wait('')
+    }
   },
   start() {
     throw Error('Use the browser version of @tessurix/react')

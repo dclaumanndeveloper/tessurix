@@ -110,7 +110,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `useOffline` | `useOffline`, como sinal, e `data-offline`. Em React, `@tessurix/react/navigation` | Pronto |
 | `router.prefetch` | `prefetch()`, com `kind` e `onInvalidate` | Pronto |
 | `catchError` | `errorBoundary`. Em React, `catchError` em `@tessurix/react/error` | Pronto |
-| `useServerInsertedHTML` | O mesmo nome em `@tessurix/react/navigation` | Pronto: um registro por ilha |
+| `useServerInsertedHTML`, `ServerInsertedHTMLContext` | Os mesmos nomes em `@tessurix/react/navigation` | Pronto |
+| `useSuspenseQuery` e outras consultas com `<Suspense>` no servidor | O mesmo código em uma ilha React | Pronto: o HTML já leva os dados |
 | `@next/third-parties` | Os mesmos nomes em `@tessurix/runtime` e `@tessurix/react/google` | Pronto |
 | `useLinkStatus` | Atributo `data-pending` no link. Em React, `@tessurix/react/link` | Pronto |
 | `useSelectedLayoutSegment`, `useSelectedLayoutSegments` | Os mesmos nomes, como sinais. Em React, `@tessurix/react/navigation` | Pronto |
@@ -141,7 +142,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Servidor próprio, `next({ dev })` | `application({ dev })` de `@tessurix/cli/server` | Pronto |
 | Multi-Zones | `basePath` em cada aplicação e `rewrites` na principal | Pronto |
 | Vários domínios (multi-tenant) | `rewrite` no middleware | Pronto |
-| Aplicativo instalável (PWA) | `site.manifest` e um service worker em `public/` | Pronto |
+| Aplicativo instalável (PWA), `serwist`, `next-pwa` | `site.manifest` e `src/pages/_service-worker.ts`, com a lista de arquivos do build | Pronto |
 | `.next/cache` no CI | O build sempre parte do código | Não se aplica |
 | `experimental.sri` | `sri` | Pronto |
 | `next/experimental/testing/server` | `middlewareMatches` e `runMiddleware` em `@tessurix/runtime/testing` | Pronto |

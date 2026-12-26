@@ -1,6 +1,7 @@
-import { type ReactNode, useMemo, useSyncExternalStore } from 'react'
+import { type ReactNode, useContext, useMemo, useSyncExternalStore } from 'react'
 import { asksRequest, localeAt, navigate, prefetch, type PrefetchOptions, type Route } from '../runtime.js'
-import { insertedHere, usePlace, useVisit } from './core.js'
+import { ServerInsertedHTMLContext, usePlace, useVisit } from './core.js'
+export { ServerInsertedHTMLContext } from './core.js'
 
 /** Path of the page. On the server and after each navigation it is the address of the browser. */
 export const usePathname = (): string => usePlace()[0]
@@ -39,7 +40,7 @@ interface Options {
 }
 /** For libraries that write CSS in JavaScript. The callback runs on the server, after the components are drawn. */
 export function useServerInsertedHTML(callback: () => ReactNode): void {
-  if (typeof document === 'undefined') insertedHere()?.push({ callback, sent: new Set() })
+  useContext(ServerInsertedHTMLContext)?.(callback)
 }
 const router = {
   push: <T extends string>(href: Route<T>, options?: Options) => navigate(href, options),

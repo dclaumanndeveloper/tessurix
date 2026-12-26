@@ -1,4 +1,5 @@
-import { Fragment, isValidElement, useEffect, useRef, type ReactElement, type ReactNode } from 'react'
+import { Fragment, isValidElement, useContext, useEffect, useRef, type ReactElement, type ReactNode } from 'react'
+import { ServerInsertedHTMLContext } from './core.js'
 
 type Props = { [name: string]: unknown; children?: ReactNode; dangerouslySetInnerHTML?: { __html: string } }
 type Tag = ReactElement<Props, string>
@@ -37,7 +38,6 @@ function unique(tags: Tag[]): Entry[] {
     ])
 }
 
-const slot = Symbol.for('tessurix.heads')
 const mounted = new Map<object, Tag[]>()
 const own = 'data-tx-own'
 function build([name, attributes, content]: Entry) {
@@ -77,7 +77,7 @@ if (typeof document !== 'undefined') document.addEventListener('tessurix:navigat
 /** Title, meta, link and other elements for the head of the page, from any component. A key replaces an earlier element with the same one. */
 export function Head({ children }: { children?: ReactNode }): null {
   const id = useRef<object>(null)
-  if (typeof document === 'undefined') (Reflect.get(globalThis, slot) as Tag[] | undefined)?.push(...flat(children))
+  useContext(ServerInsertedHTMLContext)?.heads?.push(children)
   useEffect(() => {
     id.current ??= {}
     mounted.set(id.current, flat(children))
@@ -96,22 +96,15 @@ export function Head({ children }: { children?: ReactNode }): null {
 export default Head
 
 const escape = (value: string) => value.replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';')
-/** Runs draw() and gives what Head received, as the JSON that the page puts in its head. */
-export function withHead(draw: () => string): [html: string, head: string] {
-  const before = Reflect.get(globalThis, slot)
-  const tags: Tag[] = []
-  Reflect.set(globalThis, slot, tags)
-  try {
-    const html = draw()
-    if (!tags.length) return [html, '']
-    const list = unique(tags).map(([name, attributes, content]) => {
-      const inside = /^(script|style)$/.test(name) ? content.replace(/<(?=\/?(script|style)|!--)/gi, '\\u003C') : escape(content)
-      const about = attributes.find(([key, value]) => key === 'name' || key === 'property' || (key === 'rel' && value === 'canonical'))
-      const open = '<' + name + ' data-tx-head ' + own + attributes.map(([key, value]) => ' ' + key + '="' + escape(value) + '"').join('') + '>'
-      return [name, about?.[1] ?? (attributes.some(([key]) => key === 'charset') ? 'charset' : ''), name === 'title' ? '<title>' + inside + '</title>' : open + (/^(meta|link|base)$/.test(name) ? '' : inside + '</' + name + '>')]
-    })
-    return [html, '<template data-tx-heads="' + escape(JSON.stringify(list)) + '"></template>']
-  } finally {
-    Reflect.set(globalThis, slot, before)
-  }
+/** What Head received, as the JSON that the page puts in its head. */
+export function headsOf(heads: ReactNode[]): string {
+  const tags = flat(heads)
+  if (!tags.length) return ''
+  const list = unique(tags).map(([name, attributes, content]) => {
+    const inside = /^(script|style)$/.test(name) ? content.replace(/<(?=\/?(script|style)|!--)/gi, '\\u003C') : escape(content)
+    const about = attributes.find(([key, value]) => key === 'name' || key === 'property' || (key === 'rel' && value === 'canonical'))
+    const open = '<' + name + ' data-tx-head ' + own + attributes.map(([key, value]) => ' ' + key + '="' + escape(value) + '"').join('') + '>'
+    return [name, about?.[1] ?? (attributes.some(([key]) => key === 'charset') ? 'charset' : ''), name === 'title' ? '<title>' + inside + '</title>' : open + (/^(meta|link|base)$/.test(name) ? '' : inside + '</' + name + '>')]
+  })
+  return '<template data-tx-heads="' + escape(JSON.stringify(list)) + '"></template>'
 }

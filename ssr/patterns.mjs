@@ -2,7 +2,7 @@ const key = '[a-zA-Z][\\w]*'
 export function parseSegments(parts) {
   const used = new Set()
   return parts.map((part, i) => {
-    if (/^[\w-][\w.-]*$/.test(part)) return part
+    if (part === '.well-known' || /^[\w~-][\w.~-]*$/.test(part)) return part
     for (const [left, right, mode] of [
       ['[[...', ']]', '?*'],
       ['[...', ']', '*'],

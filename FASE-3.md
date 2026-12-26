@@ -35,7 +35,7 @@ export default function Page() {
 }
 ```
 
-Coloque somente arquivos públicos em `public/`. O build filtra extensões, ignora nomes ocultos e rejeita links simbólicos. Use nomes ASCII com letras, números, pontos, hífens e sublinhados. PNG, JPEG, WebP e AVIF estáticos recebem versões WebP até 2560 px sem ampliação. O original é o fallback. O limite de entrada é 40 milhões de pixels. A otimização ocorre no build com sharp e aumenta o tempo de compilação e o tamanho da distribuição. Não há proxy de imagens remotas. Image exige dimensões e alt, usa lazy por padrão e aceita priority para a imagem principal.
+Coloque somente arquivos públicos em `public/`. Qualquer nome funciona, também com espaços, acentos e `@`. O build ignora os arquivos ocultos, menos a pasta `.well-known`, e rejeita links simbólicos. Uma extensão desconhecida é enviada como `application/octet-stream`. PNG, JPEG, WebP e AVIF estáticos recebem versões WebP até 2560 px sem ampliação. O original é o fallback. O limite de entrada é 40 milhões de pixels. A otimização ocorre no build com sharp e aumenta o tempo de compilação e o tamanho da distribuição. Não há proxy de imagens remotas. Image exige dimensões e alt, usa lazy por padrão e aceita priority para a imagem principal.
 
 Fontes WOFF e WOFF2 usam CSS local com font-display swap. Aplique o nome da família pelo CSS ou Tailwind. O preload é padrão e pode ser desativado. A licença do exemplo acompanha public/fonts/inter-LICENSE.txt.
 

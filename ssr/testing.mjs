@@ -1,6 +1,6 @@
 import { cookies } from './http.mjs'
 import { canonicalPath, destination } from './patterns.mjs'
-import { h, Fragment, loaded, render, settle } from './renderer.mjs'
+import { complete, h, Fragment, loaded, render, settle } from './renderer.mjs'
 import { pathMatcher } from './rules.mjs'
 export { default as test } from 'node:test'
 export { default as assert } from 'node:assert/strict'
@@ -8,7 +8,7 @@ export { default as assert } from 'node:assert/strict'
 export async function renderToString(view, { path = '/' } = {}) {
   await loaded()
   const node = await settle(h(Fragment, null, await view))
-  return render(node, { path, scope: '' }).replaceAll('<!--sep-->', '').replaceAll('<!--empty-->', '')
+  return (await complete(render(node, { path, scope: '' }))).replaceAll('<!--sep-->', '').replaceAll('<!--empty-->', '')
 }
 const asked = (url, { method = 'GET', headers, cookies: values = {} } = {}) => {
   const request = new Request(new URL(url, 'http://localhost'), { method, headers })

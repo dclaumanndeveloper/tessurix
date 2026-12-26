@@ -2,6 +2,14 @@
 
 ## Não publicado
 
+- Consultas com `<Suspense>` em componentes React, como `useSuspenseQuery()` do Apollo e do TanStack Query: o servidor espera pelos dados e o HTML já sai com eles. Antes, sem um `<Suspense>` no componente, a região falhava. `ServerInsertedHTMLContext` leva os dados ao navegador.
+- Service worker do projeto em `src/pages/_service-worker.ts`, publicado em `/sw.js` com a lista de arquivos do build. `serviceWorker = { register, precache }` em `_routes.server.ts`.
+- `cookieStore()` em `@tessurix/runtime/server`, para pacotes que pedem os cookies no formato `{ name, value }`, como o `iron-session`.
+- Correção: arquivos de `public/` com espaços, acentos, `@` ou extensões desconhecidas, e a pasta `.well-known`, eram ignorados sem aviso.
+- Correção: `Script` com código dentro de `Defer` era bloqueado pela CSP.
+- Correção: uma promessa que uma ilha guarda em um contexto, como as consultas pendentes de `HydrationBoundary` do TanStack Query, nunca chegava à ilha que a lia.
+- Rotas podem começar com `~`, como `/~offline`.
+- `migrate-next` converte `serwist`, `next-pwa`, `next-sitemap`, `iron-session` e o Apollo com `registerApolloClient`.
 - `migrate-next` converte projetos com MUI, Mantine, Ant Design, Chakra UI e HeroUI: partes como `<Card.Content>` e `<Alert.Root>` em páginas do servidor, o tema que vem de um arquivo `"use client"`, `{...mantineHtmlProps}` em `<html>` e componentes no `<head>`, como `<ColorSchemeScript>`.
 - Correção: com um registro de estilos no layout, como o do MUI, do Ant Design ou do `styled-components`, o CSS dos componentes da página não vinha no HTML. Agora vem, e a página aparece pronta antes do JavaScript.
 - O Emotion funciona sem registro, como no Chakra UI. O CSS dele chega em um só `<style>` por região, aceito pela CSP por hash.

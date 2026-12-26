@@ -29,6 +29,7 @@ import { siteOf, withoutLocale } from './i18n.mjs'
 import { compileRules, pathMatcher } from './rules.mjs'
 import { scriptHashes } from './inline.mjs'
 import { markBrowser, markServer, withCode } from './build-code.mjs'
+import { buildWorker, workerOptions } from './build-worker.mjs'
 import { besideFiles } from './build-beside.mjs'
 import { nestedPackages } from './build-nested.mjs'
 import { nextNames } from './next-names.mjs'
@@ -597,6 +598,7 @@ const compiled = (file) => './dist/pages/' + file.replace(/tsx?$/, 'js')
 const scripts = new Map()
 let browser
 const hooks = files.includes('_instrumentation.client.ts')
+const worker = files.includes('_service-worker.ts')
 // Some code writes a <style> in the page, so the file of every page has ssr/style-tags.mjs. With hooks, that file is built before the answer.
 let tagged = hooks
 const writesStyle = (text) => /\bcreateElement\(\s*["'`]style|["'`]style["'`]\s*,\s*\{"data-tx-code"/.test(text)
@@ -637,6 +639,8 @@ async function navigation() {
       __TX_BROWSER_LOG__: browserLog,
       __TX_INDICATOR__: corner,
       __TX_STRICT__: String(strict),
+      // Development does not keep files, so an edit always shows.
+      __TX_WORKER__: String(worker && workerOptions(settings.serviceWorker).register && !process.env.TESSURIX_DEV_ID),
       __TX_CHOICE__: JSON.stringify(site.i18n?.detect && site.i18n.cookie ? [site.i18n.param, site.i18n.cookie] : []),
     },
   }
@@ -985,6 +989,17 @@ if ((await styled)[0] !== 0) throw Error('Tailwind failed')
 for (const path of await globalSass()) await appendFile('dist/style.css', '\n' + (await compileSass(path)))
 if (modules.css) await appendFile('dist/style.css', '\n' + modules.css)
 if (salted) await appendFile('dist/style.css', salted)
+if (worker) {
+  const code = await Promise.all(routes.filter(({ kind }) => kind !== 'island').map(({ id }) => readFile('.tessurix/' + id + '.mjs', 'utf8')))
+  await buildWorker({
+    ...workerOptions(settings.serviceWorker),
+    entry: './dist/pages/_service-worker.js',
+    options: { define: defines(true, false), ...tsconfig, ...compact, platform: 'browser', ...footer, plugins: [adapter(true)] },
+    scripts: [...[...scripts].map(([name, text]) => [name + '.js', text]), ...Object.entries(chunks)],
+    css: await readFile('dist/style.css'),
+    code: code.join(''),
+  })
+} else if (settings.serviceWorker) throw Error('serviceWorker needs src/pages/_service-worker.ts')
 // The standalone DOM demo shares one runtime with the bundled component library.
 if ((await readdir('dist')).includes('ui.js'))
   await build({
