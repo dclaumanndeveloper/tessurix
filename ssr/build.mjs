@@ -199,12 +199,14 @@ function native(path) {
   if (!natives.has(name)) natives.set(name, inspect(name))
   return natives.get(name)
 }
+const packageFolder = (name) =>
+  createRequire(resolve('package.json')).resolve.paths(name)
+    ?.map((base) => resolve(base, name))
+    .find((path) => existsSync(resolve(path, 'package.json')))
 /** The folder of a package that must run outside the bundle. */
 async function inspect(name) {
   const own = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.external ?? []
-  const folder = createRequire(resolve('package.json')).resolve.paths(name)
-    ?.map((base) => resolve(base, name))
-    .find((path) => existsSync(resolve(path, 'package.json')))
+  const folder = packageFolder(name)
   if (!folder) return own.includes(name) && name
   const spec = JSON.parse(await readFile(resolve(folder, 'package.json'), 'utf8'))
   const code = own.includes(name) || spec.gypfile || spec.binary || spec.napi || existsSync(resolve(folder, 'binding.gyp'))
@@ -321,6 +323,14 @@ const adapter = (client, owner, notes) => ({
         externals.add(args.path)
         return { path: args.path, external: true }
       })
+    b.onResolve({ filter: /^@tessurix\/runtime\/mdx$/ }, ({ importer }) => {
+      if (client) throw Error('@tessurix/runtime/mdx only works on the server: ' + importer.slice(process.cwd().length + 1))
+      if (!packageFolder('@mdx-js/mdx')) throw Error('@tessurix/runtime/mdx precisa do pacote @mdx-js/mdx. Execute: pnpm add -D @mdx-js/mdx')
+      return { path: resolve('ssr/mdx-remote.mjs') }
+    })
+    // Only the texts with values at their start need it.
+    b.onResolve({ filter: /^yaml$/ }, ({ importer }) => (importer === resolve('ssr/mdx-remote.mjs') && !packageFolder('yaml') ? { path: 'yaml', namespace: 'tx-absent' } : undefined))
+    b.onLoad({ filter: /.*/, namespace: 'tx-absent' }, () => ({ contents: "export const parse = () => { throw Error('parseFrontmatter precisa do pacote yaml. Execute: pnpm add -D yaml') }" }))
     b.onResolve({ filter: /^@tessurix\/runtime$/ }, () => ({
       path: resolve('ssr/renderer.mjs'),
     }))
@@ -837,6 +847,7 @@ for (const [path, source] of sources) {
     const { page } = await import('../.tessurix/' + route.id + '.mjs')
     site = siteOf(page) ?? {}
     settings = page
+    if (![undefined, 'auto', false].includes(page.prerender)) throw Error("prerender in _routes.server.ts needs 'auto' or false")
     if (page.cacheComponents !== undefined && typeof page.cacheComponents !== 'boolean') throw Error('cacheComponents needs true or false')
     setBase(page.basePath)
     setSlash(page.trailingSlash)
@@ -851,7 +862,7 @@ for (const [path, source] of sources) {
     stale = JSON.stringify(staleTimes(page.staleTimes))
     browserLog = JSON.stringify(browserLevel(page.logging))
     corner = JSON.stringify(indicator(page.devIndicators))
-    for (const name of ['reactStrictMode', 'generateEtags', 'exposeTestingApi']) if (page[name] !== undefined && typeof page[name] !== 'boolean') throw Error(name + ' needs true or false')
+    for (const name of ['accounts', 'reactStrictMode', 'generateEtags', 'exposeTestingApi']) if (page[name] !== undefined && typeof page[name] !== 'boolean') throw Error(name + ' needs true or false')
     strict = page.reactStrictMode !== false
     scriptHashes(page.sri)
     vercel = vercelOptions(page)

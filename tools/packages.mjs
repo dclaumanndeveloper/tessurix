@@ -78,6 +78,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     for (const path of ['src/session.ts', 'dist/session.js', 'src/intl.ts', 'dist/intl.js'])
       await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime').replaceAll('./auth/index.js', '@tessurix/runtime/auth'))
     for (const path of ['src/server.ts', 'dist/server.js', 'src/node.ts', 'dist/node.js']) await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
+    await put('src/mdx.d.ts', (await readFile('src/mdx.d.ts', 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
     spec.exports = {
       '.': { types: './src/runtime.ts', default: './dist/runtime.js' },
       './auth': { types: './types/auth/index.d.ts', default: './dist/auth/index.js' },
@@ -85,6 +86,8 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
       './node': { types: './src/node.ts', default: './dist/node.js' },
       './session': { types: './src/session.ts', default: './dist/session.js' },
       './intl': { types: './src/intl.ts', default: './dist/intl.js' },
+      // The build puts the code in its place.
+      './mdx': { types: './src/mdx.d.ts' },
       './testing': { types: './src/testing.ts', default: './dist/testing.js' },
       './playwright': { types: './src/playwright.ts', default: './dist/playwright.js' },
     }

@@ -35,6 +35,16 @@ A página usa `<Contador inicio={2} />` como qualquer componente de cliente. O s
 
 Em uma página `.server.tsx`, `reactComponent` fora de um arquivo `.client.tsx` gera somente HTML, sem JavaScript. Com o nome de uma tag, como `reactComponent('div')`, a página pode usar `dangerouslySetInnerHTML`. O conteúdo não é tratado: use apenas HTML confiável.
 
+## Componentes que contam os filhos
+
+Os filhos de uma ilha chegam como um só bloco. Para um carrossel ou uma lista de passos, que usa `Children.map` ou `Children.count`, peça um item para cada filho:
+
+```tsx
+export default reactComponent(Carrossel, { children: 'list' })
+```
+
+`cloneElement` sobre esses itens não muda as propriedades do que a página desenhou, porque ele já é HTML.
+
 ## React Compiler
 
 O compilador guarda sozinho o que `useMemo`, `useCallback` e `memo` guardariam. Ele é opcional:

@@ -33,10 +33,12 @@ export const holeView = (key, inside, waiting = true) =>
   inside +
   '</div>'
 
+/** The framework asks whether a query is the one that nobody may read. */
+export const unread = Symbol('unread')
 /** What each request changes. Reading it leaves the view out of the shared part. */
 export function anonymous(props, nonce) {
   const traps = ['get', 'has', 'ownKeys', 'getOwnPropertyDescriptor', 'set', 'defineProperty', 'deleteProperty']
-  const veil = (name, target) => new Proxy(target, Object.fromEntries(traps.map((trap) => [trap, () => postpone(name)])))
+  const veil = (name, target) => new Proxy(target, Object.fromEntries(traps.map((trap) => [trap, (_, key) => (trap === 'get' && key === unread ? true : postpone(name))])))
   const own = Object.getOwnPropertyDescriptors({
     ...props,
     draft: false,
@@ -60,6 +62,39 @@ const joined = (own) =>
     ...own,
     [Symbol.for('tessurix.join')]: { value: (more) => joined({ ...own, ...Object.getOwnPropertyDescriptors(more) }) },
   })
+
+/**
+ * Draws a whole page without a request. Unlike the shared part, it waits for files, databases and other sites.
+ * { html, tags } when it is the same for everyone, { name } of what asked for the request, or { error }.
+ */
+export async function attempt(draw) {
+  watch()
+  let timer
+  const tags = new Set()
+  const asked = new Promise((done, fail) => {
+    timer = setTimeout(() => fail(Error('a página levou mais de 60 segundos')), 60000)
+    let name
+    const region = {
+      whole: true,
+      used: new Map(),
+      get dynamic() {
+        return name
+      },
+      set dynamic(value) {
+        name = value
+        done({ name })
+      },
+    }
+    requests.run({ place: 'page', region }, () => recordTags(tags, () => oneRender(draw))).then((html) => done(name ? { name } : { html, tags }), fail)
+  })
+  try {
+    return await asked
+  } catch (error) {
+    return error?.txDynamic || error?.txRedirect || error?.txNotFound || error?.txDenied ? { name: error.message } : { error }
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 let watching = false
 /** A read of the request may fail in a promise that nobody awaits yet. */

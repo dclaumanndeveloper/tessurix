@@ -80,6 +80,7 @@ export function createApp({
   const policy = contentSecurityPolicy(config.csp, router?.origins, styles.hashes, router && assetPrefix(), styles.scripts)
   const session = auth({
     ...identity,
+    builtIn: config.accounts !== false,
     origin,
     redis: store,
     protectedPaths: [...protectedPaths, ...(config.protectedPaths ?? [])],
@@ -92,7 +93,7 @@ export function createApp({
     ...middleware,
   ]
   actions = { ...config.actions, ...actions, ...session.actions }
-  api = { ...api, '/api/me': (_, ctx) => ({ name: ctx.user }) }
+  if (config.accounts !== false) api = { ...api, '/api/me': (_, ctx) => ({ name: ctx.user }) }
   let builtins
   const later = background(router?.waitUntil)
   const test = process.env.TESSURIX_DEV || config.exposeTestingApi === true ? pauses() : undefined
@@ -284,7 +285,7 @@ export function createApp({
         const early = ['shell', 'full', 'navigation'].includes(req.headers['x-tessurix-prefetch']) && req.method === 'GET' ? req.headers['x-tessurix-prefetch'] : undefined
         const nothing = () => res.writeHead(204, { 'Cache-Control': 'no-store' }).end()
         if (req.headers['x-tessurix-prefetch'] && !early && (!share || req.method !== 'GET')) return res.writeHead(204).end()
-        if (early && (!router || external || ctx.external || redirects.has(original) || Object.hasOwn(api, path) || router.api?.(path) || router.assets?.get(path) || /^\/(_|(login|conta|style\.css)$)/.test(path)))
+        if (early && (!router || external || ctx.external || redirects.has(original) || Object.hasOwn(api, path) || router.api?.(path) || router.assets?.get(path) || (config.accounts === false ? /^\/(_|style\.css$)/ : /^\/(_|(login|conta|style\.css)$)/).test(path)))
           return nothing()
         /** The browser already has this content. */
         const unchanged = (tag) =>

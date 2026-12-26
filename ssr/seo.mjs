@@ -261,8 +261,7 @@ export function resources(config, pages, files) {
   const denied = [
     ...new Set(
       [
-        '/login',
-        '/conta',
+        ...(config.accounts === false ? [] : ['/login', '/conta']),
         '/api',
         '/_actions',
         ...(config.protectedPaths ?? []),

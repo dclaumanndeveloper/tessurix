@@ -38,7 +38,8 @@ export function contentSecurityPolicy(extra = {}, origins = [], styles = [], ass
     }
     if (!extensible.has(name) || !Array.isArray(values)) throw Error('Unsupported CSP directive: ' + name)
     for (const value of values) {
-      if (name === 'script-src' && value === "'nonce'") continue
+      // For the code that the project asks for: libraries that build functions from text, and WebAssembly.
+      if (name === 'script-src' && ["'nonce'", "'unsafe-eval'", "'wasm-unsafe-eval'"].includes(value)) continue
       if (
         typeof value !== 'string' ||
         !(source.test(value) || (/^(data|blob):$/.test(value) && /^(img|media|font)-src$/.test(name)))

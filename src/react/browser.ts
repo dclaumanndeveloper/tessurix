@@ -27,4 +27,4 @@ export const reactComponent = bridge({
     return { render: (next, later) => (later ? startTransition(() => root.render(next)) : flushSync(() => root.render(next))), unmount: () => root.unmount() }
   },
 })
-export type { ReactProps } from './core.js'
+export type { ComponentOptions, ReactProps } from './core.js'

@@ -53,4 +53,4 @@ export const reactComponent = bridge({
     throw Error('Use the browser version of @tessurix/react')
   },
 })
-export type { ReactProps } from './core.js'
+export type { ComponentOptions, ReactProps } from './core.js'

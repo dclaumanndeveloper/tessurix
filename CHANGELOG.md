@@ -2,6 +2,12 @@
 
 ## Não publicado
 
+- `prerender = 'auto'`: o build faz a página e só a deixa dinâmica se ela ler algo da requisição, como no Next.js. `migrate-next` já escreve.
+- `accounts = false` libera `/login`, `/conta`, `/auth/*` e `/api/me` para o projeto. `migrate-next` já escreve. Correção: páginas e handlers em `/auth/` respondiam 404 mesmo sem SSO.
+- `@tessurix/runtime/mdx`, com `compileMDX` e `MDXRemote`, para textos em MDX que vêm de um banco ou de outro site. `migrate-next` converte `next-mdx-remote/rsc`.
+- `reactComponent(Componente, { children: 'list' })`, para componentes React que contam ou separam os filhos. `migrate-next` percebe o uso de `Children`.
+- `'unsafe-eval'` e `'wasm-unsafe-eval'` em `csp`, quando um pacote exigir.
+- `migrate-next` leva o CSS importado de pacotes para `src/style.css` e deixa como dados os textos em MDX que o projeto lê do disco.
 - Correção: o primeiro clique em um `checkbox` de uma ilha era desfeito. Os cliques agora vão direto ao componente assim que ele inicia, sem repetição. O que chega antes do código continua guardado, também em campos do React.
 - Um erro fora de uma requisição, como uma promessa que ninguém espera, aparece no log e não fecha mais o servidor.
 - Pacotes com WebAssembly, como o PGlite, e outros que leem os próprios arquivos, como `pino` e `jsdom`, rodam a partir de `node_modules` sem configuração. Um pacote que usa outro desses recebe a mesma cópia.

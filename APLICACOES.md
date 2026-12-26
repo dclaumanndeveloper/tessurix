@@ -297,6 +297,7 @@ O código escrito em `Script` funciona também em páginas estáticas, sem `'uns
 - `<Script type="application/ld+json">{JSON.stringify(dados)}</Script>` escreve dados estruturados. O sinal `<` é trocado por um código, com o mesmo valor.
 - Dentro de `Defer`, use `src`: a política já foi enviada quando essa parte chega.
 - Uma página aceita até 32 códigos diferentes.
+- `"'unsafe-eval'"` e `"'wasm-unsafe-eval'"` em `script-src` permitem `eval` e WebAssembly no navegador. Use só quando um pacote exigir, porque enfraquecem a proteção contra código injetado.
 - Com `"'nonce'"` em `script-src`, `<Script nonce={nonce}>` também funciona. `nonce` chega nas propriedades de páginas e layouts, muda a cada resposta e deixa a página dinâmica.
 
 `Script` existe apenas em `.server.tsx`. Ao navegar para uma página com script embutido ou ainda não carregado, o documento é carregado por inteiro.
@@ -632,6 +633,28 @@ Texto **forte**.
 - Plugins vão no `package.json`: `"tessurix": { "mdx": { "remarkPlugins": ["remark-gfm"], "rehypePlugins": [["rehype-slug", {}]] } }`.
 - Arquivos `.md` podem ser importados. Com `"mdx": { "md": true }`, também viram páginas.
 - Para ler dados da requisição, escreva `export const prerender = false`.
+
+### Textos que vêm de um banco ou de outro site
+
+```tsx
+import { h } from '@tessurix/runtime'
+import { compileMDX } from '@tessurix/runtime/mdx'
+import Contador from './contador.client.js'
+
+export default async function Post() {
+  const { content, frontmatter } = await compileMDX<{ titulo: string }>({
+    source: await buscarTexto(),
+    components: { Contador },
+    options: { parseFrontmatter: true },
+  })
+  return <article><h1>{frontmatter.titulo}</h1>{content}</article>
+}
+```
+
+- `<MDXRemote source={texto} components={{ Contador }} />` faz o mesmo quando você não precisa do `frontmatter`. Os dois só funcionam no servidor, e as ilhas continuam vivas no navegador.
+- `parseFrontmatter` lê os valores entre duas linhas `---` e usa o pacote `yaml`: `pnpm add -D yaml`.
+- Expressões como `{nome}` são retiradas do texto. Com `blockJS: false` elas rodam **no servidor**, com os valores de `scope`. `blockDangerousJS`, ligado por padrão, recusa os caminhos mais comuns para sair do texto, mas não isola o código: use `blockJS: false` só com textos de quem você confia.
+- `import` e `export` no texto são ignorados.
 
 ## Fontes
 

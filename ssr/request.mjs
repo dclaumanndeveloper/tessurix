@@ -26,9 +26,10 @@ export function postpone(name) {
   throw Object.assign(Error(name + ' needs a request' + (request?.place === 'cache' ? ' and does not work inside cache()' : '')), { txDynamic: name })
 }
 /** The same, for what can wait forever instead of failing. */
-export function forever(name) {
+export function forever(name, always = false) {
   const region = requests.get()?.region
-  if (!region) return
+  // A page tried in the build waits for its data. Only what asks for a new answer each time leaves it out.
+  if (!region || (region.whole && !always)) return
   region.dynamic ??= name
   return new Promise(() => {})
 }

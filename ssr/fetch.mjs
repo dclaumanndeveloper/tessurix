@@ -216,7 +216,7 @@ async function send(original, input, init) {
   const tags = tagList(next?.tags)
   const time = life(init.cache, next, url)
   if (time !== undefined) return stored(original, input, init, time, tags)
-  const never = forever('fetch() sem cache')
+  const never = forever('fetch() sem cache', ['no-store', 'no-cache', 'reload'].includes(init.cache) || next?.revalidate === 0)
   if (never) return never
   changing()
   // A stored page that made this request is refreshed by its tags.

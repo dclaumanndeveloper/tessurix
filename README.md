@@ -278,6 +278,8 @@ app.listen(4173, '127.0.0.1')
 
 Rode pnpm build antes de iniciar um servidor próprio para que os módulos da tela de login estejam disponíveis.
 
+Quando o projeto tem o próprio login, escreva `export const accounts = false` em `src/pages/_routes.server.ts`. As contas do framework saem, e `/login`, `/conta`, `/auth/*` e `/api/me` ficam livres para as suas páginas. Não combine com `protectedPaths` nem com `TESSURIX_SSO`.
+
 ### Provisionar usuários locais
 
 1. No terminal privado rode pnpm auth:init ana. Repita para cada nome distinto. Use uma senha de 14 a 256 caracteres.

@@ -45,6 +45,10 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `next/dynamic` | `dynamic` |
 | `route.ts` | Handler com `Request` e `Response` |
 | `Suspense` | `Defer` |
+| Página estática ou dinâmica, escolhida pelo build | `prerender = 'auto'` em `_routes.server.ts`. `force-dynamic` e `revalidate = 0` viram `prerender = false` |
+| `next-mdx-remote/rsc` | `@tessurix/runtime/mdx`. No navegador, `next-mdx-remote` continua e pede `'unsafe-eval'` na CSP: confira o relatório |
+| `import 'pacote/style.css'` | `@import` em `src/style.css` |
+| Componente do cliente que usa `Children` | Ilha com `{ children: 'list' }` |
 | `cacheComponents` | O mesmo nome em `_routes.server.ts`. Suas páginas precisam de `Defer` nos mesmos lugares de `Suspense` |
 | `"use cache"`, `"use cache: remote"`, `unstable_cache` | `cache()` com `key`, prazo e tags. Em uma função dentro de outra, os valores de fora entram na lista de argumentos |
 | `"use cache: private"` | `privateCache()` |
@@ -129,6 +133,10 @@ Diferenças para conferir:
 Um projeto com `app/[lang]`, `proxy` e dicionários em JSON é convertido e continua com as mesmas regras. `<html lang={lang}>` vira `site.localeParam`. Depois, você pode trocar o `proxy` e o prefixo escrito nos links por [`i18n`](IDIOMAS.md).
 
 Um projeto com `next-intl` é convertido inteiro: `getRequestConfig` vira `src/pages/_intl.server.ts`, `defineRouting` vira `i18n`, com `pathnames` e domínios, e o middleware sai, porque `i18n` faz o trabalho dele. `Link`, `redirect` e `useRouter` de `createNavigation` vêm de `@tessurix/runtime/intl` e `@tessurix/react/intl`. O cookie continua `NEXT_LOCALE`, então a escolha dos visitantes se mantém. Isso inclui `localePrefix: 'never'` e prefixos com outro nome. `useExtracted` também, com os catálogos em JSON ou em PO, que passam para JSON. Veja [Textos](TEXTOS.md).
+
+### Login
+
+O projeto convertido traz o próprio login, então `_routes.server.ts` recebe `accounts = false`. Isso libera `/login`, `/conta`, `/auth/*` e `/api/me`, que as contas internas do Tessurix usariam.
 
 ### O que fica para você
 

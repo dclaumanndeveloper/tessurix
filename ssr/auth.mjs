@@ -37,7 +37,7 @@ export function readAccounts(){
   catch(error){if(error.code!=='ENOENT') throw error;return []}
 }
 export function auth({redis,account,accounts=account?[account]:readAccounts(),origin,idle=1800,lifetime=28800,
-  now=Date.now,sso=process.env.TESSURIX_SSO?JSON.parse(process.env.TESSURIX_SSO):null,protectedPaths=[],plain=path=>path}={}){
+  now=Date.now,sso=process.env.TESSURIX_SSO?JSON.parse(process.env.TESSURIX_SSO):null,protectedPaths=[],builtIn=true,plain=path=>path}={}){
   const users=new Map()
   for(const user of accounts){
     if(!validName(user.name)||users.has(user.name)||!user.factor||!/^[a-f0-9]{128}$/.test(user.hash))
@@ -159,11 +159,13 @@ export function auth({redis,account,accounts=account?[account]:readAccounts(),or
     }
   }
   const oidc=oidcMiddleware({sso,origin,once,establish,users})
-  const protectedRoutes=['/conta','/api/me',...protectedPaths]
+  // accounts = false: these addresses belong to the project.
+  if(!builtIn && (protectedPaths.length||sso)) throw Error('protectedPaths and TESSURIX_SSO need the accounts of the framework: remove accounts = false')
+  const protectedRoutes=[...(builtIn?['/conta','/api/me']:[]),...protectedPaths]
   // plain(path): without the language of i18n.
   const isProtected=path=>[path,plain(path)].some(own=>protectedRoutes.some(p=>own===p||own.startsWith(p+'/')))
   async function guard(ctx,next){
-    if(ctx.path.startsWith('/auth/')) return oidc(ctx)
+    if(sso && ctx.path.startsWith('/auth/')) return oidc(ctx)
     // /%61dmin and /admin are the same page for a catch-all route.
     const path=canonicalPath(ctx.path)
     if(isProtected(path)){
@@ -173,6 +175,6 @@ export function auth({redis,account,accounts=account?[account]:readAccounts(),or
     }
     return next()
   }
-  return {actions,guard,identify,isProtected,ssoEnabled:Boolean(sso)}
+  return {actions:builtIn?actions:{},guard,identify,isProtected,ssoEnabled:Boolean(sso)}
 }
 
