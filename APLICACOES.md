@@ -304,6 +304,32 @@ Um módulo usado nos dois lados pode ler um nome privado onde só o servidor che
 export const chave = typeof window === 'undefined' ? process.env.CHAVE : undefined
 ```
 
+### Conferir as variáveis
+
+`createEnv` confere os nomes que o projeto precisa e devolve os valores com seus tipos:
+
+```ts
+// src/env.ts
+import { createEnv, flag, number, oneOf, text, url } from '@tessurix/runtime/env'
+
+export const env = createEnv({
+  server: { BANCO: url(), PORTA_SMTP: number({ default: 587 }), MODO: oneOf(['teste', 'real']), AVISOS: flag({ optional: true }) },
+  client: { PUBLIC_NOME: text() },
+  publicEnv: { PUBLIC_NOME: process.env.PUBLIC_NOME },
+})
+```
+
+Importe o arquivo na configuração. Assim, `build` e `start` param quando falta algo, com todos os nomes de uma vez e sem mostrar os valores:
+
+```ts
+// src/pages/_routes.server.ts
+import '../env.js'
+```
+
+Uma ilha pode importar o mesmo `env`: ler um nome de `server` no navegador é um erro. No lugar de `text()` e dos outros, também vão esquemas do Zod, Valibot e ArkType. Um nome sem valor, como `BANCO=`, conta como faltando.
+
+`extends: [vercel()]` traz os nomes que a hospedagem escreve. Há também `netlify`, `railway`, `render`, `fly`, `coolify`, `neonVercel`, `supabaseVercel`, `upstashRedis` e `uploadthing`. As opções são as do `t3-env`: `shared`, `skipValidation`, `createFinalSchema`, `onValidationError` e as outras.
+
 ## Scripts e CSP
 
 ```ts

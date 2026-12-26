@@ -1727,6 +1727,12 @@ export const POST = actionHandler(actions, {
   if (site.other) extras.push(`  other: ${JSON.stringify(site.other)},`)
   const metaBlock = metaText.slice(0, -1) + extras.map((line) => line + '\n').join('') + '}'
   const rules = nextRules(base, general, loading.seen)
+  // import './src/env' in next.config checks the variables in the build and when the server starts. The new configuration does the same.
+  for (const [, spec] of nextText(base).matchAll(/['"](\.{1,2}\/[^'"]+)['"]/g)) {
+    const path = resolve(base, spec)
+    const file = [...project.files.values()].find((item) => [path, ...['.ts', '.js', '.mjs', '/index.ts', '/index.js'].map((end) => path.replace(/\.m?js$/, '') + end)].includes(item.path))
+    if (file && /\bcreateEnv\(/.test(file.text)) site.imports.push(`import '${link(routesFile, outOf(file, 'server'))}'`)
+  }
   let languages = pages?.languages?.text ?? ''
   if (intl.routing) {
     const { file, name, exported: shared } = intl.routing
