@@ -46,7 +46,7 @@ export const PlaceContext = createContext<Place | undefined>(undefined)
 
 export interface Engine {
   toHtml(node: ReactNode, prefix: string | undefined): string
-  start(el: HTMLElement, node: ReactNode, prefix: string, hydrate: boolean): { render(node: ReactNode): void; unmount(): void }
+  start(el: HTMLElement, node: ReactNode, prefix: string, hydrate: boolean): { render(node: ReactNode, later?: boolean): void; unmount(): void }
 }
 interface Current {
   scope?: string
@@ -60,7 +60,8 @@ interface Drawn {
   tree: () => ReactElement
   parts: Embedded[]
   /** The same component with other props. el: its HTML, which has the new children. */
-  update?: (next: Drawn, el: HTMLElement) => void
+  /** late: it has promises, and what is on the screen stays until they arrive. */
+  update?: (next: Drawn, el: HTMLElement, late?: boolean) => void
 }
 type Foreign = { element?: Drawn }
 const isElement = (value: unknown): value is object =>
@@ -206,14 +207,15 @@ export function bridge({ toHtml, start }: Engine) {
             root.render(draw())
           }
           const leave = inside && life?.add({ hide: () => change('hidden'), show: () => change('visible') })
-          own.update = (next, from) => {
+          own.update = (next, from, late) => {
             const old = shown
             // Until it enters the page, the address is the one of its HTML.
             server = from.dataset.at ?? server
             adopt(from, next.parts)
             shown = next
             node = next.tree()
-            root.render(draw())
+            // The children are nodes of the page, which cannot wait.
+            root.render(draw(), late && !old.parts.length && !next.parts.length)
             old.parts.forEach((part) => part.dispose())
           }
           return () => {

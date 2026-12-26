@@ -2546,10 +2546,10 @@ export const special = (value: unknown): boolean => {
   if (typeof value === 'bigint') return true
   if (typeof value === 'function') return actionMark in value
   if (!value || typeof value !== 'object') return false
-  return value instanceof Date || value instanceof Map || value instanceof Set || value instanceof ArrayBuffer || ArrayBuffer.isView(value) || Object.hasOwn(value, '$')
+  return typeof (value as { then?: unknown }).then === 'function' || value instanceof Date || value instanceof Map || value instanceof Set || value instanceof ArrayBuffer || ArrayBuffer.isView(value) || Object.hasOwn(value, '$')
 }
-/** The value as JSON. Files go to body, which only exists from the browser to the server. */
-export function pack(value: unknown, body?: FormData): unknown {
+/** The value as JSON. Files go to body, which only exists from the browser to the server. late: keeps a promise, and gives its number. */
+export function pack(value: unknown, body?: FormData, late?: (promise: PromiseLike<unknown>) => number): unknown {
   let count = 0
   const tag = (name: string, v?: unknown): Tag => ({ $: name, v })
   const part = (kind: string) => {
@@ -2564,6 +2564,10 @@ export function pack(value: unknown, body?: FormData): unknown {
     if (typeof value === 'function' || typeof value === 'symbol') throw Error('Funções e símbolos não passam entre o servidor e o navegador')
     if (value === null || typeof value !== 'object') return value
     if (Array.isArray(value)) return Array.from(value, walk)
+    if ('then' in value && typeof value.then === 'function') {
+      if (!late) throw Error('Uma promessa só pode ir em uma propriedade de um componente do cliente. Aqui, use await')
+      return tag('Promise', late(value as PromiseLike<unknown>))
+    }
     if (value instanceof Date) return tag('Date', value.getTime())
     if (value instanceof Map) return tag('Map', Array.from(value, ([key, item]) => [walk(key), walk(item)]))
     if (value instanceof Set) return tag('Set', Array.from(value, walk))
@@ -2590,7 +2594,7 @@ export function pack(value: unknown, body?: FormData): unknown {
   return walk(value)
 }
 /** What pack() received. Anything else is an error, because the text may come from a visitor. */
-export function unpack(value: unknown, body?: FormData, action?: (address: string) => unknown): unknown {
+export function unpack(value: unknown, body?: FormData, action?: (address: string) => unknown, late?: (i: number) => unknown): unknown {
   let parts: Map<string, [string, FormDataEntryValue][]> | undefined
   // Each part is used once, so a short text cannot ask for many copies.
   const take = (id: unknown) => {
@@ -2626,6 +2630,7 @@ export function unpack(value: unknown, body?: FormData, action?: (address: strin
     if (name === 'Set') return new Set(list().map(walk))
     if (name === 'Object') return Object.fromEntries(pairs())
     if (name === 'Action' && action && typeof v === 'string') return action(v)
+    if (name === 'Promise' && late && typeof v === 'number') return late(v)
     if (name === 'File' && body) {
       const [file] = take(v)
       if (file && typeof file[1] !== 'string') return file[1]

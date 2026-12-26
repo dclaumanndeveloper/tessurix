@@ -67,6 +67,10 @@ function flatten(items, out) {
   return out
 }
 const thenable = (value) => typeof value?.then === 'function'
+// The promises of async components. In a prop, any other promise is data.
+const made = /* @__PURE__ */ (() => (globalThis[Symbol.for('tessurix.made')] ??= new WeakSet()))()
+// Drawing only to know whether a component can show something before its promises.
+let probing = false
 const waiting = (item) => item.pending === true || thenable(item)
 export function Fragment({ children }) {
   return finish({ [marker]: true, fragment: true, items: normalize([children]) })
@@ -118,6 +122,7 @@ async function arrive(node, regions) {
     if (!recover) throw error
     node.items = normalize([await settle(recover(error))])
   }
+  await node.late?.(regions)
   node.pending = false
   return node
 }
@@ -133,6 +138,7 @@ export function h(tag, props, ...children) {
       if (inline) throw Error('Async components only work in .server.tsx: ' + (tag.name || 'component'))
       // It may fail before anyone awaits it. The awaited copy still reports the error.
       view.then(undefined, () => {})
+      made.add(view)
     }
     return view
   }
@@ -172,6 +178,7 @@ export function render(node, at) {
       globalThis[place] = previous
     }
   }
+  if (probing && (node?.slot || node?.hole)) return ''
   if (node === outlet) return '<!--outlet-->'
   if (node?.region) return regionMark(node.region)
   if (thenable(node)) throw Error('Async components only work in .server.tsx pages and layouts')
@@ -477,7 +484,7 @@ export function embed(value) {
   let release = () => {}
   return {
     node,
-    html: () => (html ??= '<span class="contents">' + renderItems(node.items) + '</span>'),
+    html: () => (probing ? '' : (html ??= '<span class="contents">' + renderItems(node.items) + '</span>')),
     adopt(el) {
       holder = el.firstElementChild
       release = hydrateItems(holder, { tree: node, effects: [] })
@@ -965,17 +972,10 @@ function rooted(tree) {
 const onlyBrowser = () => () => {
   throw Error('A component cannot call an action while it is drawn. Call it in an event or in an effect')
 }
-export function island(View, id, mode, props, persist) {
-  if (inline) return View(props)
-  const data = {},
-    slots = []
-  for (const [name, value] of Object.entries(props)) {
-    if (hasElement(value)) {
-      if (!/^[a-zA-Z]\w*$/.test(name)) throw Error('Invalid element prop: ' + name)
-      slots.push(slotNode(name, normalize([value])))
-    } else data[name] = value
-  }
-  // Dates, actions and the like need more than JSON, and a small file in the browser that reads them.
+const drawnLater = (name, value) =>
+  Array.isArray(value) ? value.some((item) => drawnLater(name, item)) : thenable(value) ? name === 'children' || made.has(value) : hasElement(value)
+/** Values as text: [text, rich]. Dates, actions and the like need more than JSON, and a small file in the browser that reads them. */
+function wired(data, late) {
   let rich = false
   const text = JSON.stringify(data, function (key, value) {
     // Before toJSON(), which some objects have.
@@ -983,7 +983,7 @@ export function island(View, id, mode, props, persist) {
     checkTaint(raw)
     if (special(raw)) {
       rich = true
-      if (typeof raw === 'function') return null
+      if (typeof raw === 'function' || thenable(raw)) return null
       if (raw instanceof Map || raw instanceof Set) return [...raw].flat()
       return typeof raw === 'object' && Object.hasOwn(raw, '$') ? value : null
     }
@@ -991,9 +991,73 @@ export function island(View, id, mode, props, persist) {
       throw Error('Client props must be JSON or elements passed directly as a prop: ' + key)
     return value
   })
-  const json = rich ? JSON.stringify(pack(data)) : text
+  return [rich || late === undefined ? JSON.stringify(pack(data, undefined, late)) : text, rich]
+}
+/** A promise in the props. shown is the one that the component receives while the server draws it. */
+function delayed(promise) {
+  const shown = new Promise(() => {})
+  const job = { shown, done: false }
+  job.text = Promise.resolve(promise).then((value) => {
+    const [text] = wired(value)
+    job.done = true
+    // The same names that React uses, so use() has the value at once.
+    job.fulfil = () => Object.assign(shown, { status: 'fulfilled', value: unpack(JSON.parse(text), undefined, onlyBrowser) })
+    return text
+  })
+  // The page may end without it.
+  job.text.catch(() => {})
+  return job
+}
+/** The value goes after the island, together with the page or in the same answer, later. */
+const delivery = (job) => ({
+  [marker]: true,
+  pending: true,
+  items: [],
+  defer: {
+    async view() {
+      const text = await job.text
+      job.fulfil()
+      return { [marker]: true, raw: '<i data-tx-value="' + escape(text) + '"></i>', items: [] }
+    },
+  },
+})
+/** Without a <Suspense> around use(), the component has nothing to show before its promises. */
+const showing = (view, jobs) => async (regions) => {
+  if (!regions) return
+  // The shared part of a page cannot depend on how long each value takes.
+  if (regions !== 'holes') for (const job of jobs) if (job.done) job.fulfil()
+  if (jobs.every(({ shown }) => shown.status === 'fulfilled')) return
+  if (shows(view)) return
+  await Promise.all(jobs.map(({ text }) => text))
+  for (const job of jobs) job.fulfil()
+}
+function shows(view) {
+  const before = probing
+  probing = true
+  try {
+    render(view, { ...globalThis[rendering]?.at?.() })
+    return true
+  } catch {
+    return false
+  } finally {
+    probing = before
+  }
+}
+export function island(View, id, mode, props, persist) {
+  if (inline) return View(props)
+  const data = {},
+    slots = [],
+    jobs = []
+  for (const [name, value] of Object.entries(props)) {
+    if (drawnLater(name, value)) {
+      if (!/^[a-zA-Z]\w*$/.test(name)) throw Error('Invalid element prop: ' + name)
+      slots.push(slotNode(name, normalize([value])))
+    } else data[name] = value
+  }
+  const [json, rich] = wired(data, (promise) => jobs.push(delayed(promise)) - 1)
   const attrs = { 'data-tx-island': id, 'data-hydrate': mode ?? 'eager', 'data-props': json }
   if (rich) attrs['data-rich'] = ''
+  if (jobs.length) attrs['data-late'] = ''
   // The next page that has the same island receives it, with its state.
   if (persist === true) attrs['data-persist'] = ''
   if (slots.length) attrs['data-slots'] = slots.map((s) => s.slot).join(' ')
@@ -1001,7 +1065,7 @@ export function island(View, id, mode, props, persist) {
   asked = undefined
   const view = hydrated(() => {
     const values = JSON.parse(json)
-    const tree = View({ ...(rich ? unpack(values, undefined, onlyBrowser) : values), ...Object.fromEntries(slots.map((s) => [s.slot, s])) })
+    const tree = View({ ...(rich ? unpack(values, undefined, onlyBrowser, (i) => jobs[i].shown) : values), ...Object.fromEntries(slots.map((s) => [s.slot, s])) })
     if (thenable(tree)) throw Error('Async components only work in .server.tsx pages and layouts')
     return rooted(tree)
   })
@@ -1015,7 +1079,10 @@ export function island(View, id, mode, props, persist) {
   asked = before
   root.unused = slots
   if (slots.some((slot) => slot.pending)) root.pending = true
-  return root
+  if (!jobs.length) return root
+  root.pending = true
+  root.late = showing(view, jobs)
+  return h(Fragment, null, root, finish({ [marker]: true, tag: 'div', attrs: { hidden: true, 'data-tx-values': '' }, items: jobs.map(delivery) }))
 }
 function renderItems(items) {
   let html = ''
@@ -1070,14 +1137,15 @@ function slotNodes(node) {
   return node.nodes
 }
 // ssr/navigation.mjs loads ssr/rich.mjs before the islands that need it.
-const propsOf = ({ dataset }) => ('rich' in dataset ? globalThis[Symbol.for('tessurix.props')] : JSON.parse)(dataset.props)
-const viewOf = (root, View) => {
+// place: the island in the page, which has the values of its promises beside it.
+const propsOf = ({ dataset }, place) => ('rich' in dataset ? globalThis[Symbol.for('tessurix.props')](dataset.props, place) : JSON.parse(dataset.props))
+const viewOf = (root, View, place = root) => {
   const slots = (root.dataset.slots?.split(' ') ?? []).map((name) => {
     const node = slotNode(name, [])
     node.template = [...root.children].find((el) => el.localName === 'template' && el.dataset.slot === name)
     return [name, node]
   })
-  return starting(root, () => collect(() => rooted(View({ ...propsOf(root), ...Object.fromEntries(slots) }))))
+  return starting(root, () => collect(() => rooted(View({ ...propsOf(root, place), ...Object.fromEntries(slots) }))))
 }
 export function hydrateIsland(root, View) {
   return living((life) => {
@@ -1087,9 +1155,10 @@ export function hydrateIsland(root, View) {
     // A component of React takes the props and the children of its next version, and keeps its state.
     if (element?.update)
       release.update = (fresh) => {
-        element.update(viewOf(fresh, View).tree.element, fresh.firstElementChild)
+        element.update(viewOf(fresh, View, root).tree.element, fresh.firstElementChild, 'late' in fresh.dataset)
         root.dataset.props = fresh.dataset.props
         root.toggleAttribute('data-rich', 'rich' in fresh.dataset)
+        root.toggleAttribute('data-late', 'late' in fresh.dataset)
       }
     return release
   })

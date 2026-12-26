@@ -252,6 +252,12 @@ function place(fill, root = document) {
   if (target && !target.dataset.txLive) target.dataset.txAt = fill.dataset.txFill
   target?.removeAttribute('data-tx-defer')
   fill.remove()
+  // A promise that a component of a layout already read.
+  const values = target?.dataset.txLive && target.parentElement
+  if (values && 'txValues' in values.dataset) {
+    const island = values.previousElementSibling
+    if (!island.dataset.slots) live.get(island)?.update?.(island)
+  }
 }
 /** The metadata that arrived after the page goes to the head. */
 function describeLater(part, doc = document) {
@@ -548,7 +554,7 @@ function keepIslands(next, waiting) {
   pair(inPage(old), inPage(fresh))
 }
 const updates = (el) => !!live.get(el)?.update
-const propsOf = ({ dataset }) => ('rich' in dataset ? globalThis[Symbol.for('tessurix.props')] : JSON.parse)(dataset.props)
+const propsOf = (el) => ('rich' in el.dataset ? globalThis[Symbol.for('tessurix.props')](el.dataset.props, el) : JSON.parse(el.dataset.props))
 const keyOf = (el) => JSON.parse(el.dataset.props).key
 /** Pairs each new island with the one it repeats: the same component with the same props or, in React, with others. */
 function repeat(before, fresh) {
@@ -559,7 +565,7 @@ function repeat(before, fresh) {
       if (i >= 0) moving.set(el, old.splice(i, 1)[0])
     }
   }
-  take((a, b) => a.dataset.props === b.dataset.props && (updates(a) || (!a.dataset.slots && !b.dataset.slots)))
+  take((a, b) => a.dataset.props === b.dataset.props && (updates(a) || (!a.dataset.slots && !b.dataset.slots && !('late' in b.dataset))))
   take((a, b) => updates(a) && keyOf(a) === keyOf(b))
   // The children that came from the server may have islands too.
   for (const el of fresh) if (el.dataset.slots && moving.has(el)) repeat(islandsOf(moving.get(el)), islandsOf(el))
@@ -583,7 +589,8 @@ function pair(before, fresh) {
 function waitingRegions(next) {
   const list = []
   for (const hole of next.querySelectorAll('[data-tx-defer]:not([data-tx-live])')) {
-    const old = container.querySelector('[data-tx-at="' + hole.dataset.txDefer + '"]')
+    // The old value of a promise is not something to show.
+    const old = !hole.closest('[data-tx-values]') && container.querySelector('[data-tx-at="' + hole.dataset.txDefer + '"]')
     if (old && !list.some(([, other]) => other.contains(old))) list.push([hole, old])
   }
   return list
@@ -823,7 +830,7 @@ function settle(releases, layouts = []) {
   }
   // The ones inside others are already in the new children.
   for (const [el, old] of pairs.reverse())
-    if (el.dataset.slots || el.dataset.props !== old.dataset.props)
+    if (el.dataset.slots || 'late' in el.dataset || el.dataset.props !== old.dataset.props)
       try {
         live.get(old).update?.(el)
       } catch (error) {

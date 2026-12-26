@@ -1,3 +1,4 @@
+import { startTransition } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot, hydrateRoot } from 'react-dom/client'
 import { bridge } from './core.js'
@@ -9,10 +10,16 @@ export const reactComponent = bridge({
     for (const style of el.querySelectorAll(':scope > style[data-tx-style]')) document.head.append(style)
     // The server wrote it for the head, where Head puts it again.
     for (const list of el.querySelectorAll(':scope > template[data-tx-heads]')) list.remove()
-    const root = hydrate ? hydrateRoot(el, node, { identifierPrefix }) : createRoot(el, { identifierPrefix })
+    // The server sent the fallback of a promise that had not arrived. It is what the page asked for, not an error.
+    const quiet = el.closest('[data-late]') && {
+      onRecoverableError(error: unknown) {
+        if (!/#419|could not finish this Suspense|does not support Suspense/.test(String(error))) reportError(error)
+      },
+    }
+    const root = hydrate ? hydrateRoot(el, node, { identifierPrefix, ...quiet }) : createRoot(el, { identifierPrefix })
     if (!hydrate) root.render(node)
     // The effects are cleaned up while the elements are still in the page.
-    return { render: (next) => flushSync(() => root.render(next)), unmount: () => root.unmount() }
+    return { render: (next, later) => (later ? startTransition(() => root.render(next)) : flushSync(() => root.render(next))), unmount: () => root.unmount() }
   },
 })
 export type { ReactProps } from './core.js'
