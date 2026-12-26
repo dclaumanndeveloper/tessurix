@@ -28,6 +28,7 @@ pnpm dev
 | [React](REACT.md) | Componentes React dentro do Tessurix |
 | [Aplicação React](PAGES.md) | O equivalente do Pages Router |
 | [Migração](MIGRACAO.md) | Conversão de um projeto Next.js |
+| [Estado](ESTADO.md) | Estado compartilhado e guardado, estado no endereço, tema, barra de progresso e classes |
 | [Bibliotecas](BIBLIOTECAS.md) | As mais usadas com o Next.js: quais funcionam e o equivalente de cada uma |
 | [Suporte](SUPORTE.md) | Versões, depreciação e Node |
 

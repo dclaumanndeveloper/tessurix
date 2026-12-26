@@ -78,6 +78,7 @@ if (report.at(-1).status === 'passed') {
     node('test-migration-libraries.mjs')
     node('test-migration-tools.mjs')
     node('test-migration-styles.mjs')
+    node('test-own-packages.mjs')
     node('test-guides.mjs')
     node('test-parity.mjs')
     node('test-drawing.mjs')

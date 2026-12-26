@@ -1140,7 +1140,10 @@ async function navigate(url, ...rest) {
   try {
     return await openPage(url, ...rest)
   } finally {
-    if (running === mine) running = undefined
+    if (running === mine) {
+      running = undefined
+      tellRoute('end', url)
+    }
   }
 }
 /** The page that the browser is opening. */

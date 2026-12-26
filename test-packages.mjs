@@ -53,7 +53,7 @@ export function Botoes() {
   assert.match(await readFile(join(app, 'src/app/home-tabs-root.tsx'), 'utf8'), /<Tabs\.Root defaultValue="um"><Tabs\.List>/)
   assert.doesNotMatch(page, /reactComponent|react-tabs/)
   assert.match(await readFile(join(app, 'src/pages/_layout.server.tsx'), 'utf8'), /import ThemeProvider from '\.\/react\/theme-provider\.client\.js'/)
-  assert.match(await readFile(join(app, 'src/pages/react/theme-provider.client.tsx'), 'utf8'), /import \{ ThemeProvider as View \} from 'next-themes'/)
+  assert.match(await readFile(join(app, 'src/pages/react/theme-provider.client.tsx'), 'utf8'), /import \{ ThemeProvider as View \} from '@tessurix\/react\/theme'/)
 
   await put('src/components/estilo.tsx', react + `import { useState } from 'react'
 export default function Estilo() {

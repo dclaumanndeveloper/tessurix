@@ -27,21 +27,23 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | react-dropzone | Sim | `attachment` | Pequeno: soltar arquivos em qualquer elemento |
 | react-player | Sim | `YouTubeEmbed` | Não |
 | react-intersection-observer, react-hotkeys-hook, usehooks-ts, react-use, use-debounce | Sim | Não | Pequeno: os mais usados, para sinais |
-| nextjs-toploader, nprogress | Sim | O atributo `data-pending` no link que abre | Pequeno: uma barra pronta |
-| next-themes | Sim | Não | Pequeno |
-| clsx, tailwind-merge, cva | Sim | Não | Pequeno para `clsx` e `cva`. `tailwind-merge` continua externo |
+| nextjs-toploader, nprogress | Convertido. `nprogress` chamado direto continua | [Barra de progresso](ESTADO.md) | Pronto |
+| next-themes | Convertido | [Tema](ESTADO.md) | Pronto |
+| clsx, cva | Convertidos | [Classes](ESTADO.md) | Pronto |
+| tailwind-merge | Sim | Não | Não. É uma tabela das classes do Tailwind |
 
 ## Dados e estado
 
 | Biblioteca | Funciona | Próprio | Plano |
 |---|---|---|---|
-| Zustand, Jotai, Valtio, MobX, Redux Toolkit, Immer | Sim | `signal`, `computed`, `effect` e `createContext` | Pequeno: guardar um sinal no navegador e entre abas |
+| Zustand | Convertido, menos com `immer` | [Estado compartilhado](ESTADO.md) | Pronto |
+| Jotai, Valtio, MobX, Redux Toolkit, Immer | Sim | `signal`, `computed`, `effect` e [lojas](ESTADO.md) | Pronto |
 | XState | Sim | Não | Não |
 | SWR, TanStack Query | Sim, também com `<Suspense>` e `HydrationBoundary` | Dados no servidor, `Defer`, `remember` e `cache` | Médio: consultas no navegador com cache, repetição e atualização |
 | Apollo, urql, graphql-request | Sim | Não | Não. São clientes de GraphQL |
 | axios, ky | Sim | `fetch` | Não |
 | tRPC, next-safe-action | Sim | `action`, `clientAction` e `callServer`, com tipos dos dois lados | Pronto |
-| nuqs | Sim | `searchValues` e `useSearchParams` | Pequeno: um sinal ligado ao endereço |
+| nuqs | Convertido | [Estado no endereço](ESTADO.md) | Pronto |
 | React Hook Form, TanStack Form, Formik | Sim | `Form` e `formAction`, com erros por campo | Médio: validação enquanto se digita e listas de campos |
 | Zod, Valibot, Yup | Sim | Não | Não. Elas já funcionam com `Form` |
 | TanStack Table | Sim | `data-table` | Pronto |
@@ -108,4 +110,4 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 
 ## O que muda ao usar um pacote React
 
-Um componente React funciona dentro de uma ilha e leva o React ao navegador. Um equivalente próprio usa sinais e não leva. Por isso a ordem dos próximos é a dos pacotes que aparecem em quase todo projeto: tema, estado guardado, endereço, consultas, formulários e animações.
+Um componente React funciona dentro de uma ilha e leva o React ao navegador. Um equivalente próprio usa sinais e não leva. O que já está pronto está em [Estado, endereço, tema e progresso](ESTADO.md). Por isso a ordem dos próximos é a dos pacotes que aparecem em quase todo projeto: consultas, formulários e animações.

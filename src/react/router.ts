@@ -66,7 +66,7 @@ if (typeof document !== 'undefined') {
       events.emit('routeChangeStart', to, { shallow })
     } else if (phase === 'history') {
       if (!hash) events.emit('beforeHistoryChange', to, { shallow })
-    } else if (going) {
+    } else if (phase === 'error' && going) {
       going = undefined
       const failure = Object.assign(cancelled ? Error('Route Cancelled') : error instanceof Error ? error : Error('Failed to load ' + to), { cancelled })
       events.emit('routeChangeError', failure, to, { shallow })
