@@ -2539,6 +2539,7 @@ type Tag = { $: string; v?: unknown }
 export type AnyAction = (...args: any[]) => unknown
 const bytes = /^(Uint8|Uint8Clamped|Int8|Uint16|Int16|Uint32|Int32|Float32|Float64|BigUint64|BigInt64)Array$/
 const actionMark = Symbol.for('tessurix.action')
+const mark = Symbol.for('tessurix.element')
 const kindOf = (value: object) => Object.prototype.toString.call(value).slice(8, -1)
 
 /** Whether pack() is needed: JSON would lose this value. */
@@ -2548,8 +2549,8 @@ export const special = (value: unknown): boolean => {
   if (!value || typeof value !== 'object') return false
   return typeof (value as { then?: unknown }).then === 'function' || value instanceof Date || value instanceof Map || value instanceof Set || value instanceof ArrayBuffer || ArrayBuffer.isView(value) || Object.hasOwn(value, '$')
 }
-/** The value as JSON. Files go to body, which only exists from the browser to the server. late: keeps a promise, and gives its number. */
-export function pack(value: unknown, body?: FormData, late?: (promise: PromiseLike<unknown>) => number): unknown {
+/** The value as JSON. Files go to body, which only exists from the browser to the server. own: what this place knows how to send, such as promises. */
+export function pack(value: unknown, body?: FormData, own?: (value: object) => Tag | undefined): unknown {
   let count = 0
   const tag = (name: string, v?: unknown): Tag => ({ $: name, v })
   const part = (kind: string) => {
@@ -2563,11 +2564,11 @@ export function pack(value: unknown, body?: FormData, late?: (promise: PromiseLi
     if (typeof value === 'function' && actionMark in value) return tag('Action', String(value).replace('?_action=', ''))
     if (typeof value === 'function' || typeof value === 'symbol') throw Error('Funções e símbolos não passam entre o servidor e o navegador')
     if (value === null || typeof value !== 'object') return value
+    const known = own?.(value)
+    if (known) return known
     if (Array.isArray(value)) return Array.from(value, walk)
-    if ('then' in value && typeof value.then === 'function') {
-      if (!late) throw Error('Uma promessa só pode ir em uma propriedade de um componente do cliente. Aqui, use await')
-      return tag('Promise', late(value as PromiseLike<unknown>))
-    }
+    if ('then' in value && typeof value.then === 'function') throw Error('Uma promessa só pode ir em uma propriedade de um componente do cliente. Aqui, use await')
+    if (mark in value) throw Error('Um elemento só pode ir na resposta de uma ação')
     if (value instanceof Date) return tag('Date', value.getTime())
     if (value instanceof Map) return tag('Map', Array.from(value, ([key, item]) => [walk(key), walk(item)]))
     if (value instanceof Set) return tag('Set', Array.from(value, walk))
@@ -2593,8 +2594,8 @@ export function pack(value: unknown, body?: FormData, late?: (promise: PromiseLi
   }
   return walk(value)
 }
-/** What pack() received. Anything else is an error, because the text may come from a visitor. */
-export function unpack(value: unknown, body?: FormData, action?: (address: string) => unknown, late?: (i: number) => unknown): unknown {
+/** What pack() received. Anything else is an error, because the text may come from a visitor. readers: for what pack() sent with own. */
+export function unpack(value: unknown, body?: FormData, readers: Record<string, (v: never) => unknown> = {}): unknown {
   let parts: Map<string, [string, FormDataEntryValue][]> | undefined
   // Each part is used once, so a short text cannot ask for many copies.
   const take = (id: unknown) => {
@@ -2629,8 +2630,7 @@ export function unpack(value: unknown, body?: FormData, action?: (address: strin
     if (name === 'Map') return new Map(pairs())
     if (name === 'Set') return new Set(list().map(walk))
     if (name === 'Object') return Object.fromEntries(pairs())
-    if (name === 'Action' && action && typeof v === 'string') return action(v)
-    if (name === 'Promise' && late && typeof v === 'number') return late(v)
+    if (Object.hasOwn(readers, name) && (typeof v === 'string' || typeof v === 'number')) return readers[name]!(v as never)
     if (name === 'File' && body) {
       const [file] = take(v)
       if (file && typeof file[1] !== 'string') return file[1]
@@ -2648,10 +2648,48 @@ export function unpack(value: unknown, body?: FormData, action?: (address: strin
   }
   return walk(value)
 }
+const drawnMark = Symbol.for('tessurix.drawn')
+let drawings = 0
+/** Elements that an action returned, as an element of React and of Tessurix. The islands in them start when they enter the page. */
+function drawing(html: string): object {
+  const ready = new WeakSet<Element>()
+  const attach = (el: HTMLElement | null) => {
+    if (!el) return
+    queueMicrotask(() => {
+      if (ready.has(el) || !el.isConnected) return
+      ready.add(el)
+      document.dispatchEvent(new CustomEvent('tessurix:slot', { detail: [...el.childNodes] }))
+    })
+    return () =>
+      queueMicrotask(() => {
+        if (!el.isConnected) document.dispatchEvent(new CustomEvent('tessurix:gone', { detail: el }))
+      })
+  }
+  const create = Reflect.get(globalThis, Symbol.for('tessurix.react')) as ((tag: string, props: object) => object) | undefined
+  const view = create?.('span', { key: 'tx-' + drawings++, className: 'contents', ref: attach, dangerouslySetInnerHTML: { __html: html } })
+  // The element of React is frozen in development.
+  return Object.defineProperties({} as object, {
+    ...(view && Object.getOwnPropertyDescriptors(view)),
+    ...Object.getOwnPropertyDescriptors({
+      [mark]: true,
+      [drawnMark]: true,
+      tag: 'span',
+      attrs: { class: 'contents' },
+      items: [],
+      dynamic(el: HTMLElement) {
+        el.innerHTML = html
+        return attach(el)
+      },
+    }),
+  })
+}
 /** Sends the arguments to a function of the server, and does what its answer asks. */
 export async function callServer(address: () => string, name: string, args: unknown[]): Promise<unknown> {
   const body = new FormData()
-  body.append('call', JSON.stringify({ name, args: pack(args, body) }))
+  // What an action drew before may come back in its answer, such as the previous state of useActionState.
+  const drawn: object[] = []
+  const keep = (value: object) => (drawnMark in value ? { $: 'Kept', v: drawn.push(value) - 1 } : undefined)
+  body.append('call', JSON.stringify({ name, args: pack(args, body, keep), place: here() }))
   const connection = Reflect.get(globalThis, Symbol.for('tessurix.connection')) as { offline: boolean; online(): Promise<void> } | undefined
   // It waits before sending. After that nobody knows if the server received it, so it is not repeated.
   if (connection && (connection.offline || navigator.onLine === false)) await connection.online()
@@ -2660,7 +2698,7 @@ export async function callServer(address: () => string, name: string, args: unkn
   // The pages that were already open may have changed.
   document.dispatchEvent(new Event('tessurix:changed'))
   const result = (await response.json()) as { redirect?: string; replace?: boolean; refresh?: boolean; value?: unknown }
-  const value = unpack(result.value)
+  const value = unpack(result.value, undefined, { Html: drawing, Kept: (i: number) => drawn[i] })
   if (result.redirect !== undefined || result.refresh) {
     const arrived = new Promise((done) => document.addEventListener('tessurix:navigated', done, { once: true }))
     navigate(result.redirect as never, { replace: result.replace === true })
@@ -2670,3 +2708,9 @@ export async function callServer(address: () => string, name: string, args: unkn
   }
   return value
 }
+/** The value that an action returned, ready to send. The server version also draws the elements in it, for the page at place. */
+export async function answered(value: unknown, _place?: unknown): Promise<unknown> {
+  return value === undefined ? undefined : pack(value)
+}
+/** The arguments of an action, as the browser sent them. */
+export const received = (args: unknown, body: FormData): unknown => unpack(args, body, { Kept: (kept: number) => ({ [mark]: true, kept, items: [] }) })

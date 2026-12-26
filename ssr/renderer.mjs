@@ -179,6 +179,7 @@ export function render(node, at) {
     }
   }
   if (probing && (node?.slot || node?.hole)) return ''
+  if (node?.kept !== undefined) throw Error('What an action drew before can only be returned as it came, outside other elements')
   if (node === outlet) return '<!--outlet-->'
   if (node?.region) return regionMark(node.region)
   if (thenable(node)) throw Error('Async components only work in .server.tsx pages and layouts')
@@ -745,12 +746,45 @@ function serverAction(name, run, { key, authorize, maxBytes } = {}, open) {
   if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1)) throw Error('Invalid maxBytes in ' + name + '()')
   // The bundles of pages and of server modules have separate copies of this file.
   const shared = (globalThis[Symbol.for('tessurix.form-actions')] ??= { actions: new Map() })
-  shared.actions.set(key, { run, authorize, maxBytes, open })
+  shared.actions.set(key, { run, authorize, maxBytes, open, answered })
   return (values) => {
     if (shared.address) return shared.address(key, values)
     throw Error(name + '() needs the Tessurix server')
   }
 }
+/** Where the page of the visitor is. It arrives from the browser, so anything else than an address becomes the start of the site. */
+function placeOf(text) {
+  const plain = (value) => value && typeof value === 'object' && !Array.isArray(value)
+  try {
+    const [path, search, params, below, regions] = JSON.parse(text)
+    const names = Object.values(plain(params) ? params : { bad: 0 }).flat()
+    if (typeof path === 'string' && path.startsWith('/') && typeof search === 'string' && names.every((name) => typeof name === 'string') && Array.isArray(below) && plain(regions))
+      return JSON.stringify([path, search, params, below, regions])
+  } catch {}
+  return '["/","",{},[],{}]'
+}
+/** The value that an action returned, ready to send, with its elements as HTML. */
+export async function answered(value, place) {
+  if (value === undefined) return
+  const jobs = []
+  const draw = async (node, tag) => {
+    // Two answers in the same page never have the same identifiers.
+    const at = { scope: 'a' + crypto.randomUUID().slice(0, 8), text: placeOf(place) }
+    const view = () => settle(h(Fragment, null, node))
+    const tree = await (globalThis[rendering] ? globalThis[rendering].run(at, view) : view())
+    tag.v = render(tree, at)
+  }
+  const packed = pack(value, undefined, (item) => {
+    if (item.kept !== undefined && item[marker]) return { $: 'Kept', v: item.kept }
+    if (!item[marker] && !made.has(item)) return
+    const tag = { $: 'Html', v: '' }
+    jobs.push(draw(item, tag))
+    return tag
+  })
+  await Promise.all(jobs)
+  return packed
+}
+export { received } from '../dist/runtime.js'
 export function formAction(run, options) {
   const address = serverAction('formAction', run, options)
   const bound = (values) => ({ with: (...more) => bound([...values, ...more]), toString: () => address(values) })
@@ -991,7 +1025,7 @@ function wired(data, late) {
       throw Error('Client props must be JSON or elements passed directly as a prop: ' + key)
     return value
   })
-  return [rich || late === undefined ? JSON.stringify(pack(data, undefined, late)) : text, rich]
+  return [rich || late === undefined ? JSON.stringify(pack(data, undefined, (value) => (late && thenable(value) ? { $: 'Promise', v: late(value) } : undefined))) : text, rich]
 }
 /** A promise in the props. shown is the one that the component receives while the server draws it. */
 function delayed(promise) {
@@ -1001,7 +1035,7 @@ function delayed(promise) {
     const [text] = wired(value)
     job.done = true
     // The same names that React uses, so use() has the value at once.
-    job.fulfil = () => Object.assign(shown, { status: 'fulfilled', value: unpack(JSON.parse(text), undefined, onlyBrowser) })
+    job.fulfil = () => Object.assign(shown, { status: 'fulfilled', value: unpack(JSON.parse(text), undefined, { Action: onlyBrowser }) })
     return text
   })
   // The page may end without it.
@@ -1065,7 +1099,7 @@ export function island(View, id, mode, props, persist) {
   asked = undefined
   const view = hydrated(() => {
     const values = JSON.parse(json)
-    const tree = View({ ...(rich ? unpack(values, undefined, onlyBrowser, (i) => jobs[i].shown) : values), ...Object.fromEntries(slots.map((s) => [s.slot, s])) })
+    const tree = View({ ...(rich ? unpack(values, undefined, { Action: onlyBrowser, Promise: (i) => jobs[i].shown }) : values), ...Object.fromEntries(slots.map((s) => [s.slot, s])) })
     if (thenable(tree)) throw Error('Async components only work in .server.tsx pages and layouts')
     return rooted(tree)
   })

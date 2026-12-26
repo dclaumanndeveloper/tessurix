@@ -72,6 +72,7 @@ if (report.at(-1).status === 'passed') {
     node('test-server-api.mjs')
     node('test-client-actions.mjs')
     node('test-promises.mjs')
+    node('test-drawn-actions.mjs')
     node('tools/redis.mjs', 'test-server-api.mjs')
     node('tools/redis.mjs', 'test-partial.mjs')
   }
