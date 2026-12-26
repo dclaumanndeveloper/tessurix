@@ -87,6 +87,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `motion`, `framer-motion`, `@formkit/auto-animate` | O módulo próprio, com os mesmos nomes: [Animações](ANIMACOES.md) |
 | `@dnd-kit/core`, `sortable`, `utilities`, `modifiers` | O módulo próprio, com os mesmos nomes: [Arrastar e soltar](ARRASTAR.md) |
 | `react-email`, `@react-email/components`, `@react-email/render` e os pacotes de cada elemento | O módulo próprio, com os mesmos nomes: [E-mails](EMAIL.md). No Resend, `react:` vira `html: await render(…)` |
+| `@ai-sdk/react`, e o que a tela usa de `ai` | O módulo próprio, com os mesmos nomes: [Conversa com IA](CONVERSA.md). As rotas continuam com o pacote `ai` |
 | `@t3-oss/env-nextjs`, `@t3-oss/env-core` | `createEnv`, de `@tessurix/runtime/env`, com as mesmas opções. `import './src/env'` no `next.config` passa para `src/pages/_routes.server.ts` |
 | Arquivos `"use server"` dentro de um pacote | Só as funções que o navegador usa respondem, em `/api/_tessurix`. Como no Next.js, o pacote decide quem pode chamar |
 | `velite` | `src/velite.config.ts`, com os dados em `src/.velite/` e o comando em `tessurix.generate` |

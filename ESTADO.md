@@ -83,7 +83,7 @@ const proxima = href('/produtos', { q, pagina: pagina + 1 })
 ```tsx
 // Em uma ilha
 const [estado, muda] = useQueryStates(filtros, { shallow: false })
-return <input value={estado.bind(({ q }) => q)} onInput={(event) => muda({ q: event.currentTarget.value, pagina: null }, { limitUrlUpdates: debounce(300) })} />
+return <input value={estado.bind(({ q }) => q)} onInput={(event) => muda({ q: (event.target as HTMLInputElement).value, pagina: null }, { limitUrlUpdates: debounce(300) })} />
 ```
 
 O estado muda na hora, e o endereço, no ritmo de `limitUrlUpdates`. Um valor igual ao padrão sai do endereço, e um valor que não é aceito vira o padrão.

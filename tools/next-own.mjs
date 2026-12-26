@@ -18,6 +18,7 @@ const motion = '@tessurix/react/motion'
 const drag = '@tessurix/react/drag'
 const env = '@tessurix/runtime/env'
 const email = '@tessurix/react/email'
+const chat = '@tessurix/react/chat'
 const services = 'coolify fly neonVercel netlify railway render supabaseVercel uploadthing uploadthingV6 upstashRedis vercel'
 /** The same names, in another place. */
 const same = (place, names) => Object.fromEntries(names.split(' ').map((name) => [name, [place]]))
@@ -126,21 +127,30 @@ export const own = {
   '@t3-oss/env-core/presets-zod': same(env, services),
   '@t3-oss/env-core/presets-valibot': same(env, services),
   '@t3-oss/env-core/presets-arktype': same(env, services),
+  '@ai-sdk/react': same(chat, 'Chat CreateUIMessage UIMessage UseChatHelpers UseChatOptions UseCompletionHelpers UseCompletionOptions UseObjectHelpers UseObjectOptions experimental_useObject useChat useCompletion useObject'),
+}
+/** What the screen takes from the AI SDK. The code of the server, with the models, stays with it. */
+export const screenOfAi = {
+  values:
+    'DefaultChatTransport HttpChatTransport TextStreamChatTransport convertFileListToFileUIParts generateId getStaticToolName getToolName isCustomContentUIPart isDataUIPart isDynamicToolUIPart isFileUIPart isReasoningFileUIPart isReasoningUIPart isStaticToolUIPart isTextUIPart isToolUIPart lastAssistantMessageIsCompleteWithApprovalResponses lastAssistantMessageIsCompleteWithToolCalls'.split(' '),
+  types:
+    'ChatInit ChatOnDataCallback ChatOnErrorCallback ChatOnFinishCallback ChatOnToolCallCallback ChatRequestOptions ChatStatus ChatTransport CreateUIMessage CustomContentUIPart DataUIPart DeepPartial DynamicToolUIPart FileUIPart HttpChatTransportInitOptions PrepareReconnectToStreamRequest PrepareSendMessagesRequest ReasoningFileUIPart ReasoningUIPart SourceDocumentUIPart SourceUrlUIPart StepStartUIPart TextUIPart ToolUIPart UIDataTypes UIMessage UIMessageChunk UIMessagePart UITool UIToolInvocation UITools'.split(' '),
 }
 /** import * as motion from 'motion/react-client': the name inside the own module. */
 export const bags = { 'motion/react-client': 'motion', 'framer-motion/client': 'motion', 'motion/react-m': 'm', 'framer-motion/m': 'm' }
 /** The same names in one place, so import('…') changes too. */
-const whole = { '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
+const whole = { '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
 /** What only works together. */
 const together = [
   ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools'],
   ['react-hook-form', '@hookform/resolvers', '@hookform/error-message'],
   ['@dnd-kit/core', '@dnd-kit/sortable', '@dnd-kit/utilities', '@dnd-kit/modifiers'],
   ['@t3-oss/env-nextjs', '@t3-oss/env-core'],
+  ['@ai-sdk/react'],
   ['react-email', '@react-email/components', '@react-email/render', ...Object.keys(emailElements).map((name) => '@react-email/' + name)],
 ]
 /** The first version with the names of today. An older one stays in the project. */
-const since = { 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
+const since = { '@ai-sdk/react': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
 const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
 const known = new Set(Object.keys(own).map(packageOf))
 
@@ -227,7 +237,45 @@ export function ownPackages(output, kept = new Set()) {
     for (const { name, start, end, line } of changes.sort((a, b) => b.start - a.start)) if (!kept.has(name)) next = next.slice(0, start) + line + next.slice(end)
     if (next !== text) output.set(path, next)
   }
-  return new Set([...seen].filter((name) => !kept.has(name)))
+  const gone = new Set([...seen].filter((name) => !kept.has(name)))
+  if (gone.has('@ai-sdk/react') && !kept.has('ai') && screens(output)) gone.add('ai')
+  return gone
+}
+const fromAi = (source) => source.statements.filter((item) => (ts.isImportDeclaration(item) || ts.isExportDeclaration(item)) && item.moduleSpecifier?.text === 'ai')
+/** The transports and the questions about a part of a message come from the own chat too. Answers if nothing of the AI SDK is left. */
+function screens(output) {
+  const { values, types } = screenOfAi
+  const move = (names, server) => {
+    for (const [path, text] of output) {
+      if (typeof text !== 'string' || !/\.tsx?$/.test(path) || !/['"]ai['"]/.test(text) || (server && /\.server\.tsx?$|\/api\//.test(path))) continue
+      const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+      let next = text
+      for (const node of fromAi(source).reverse()) {
+        const list = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause
+        if (!list || !(ts.isNamedImports(list) || ts.isNamedExports(list)) || node.importClause?.name) continue
+        const own = list.elements.filter((el) => names.includes((el.propertyName ?? el.name).text))
+        if (!own.length) continue
+        const rest = list.elements.filter((el) => !own.includes(el))
+        const all = node.isTypeOnly || node.importClause?.isTypeOnly ? 'type ' : ''
+        const line = (els, from) => `${ts.isImportDeclaration(node) ? 'import' : 'export'} ${all}{ ${els.map((el) => el.getText()).join(', ')} } from '${from}'`
+        next = next.slice(0, node.getStart()) + [line(own, chat), ...(rest.length ? [line(rest, 'ai')] : [])].join('\n') + next.slice(node.end)
+      }
+      if (next !== text) output.set(path, next)
+    }
+  }
+  move(values, true)
+  const left = (names) =>
+    [...output].some(([path, text]) => {
+      if (typeof text !== 'string' || !/\.[cm]?[jt]sx?$/.test(path) || !/['"]ai(\/[^'"]*)?['"]/.test(text)) return false
+      const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+      const lines = fromAi(source)
+      const others = text.match(/(from|import|require)\s*\(?\s*['"]ai(\/[^'"]*)?['"]/g) ?? []
+      return others.length > lines.length || lines.some((node) => !(node.importClause?.namedBindings ?? node.exportClause)?.elements?.every((el) => names.includes((el.propertyName ?? el.name).text)))
+    })
+  // Only a screen, whose answers come from another server.
+  if (left([...values, ...types])) return false
+  move([...values, ...types], false)
+  return true
 }
 const resends = (source) => source.statements.some((item) => ts.isImportDeclaration(item) && item.moduleSpecifier.text === 'resend') || /\bresend\b/i.test(source.text)
 /** resend.emails.send({ … }) and resend.batch.send([{ … }]) */
