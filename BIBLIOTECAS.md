@@ -39,7 +39,7 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | Zustand | Convertido, menos com `immer` | [Estado compartilhado](ESTADO.md) | Pronto |
 | Jotai, Valtio, MobX, Redux Toolkit, Immer | Sim | `signal`, `computed`, `effect` e [lojas](ESTADO.md) | Pronto |
 | XState | Sim | Não | Não |
-| SWR, TanStack Query | Sim, também com `<Suspense>` e `HydrationBoundary` | Dados no servidor, `Defer`, `remember` e `cache` | Médio: consultas no navegador com cache, repetição e atualização |
+| SWR, TanStack Query | Convertidos. TanStack Query continua quando outro pacote usa o mesmo cliente, como o tRPC | [Consultas](CONSULTAS.md) | Pronto |
 | Apollo, urql, graphql-request | Sim | Não | Não. São clientes de GraphQL |
 | axios, ky | Sim | `fetch` | Não |
 | tRPC, next-safe-action | Sim | `action`, `clientAction` e `callServer`, com tipos dos dois lados | Pronto |

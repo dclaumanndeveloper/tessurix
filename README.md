@@ -29,6 +29,7 @@ pnpm dev
 | [Aplicação React](PAGES.md) | O equivalente do Pages Router |
 | [Migração](MIGRACAO.md) | Conversão de um projeto Next.js |
 | [Estado](ESTADO.md) | Estado compartilhado e guardado, estado no endereço, tema, barra de progresso e classes |
+| [Consultas](CONSULTAS.md) | Dados no navegador com cache, novas tentativas, páginas e mudanças que aparecem antes da resposta |
 | [Bibliotecas](BIBLIOTECAS.md) | As mais usadas com o Next.js: quais funcionam e o equivalente de cada uma |
 | [Suporte](SUPORTE.md) | Versões, depreciação e Node |
 

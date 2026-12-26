@@ -17,6 +17,7 @@ const guides = [
   ['MIGRACAO.md', 'Migração'],
   ['PARIDADE.md', 'Paridade com o Next.js'],
   ['ESTADO.md', 'Estado'],
+  ['CONSULTAS.md', 'Consultas'],
   ['BIBLIOTECAS.md', 'Bibliotecas'],
   ['FASE-4.md', 'Operação'],
   ['FASE-5.md', 'Identidade e referência'],
