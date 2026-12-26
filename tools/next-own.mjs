@@ -1,0 +1,146 @@
+// Packages that Tessurix replaces with its own code. The names are the same, so only the import changes.
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import ts from 'typescript'
+
+const classes = '@tessurix/runtime/classes'
+const theme = '@tessurix/react/theme'
+const store = '@tessurix/react/store'
+const search = '@tessurix/react/search'
+const query = '@tessurix/react/query'
+const tools = '@tessurix/react/query-tools'
+const swr = '@tessurix/react/swr'
+/** The same names, in another place. */
+const same = (place, names) => Object.fromEntries(names.split(' ').map((name) => [name, [place]]))
+const parsers = 'createLoader createMultiParser createParser createSerializer debounce defaultRateLimit GenericParser GenericParserBuilder inferParserType LimitUrlUpdates MultiParser MultiParserBuilder Nullable Options ParserMap parseAsArrayOf parseAsBoolean parseAsFloat parseAsHex parseAsIndex parseAsInteger parseAsIsoDate parseAsIsoDateTime parseAsJson parseAsNativeArrayOf parseAsNumberLiteral parseAsString parseAsStringEnum parseAsStringLiteral parseAsTimestamp SearchParams SingleParser SingleParserBuilder throttle UrlKeys'
+const queries =
+  'CancelledError DataTag DefaultError DefaultOptions DefinedInfiniteQueryObserverResult DefinedQueryObserverResult DehydrateOptions DehydratedState EnsureQueryDataOptions FetchInfiniteQueryOptions FetchQueryOptions FetchStatus GetNextPageParamFunction GetPreviousPageParamFunction HydrateOptions InferDataFromTag InfiniteData InfiniteQueryObserver InfiniteQueryObserverOptions InfiniteQueryObserverResult InitialDataFunction InvalidateQueryFilters MutateFunction MutateOptions Mutation MutationCache MutationCacheConfig MutationCacheNotifyEvent MutationFilters MutationFunction MutationFunctionContext MutationKey MutationMeta MutationObserver MutationObserverOptions MutationObserverResult MutationOptions MutationScope MutationState MutationStatus NetworkMode NonUndefinedGuard PlaceholderDataFunction Query QueryCache QueryCacheConfig QueryCacheNotifyEvent QueryClient QueryClientConfig QueryFilters QueryFunction QueryFunctionContext QueryKey QueryKeyHashFunction QueryMeta QueryObserver QueryObserverOptions QueryObserverPendingResult QueryObserverResult QueryObserverSuccessResult QueryOptions QueryState QueryStatus RefetchOptions RefetchQueryFilters Register SkipToken StaleTime StaleTimeFunction ThrowOnError Updater defaultScheduler defaultShouldDehydrateMutation defaultShouldDehydrateQuery dehydrate environmentManager experimental_streamedQuery focusManager hashKey hydrate isCancelledError isServer keepPreviousData matchMutation matchQuery noop notifyManager onlineManager partialMatchKey replaceEqualDeep shouldThrowError skipToken'
+const queriesOfReact =
+  'DefinedInitialDataOptions DefinedUseInfiniteQueryResult DefinedUseQueryResult HydrationBoundary HydrationBoundaryProps IsRestoringProvider QueriesOptions QueriesResults QueryClientContext QueryClientProvider QueryClientProviderProps QueryErrorResetBoundary QueryErrorResetBoundaryProps SuspenseQueriesResults UndefinedInitialDataOptions UseBaseQueryOptions UseBaseQueryResult UseInfiniteQueryOptions UseInfiniteQueryResult UseMutateAsyncFunction UseMutateFunction UseMutationOptions UseMutationResult UsePrefetchQueryOptions UseQueryOptions UseQueryResult UseSuspenseInfiniteQueryOptions UseSuspenseInfiniteQueryResult UseSuspenseQueryOptions UseSuspenseQueryResult infiniteQueryOptions mutationOptions queryOptions useInfiniteQuery useIsFetching useIsMutating useIsRestoring useMutation useMutationState usePrefetchInfiniteQuery usePrefetchQuery useQueries useQuery useQueryClient useQueryErrorResetBoundary useSuspenseInfiniteQuery useSuspenseQueries useSuspenseQuery'
+const swrTypes = 'Arguments BareFetcher Cache CacheData Fetcher Key KeyedMutator Middleware MutatorCallback MutatorOptions Revalidator RevalidatorOptions SWRConfiguration SWRHook SWRResponse ScopedMutator State SWRConfig useSWRConfig mutate preload unload Unloader UnloadOptions SWRConfigValue'
+const adapter = { NuqsAdapter: [search, 'SearchProvider'] }
+/** package → where each name is now. A name that is not here keeps the package in the whole project. */
+export const own = {
+  clsx: { default: [classes, 'clsx'], clsx: [classes], ClassValue: [classes], ClassArray: [classes], ClassDictionary: [classes] },
+  'class-variance-authority': { cva: [classes], cx: [classes], VariantProps: [classes] },
+  'next-themes': { ThemeProvider: [theme], useTheme: [theme], ThemeProviderProps: [theme], UseThemeProps: [theme], Attribute: [theme] },
+  'next-themes/dist/types': { ThemeProviderProps: [theme], UseThemeProps: [theme], Attribute: [theme] },
+  zustand: same(store, 'create createStore useStore StateCreator StoreApi UseBoundStore ExtractState'),
+  'zustand/react': same(store, 'create useStore UseBoundStore'),
+  'zustand/vanilla': same(store, 'createStore StateCreator StoreApi ExtractState'),
+  'zustand/middleware': same(store, 'persist createJSONStorage devtools subscribeWithSelector combine redux PersistOptions PersistStorage StateStorage StorageValue DevtoolsOptions'),
+  'zustand/shallow': same(store, 'shallow useShallow'),
+  'zustand/vanilla/shallow': same(store, 'shallow'),
+  'zustand/react/shallow': same(store, 'useShallow'),
+  nuqs: same(search, parsers + ' useQueryState useQueryStates UseQueryStateReturn UseQueryStatesReturn'),
+  'nuqs/server': same('@tessurix/runtime/search', parsers + ' createSearchParamsCache'),
+  'nuqs/adapters/next': adapter,
+  'nuqs/adapters/next/app': adapter,
+  'nuqs/adapters/next/pages': adapter,
+  'nextjs-toploader': { default: ['@tessurix/react/progress', 'ProgressBar'], NextTopLoaderProps: ['@tessurix/react/progress', 'ProgressBarProps'] },
+  'nextjs-toploader/app': { useRouter: ['@tessurix/react/navigation'] },
+  '@tanstack/react-query': same(query, queries + ' ' + queriesOfReact),
+  '@tanstack/query-core': same('@tessurix/runtime/query', queries),
+  '@tanstack/react-query-devtools': same(tools, 'ReactQueryDevtools ReactQueryDevtoolsPanel DevtoolsPanelOptions'),
+  swr: { ...same(swr, swrTypes + ' SWRGlobalConfig unstable_serialize'), default: [swr, 'useSWR'] },
+  'swr/_internal': same(swr, swrTypes + ' PublicConfiguration FullConfiguration'),
+  'swr/immutable': { default: [swr, 'useSWRImmutable'] },
+  'swr/infinite': { ...same(swr, 'SWRInfiniteConfiguration SWRInfiniteFetcher SWRInfiniteHook SWRInfiniteKeyLoader SWRInfiniteKeyedMutator SWRInfiniteResponse'), default: [swr, 'useSWRInfinite'], unstable_serialize: [swr, 'unstable_serialize_infinite'] },
+  'swr/mutation': { ...same(swr, 'MutationFetcher SWRMutationConfiguration SWRMutationResponse TriggerWithArgs TriggerWithOptionsArgs TriggerWithoutArgs'), default: [swr, 'useSWRMutation'] },
+  'swr/subscription': { ...same(swr, 'SWRSubscription SWRSubscriptionOptions SWRSubscriptionResponse'), default: [swr, 'useSWRSubscription'] },
+}
+/** The same names in one place, so import('…') changes too. */
+const whole = { '@tanstack/react-query-devtools': tools }
+/** What only works together. */
+const together = ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools']
+const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
+const known = new Set(Object.keys(own).map(packageOf))
+
+/** The packages that share the client of TanStack Query with the code of the project. */
+const partners = /^@tanstack\/(react-)?query-(?!core$|devtools$)|^@trpc\/(tanstack-)?react-query$|^(@lukemorales\/query-key-factory|jotai-tanstack-query|wagmi|@refinedev\/core)$/
+/** The packages that another one of the project expects to find, such as TanStack Query with tRPC. */
+export function sharedPackages(base, dependencies) {
+  const kept = new Set()
+  for (const name of Object.keys(dependencies)) {
+    if (known.has(name)) continue
+    if (partners.test(name)) kept.add('@tanstack/react-query')
+    const file = join(base, 'node_modules', name, 'package.json')
+    const { peerDependencies, dependencies: inner } = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
+    for (const peer of Object.keys(peerDependencies ?? {})) if (known.has(peer)) kept.add(peer)
+    for (const one of together) if (inner?.[one]) kept.add(one)
+  }
+  return kept
+}
+/** Changes the imports in the converted files. Returns the packages that nothing uses any more. kept: the ones that stay. */
+export function ownPackages(output, kept = new Set()) {
+  const files = []
+  const seen = new Set()
+  for (const [path, text] of output) {
+    if (typeof text !== 'string' || !/\.tsx?$/.test(path) || ![...known, 'TopLoader'].some((name) => text.includes(name))) continue
+    const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+    const changes = []
+    ;(function visit(node) {
+      const spec = (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier ? node.moduleSpecifier.text : undefined
+      if (spec && known.has(packageOf(spec))) {
+        const name = packageOf(spec)
+        seen.add(name)
+        // The code of a server component gets the request itself, and not only its answer.
+        const lines = linesOf(node, spec === 'swr' && /\.server\.tsx?$/.test(path) ? { ...own.swr, preload: [swr, 'preloadOnServer'] } : own[spec])
+        if (lines) changes.push({ name, start: node.getStart(), end: node.end, line: lines.join('\n') })
+        else kept.add(name)
+        return
+      }
+      // import('clsx'), require('clsx'), and types such as import('clsx').ClassValue.
+      if (ts.isStringLiteralLike(node) && node.text && known.has(packageOf(node.text))) {
+        const { parent } = node
+        const name = packageOf(node.text)
+        // declare module '…' { interface Register { … } }
+        const place = ts.isModuleDeclaration(parent) ? placeOf(parent, own[node.text]) : ts.isCallExpression(parent) && parent.expression.kind === ts.SyntaxKind.ImportKeyword ? whole[node.text] : undefined
+        if (place) {
+          seen.add(name)
+          changes.push({ name, start: node.getStart(), end: node.end, line: `'${place}'` })
+        } else if (ts.isModuleDeclaration(parent)) kept.add(name)
+        else if (ts.isLiteralTypeNode(parent) ? ts.isImportTypeNode(parent.parent) : ts.isCallExpression(parent) && /^(import|require)$/.test(parent.expression.getText())) kept.add(name)
+      }
+      // The own bar has no HTML of the project inside.
+      if (ts.isJsxAttribute(node) && node.name.getText() === 'template' && /TopLoader$/.test(node.parent.parent.tagName.getText())) kept.add('nextjs-toploader')
+      ts.forEachChild(node, visit)
+    })(source)
+    files.push({ path, text, changes })
+  }
+  if (together.some((name) => kept.has(name))) for (const name of together) kept.add(name)
+  for (const { path, text, changes } of files) {
+    let next = text
+    for (const { name, start, end, line } of changes.sort((a, b) => b.start - a.start)) if (!kept.has(name)) next = next.slice(0, start) + line + next.slice(end)
+    if (next !== text) output.set(path, next)
+  }
+  return new Set([...seen].filter((name) => !kept.has(name)))
+}
+/** Where the names that the project adds to are now. */
+function placeOf({ body }, table) {
+  const names = body && ts.isModuleBlock(body) ? body.statements.map((item) => item.name?.text) : []
+  const places = new Set(names.map((name) => (table?.[name]?.[1] ?? name) === name && table?.[name]?.[0]))
+  return places.size === 1 ? [...places][0] || undefined : undefined
+}
+/** The new lines of an import, or nothing when a name of it has no equivalent. */
+function linesOf(node, table) {
+  const places = new Map()
+  const add = (from, local, type) => {
+    const found = table?.[from]
+    if (!found) return false
+    const name = found[1] ?? from
+    const key = (type ? 'type ' : '') + found[0]
+    places.set(key, [...(places.get(key) ?? []), name === local ? name : name + ' as ' + local])
+    return true
+  }
+  if (ts.isExportDeclaration(node)) {
+    if (!node.exportClause || !ts.isNamedExports(node.exportClause)) return
+    for (const el of node.exportClause.elements) if (!add((el.propertyName ?? el.name).text, el.name.text, node.isTypeOnly || el.isTypeOnly)) return
+    return [...places].map(([key, names]) => `export ${key.startsWith('type ') ? 'type ' : ''}{ ${names.join(', ')} } from '${key.replace('type ', '')}'`)
+  }
+  const { importClause: clause } = node
+  if (!clause || (clause.namedBindings && !ts.isNamedImports(clause.namedBindings))) return
+  if (clause.name && !add('default', clause.name.text, clause.isTypeOnly)) return
+  for (const el of clause.namedBindings?.elements ?? []) if (!add((el.propertyName ?? el.name).text, el.name.text, clause.isTypeOnly || el.isTypeOnly)) return
+  return [...places].map(([key, names]) => `import ${key.startsWith('type ') ? 'type ' : ''}{ ${names.join(', ')} } from '${key.replace('type ', '')}'`)
+}
