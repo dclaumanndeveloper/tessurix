@@ -28,6 +28,7 @@ import { iconSize, imageList, unknownMetadata } from './seo.mjs'
 import { siteOf, withoutLocale } from './i18n.mjs'
 import { compileRules, pathMatcher } from './rules.mjs'
 import { scriptHashes } from './inline.mjs'
+import { markBrowser, markServer, withCode } from './build-code.mjs'
 import { assetPrefix, basePath, setAssets, setBase, setCrossOrigin, setSlash, trailingSlash } from './base.mjs'
 import { bySegments, intercepted, markPart, shape, slotPart } from './slots.mjs'
 import { compileSass, globalSass } from './sass.mjs'
@@ -236,13 +237,13 @@ const adapter = (client, owner, notes) => ({
     })
     b.onLoad({ filter: pictureFile }, (args) => pictures.has(args.path) ? { contents: 'export default ' + JSON.stringify(pictures.get(args.path)) } : undefined)
     if (!client) {
-      b.onResolve({ filter: /^react$/ }, async ({ path, pluginData, ...args }) => {
+      b.onResolve({ filter: /^react(\/jsx-runtime)?$/ }, async ({ path, pluginData, ...args }) => {
         if (pluginData === 'react') return
         const found = await b.resolve(path, { importer: args.importer, kind: args.kind, resolveDir: args.resolveDir, namespace: args.namespace, pluginData: 'react' })
-        return found.errors.length || found.external ? found : { path: found.path, namespace: 'tx-react' }
+        return found.errors.length || found.external ? found : { path: found.path, namespace: 'tx-react', pluginData: path }
       })
-      b.onLoad({ filter: /.*/, namespace: 'tx-react' }, ({ path }) => ({
-        contents: 'const React=require(' + JSON.stringify(path) + ');' + withContexts('React') + 'module.exports=React',
+      b.onLoad({ filter: /.*/, namespace: 'tx-react' }, ({ path, pluginData }) => ({
+        contents: 'const React=require(' + JSON.stringify(path) + ');' + (pluginData === 'react' ? withContexts('React') + withCode('React', ['createElement']) : withCode('React', ['jsx', 'jsxs'])) + 'module.exports=React',
         resolveDir: dirname(path),
       }))
       b.onResolve({ filter: /\.server\.js$/ }, async (args) => {
@@ -382,7 +383,7 @@ function sharedModule(path, owner) {
           plugins: [adapter(false, path, notes)],
         }
         const { outputFiles, metafile } = await bundle('shared:' + options.entryPoints[0], options, notes, unchanged(path))
-        const code = outputFiles[0].contents
+        const code = markServer(outputFiles)[0].contents
         const name = 'shared-' + createHash('sha256').update(code).digest('hex').slice(0, 24) + '.mjs'
         await writeFile('.tessurix/' + name, code)
         analysis?.server(name, metafile)
@@ -508,12 +509,16 @@ const compiled = (file) => './dist/pages/' + file.replace(/tsx?$/, 'js')
 const scripts = new Map()
 let browser
 const hooks = files.includes('_instrumentation.client.ts')
+// Some code writes a <style> in the page, so the file of every page has ssr/style-tags.mjs. With hooks, that file is built before the answer.
+let tagged = hooks
+const writesStyle = (text) => /\bcreateElement\(\s*["'`]style|["'`]style["'`]\s*,\s*\{"data-tx-code"/.test(text)
 // Runs in the browser before the page becomes interactive.
 const browserHooks = {
   name: 'instrumentation',
   setup(b) {
     b.onResolve({ filter: /^tessurix:instrumentation$/ }, () => (hooks ? { path: resolve('dist/pages/_instrumentation.client.js') } : { path: 'none', namespace: 'tx-none' }))
-    b.onLoad({ filter: /.*/, namespace: 'tx-none' }, () => ({ contents: 'export {}' }))
+    b.onResolve({ filter: /^tessurix:styles$/ }, () => (tagged ? { path: resolve('ssr/style-tags.mjs') } : { path: 'styles', namespace: 'tx-none' }))
+    b.onLoad({ filter: /.*/, namespace: 'tx-none' }, ({ path }) => ({ contents: path === 'styles' ? 'export const follow=undefined' : 'export {}' }))
   },
 }
 /** What only the code of every page knows about the project. */
@@ -580,7 +585,7 @@ async function buildBrowser() {
   if (!entries.size) return names
   const built = await buildShared(entries, (name, { plugins, ...options }, extra) => {
     const notes = []
-    return bundle(name, {
+    const result = bundle(name, {
       splitting: true,
       outdir: 'assets',
       // The package already said it.
@@ -601,6 +606,7 @@ async function buildBrowser() {
       ...(name === 'client:navigation' && { ...main, sourcemap: false }),
       plugins: [...plugins, ...(main ? [browserHooks] : []), adapter(true, undefined, notes)],
     }, notes, unchanged(), extra + vendor?.name)
+    return vendor ? result.then((done) => ({ ...done, outputFiles: markBrowser(done.outputFiles, vendor.name) })) : result
   })
   // The map has the name of its file, which is known only now.
   const link = ({ name, text, map }) => {
@@ -617,6 +623,7 @@ async function buildBrowser() {
     scripts.set(asset, link(file))
   }
   for (const file of built.chunks) chunks[file.name] = link(file)
+  tagged ||= built.all.some(({ text }) => writesStyle(text))
   if (vendor && built.all.some(({ text }) => text.includes(vendor.name))) chunks[vendor.name] = vendor.text
   if (analysis)
     for (const { id, text, path, metafile, entry } of built.all) {
@@ -789,7 +796,9 @@ for (const [path, source] of sources) {
     }
     const result = await bundle('server:' + path, options, notes, unchanged())
     analysis?.server(id, result.metafile)
-    await writeFile('.tessurix/' + id + '.mjs', result.outputFiles[0].contents)
+    const [file] = markServer(result.outputFiles)
+    tagged ||= writesStyle(file.text)
+    await writeFile('.tessurix/' + id + '.mjs', file.contents)
   }
   if (config) {
     const { page } = await import('../.tessurix/' + route.id + '.mjs')

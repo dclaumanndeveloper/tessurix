@@ -58,6 +58,7 @@ if (report.at(-1).status === 'passed') {
     node('test-metadata-files.mjs')
     node('test-common-forms.mjs')
     node('test-context.mjs')
+    node('test-packages.mjs')
     node('test-server-extras.mjs')
     node('test-guides.mjs')
     node('test-parity.mjs')

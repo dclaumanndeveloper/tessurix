@@ -43,7 +43,7 @@ export type ReactProps<P> = { [K in keyof P]: Accept<P[K]> }
 interface Place {
   text(): string
   /** Position of these children in the region, the same on the server and in the browser. */
-  index(part: Embedded): number
+  index(part: Embedded): number | undefined
   /** Address of the browser now. */
   here?(): string
   /** Changes each time the page opens, and stays the same in the history. */
@@ -135,6 +135,7 @@ function inside(values: Values, draw: () => string) {
 /** Children of Tessurix stay in the HTML, and their nodes move with this element. */
 function Part({ part }: { part: Embedded }) {
   const place = useContext(PlaceContext)
+  const index = place?.index(part)
   const values = contextsHere()
   const [room] = useState(() => new Room())
   useLayoutEffect(() => {
@@ -146,7 +147,7 @@ function Part({ part }: { part: Embedded }) {
     return {
       // On the server React reads it after this component, because another component of React inside has its own hooks.
       get __html() {
-        return (html ??= typeof document === 'undefined' ? inside(values, () => part.html()) : '')
+        return (html ??= typeof document !== 'undefined' ? '' : index === undefined ? part.html() : inside(values, () => part.html()))
       },
     }
     // The server draws it once, with the values of that moment.
@@ -164,7 +165,7 @@ function Part({ part }: { part: Embedded }) {
   return createElement('span', {
     ref,
     className: 'contents',
-    'data-part': place?.index(part),
+    'data-part': index,
     suppressHydrationWarning: true,
     dangerouslySetInnerHTML: inner,
   })
@@ -289,7 +290,8 @@ export function bridge({ toHtml, start }: Engine) {
           const text = at?.text ?? '["/","",{},[],{}]'
           let asked = false
           const place: Place = {
-            index: (part) => parts.indexOf(part),
+            // Without attributes the component never runs in the browser, so its children belong to what is around it.
+            index: (part) => (attrs ? parts.indexOf(part) : undefined),
             text() {
               asked = true
               return text

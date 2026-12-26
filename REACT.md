@@ -80,6 +80,13 @@ const Limite = catchError(({ titulo }: { titulo: string }, { reset }: ErrorInfo)
 
 Bibliotecas como `styled-components` funcionam com `useServerInsertedHTML`, com o mesmo registro usado no Next.js. O CSS chega com o HTML do servidor. A CSP aceita só esse CSS, por hash, sem `'unsafe-inline'`. Envolva cada ilha no registro.
 
+Pacotes que escrevem CSS ou scripts na página, como `sonner`, `next-themes` e os componentes do Radix, funcionam sem `'unsafe-inline'`:
+
+- `<style>` e `<script>` escritos no código de um componente React entram na CSP por hash. O script do `next-themes` roda antes da primeira pintura.
+- Um `<style>` que o código cria no navegador tem as regras aplicadas uma a uma. O texto aparece em `textContent`, mas não no HTML da página.
+- O mesmo elemento vindo do HTML de um visitante, inclusive quando um pacote o transforma em elemento React, continua bloqueado.
+- `createElement(tipo, …)` com o nome em uma variável, e propriedades passadas só com `{...props}` em `createElement`, também ficam bloqueados. Escreva `<style>` direto no código.
+
 ## Ações do servidor
 
 ```ts

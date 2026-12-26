@@ -55,7 +55,7 @@ export async function buildShared(entries, bundle) {
     const lines = group.members.flatMap(({ path, key, esm, aside }) => {
       const from = JSON.stringify(resolve(path))
       const wanted = [...asked.get(group.id)].filter((name) => name.startsWith(key + '_'))
-      if (!esm) return aside && !wanted.length ? [] : [`import {m as ${key}_m} from 'tx-whole:${resolve(path)}'`, `export {${key}_m}`]
+      if (!esm) return aside && !wanted.length ? [] : [`import {m as ${key}_m} from ${JSON.stringify('tx-whole:' + resolve(path))}`, `export {${key}_m}`]
       return [
         ...(aside ? [] : [`import ${from}`]),
         ...(wanted.length ? [`export {${wanted.sort().map((name) => JSON.stringify(name.slice(key.length + 1)) + ' as ' + name)}} from ${from}`] : []),

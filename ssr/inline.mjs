@@ -9,34 +9,47 @@ const limit = 40 * 1024
 /** The same sheet means something else inside a page when an address in it is relative. */
 const portable = (css) => !/<\/style|@import|url\(\s*(?!["']?\s*(?:[/#]|data:|https?:))/i.test(css)
 
-/** The CSS that a library wrote while the page was drawn, with useServerInsertedHTML(). */
-function allowStyles(res, html) {
-  if (typeof html !== 'string' || !html.includes('<style data-tx-style')) return
-  const found = html.matchAll(/<style data-tx-style[^>]*>([\s\S]*?)<\/style>/g)
-  const hashes = new Set(Array.from(found, ([, css]) => "'sha256-" + createHash('sha256').update(css.replace(/\r\n?/g, '\n')).digest('base64') + "'"))
-  const policy = String(res.getHeader('Content-Security-Policy') ?? '')
-  // With too many, the header would not fit. The browser applies the CSS when the page starts.
-  if (hashes.size <= 32) res.setHeader('Content-Security-Policy', policy.replace(/\bstyle-src [^;]*/, (text) => text + ' ' + [...hashes].join(' ')))
-}
 const codes = new Map()
-/** The inline code of Script. Only what the project wrote has the mark, so HTML of a visitor stays blocked. */
-function allowScripts(res, html) {
-  if (typeof html !== 'string' || !html.includes(' data-tx-code="')) return
-  const sign = globalThis[Symbol.for('tessurix.sign')]
+/** The hash of a code with the mark of the project. HTML of a visitor does not have the mark, so it stays blocked. */
+function hashOf(code, mark) {
+  const key = mark + code
+  let hash = codes.get(key)
+  if (hash === undefined) {
+    hash = !!globalThis[Symbol.for('tessurix.sign')]?.(code, mark) && sha(code)
+    if (codes.size >= 256) codes.clear()
+    codes.set(key, hash)
+  }
+  return hash
+}
+// The parser of HTML changes the line endings, and the hash is of what it reads.
+const sha = (code) => "'sha256-" + createHash('sha256').update(code.replace(/\r\n?/g, '\n')).digest('base64') + "'"
+function allow(res, name, hashes) {
+  const policy = String(res.getHeader('Content-Security-Policy') ?? '')
+  res.setHeader('Content-Security-Policy', policy.replace(new RegExp('\\b' + name + ' [^;]*'), (text) => text + ' ' + [...hashes].join(' ')))
+}
+/** The CSS that a library wrote while the page was drawn, with useServerInsertedHTML() or with <style>. */
+function allowStyles(res, html) {
+  if (typeof html !== 'string' || !/<style (?:data-tx-style|[^>]*data-tx-code=)/.test(html)) return
   const hashes = new Set()
-  for (const [, mark, code] of html.matchAll(/<script [^>]* data-tx-code="([\w-]+)">([\s\S]*?)<\/script>/g)) {
-    const key = mark + code
-    let hash = codes.get(key)
-    if (hash === undefined) {
-      hash = !!sign?.(code, mark) && "'sha256-" + createHash('sha256').update(code).digest('base64') + "'"
-      if (codes.size >= 256) codes.clear()
-      codes.set(key, hash)
-    }
+  // Without a secret there are no marks.
+  if (!globalThis[Symbol.for('tessurix.sign')]) for (const [, css] of html.matchAll(/<style data-tx-style[^>]*>([\s\S]*?)<\/style>/g)) hashes.add(sha(css))
+  for (const [, mark, css] of html.matchAll(/<style(?= )[^>]* data-tx-code="([\w-]+)">([\s\S]*?)<\/style>/g)) {
+    const hash = hashOf(css, mark)
     if (hash) hashes.add(hash)
   }
-  const policy = String(res.getHeader('Content-Security-Policy') ?? '')
+  // With too many, the header would not fit. The browser applies the CSS when the page starts.
+  if (hashes.size && hashes.size <= 32) allow(res, 'style-src', hashes)
+}
+/** The inline code of Script, and of <script> in a component of React. */
+function allowScripts(res, html) {
+  if (typeof html !== 'string' || !html.includes(' data-tx-code="')) return
+  const hashes = new Set()
+  for (const [, mark, code] of html.matchAll(/<script(?= )[^>]* data-tx-code="([\w-]+)">([\s\S]*?)<\/script>/g)) {
+    const hash = hashOf(code, mark)
+    if (hash) hashes.add(hash)
+  }
   if (hashes.size > 32) console.warn('[tessurix] A page has more than 32 inline scripts, so the policy blocks them. Use files.')
-  else if (hashes.size) res.setHeader('Content-Security-Policy', policy.replace(/\bscript-src [^;]*/, (text) => text + ' ' + [...hashes].join(' ')))
+  else if (hashes.size) allow(res, 'script-src', hashes)
 }
 /**
  * sri: { algorithm }. An import map has the hash of every script of the build, so the browser also checks
