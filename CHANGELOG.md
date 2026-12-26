@@ -2,6 +2,7 @@
 
 ## Não publicado
 
+- Ações do servidor podem devolver elementos, com as ilhas deles funcionando, também como estado de `useActionState`. `migrate-next` aceita arquivos `"use server"` com JSX.
 - Promessas como propriedade de ilhas: a página não espera, e o componente lê o valor com `use()` quando ele chega. **Mudou:** uma promessa de elementos em uma propriedade que não seja `children` precisa vir de um componente, como `<Icone />`, e não da chamada de uma função assíncrona.
 - `clientAction()`: uma ação do servidor passada como propriedade a uma ilha, em React ou com sinais, com valores cifrados em `with()`. `migrate-next` converte as que antes ficavam para você.
 - Propriedades de ilhas, argumentos e respostas de ações aceitam `Date`, `Map`, `Set`, `BigInt` e bytes. **Mudou:** uma data em uma propriedade chegava como texto e agora chega como `Date`. `undefined` e `NaN` também se mantêm nas ações.

@@ -87,7 +87,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Ação passada como propriedade a um componente do cliente | `clientAction()` e `with()` | Pronto |
 | `Date`, `Map`, `Set`, `BigInt` e bytes nas propriedades, nos argumentos e nas respostas | Os mesmos valores | Pronto |
 | Promessa como propriedade, lida com `use()` | O mesmo código | Pronto |
-| JSX devolvido por uma ação do servidor | Não há | Falta |
+| JSX devolvido por uma ação do servidor | O mesmo código. Não pode voltar dentro de outro elemento | Pronto |
 | `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` | `TESSURIX_ACTION_KEY` | Pronto |
 
 ## Componentes e navegação

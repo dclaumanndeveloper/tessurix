@@ -156,6 +156,24 @@ export function Botoes({ quando, tirar, marcar, acoes, direto }: Props) {
   'components/ultimo.tsx': `'use client'
 import { use } from 'react'
 export function Ultimo({ dado }: { dado: Promise<{ texto: string }> }) { return <em id="ultimo">{use(dado).texto}</em> }`,
+  'components/ficha.tsx': `import { Contador } from './contador'
+export async function Ficha({ nome }: { nome: string }) { return <section className="ficha"><b>{nome}</b><Contador /></section> }`,
+  'components/contador.tsx': `'use client'
+import { useState } from 'react'
+export function Contador() { const [n, setN] = useState(0); return <button className="contador" onClick={() => setN(n + 1)}>{n}</button> }`,
+  'lib/fichas.tsx': `'use server'
+import { Ficha } from '@/components/ficha'
+export async function buscar(nome: string) { return <Ficha nome={nome} /> }
+export async function conversar(antes: { id: number; ui: React.ReactNode }[], form: FormData) { return [...antes, { id: antes.length, ui: <Ficha nome={String(form.get('fala'))} /> }] }`,
+  'components/fichas.tsx': `'use client'
+import { useActionState, useState } from 'react'
+import { buscar, conversar } from '@/lib/fichas'
+export function Fichas({ mostrar }: { mostrar: (nome: string) => Promise<React.ReactNode> }) {
+  const [ficha, setFicha] = useState<React.ReactNode>(null)
+  const [falas, enviar] = useActionState(conversar, [])
+  return <div><button id="buscar" onClick={async () => setFicha(await buscar('longe'))}>buscar</button><button id="mostrar" onClick={async () => setFicha(await mostrar('perto'))}>mostrar</button><div id="ficha">{ficha}</div>
+    <form action={enviar}><input name="fala" defaultValue="oi" /><button id="conversar">conversar</button></form><ul id="falas">{falas.map((fala) => <li key={fala.id}>{fala.ui}</li>)}</ul></div>
+}`,
   'components/caixa.tsx': `import { remover } from '@/lib/acoes'
 import { Botoes } from './botoes'
 export function Caixa({ marcar, direto }: { marcar: (nota: string) => Promise<string>; direto: (form: FormData) => Promise<void> }) {
@@ -168,6 +186,8 @@ import { vistos } from '@/lib/registro'
 import { Suspense } from 'react'
 import { Caixa } from '@/components/caixa'
 import { Ultimo } from '@/components/ultimo'
+import { Ficha } from '@/components/ficha'
+import { Fichas } from '@/components/fichas'
 const ultimo = async () => ({ texto: 'fim' + vistos.length * 0 })
 export default async function Page({ params }: { params: Promise<{ sala: string }> }) {
   await connection()
@@ -178,7 +198,7 @@ export default async function Page({ params }: { params: Promise<{ sala: string 
     revalidatePath('/quadro/[sala]', 'page')
     return '-' + nota
   }
-  return <main><p id="vistos">{vistos.filter((texto) => !texto.startsWith('/')).join(',')}</p><Caixa marcar={marcar} direto={async (form: FormData) => { 'use server'; vistos.push(sala + form.get('v')); revalidatePath('/quadro/[sala]', 'page') }} /><Suspense fallback={<i>...</i>}><Ultimo dado={ultimo()} /></Suspense></main>
+  return <main><p id="vistos">{vistos.filter((texto) => !texto.startsWith('/')).join(',')}</p><Caixa marcar={marcar} direto={async (form: FormData) => { 'use server'; vistos.push(sala + form.get('v')); revalidatePath('/quadro/[sala]', 'page') }} /><Suspense fallback={<i>...</i>}><Ultimo dado={ultimo()} /></Suspense><Fichas mostrar={async (nome: string) => { 'use server'; return <Ficha nome={sala + nome} /> }} /></main>
 }`,
   'app/painel/page.tsx': `export default function Page() { return <p>painel</p> }`,
   'app/entrar/page.tsx': `import { Suspense } from 'react'
@@ -214,7 +234,7 @@ for (const [path, text] of Object.entries(files)) {
 const done = spawnSync(process.execPath, [cli, 'migrate-next', next, '--write', '.'], { cwd: app, encoding: 'utf8' })
 assert.equal(done.status, 0, done.stderr)
 const read = (path) => readFile(join(app, path), 'utf8')
-if (process.env.VER) for (const path of ['MIGRACAO-NEXT.md', 'src/pages/_middleware.server.ts', 'src/lib/dados.ts', 'src/lib/arquivo.ts', 'src/pages/index.server.tsx', 'src/pages/post/[slug]/index.server.tsx', 'src/pages/api/renovar/route.server.ts', 'src/pages/api/simples/route.server.ts', 'src/pages/_routes.server.ts', 'src/pages/mural/[sala]/index.server.tsx', 'src/components/remover.tsx', 'src/pages/quadro/[sala]/index.server.tsx', 'src/components/caixa.tsx', 'src/lib/acoes.server.ts'])
+if (process.env.VER) for (const path of ['MIGRACAO-NEXT.md', 'src/pages/_middleware.server.ts', 'src/lib/dados.ts', 'src/lib/arquivo.ts', 'src/pages/index.server.tsx', 'src/pages/post/[slug]/index.server.tsx', 'src/pages/api/renovar/route.server.ts', 'src/pages/api/simples/route.server.ts', 'src/pages/_routes.server.ts', 'src/pages/mural/[sala]/index.server.tsx', 'src/lib/fichas.server.tsx', 'src/components/fichas.tsx', 'src/components/remover.tsx', 'src/pages/quadro/[sala]/index.server.tsx', 'src/components/caixa.tsx', 'src/lib/acoes.server.ts'])
   console.log('=====', path + '\n' + (await read(path).catch((error) => error.message)))
 
 const report = await read('MIGRACAO-NEXT.md')
@@ -272,7 +292,7 @@ await serve('start', async (base) => {
   assert.deepEqual([hello.status, await hello.text()], [201, 'ola /api/renovar0'])
   assert.deepEqual(await (await fetch(base + '/api/simples')).json(), { url: '/api/simples' })
 })
-for (const path of ['src/pages/mural/[sala]/index.server.tsx', 'src/components/remover.tsx', 'src/pages/quadro/[sala]/index.server.tsx', 'src/components/caixa.tsx']) await writeFile(join(app, path), (await read(path)).replaceAll('() => false', '() => true'))
+for (const path of ['src/pages/mural/[sala]/index.server.tsx', 'src/components/remover.tsx', 'src/pages/quadro/[sala]/index.server.tsx', 'src/components/caixa.tsx', 'src/pages/api/actions/lib-fichas.server.ts']) await writeFile(join(app, path), (await read(path)).replaceAll('() => false', '() => true'))
 assert.equal(build().status, 0)
 await serve('start', async (base) => {
   const open = async () => (await (await fetch(base + '/mural/azul')).text()).replaceAll(/<!--.*?-->/g, '')
@@ -308,6 +328,16 @@ await serve('start', async (base) => {
     await shows('suln1')
     await page.click('#marcar')
     await shows('suln1,suln1')
+    // Actions that return elements.
+    for (const [id, text] of [['buscar', 'longe'], ['mostrar', 'sulperto']]) {
+      await page.click('#' + id)
+      await page.waitForFunction((text) => document.querySelector('#ficha b')?.textContent === text, text, { timeout: 5000 })
+      await page.waitForFunction(() => (document.querySelector('#ficha .contador').click(), Number(document.querySelector('#ficha .contador').textContent) > 0), null, { timeout: 5000 })
+    }
+    for (const total of [1, 2]) {
+      await page.click('#conversar')
+      await page.waitForFunction((total) => document.querySelectorAll('#falas b').length === total, total, { timeout: 5000 })
+    }
   } finally {
     await browser.close()
   }

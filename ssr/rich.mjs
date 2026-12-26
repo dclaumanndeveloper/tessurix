@@ -21,7 +21,7 @@ function later(root, i) {
   if (!cell) return new Promise(() => {})
   const answer = () => {
     const el = cell.matches('[data-tx-value]') ? cell : cell.querySelector('[data-tx-value]')
-    if (el) return Object.assign(Promise.resolve(), { status: 'fulfilled', value: unpack(JSON.parse(el.dataset.txValue), undefined, action) })
+    if (el) return Object.assign(Promise.resolve(), { status: 'fulfilled', value: unpack(JSON.parse(el.dataset.txValue), undefined, { Action: action }) })
     if (!cell.hasAttribute('data-tx-defer')) return Object.assign(Promise.reject(Error('The server could not read this promise')), { failed: true })
   }
   const now = answer()
@@ -45,4 +45,4 @@ function later(root, i) {
   promise.catch(() => {})
   return promise
 }
-globalThis[Symbol.for('tessurix.props')] = (text, root) => unpack(JSON.parse(text), undefined, action, (i) => later(root, i))
+globalThis[Symbol.for('tessurix.props')] = (text, root) => unpack(JSON.parse(text), undefined, { Action: action, Promise: (i) => later(root, i) })

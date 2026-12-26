@@ -17,11 +17,22 @@ interface Around {
   /** With another key, the component starts again when the page brings new data. */
   key?: string | number
 }
+/** Where an action of the component has a ReactNode, one of the server has elements of Tessurix. */
+type Known<T> = ReactNode extends T
+  ? // biome-ignore lint/suspicious/noExplicitAny: it goes in the answer and comes back in the arguments
+    any
+  : T extends Whole
+    ? T
+    : T extends object
+      ? { [K in keyof T]: Known<T[K]> }
+      : T
+type Whole = ((...args: never[]) => unknown) | Date | RegExp | URL | Blob | FormData | ArrayBuffer | ArrayBufferView | ReadonlyMap<unknown, unknown> | ReadonlySet<unknown> | PromiseLike<unknown>
 /** Accepts what the React component accepts. Where it takes a ReactNode, Tessurix elements work too. */
 type Accept<T> =
   | T
   | (Extract<T, string | number | boolean> extends never ? never : Binding)
   | (ReactNode extends T ? Child : never)
+  | (T extends (...args: infer A) => Promise<infer R> ? (...args: { [K in keyof A]: Known<A[K]> }) => Promise<Known<R>> : never)
 export type ReactProps<P> = { [K in keyof P]: Accept<P[K]> }
 
 /** Where the region is: [path, search, params]. Kept as text, so equal places are the same value. */
@@ -106,6 +117,8 @@ function convert(value: unknown, parts: Embedded[], signals: Binding[]): () => u
 }
 
 export function bridge({ toHtml, start }: Engine) {
+  // How callServer() shows in React what an action drew.
+  if (typeof document !== 'undefined') Reflect.set(globalThis, Symbol.for('tessurix.react'), createElement)
   /** Makes a component of React work as a component of Tessurix. */
   function reactComponent<K extends keyof ReactJSX.IntrinsicElements>(
     View: K,

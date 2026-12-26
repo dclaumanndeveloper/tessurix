@@ -51,6 +51,7 @@ export function openedAction(name) {
     parse: (form) => form,
     // Only what was declared to be called receives other arguments than a form.
     call: found.open && ((args) => found.run(...values, ...args)),
+    answered: found.answered,
     // As in every form, the browser goes back to the page.
     run: async (form) => void (await found.run(...values, form)),
   }

@@ -1,6 +1,6 @@
 import { fromSite, toSite } from './origins.mjs'
 import { revalidated } from './request.mjs'
-import { pack, unpack } from '../dist/runtime.js'
+import { received } from '../dist/runtime.js'
 import { destination } from './patterns.mjs'
 const megabyte = 1024 * 1024
 const secret = /pass|senha|secret|token|cvv|cvc/i
@@ -78,15 +78,16 @@ export async function submit(ctx, form, { origin, router, context, query, ssoEna
       return fail(400)
     }
     if (called) {
-      let args
+      let args, call
       try {
-        args = unpack(JSON.parse(String(data.get('call'))).args, data)
+        call = JSON.parse(String(data.get('call')))
+        args = received(call.args, data)
       } catch {}
       if (!Array.isArray(args)) return fail(400)
       const value = await action.call(args)
       const changed = await revalidated()
       // Cookies may change what the page shows.
-      return reply({ value: value === undefined ? undefined : pack(value), refresh: changed || res.hasHeader('Set-Cookie') })
+      return reply({ value: await action.answered(value, call.place), refresh: changed || res.hasHeader('Set-Cookie') })
     }
     for (const [key, value] of data)
       if (typeof value === 'string' && !secret.test(key)) state.values[key] = value

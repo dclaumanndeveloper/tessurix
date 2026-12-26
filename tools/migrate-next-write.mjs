@@ -87,7 +87,7 @@ export function convertNext(root) {
   const outOf = (file, where) => {
     const place = placeOf(file)
     if (file.request) return place + '.server.ts' + (file.tsx ? 'x' : '')
-    if (file.actions) return where === 'browser' ? place + '.ts' : place + '.server.ts'
+    if (file.actions) return where === 'browser' ? place + '.ts' : place + '.server.ts' + (file.tsx ? 'x' : '')
     if (!file.tsx) return needsServer(file) ? place + '.server.ts' : place + '.ts'
     if (file.client || !file.server || !file.browser) return place + '.tsx'
     return where === 'browser' ? place + '.react.tsx' : place + '.tsx'

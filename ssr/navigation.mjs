@@ -956,6 +956,7 @@ async function hydrateLayouts(root, saved, others = []) {
 }
 document.addEventListener('tessurix:slot', ({ detail: nodes }) => {
   const elements = nodes.filter((node) => node.nodeType === 1)
+  for (const el of elements) if (el.parentElement) adoptStyles(el.parentElement)
   const owner = elements[0]?.closest(boundary) ?? document.body
   const islands = elements.flatMap((el) => [
     ...(el.matches('[data-tx-island]') ? [el] : []),
@@ -965,6 +966,14 @@ document.addEventListener('tessurix:slot', ({ detail: nodes }) => {
     hydrateAll(islands)
       .then((release) => own(owner, release))
       .catch((error) => console.error('Hydration failed', error))
+})
+// What an action drew left the page.
+document.addEventListener('tessurix:gone', ({ detail }) => {
+  for (const el of detail.querySelectorAll('[data-tx-island]')) {
+    const stop = live.get(el)
+    live.delete(el)
+    stop?.()
+  }
 })
 function dismiss() {
   if (!overlay) return

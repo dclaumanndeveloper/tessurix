@@ -136,6 +136,32 @@ Na ilha, `aoApagar` é uma função comum: `await aoApagar('repetido')`. Funcion
 
 As propriedades das ilhas, os argumentos das ações e as respostas aceitam `Date`, `Map`, `Set`, `BigInt`, `undefined`, `ArrayBuffer` e vetores de bytes, além de JSON. Arquivos e `FormData` vão só do navegador para o servidor. O navegador baixa o leitor desses valores só nas páginas que os usam nas propriedades.
 
+### Elementos
+
+Uma ação pode devolver elementos, sozinhos ou dentro de listas e objetos. O servidor desenha o HTML, e as ilhas que estiverem nele começam a funcionar quando ele entra na página:
+
+```tsx
+// src/pages/busca.server.tsx
+const buscar = clientAction(async (texto: string) => <Resultado item={await banco.buscar(texto)} />, {
+  key: 'buscar',
+  authorize: () => true,
+})
+export default () => <Busca buscar={buscar} />
+```
+
+```tsx
+// src/pages/busca.client.tsx
+export default reactComponent(({ buscar }: { buscar: (texto: string) => Promise<ReactNode> }) => {
+  const [resultado, setResultado] = useState<ReactNode>(null)
+  return <><button onClick={async () => setResultado(await buscar('mesa'))}>Buscar</button>{resultado}</>
+})
+```
+
+- O navegador não baixa o código dos componentes do servidor.
+- Em `useActionState`, os elementos do estado anterior voltam na resposta como estavam. Eles não podem ir dentro de outro elemento: devolva uma lista, como `[...antes, <Fala />]`.
+- A resposta chega inteira: a ação espera pelos componentes assíncronos.
+- Em uma ilha com sinais, mostre a resposta com `controlled(sinal, (item) => item)`.
+
 ### Promessas
 
 Uma propriedade também pode ser uma promessa. A página não espera por ela, e o componente a lê com `use()`:
