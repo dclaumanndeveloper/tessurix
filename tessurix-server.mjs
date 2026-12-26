@@ -1,4 +1,5 @@
 import { withoutLocale } from './ssr/i18n.mjs'
+import { siteOf } from './ssr/origins.mjs'
 import { operations } from './ssr/operations.mjs'
 import { endpoint, cookies } from './ssr/http.mjs'
 import { canonicalPath, localPath, destination } from './ssr/patterns.mjs'
@@ -10,6 +11,7 @@ import { auth } from './ssr/auth.mjs'
 import { connectStore } from './ssr/store.mjs'
 import { createHash, randomBytes } from 'node:crypto'
 import { loadRoutes } from './ssr/routes.mjs'
+import { control } from './ssr/control.mjs'
 import { pipeline, fileMiddleware } from './ssr/middleware.mjs'
 import { dispatch } from './ssr/actions.mjs'
 import { submit } from './ssr/forms.mjs'
@@ -222,7 +224,7 @@ export function createApp({
       // For @tessurix/runtime/node.
       res,
       // For @tessurix/runtime/auth, which writes addresses and cookies.
-      origin: (process.env.TESSURIX_DEV && req.headers['x-tessurix-origin']) || (origin ?? 'http://127.0.0.1:' + req.socket.localPort),
+      origin: siteOf(req, origin),
       get sent() {
         return res.headersSent
       },
@@ -507,7 +509,7 @@ export function createApp({
     } catch (error) {
       // notFound(), redirect(), forbidden() and unauthorized() in a handler or in the middleware.
       if (!res.headersSent && !res.destroyed) {
-        if (error?.txRedirect)
+        if (control(error)?.txRedirect)
           return res.writeHead(error.txPermanent ? 308 : req.method === 'GET' ? 307 : 303, { Location: destination(error.txRedirect, router?.origins) }).end()
         if (error?.txNotFound || error?.txDenied) return res.writeHead(error.txDenied ?? 404).end()
       }

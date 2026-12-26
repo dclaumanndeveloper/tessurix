@@ -15,7 +15,7 @@ export function intercepted(parts) {
   return { before, target: [...before.slice(0, before.length - up), name, ...plain(parts.slice(at + 1))] }
 }
 /** Names of the parameters do not change which addresses a pattern answers. */
-export const shape = (segments) => segments.map((s) => s.replace(/^:([?*]*)\w+$/, ':$1')).join('/')
+export const shape = (segments) => segments.map((s) => s.replace(/^:([?*]*)[\w-]+$/, ':$1')).join('/')
 export function bySegments(a, b) {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const order = rank(a[i]) - rank(b[i])
@@ -26,7 +26,7 @@ export function bySegments(a, b) {
 /** Value of each part of a file address, with the groups. A catch-all is one text. */
 export function selected(tree, params) {
   return tree.flatMap((part) => {
-    const [, name] = /^:[?*]*(\w+)$/.exec(part) ?? []
+    const [, name] = /^:[?*]*([\w-]+)$/.exec(part) ?? []
     if (!name) return [part]
     const value = params[name]
     return value === undefined || value.length === 0 ? [] : [Array.isArray(value) ? value.join('/') : value]

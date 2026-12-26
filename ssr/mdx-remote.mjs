@@ -2,10 +2,9 @@
 import { pathToFileURL } from 'node:url'
 import { compile } from '@mdx-js/mdx'
 import { parse } from 'yaml'
-import { mdxElement } from './mdx-element.mjs'
+import { Fragment, jsx, jsxs } from './jsx-runtime.mjs'
 
-const element = (type, { children, ...props }) => (children === undefined ? mdxElement(type, props) : mdxElement(type, props, ...[children].flat()))
-const runtime = { Fragment: mdxElement.Fragment, jsx: element, jsxs: element, baseUrl: pathToFileURL('package.json').href }
+const runtime = { Fragment, jsx, jsxs, baseUrl: pathToFileURL('package.json').href }
 
 const code = ['mdxFlowExpression', 'mdxTextExpression']
 const elements = ['mdxJsxFlowElement', 'mdxJsxTextElement']
@@ -86,7 +85,7 @@ export async function compileMDX({ source, components = {}, options: { scope = {
   const values = { frontmatter, ...scope }
   // The compiled text reads the functions of JSX from the first argument.
   const { default: Content } = await new AsyncFunction('__mdx', ...Object.keys(values), compiled)(runtime, ...Object.values(values))
-  return { content: mdxElement(Content, { components }), frontmatter }
+  return { content: jsx(Content, { components }), frontmatter }
 }
 export async function MDXRemote(props) {
   return (await compileMDX(props)).content

@@ -1,4 +1,4 @@
-const key = '[a-zA-Z][\\w]*'
+const key = '[a-zA-Z_][\\w-]*'
 export function parseSegments(parts) {
   const used = new Set()
   return parts.map((part, i) => {
@@ -52,7 +52,7 @@ export function match(segments, path) {
       if (part !== parts[i++]) return
       continue
     }
-    const [, mode, name] = /^:([?*]*)(\w+)$/.exec(part)
+    const [, mode, name] = /^:([?*]*)([\w-]+)$/.exec(part)
     if (i === parts.length && mode.includes('?')) continue
     if (i >= parts.length) return
     const all = mode.includes('*')
@@ -75,7 +75,7 @@ export function pathname(segments, params) {
     segments
       .flatMap((part) => {
         if (!part.startsWith(':')) return [part]
-        const [, mode, name] = /^:([?*]*)(\w+)$/.exec(part)
+        const [, mode, name] = /^:([?*]*)([\w-]+)$/.exec(part)
         const v = params[name]
         if (mode.includes('?') && (v == null || (Array.isArray(v) && !v.length))) return []
         if (mode.includes('*') !== Array.isArray(v)) throw Error('Bad static params for ' + name)

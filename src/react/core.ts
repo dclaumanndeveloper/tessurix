@@ -103,9 +103,9 @@ class Room {
   listeners = new Set<() => void>()
   set(values: Values) {
     const old = this.values
+    this.first ??= values
     if (old?.size === values.size && [...values].every(([context, value]) => Object.is(old.get(context), value))) return
     this.values = values
-    this.first ??= values
     for (const notify of this.listeners) notify()
   }
   listen = (notify: () => void) => {
@@ -116,7 +116,7 @@ class Room {
 /** By the element that has the children, which moves with them. */
 const rooms = new WeakMap<Element, Room>()
 function Outside({ room, children }: { room: Room; children?: ReactNode }) {
-  const values = useSyncExternalStore(room.listen, () => room.values as Values, () => room.first as Values)
+  const values = useSyncExternalStore(room.listen, () => room.values as Values, () => (room.first ?? room.values) as Values)
   // Another list would start the component again.
   const [list] = useState(() => [...values.keys()])
   return provide(values, list, children)
@@ -197,6 +197,8 @@ function Part({ part }: { part: Embedded }) {
       const release = part.attach(el)
       const holder = el.firstElementChild
       if (holder) rooms.set(holder, room)
+      // The server drew these children with the values that this component has now.
+      room.first = undefined
       return release
     },
     [part, room],
@@ -382,7 +384,9 @@ export function bridge({ toHtml, start }: Engine) {
           }
           if (hydrate) adopt(el, parts)
           // The same tree as the server, whose HTML starts with the mark of <Activity>.
-          const mark = el.firstChild
+          // Scripts, sheets and preloads that a component asks for come before it.
+          let mark = el.firstChild
+          while (mark && /^(SCRIPT|LINK|STYLE|META|TITLE)$/.test(mark.nodeName)) mark = mark.nextSibling
           const activity = Activity && life && (!hydrate || (mark?.nodeType === 8 && (mark as Comment).data === '&')) ? Activity : undefined
           let node = tree()
           let mode: 'visible' | 'hidden' = 'visible'

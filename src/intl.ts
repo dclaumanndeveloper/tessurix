@@ -661,7 +661,7 @@ export type IntlHref = string | IntlAddress
 export function addressIn(href: IntlHref): string {
   if (typeof href === 'string') return href
   const { pathname, params = {}, query = {}, hash } = href
-  const path = pathname.replace(/\/?\[(\[?)(?:\.\.\.)?(\w+)\]\]?/g, (part, optional: string, name: string) => {
+  const path = pathname.replace(/\/?\[(\[?)(?:\.\.\.)?([\w-]+)\]\]?/g, (part, optional: string, name: string) => {
     const value = params[name]
     if (value === undefined && !optional) throw Error('Missing param ' + name + ' in ' + pathname)
     const parts = [value ?? []].flat().map((item) => encodeURIComponent(String(item)))

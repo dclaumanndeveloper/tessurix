@@ -1,3 +1,4 @@
+import { control } from './control.mjs'
 import { fromSite, toSite } from './origins.mjs'
 import { revalidated } from './request.mjs'
 import { received } from '../dist/runtime.js'
@@ -103,7 +104,7 @@ export async function submit(ctx, form, { origin, router, context, query, ssoEna
   } catch (error) {
     // redirect() stops the action after what it changed.
     await revalidated()
-    if (error?.txRedirect) return go(destination(error.txRedirect, router.origins), error.txReplace)
+    if (control(error)?.txRedirect) return go(destination(error.txRedirect, router.origins), error.txReplace)
     if (error?.txNotFound || error?.txDenied) return fail(error.txDenied ?? 404)
     const errors = !called && fieldErrors(error)
     if (!errors || state.ok) throw error

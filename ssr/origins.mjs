@@ -1,5 +1,16 @@
 // Who may send forms and actions to this server.
 const loopback = (req) => 'http://127.0.0.1:' + req.socket.localPort
+/** Where the visitor is. In development the page may be open at localhost or at the address of this machine in the network. */
+export const siteOf = (req, origin) => (process.env.TESSURIX_DEV && req.headers['x-tessurix-origin']) || (origin ?? loopback(req))
+/** The headers of the visitor, with the host of that address. */
+export function headersOf(req) {
+  const headers = new Headers()
+  const from = process.env.TESSURIX_DEV && req.headers['x-tessurix-origin']
+  for (const [name, value] of Object.entries(req.headers))
+    if (value !== undefined && !name.startsWith(':') && name !== 'x-tessurix-origin') headers.set(name, Array.isArray(value) ? value.join(', ') : value)
+  if (from) headers.set('host', new URL(from).host)
+  return headers
+}
 /** Checked `allowedOrigins` of _routes.server.ts: 'https://proxy.example', or 'https://*.example' for its subdomains. */
 export function senders(list = []) {
   if (!Array.isArray(list)) throw Error('allowedOrigins must be a list')

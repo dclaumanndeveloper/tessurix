@@ -28,6 +28,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `instrumentation` | `_instrumentation.server.ts` | Pronto |
 | `instrumentation-client` | `_instrumentation.client.ts` | Pronto |
 | `mdx-components` e MDX | `.mdx` em `src/pages`, `src/mdx-components.tsx`. Em componentes React, `.react.mdx` e `src/mdx-components.react.tsx` | Pronto |
+| `@clerk/nextjs` | `migrate-next` converte. Testado com um pacote de mesma forma e com a versão 7, sem uma conta real | Pronto |
+| `velite` e outros geradores antes do build | `tessurix.generate` no `package.json` | Pronto |
 | `next-mdx-remote` | `compileMDX` e `MDXRemote` de `@tessurix/runtime/mdx`, no servidor. No navegador, o próprio pacote | Pronto |
 | `public` | `public` | Pronto |
 | `src` | `src` | Pronto |

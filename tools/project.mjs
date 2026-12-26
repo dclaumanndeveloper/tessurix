@@ -12,6 +12,7 @@ import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { copyOutput, note } from './dev-log.mjs'
 import { extractMessages } from './extract-messages.mjs'
+import { generate, watchGenerators } from './generate.mjs'
 import { answerTools } from './dev-tools.mjs'
 import { environmentFiles, loadEnvironment } from './environment.mjs'
 import { kindOf, waitOf } from './project-tools.mjs'
@@ -72,6 +73,7 @@ if (cmd === 'migrate-next') {
 } else if (cmd === 'test') {
   const { runTests } = await import('./test.mjs')
   loadEnvironment(root, 'test')
+  await generate(root)
   process.exitCode = await runTests(root, base, process.argv.slice(3))
 } else if (['-v', '--version'].includes(cmd)) {
   console.log(cliVersion())
@@ -136,6 +138,7 @@ async function tool() {
   const snapshot = option('--snapshot') ?? 'ultima'
   await mkdir(base, { recursive: true })
   process.env.TESSURIX_ANALYZE = '1'
+  await generate(root)
   const id = await compile()
   try {
     const data = JSON.parse(await readFile(join(dir(id), '.tessurix/analysis.json'), 'utf8'))
@@ -272,7 +275,7 @@ async function fill(stage) {
   const types = await typescriptOptions()
   for (const path of new Set(['src', 'package.json', 'tsconfig.json', types.config])) await copy(root, path)
   for (const path of ['ssr', 'tessurix-server.mjs']) await copy(source('server'), path)
-  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/build-worker.mjs', 'ssr/build-nested.mjs', 'ssr/next-names.mjs', 'ssr/build-analysis.mjs', 'ssr/build-metadata.mjs', 'ssr/mdx.mjs', 'ssr/sass.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
+  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/build-actions.mjs', 'ssr/build-worker.mjs', 'ssr/build-nested.mjs', 'ssr/next-names.mjs', 'ssr/build-analysis.mjs', 'ssr/build-metadata.mjs', 'ssr/mdx.mjs', 'ssr/sass.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
   if(process.argv.includes('--vercel'))await copy(source('compiler'),'tools/package-vercel.mjs')
   if (local && existsSync('orders.txt')) await copy(root, 'orders.txt')
   if (existsSync('application.mjs')) await copy(root, 'application.mjs')
@@ -478,6 +481,7 @@ async function main() {
   if (cmd === 'build') {
     if (process.argv.includes('--no-mangling')) process.env.TESSURIX_NO_MANGLING = '1'
     if (process.argv.includes('--profile')) process.env.TESSURIX_PROFILE = '1'
+    await generate(root)
     const id = await compile()
     if (process.argv.includes('--vercel')) {
       // Windows runners can expose the project through an 8.3 alias in TEMP.
@@ -676,6 +680,8 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
     clearTimeout(timer)
     timer = setTimeout(refresh, 40)
   }
+  // Before the watch of src/, where they write.
+  await generate(root)
   const watcher = watch(resolve('src'), { recursive: true }, onChange)
   if (existsSync('public')) watch(resolve('public'), { recursive: true }, onChange)
   for (const path of await dataFiles()) watch(resolve(path), { recursive: true }, onChange)
@@ -697,8 +703,10 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
     if (!text && types) console.log('Tipos corrigidos')
     types = text
   })
+  const programs = watchGenerators(root)
   process.on('exit', () => {
     active?.child.kill()
+    for (const program of programs) program.kill()
     rmSync(join(base, 'dev.json'), { force: true })
     checker.kill()
   })

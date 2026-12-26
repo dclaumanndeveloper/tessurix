@@ -6,6 +6,7 @@ import { keepReact } from './next-react.mjs'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, extname, join, posix, relative, resolve, sep } from 'node:path'
 import { workerOf } from './next-extras.mjs'
+import { veliteOf } from './next-generate.mjs'
 import { inside, prismaOf } from './next-prisma.mjs'
 import { createRequire } from 'node:module'
 
@@ -65,8 +66,10 @@ export function readProject(root, places = []) {
   const files = new Map()
   const all = []
   const prisma = prismaOf(base)
-  /** Code that Prisma writes, which may not be there. */
-  const generated = (path) => prisma?.folders.some((folder) => path === folder || inside(folder, path))
+  const velite = veliteOf(base)
+  const written = [...(prisma?.folders ?? []), ...(velite ? [velite.data] : [])]
+  /** Code that a program writes, which may not be there. */
+  const generated = (path) => written.some((folder) => path === folder || inside(folder, path))
   ;(function list(dir) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isSymbolicLink() || skipped.has(entry.name)) continue
@@ -131,7 +134,7 @@ export function readProject(root, places = []) {
       const target = find(path, spec)
       const code = target && /\.(m?[jt]s|[jt]sx)$/.test(target)
       const made = target ? undefined : locate(path, spec)
-      file.imports.push({ node, spec, target, file: code ? open(target) : undefined, ...(made && generated(made) && { generated: made }) })
+      file.imports.push({ node, spec, target, file: code ? open(target) : undefined, ...(made && generated(made) && { generated: made === velite?.data ? join(made, 'index.js') : made }) })
     }
     walk(source, (node) => {
       if (!ts.isCallExpression(node) || node.expression.kind !== ts.SyntaxKind.ImportKeyword || !node.arguments[0] || !ts.isStringLiteralLike(node.arguments[0])) return
@@ -194,12 +197,13 @@ export function readProject(root, places = []) {
   const sheets = all.filter((path) => /\.s[ac]ss$/.test(path))
   // Texts in MDX. Only their imports are read.
   const texts = []
+  const within = (folder, path) => !relative(folder, path).startsWith('..')
   const ofText = (path) => texts.find((item) => item.path === path)
   for (const path of all) {
     const inside = slash(relative(app, path))
     const page = /^(.*\/)?page\.mdx?$/.exec(inside)
     const drawn = pages && [...pages.pages, ...Object.values(pages.special)].find((item) => item.path === path)
-    if (!path.endsWith('.mdx') && !page && !drawn) continue
+    if ((!path.endsWith('.mdx') && !page && !drawn) || (velite && within(velite.root, path))) continue
     const text = readFileSync(path, 'utf8')
     const imports = []
     let fence = false
@@ -253,6 +257,7 @@ export function readProject(root, places = []) {
   if (worker?.route) routes.splice(routes.findIndex(({ file }) => file === worker.route), 1)
   if (worker?.src) mark((worker.file = open(worker.src)), 'browser')
   if (request) mark(request, 'server')
+  if (velite) mark(Object.assign(open(velite.path), { place: 'src/velite.config', program: true }), 'server')
   for (const { file } of routes) if (!file.client) mark(file, 'server')
   for (const file of servers) mark(file, 'server')
   if (components) open(components).elements = true
@@ -287,7 +292,7 @@ export function readProject(root, places = []) {
   const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
   /** Files with types only, which no import names. */
   const declarations = () => all.filter((path) => (path.endsWith('.d.ts') || /(^|\/)global\.ts$/.test(slash(path))) && !/^next-env/.test(slash(relative(base, path)))).map((path) => ({ name: slash(relative(base, path)), path, source: ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true) }))
-  return { prisma, kept, declarations, base, app, pages, mixed: !!own && !!pages, pkg, dependencies, files, routes, middleware, instrumentation, worker, other, texts, sheets, unused, find, locate }
+  return { prisma, velite: velite && { ...velite, files: all.filter((path) => within(velite.root, path)) }, kept, declarations, base, app, pages, mixed: !!own && !!pages, pkg, dependencies, files, routes, middleware, instrumentation, worker, other, texts, sheets, unused, find, locate }
 }
 
 /** if (process.env.NEXT_RUNTIME === 'edge') { … }, which never runs on Node. */
@@ -343,7 +348,7 @@ function graphOf(folder, spec) {
         stdin: { contents: `export * from ${JSON.stringify(spec)}`, resolveDir: folder }, absWorkingDir: folder, bundle: true, write: false, metafile: true, logLevel: 'silent', format: 'esm', platform: 'browser',
         // The files that a component of the server receives in Next.js.
         conditions: ['react-server', 'module'],
-        external: ['react', 'react-dom', 'react/*', 'react-dom/*', 'next', 'next/*'],
+        external: ['react', 'react-dom', 'react/*', 'react-dom/*', 'next', 'next/*', 'server-only', 'client-only'],
         loader: Object.fromEntries(['.css', '.png', '.svg', '.woff', '.woff2', '.ttf', '.gif', '.jpg'].map((end) => [end, 'empty'])),
       })
       inputs = metafile.inputs

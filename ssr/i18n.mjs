@@ -48,7 +48,7 @@ function readPrefixes(value, locales) {
   }
   return own.length ? Object.fromEntries(own) : undefined
 }
-const namesIn = (path) => [...path.matchAll(/\[+(?:\.\.\.)?\w+\]+/g)].map(([part]) => part).sort().join()
+const namesIn = (path) => [...path.matchAll(/\[+(?:\.\.\.)?[\w-]+\]+/g)].map(([part]) => part).sort().join()
 /** As a list, with the most specific addresses first. */
 function readPathnames(value, locales) {
   if (value === undefined) return

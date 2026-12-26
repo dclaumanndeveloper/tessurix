@@ -74,6 +74,10 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `next-pwa`, `@ducanh2912/next-pwa` | Um `_service-worker.ts` que guarda os arquivos do build e mostra a página sem rede. `runtimeCaching` fica para você conferir |
 | `next-sitemap` | O sitemap do Tessurix, com `siteUrl` em `site.origin` e `exclude` como `sitemap = false` em cada página |
 | `registerApolloClient`, `PreloadQuery` | `remember()`, com um cliente por requisição. `PreloadQuery` só mostra os filhos: a consulta roda no servidor quando eles são desenhados |
+| `@clerk/nextjs` | O mesmo pacote. `ClerkProvider` e os botões viram ilhas, e `<Show>`, `<SignedIn>`, `<SignedOut>` e `<Protect>` ficam em `src/clerk.server.tsx`, desenhados no servidor. As chaves vão no `.env`, com `PUBLIC_` no lugar de `NEXT_PUBLIC_`. O modo sem chaves do Clerk não funciona |
+| Arquivos `"use server"` dentro de um pacote | Só as funções que o navegador usa respondem, em `/api/_tessurix`. Como no Next.js, o pacote decide quem pode chamar |
+| `velite` | `src/velite.config.ts`, com os dados em `src/.velite/` e o comando em `tessurix.generate` |
+| `fumadocs-mdx`, `contentlayer`, `nextra` | Não são convertidos. O relatório avisa |
 | `iron-session` e outros pacotes que recebem `cookies()` | `cookieStore()` |
 | `partialPrefetching`, `ensureStatic`, `instant`, `prefetch`, `navigation()` | Os mesmos nomes |
 | `next/root-params` | `useParams()`. Em `generateStaticParams`, use o parâmetro que a função recebe |

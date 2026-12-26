@@ -59,6 +59,8 @@ if (report.at(-1).status === 'passed') {
     node('test-common-forms.mjs')
     node('test-context.mjs')
     node('test-suspense.mjs')
+    node('test-generate.mjs')
+    node('test-migration-clerk.mjs')
     node('test-packages.mjs')
     node('test-components.mjs')
     node('test-next-packages.mjs')

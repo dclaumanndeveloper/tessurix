@@ -91,7 +91,9 @@ export function actionHandler(actions: object, { authorize, maxBytes = 1024 * 10
     } catch (error) {
       await Promise.all(work)
       await outside()
-      const { txRedirect, txReplace, txNotFound, txDenied } = (error ?? {}) as {
+      // A package may throw the errors of Next.js.
+      const known = (globalThis as { [key: symbol]: ((error: unknown) => unknown) | undefined })[Symbol.for('tessurix.control')]
+      const { txRedirect, txReplace, txNotFound, txDenied } = (known?.(error) ?? error ?? {}) as {
         txRedirect?: string
         txReplace?: boolean
         txNotFound?: boolean

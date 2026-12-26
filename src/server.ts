@@ -1,4 +1,5 @@
 // Requests and answers with cookies and a parsed address, for handlers and for the middleware.
+/// <reference path="./next.d.ts" />
 import { after, cookies, type CookieOptions, type MiddlewareContext, type RequestErrorHandler, type ServerCookies } from './runtime.js'
 
 declare const __TX_SLASH__: boolean
@@ -216,16 +217,17 @@ export interface AheadInit extends ResponseInit {
   /** What the page or the handler receives. Without a header in the list, it does not receive that header. */
   request?: { headers: Headers }
 }
-interface Step {
-  rewrite?: string
-  headers?: Headers
-}
+// Packages for Next.js, such as Clerk, read and change these headers of an answer that goes on to the page.
+const goesOn = 'x-middleware-next'
+const rewrites = 'x-middleware-rewrite'
+const received = 'x-middleware-override-headers'
+const receives = 'x-middleware-request-'
 // Pages and server modules have separate copies of this file.
 const step: unique symbol = Symbol.for('tessurix.step') as never
 /** An answer with cookies: response.cookies.set(). In the middleware, next() and rewrite() go on to the page. */
 export class AppResponse extends Response {
   readonly cookies: ResponseCookies;
-  [step]?: Step
+  [step]?: true
   constructor(body?: BodyInit | null, init?: ResponseInit) {
     super(body, init)
     this.cookies = new ResponseCookies(this.headers)
@@ -244,13 +246,20 @@ export class AppResponse extends Response {
   /** Goes on to the page or handler. headers and cookies are added to its answer. */
   static next({ request, ...init }: AheadInit = {}): AppResponse {
     const response = new AppResponse(null, init)
-    response[step] = request ? { headers: request.headers } : {}
+    response[step] = true
+    response.headers.set(goesOn, '1')
+    if (request) {
+      response.headers.set(received, [...request.headers.keys()].join(','))
+      for (const [name, value] of request.headers) response.headers.set(receives + name, value)
+    }
     return response
   }
   /** Answers with another page, keeping the address that the visitor sees. */
   static rewrite(url: string | URL, init?: AheadInit): AppResponse {
     const response = AppResponse.next(init)
-    response[step]!.rewrite = String(url)
+    response.headers.delete(goesOn)
+    // A header has only ASCII.
+    response.headers.set(rewrites, String(url).replace(/[^ -~]+/g, encodeURIComponent))
     return response
   }
 }
@@ -262,7 +271,7 @@ export interface MiddlewareEvent {
   /** The answer does not wait for it, and the process does. */
   waitUntil(job: Promise<unknown>): void
 }
-type Answer = Response | undefined | null | void
+export type Answer = Response | undefined | null | void
 /** onRequestError of _instrumentation.server.ts, for a function written with the three values of Next.js. */
 export function requestErrors(
   send: (
@@ -279,7 +288,7 @@ export function requestErrors(
   ) => unknown,
 ): RequestErrorHandler {
   return async (error, { path, method, headers, route, type, revalidate }) => {
-    const routePath = route.replace(/:([?*]*)(\w+)/g, (_, mark: string, name: string) => (mark.includes('*') ? (mark.includes('?') ? `[[...${name}]]` : `[...${name}]`) : `[${name}]`))
+    const routePath = route.replace(/:([?*]*)([\w-]+)/g, (_, mark: string, name: string) => (mark.includes('*') ? (mark.includes('?') ? `[[...${name}]]` : `[...${name}]`) : `[${name}]`))
     await send(error, { path, method, headers }, { routerKind: 'App Router', routePath, routeType: type === 'middleware' ? 'proxy' : type, renderSource: 'server-rendering', revalidateReason: revalidate })
   }
 }
@@ -289,20 +298,24 @@ export function middleware(run: (request: AppRequest, event: MiddlewareEvent, co
     const event: MiddlewareEvent = { waitUntil: (job) => after(async () => void (await job)) }
     const response = await run(new AppRequest(request), event, context)
     if (!response) return
-    const ahead = (response as AppResponse)[step]
-    if (!ahead) return response
-    for (const [name, value] of response.headers) if (name !== 'set-cookie') context.headers.set(name, value)
-    if (ahead.headers) {
-      for (const name of [...request.headers.keys()]) if (!ahead.headers.has(name)) request.headers.delete(name)
-      for (const [name, value] of ahead.headers) request.headers.set(name, value)
+    if (!(response as AppResponse)[step]) return response
+    const { headers } = response
+    for (const [name, value] of headers) if (name !== 'set-cookie' && !name.startsWith('x-middleware-')) context.headers.set(name, value)
+    const list = headers.get(received)
+    if (list !== null) {
+      const names = new Set(list.split(',').map((name) => name.trim().toLowerCase()))
+      for (const name of [...request.headers.keys()]) if (!names.has(name)) request.headers.delete(name)
+      for (const name of names) if (name) request.headers.set(name, headers.get(receives + name) ?? '')
       const jar = context.cookies as ServerCookies & { [key: symbol]: (header: string) => void }
-      jar[Symbol.for('tessurix.cookies')]?.(ahead.headers.get('cookie') ?? '')
+      jar[Symbol.for('tessurix.cookies')]?.(request.headers.get('cookie') ?? '')
     }
     // The page of this same request already sees them.
     for (const { name, value, ...options } of new ResponseCookies(response.headers).getAll())
       context.cookies.set(name, value, { httpOnly: false, secure: false, sameSite: false, ...options })
-    if (ahead.rewrite === undefined) return
-    const url = new URL(ahead.rewrite, request.url)
+    const other = headers.get(rewrites)
+    if (other === null) return
+    const url = new URL(other, request.url)
+    if (url.href === new URL(request.url).href) return
     context.rewrite(url.origin === new URL(request.url).origin ? url.pathname + url.search : url.href)
     return
   }

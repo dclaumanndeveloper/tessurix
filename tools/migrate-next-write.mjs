@@ -4,7 +4,9 @@ import { authClient, authImports, authRules, authTypes, optionsImport, readAuth 
 import { extraction, fromPo, intlImports, intlRules, intlTypes, readIntl, routingText } from './next-intl.mjs'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
+import { clerkFile, clerkNames, clerkRules, clerkText } from './next-clerk.mjs'
 import { apolloImports, apolloRules, ownWorker, asModule, sitemapOf, workerRules, workerText } from './next-extras.mjs'
+import { placedIn, programsOf, veliteCommands, veliteRules } from './next-generate.mjs'
 import { cacheImports, mainOf, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, oldImage, oldImages, periodOf, richServer, searchText, serverRules, useRules } from './next-rules.mjs'
 import { cspText, servicesOf } from './next-csp.mjs'
 import { writePrisma } from './next-prisma.mjs'
@@ -33,7 +35,7 @@ const weights = new Map(Object.entries({
   '400..900': 'Playfair_Display', '300..900': 'Figtree Rubik', '100..800': 'Sora JetBrains_Mono', '100..700': 'Roboto_Mono', '400..700': 'Lora', '200..900': 'Source_Sans_3', '200..700': 'Oswald',
 }).flatMap(([range, names]) => names.split(' ').map((name) => [name.replaceAll('_', ' '), range])))
 const reactTypes = {
-  ReactNode: 'Child', ReactElement: 'HTMLElement', CSSProperties: 'CSSProperties', PropsWithChildren: null, FC: null, FunctionComponent: null,
+  ReactNode: 'Child', ReactElement: 'HTMLElement', CSSProperties: 'CSSProperties', PropsWithChildren: null, FC: null, FunctionComponent: null, ComponentType: null,
 }
 const attrTypes = /^(HTMLAttributes|HTMLProps|SVGProps|SVGAttributes|DetailedHTMLProps|ComponentProps|ComponentPropsWithoutRef|\w+HTMLAttributes)$/
 const kebab = (text) => text.replace(/([a-z\d])([A-Z])/g, '$1-$2').replace(/[^A-Za-z\d]+/g, '-').replace(/^-|-$/g, '').toLowerCase()
@@ -101,6 +103,7 @@ export function convertNext(root, target) {
   const data = new Set()
   const usedFiles = new Set()
   const islands = new Map()
+  const clerkGuards = new Set()
   let usesActions = false
   let markdown = false
   let remoteText = false
@@ -157,6 +160,7 @@ export function convertNext(root, target) {
     // A page of pages/ written in MDX.
     if (file.ending) return place + '.react' + file.ending
     // The names that the build looks for.
+    if (file.program) return place + '.ts'
     if (file.elements) return place + (where === 'browser' ? '.react' : '') + (file.tsx ? '.tsx' : '.ts')
     if (file.request) return place + '.server.ts' + (file.tsx ? 'x' : '')
     if (file.actions) return where === 'browser' ? place + '.ts' : place + '.server.ts' + (file.tsx ? 'x' : '')
@@ -555,6 +559,11 @@ export function convertNext(root, target) {
         return []
       }
       // Drawn without React, so the components of the text are the ones of the page.
+      // Code that a compiler wrote, such as the texts of velite. The components are the ones of the page.
+      if (spec === 'react/jsx-runtime' && server && !file.react && !file.client) {
+        both('@tessurix/runtime/jsx-runtime')
+        return lines
+      }
       if (spec === 'next-mdx-remote/rsc' && (server || clause.isTypeOnly)) {
         both('@tessurix/runtime/mdx')
         remoteText = true
@@ -571,7 +580,10 @@ export function convertNext(root, target) {
       }
       const parts = partsOf(file.source)
       const shown = (name) => /^[A-Z]/.test(name) && parts.has(name)
-      const browsers = values.filter((el) => shown(el.name.text) && isClient(spec, (el.propertyName ?? el.name).text))
+      const clerk = clerkNames(spec, values, views)
+      for (const el of clerk?.guards ?? []) clerkGuards.add((el.propertyName ?? el.name).text)
+      if (clerk?.guards.length) lines.push(`import { ${clerk.guards.map(text).join(', ')} } from '${link(out, clerkFile)}'`)
+      const browsers = values.filter((el) => shown(el.name.text) && !clerk?.guards.includes(el) && (clerk?.provider.includes(el) || isClient(spec, (el.propertyName ?? el.name).text)))
       for (const el of browsers) lines.push(`import ${el.name.text} from '${link(out, island(spec, (el.propertyName ?? el.name).text))}'`)
       const first = clause.name?.text
       const alone = first && shown(first) && isClient(spec, 'default')
@@ -585,7 +597,7 @@ export function convertNext(root, target) {
             if (!heads.includes(reactHead)) heads.push(reactHead)
           }
         }
-      const rest = values.filter((el) => !browsers.includes(el))
+      const rest = values.filter((el) => !browsers.includes(el) && !clerk?.guards.includes(el))
       if (whole) {
         const members = [...(parts.get(whole) ?? [])]
         if (!members.length || members.some((name) => !isClient(spec, name)) || usesWhole(file.source, whole)) lines.push(`import * as ${whole} from '${spec}'`)
@@ -766,6 +778,11 @@ export function convertNext(root, target) {
           return edit.replace(node, (node.typeArguments ? edit.result(node.typeArguments[0].getStart(), node.typeArguments[0].end) + ' & ' : '') + '{ children?: Child }')
         }
         if (short === 'FC' || short === 'FunctionComponent') return edit.replace(node, `(props: ${node.typeArguments?.[0]?.getText() ?? 'object'}) => HTMLElement`)
+        if (short === 'ComponentType' && (name.startsWith('React.') || file.imports.some((i) => i.spec === 'react'))) {
+          // A list by name, such as the components of a text, has components with different props.
+          const listed = ts.isTypeReferenceNode(node.parent) && node.parent.typeName.getText() === 'Record'
+          return edit.replace(node, listed ? '(props: never) => unknown' : `((props: ${node.typeArguments?.[0]?.getText() ?? 'object'}) => HTMLElement)`)
+        }
         if (attrTypes.test(short) && (name.startsWith('React.') || file.imports.some((i) => i.spec === 'react'))) {
           runtime.add('type Attrs')
           // The component still receives className, and gives it to the class of its element.
@@ -912,7 +929,9 @@ export function convertNext(root, target) {
       const login = authRules({ file, edit, heads, runtime, report, kind, auth, link: (other) => link(out, outOf(other, 'server')) })
       serverRules({ file, edit, heads, report, kind, rich: richServer(file, kind === 'middleware' || login.needs.size + wanted.size > 0 || login.rich), done: login.done, needs: new Set([...login.needs, ...wanted]) })
       apolloRules({ file, edit, runtime, report })
+      if (views) clerkRules({ file, edit, runtime, heads })
       workerRules({ file, edit, worker: project.worker })
+      veliteRules({ file, edit, velite: project.velite, ts })
       cookieRules({ file, edit, heads, runtime, report })
       useRules({ file, edit, report, entries: kind ? entriesOf(file) : [] })
       formRules({ file, edit, runtime, extra, report, place: placeOf(file).replace(/^src\//, '') })
@@ -1046,7 +1065,7 @@ export function convertNext(root, target) {
         const name = node.typeName.getText() !== 'PageProps' ? 'LayoutProps' : promises ? 'PromisedProps' : 'ServerProps'
         runtime.add('type ' + name)
         const route = node.typeArguments?.[0] && ts.isLiteralTypeNode(node.typeArguments[0]) ? node.typeArguments[0].literal.text : undefined
-        const values = [...(route ?? '').matchAll(/(\[?)\[(\.\.\.)?(\w+)\]/g)].map(([, open, many, key]) => `${key}${open ? '?' : ''}: string${many ? '[]' : ''}`)
+        const values = [...(route ?? '').matchAll(/(\[?)\[(\.\.\.)?([\w-]+)\]/g)].map(([, open, many, key]) => `${/\W/.test(key) ? `'${key}'` : key}${open ? '?' : ''}: string${many ? '[]' : ''}`)
         return name + (values.length ? '<{ ' + values.join('; ') + ' }>' : '')
       }
       const routeTypes = (type) => (ts.isTypeReferenceNode(type) && type.typeName.getText() === 'PageProps' && !file.imports.some((i) => i.node.importClause?.getText().includes('PageProps')) ? routeType(type, true) : type.getText())
@@ -1517,6 +1536,7 @@ export const POST = actionHandler(actions, {
   if (textTypes) output.set('src/intl-types.d.ts', textTypes)
   const typed = authTypes([...files.values(), ...project.declarations()], (name, source, node, text) => review.push({ file: name, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, kind: 'autenticação', text }))
   if (typed) output.set('src/auth-types.d.ts', typed)
+  if (clerkGuards.size) output.set(clerkFile, clerkText(clerkGuards))
   if (auth.results.size || auth.options) general('.env', 'autenticação', 'Defina AUTH_SECRET, com 32 caracteres ou mais, as chaves dos provedores e, em produção, TESSURIX_ORIGIN.')
 
   // ---------------------------------------------------------------- project files
@@ -1620,7 +1640,7 @@ export const POST = actionHandler(actions, {
 ${webfonts.length ? '  fonts: [\n' + [...new Set(webfonts)].map((line) => '    ' + line + ',\n').join('') + '  ],\n' : ''}}
 ${languages}// The site has its own login, so /login, /conta, /auth and /api/me are common addresses.
 export const accounts = false
-${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:\s*true/.test(nextText(base)) ? "// Each page is made in the build when it reads nothing of the visitor.\nexport const prerender = 'auto'\n" : ''}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${cspText(csp, services.variables, quote)}${rules.text}`)
+${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:\s*true/.test(nextText(base)) ? "// Each page is made in the build when it reads nothing of the visitor.\nexport const prerender = 'auto'\n" : ''}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${cspText(csp, services.variables, quote, services.packages.some((name) => name.startsWith('@clerk/')))}${rules.text}`)
 
   const { pkg, dependencies: deps } = project
   const old = /^\D*3/.test(deps.tailwindcss ?? '')
@@ -1652,6 +1672,8 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
     css += `\n.${name} {\n  font-family: '${family}', '${family} Fallback', ${fallback};\n}\n` + (variable ? `.${name}-variable {\n  ${variable}: '${family}', '${family} Fallback', ${fallback};\n}\n` : '')
   // Every partial goes along, so the relative addresses between the files are the same.
   for (const path of project.sheets) copies.set(placeOfText(path), path)
+  if (project.velite) for (const path of project.velite.files) copies.set(placedIn(base, path), path)
+  for (const text of programsOf(project.pkg.scripts)) general('package.json', 'conferir', 'O build do Next.js também roda "' + text + '". Se ele escreve arquivos do projeto, ponha-o em "tessurix.generate", no package.json.')
   if (project.prisma) {
     writePrisma(base, project.prisma, output, copies)
     general('prisma', 'conferir', 'Rode npx prisma generate antes do primeiro build. Depois ele roda a cada instalação, pelo postinstall do package.json.')
@@ -1682,11 +1704,13 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
     if (format === 'po') general('next.config', 'conferir', 'Os textos dos arquivos .po foram para arquivos .json, sem as descrições.')
     if (outside) general('next.config', 'idioma', 'O build só procura useExtracted() em src. Traga para lá os componentes de fora.')
   }
+  for (const name of ['fumadocs-mdx', 'nextra', 'contentlayer', 'contentlayer2'])
+    if (project.dependencies[name]) general('package.json', 'textos', name + ' lê os textos com partes do Next.js e não foi convertido. Use páginas .mdx, ou velite com "tessurix.generate".')
   if (missing.size) general('package.json', 'conferir', 'Instale os pacotes do projeto Next.js e converta de novo. Sem eles não dá para saber quais componentes rodam no navegador, e estes só aparecem no HTML do servidor: ' + [...missing].join(', ') + '.')
   const code = [...output].filter(([path]) => !/\.(css|json)$/.test(path))
   const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
   return {
-    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options, mdx: imported.length > 0 || remoteText, yaml: frontmatter, markdown, data: [...data], prisma: !!project.prisma, dependencies, devDependencies,
+    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options, mdx: imported.length > 0 || remoteText, yaml: frontmatter, markdown, data: [...data], prisma: !!project.prisma, generate: project.velite && [veliteCommands], ignored: project.velite && placedIn(base, project.velite.data), dependencies, devDependencies,
     review: review.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
     react: usesActions || code.some(([, text]) => text.includes('@tessurix/react')),
     counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
@@ -2084,6 +2108,11 @@ export function writeMigration(root, target, { force = false } = {}) {
   if (result.sass) pkg.tessurix = { ...pkg.tessurix, sass: { ...result.sass, ...pkg.tessurix?.sass } }
   if (result.markdown) pkg.tessurix = { ...pkg.tessurix, mdx: { ...pkg.tessurix?.mdx, md: true } }
   if (result.prisma) pkg.scripts = { ...pkg.scripts, postinstall: pkg.scripts?.postinstall ?? 'prisma generate' }
+  if (result.generate) pkg.tessurix = { ...pkg.tessurix, generate: result.generate }
+  if (result.ignored) {
+    const ignore = existsSync(join(dest, '.gitignore')) ? readFileSync(join(dest, '.gitignore'), 'utf8') : ''
+    if (!ignore.split('\n').includes(result.ignored + '/')) writeFileSync(join(dest, '.gitignore'), ignore + (ignore && !ignore.endsWith('\n') ? '\n' : '') + result.ignored + '/\n')
+  }
   if (result.data.length) pkg.tessurix = { ...pkg.tessurix, files: [...new Set([...(pkg.tessurix?.files ?? []), ...result.data])] }
   writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n')
   // The options that Next.js projects do not use by default.

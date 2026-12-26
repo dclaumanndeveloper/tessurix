@@ -1,4 +1,4 @@
-import { fromSite } from './origins.mjs'
+import { fromSite, headersOf, siteOf } from './origins.mjs'
 import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -161,12 +161,12 @@ export async function endpoint(ctx, entry, origin, router) {
   res.once('close', () => {
     if (!res.writableFinished) abort.abort()
   })
-  const init = { method, headers: req.headers, signal: abort.signal }
+  const init = { method, headers: headersOf(req), signal: abort.signal }
   if (!['GET', 'HEAD'].includes(method)) {
     init.body = Readable.toWeb(req)
     init.duplex = 'half'
   }
-  const url = new URL(origin ?? 'http://127.0.0.1:' + req.socket.localPort)
+  const url = new URL(siteOf(req, origin))
   url.pathname = ctx.path
   url.search = ctx.query ?? ''
   const request = new Request(url, init)

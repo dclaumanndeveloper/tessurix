@@ -33,6 +33,7 @@ import { buildWorker, workerOptions } from './build-worker.mjs'
 import { besideFiles } from './build-beside.mjs'
 import { nestedPackages } from './build-nested.mjs'
 import { nextNames } from './next-names.mjs'
+import { actionsPath, PackageActions } from './build-actions.mjs'
 import { assetPrefix, basePath, setAssets, setBase, setCrossOrigin, setSlash, trailingSlash } from './base.mjs'
 import { bySegments, intercepted, markPart, shape, slotPart } from './slots.mjs'
 import { compileSass, globalSass } from './sass.mjs'
@@ -58,6 +59,7 @@ const memoized = await reactCompiler(options.reactCompiler)
 const tsconfig = options.typescript?.tsconfigPath && { tsconfig: options.typescript.tsconfigPath }
 const islands = new Map()
 const routes = []
+const packageActions = new PackageActions()
 const seen = new Map()
 await mkdir('.tessurix', { recursive: true })
 // Reads only src/, so it runs while the pages are built.
@@ -130,8 +132,9 @@ const files = (await readdir('src/pages', { recursive: true }))
   .map((f) => f.split(sep).join('/'))
   .filter((f) => !/\.test\.tsx?$/.test(f))
   .sort()
-// The compiler only writes code. The bundles read the JSON files beside it.
-for (const path of await readdir('src', { recursive: true })) if (path.endsWith('.json') && existsSync('dist')) await cp(join('src', path), join('dist', path), { recursive: true })
+// The compiler only reads TypeScript. The bundles read the JSON and the JavaScript that a program wrote beside it.
+for (const path of await readdir('src', { recursive: true }))
+  if (/\.(json|[cm]?js)$/.test(path) && existsSync('dist') && !['.ts', '.tsx'].some((end) => existsSync(join('src', path.replace(/\.\w+$/, end))))) await cp(join('src', path), join('dist', path), { recursive: true })
 files.sort((a, b) => Number(b.endsWith('.client.tsx')) - Number(a.endsWith('.client.tsx')))
 // The configuration and the middleware decide how the pages are built.
 const first = ['_intl.server.ts', '_middleware.server.ts', '_routes.server.ts']
@@ -263,10 +266,10 @@ const adapter = (client, owner, notes) => ({
     b.onLoad({ filter: /\.js$/ }, async (args) => {
       if (!args.path.startsWith(resolve('dist') + sep)) return
       const source = resolve('src', args.path.slice(resolve('dist').length + 1, -3))
-      if (!existsSync(source + '.ts') && !existsSync(source + '.tsx'))
-        throw Error('Missing source for ' + args.path)
+      const typed = ['.tsx', '.ts'].map((end) => source + end).find((path) => existsSync(path))
+      if (!typed && !existsSync(source + '.js')) throw Error('Missing source for ' + args.path)
       if (client) await checkEnvironment(args.path)
-      const made = await memoized?.(existsSync(source + '.tsx') ? source + '.tsx' : source + '.ts')
+      const made = typed && (await memoized?.(typed))
       const contents = await neighbors.beside(made?.contents ?? (await readFile(args.path, 'utf8')), args.path, client, notes, installed(args.path))
       return contents === undefined ? made : { ...made, contents }
     })
@@ -276,7 +279,10 @@ const adapter = (client, owner, notes) => ({
     }
     b.onLoad({ filter: /[\\/]node_modules[\\/].*\.[cm]?js$/ }, async ({ path, namespace }) => {
       if (namespace !== 'file') return
-      const contents = await neighbors.beside(await readFile(path, 'utf8'), path, client, notes, installed(path))
+      const text = await readFile(path, 'utf8')
+      const asks = client && packageActions.replace(path, text, notes)
+      if (asks) return { contents: asks, resolveDir: process.cwd() }
+      const contents = await neighbors.beside(text, path, client, notes, installed(path))
       return contents === undefined ? undefined : { contents }
     })
     b.onLoad({ filter: /\.mdx?$/ }, async (args) => {
@@ -367,6 +373,10 @@ const adapter = (client, owner, notes) => ({
         externals.add(args.path)
         return { path: args.path, external: true }
       })
+    b.onResolve({ filter: /^@tessurix\/runtime\/jsx-runtime$/ }, ({ importer }) => {
+      if (client) throw Error('@tessurix/runtime/jsx-runtime only works on the server: ' + importer.slice(process.cwd().length + 1))
+      return { path: resolve('ssr/jsx-runtime.mjs') }
+    })
     b.onResolve({ filter: /^@tessurix\/runtime\/mdx$/ }, ({ importer }) => {
       if (client) throw Error('@tessurix/runtime/mdx only works on the server: ' + importer.slice(process.cwd().length + 1))
       if (!packageFolder('@mdx-js/mdx')) throw Error('@tessurix/runtime/mdx precisa do pacote @mdx-js/mdx. Execute: pnpm add -D @mdx-js/mdx')
@@ -438,9 +448,27 @@ const shared = new Map()
 // Which modules each one waits for. A module that waits for itself would never finish.
 const waits = new Map()
 const reaches = (from, to) => from === to || [...(waits.get(from) ?? [])].some((next) => reaches(next, to))
+const serverOptions = (id, contents, notes) => ({
+  bundle: true,
+  define: defines(false, false),
+  ...tsconfig,
+  format: 'esm',
+  ...compact,
+  write: false,
+  // Server bundles always map stacks to src/. Browser bundles only in development.
+  sourcemap: 'inline',
+  sourcesContent: false,
+  banner,
+  outfile: '.tessurix/' + id + '.mjs',
+  platform: 'node',
+  mainFields,
+  stdin: { contents, resolveDir: '.' },
+  ...inject,
+  plugins: [adapter(false, undefined, notes)],
+})
 const unchanged = (owner) => async (notes) => {
   for (const [path, name, kind] of notes)
-    if (kind ? !(await neighbors.same([path, name, kind])) : !existsSync(path) || ((await sharedModule(resolve(path), owner)) ?? null) !== name) return false
+    if (kind === 'action' ? !(existsSync(path) && packageActions.keep(path, name)) : kind ? !(await neighbors.same([path, name, kind])) : !existsSync(path) || ((await sharedModule(resolve(path), owner)) ?? null) !== name) return false
   return true
 }
 function sharedModule(path, owner) {
@@ -794,7 +822,7 @@ for (const [path, source] of sources) {
       throw Error('A região _slot-' + name + ' não tem página para /' + parts.join('/') + '. Crie ' + (slot.from ? slot.from + '/' : '') + '_slot-' + name + '/_default.server.tsx')
   }
   // A page and a handler cannot answer the same address. Client components have no address.
-  const pattern = island ? path : (kind === 'api' ? 'page' : kind) + ':' + segments.map((s) => s.replace(/^:([?*]*)\w+$/, ':$1')).join('/')
+  const pattern = island ? path : (kind === 'api' ? 'page' : kind) + ':' + segments.map((s) => s.replace(/^:([?*]*)[\w-]+$/, ':$1')).join('/')
   if (seen.has(pattern))
     throw Error('Duplicate route ' + path + ' and ' + seen.get(pattern))
   seen.set(pattern, path)
@@ -868,25 +896,7 @@ for (const [path, source] of sources) {
        export const heads=[${layouts.map((_, i) => 'Head' + i).join(',')}]
        await loaded()`
     const notes = []
-    const options = {
-      bundle: true,
-      define: defines(false, false),
-      ...tsconfig,
-      format: 'esm',
-      ...compact,
-      write: false,
-      // Server bundles always map stacks to src/. Browser bundles only in development.
-      sourcemap: 'inline',
-      sourcesContent: false,
-      banner,
-      outfile: '.tessurix/' + id + '.mjs',
-      platform: 'node',
-      mainFields,
-      stdin: { contents, resolveDir: '.' },
-      ...inject,
-      plugins: [adapter(false, undefined, notes)],
-    }
-    const result = await bundle('server:' + path, options, notes, unchanged())
+    const result = await bundle('server:' + path, serverOptions(id, contents, notes), notes, unchanged())
     analysis?.server(id, result.metafile)
     const [file] = markServer(result.outputFiles)
     tagged ||= writesStyle(file.text)
@@ -948,6 +958,15 @@ for (const [path, source] of sources) {
     for (const hash of Object.values(route.og ?? {}).flatMap((images) => Object.values(images)))
       drawings['/_tessurix/og/' + hash + '.png'] = { type: 'image/png', hash }
   }
+}
+const asked = packageActions.module([...scripts.values(), ...Object.values(chunks)].map(String))
+if (asked) {
+  const id = routes.length
+  await writeFile('.tessurix/package-actions.mjs', asked)
+  routes.push({ kind: 'api', segments: actionsPath.slice(1).split('/'), id, serverOnly: true, layouts: [], file: 'api/_tessurix.server.ts' })
+  const notes = []
+  const { outputFiles } = await bundle('package-actions', serverOptions(id, "import * as page from './.tessurix/package-actions.mjs'\nimport {render,frame,hydrated,settle,loaded} from './ssr/renderer.mjs'\nexport const intercepts=[],boundaries={},pictures={},wrappers=[],heads=[]\nexport {page,render,frame,hydrated,settle}\nawait loaded()", notes), notes, unchanged())
+  await writeFile('.tessurix/' + id + '.mjs', markServer(outputFiles)[0].contents)
 }
 routes.sort((a, b) => bySegments(a.segments, b.segments) || a.id - b.id)
 if (!hooks) {

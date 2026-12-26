@@ -686,6 +686,27 @@ export default async function Post() {
 - Expressões como `{nome}` são retiradas do texto. Com `blockJS: false` elas rodam **no servidor**, com os valores de `scope`. `blockDangerousJS`, ligado por padrão, recusa os caminhos mais comuns para sair do texto, mas não isola o código: use `blockJS: false` só com textos de quem você confia.
 - `import` e `export` no texto são ignorados.
 
+### Textos preparados por outro programa
+
+Programas como `velite` e `graphql-codegen` escrevem arquivos do projeto. Liste-os no `package.json`:
+
+```json
+{
+  "tessurix": {
+    "generate": [
+      "graphql-codegen",
+      { "run": "velite build --config src/velite.config.ts --clean", "watch": "velite build --config src/velite.config.ts --watch" }
+    ]
+  }
+}
+```
+
+- Cada comando roda, em ordem, antes de `tessurix build`, `dev`, `test` e `analyze`. Se um falhar, o build para.
+- `watch`, opcional, continua ligado durante o `tessurix dev` e termina com ele.
+- O primeiro nome é um comando de um pacote do seu `package.json`, ou `node arquivo.mjs`. Não há shell: `&&` e `|` não funcionam.
+- Escreva os arquivos dentro de `src/`, ponha a pasta no `.gitignore` e importe-os pelo caminho: `import { posts } from '../.velite/index.js'`.
+- O MDX compilado pelo `velite` usa `import * as runtime from '@tessurix/runtime/jsx-runtime'` no lugar de `react/jsx-runtime`. As ilhas dentro do texto funcionam.
+
 ## Fontes
 
 ```ts

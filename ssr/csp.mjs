@@ -18,7 +18,7 @@ const base = {
 const extensible = new Set(
   'script-src style-src connect-src img-src media-src font-src frame-src worker-src frame-ancestors form-action'.split(' '),
 )
-const source = /^(?:https?|wss?):\/\/(?:\*\.)?[a-z0-9.-]+(?::\d+)?$/i
+const source = /^(?:https?|wss?):\/\/(?:\*\.)?[a-z0-9.-]+(?::(?:\d+|\*))?$/i
 /**
  * Default policy plus the origins listed in `csp` (_routes.server.ts). Returns a function,
  * because "'nonce'" in script-src asks for a different value on each response.

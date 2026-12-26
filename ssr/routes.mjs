@@ -31,6 +31,7 @@ import { complete, escape, styleText } from './renderer.mjs'
 import { basePath, crossOrigin, fillVersions, pageUrl, setAssets, setCrossOrigin, setBase, setSlash, versions, withAssets, withVersion } from './base.mjs'
 import { fonts, loadFonts } from './fonts.mjs'
 import { selected, withProps } from './slots.mjs'
+import { control } from './control.mjs'
 import { anonymous, attempt, digest, drawShell, fillHoles, holeMark, holeView, pack, unread, withData, withFill } from './shell.mjs'
 
 // Used by the build. loadRoutes() installs the store of the server.
@@ -286,7 +287,7 @@ const lateHead = (route, props, job) =>
   job
     .then(({ title, html, viewport }) => '<title>' + escape(title ?? route.page.title ?? 'Tessurix') + '</title>' + html + '<meta name="viewport" content="' + escape(viewport) + '">')
     .catch((error) => {
-      if (error?.txRedirect) return leave(route, error)
+      if (control(error)?.txRedirect) return leave(route, error)
       if (!error?.txNotFound && !error?.txDenied) props.reportFailure?.('render', error)
       return '<meta data-tx-head name="robots" content="noindex"><template data-tx-again></template>'
     })
@@ -422,7 +423,7 @@ const credentials = () => (crossOrigin() ? ' crossorigin="' + crossOrigin() + '"
 const boot = () => '<script type="module"' + credentials() + ' src="' + withVersion('/_tessurix/navigation.js') + '">'
 const streamed = (head) => head.replace(boot(), boot().replace(' src', ' async data-tx-stream src'))
 async function fallbackView(route, props, error) {
-  if (error?.txRedirect) return leave(route, error)
+  if (control(error)?.txRedirect) return leave(route, error)
   const answer = route.boundaries[denied[error?.txDenied] ?? (error?.txNotFound ? 'not-found' : '')]
   if (answer) return complete(route.render(await route.settle(await answer(props)), at(props, 'e')))
   props.reportFailure?.('slot', error)
@@ -891,7 +892,7 @@ export async function loadRoutes(redis, waitUntil) {
         })
         return body
       } catch (error) {
-        if (error.txNotFound || error.txRedirect) return
+        if (control(error).txNotFound || error.txRedirect) return
         throw error
       }
     }
@@ -1224,7 +1225,7 @@ export async function loadRoutes(redis, waitUntil) {
     if (!view) return { status, body: plainText[status] ?? 'Erro interno' }
     const plain = { ...route, serverOnly: true }
     const [head, tail] = (await documentParts(plain, props).catch((error) => {
-      if (error?.txRedirect) throw error
+      if (control(error)?.txRedirect) throw error
       // The layout itself may be what failed or called notFound().
       if (!error?.txNotFound && !error?.txDenied) props.reportFailure?.('render', error)
       return documentParts({ ...plain, wrappers: [], layouts: [] }, props)
@@ -1367,7 +1368,7 @@ export async function loadRoutes(redis, waitUntil) {
       try {
         return await oneRender(() => resolvePage(...args))
       } catch (error) {
-        if (error?.txRedirect) return { redirect: destination(error.txRedirect, origins), permanent: error.txPermanent }
+        if (control(error)?.txRedirect) return { redirect: destination(error.txRedirect, origins), permanent: error.txPermanent }
         throw error
       }
     },
@@ -1388,7 +1389,7 @@ export async function loadRoutes(redis, waitUntil) {
       const inside = view == null || view === false ? '' : await complete(route.render(view, at(props, 'i' + i, undefined, 'region:' + name)))
       return `<!doctype html><html lang="${escape(locale ?? 'pt-BR')}"><title>${escape(title ?? '')}</title><body><div class="contents" data-intercepted="${name}" data-params="${escape(JSON.stringify(params))}" data-segments="${escape(JSON.stringify(selected(tree, { ...match(route.segments, from), ...params })))}">${inside}</div>`
     } catch (error) {
-      if (!error?.txRedirect && !error?.txNotFound && !error?.txDenied) throw error
+      if (!control(error)?.txRedirect && !error?.txNotFound && !error?.txDenied) throw error
     }
   }
   async function resolvePage(path, query, user, ssoEnabled, response, context = {}, status = 200) {
@@ -1440,7 +1441,7 @@ export async function loadRoutes(redis, waitUntil) {
         const body = await output(route, props, regions, frame)
         return { status, ...(regions.length || regions.head ? deferred(route, props, body, regions) : { body }) }
       } catch (error) {
-        if (error?.txRedirect) throw error
+        if (control(error)?.txRedirect) throw error
         if (error?.txNotFound) return boundary(route, props, 'not-found', 404)
         if (error?.txDenied) return boundary(route, props, denied[error.txDenied], error.txDenied)
         context.reportFailure?.('render', error)
