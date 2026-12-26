@@ -32,7 +32,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 import { ScrollArea, ScrollAreaViewport } from '@radix-ui/react-scroll-area'
 import { Botoes } from '@/components/botoes'
 export default function Home() {
-  return <><h1>Início</h1><Botoes /><Tabs.Root defaultValue="um"><Tabs.List><Tabs.Trigger value="um">Um</Tabs.Trigger><Tabs.Trigger value="dois">Dois</Tabs.Trigger></Tabs.List><Tabs.Content value="um">Primeira</Tabs.Content><Tabs.Content value="dois">Segunda</Tabs.Content></Tabs.Root><ScrollArea><ScrollAreaViewport>Lista</ScrollAreaViewport></ScrollArea></>
+  return <><h1>Início</h1><Botoes /><Tabs.Root defaultValue="um"><Tabs.List><Tabs.Trigger value="um">Um</Tabs.Trigger><Tabs.Trigger value="dois">Dois</Tabs.Trigger></Tabs.List><Tabs.Content value="um">Primeira</Tabs.Content><Tabs.Content value="dois">Segunda</Tabs.Content></Tabs.Root><ScrollArea><ScrollAreaViewport>Lista</ScrollAreaViewport></ScrollArea><Tabs.Root className="so">Só</Tabs.Root></>
 }`)
   await file('components/botoes.tsx', `'use client'
 import { useTheme } from 'next-themes'
@@ -47,8 +47,10 @@ export function Botoes() {
   const page = await readFile(join(app, 'src/pages/index.server.tsx'), 'utf8')
   // What a package marks with "use client" runs in the browser, also as <Tabs.Root>.
   assert.match(page, /import TabsRoot from '\.\/react\/tabs-root\.client\.js'/)
-  assert.match(page, /<TabsRoot defaultValue="um"><TabsList>/)
-  assert.match(page, /<\/TabsRoot>/)
+  assert.match(page, /<TabsRoot className="so">Só<\/TabsRoot>/)
+  // The parts of one component stay together, as in React.
+  assert.match(page, /<HomeTabsRoot \/><HomeScrollArea \/>/)
+  assert.match(await readFile(join(app, 'src/app/home-tabs-root.tsx'), 'utf8'), /<Tabs\.Root defaultValue="um"><Tabs\.List>/)
   assert.doesNotMatch(page, /reactComponent|react-tabs/)
   assert.match(await readFile(join(app, 'src/pages/_layout.server.tsx'), 'utf8'), /import ThemeProvider from '\.\/react\/theme-provider\.client\.js'/)
   assert.match(await readFile(join(app, 'src/pages/react/theme-provider.client.tsx'), 'utf8'), /import \{ ThemeProvider as View \} from 'next-themes'/)

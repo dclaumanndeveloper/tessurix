@@ -70,7 +70,8 @@ function usesWhole(source, name) {
 }
 /** target: the project that receives the files, which may have the packages when the other one does not. */
 export function convertNext(root, target) {
-  const project = readProject(root)
+  const folders = [resolve(root), ...(target ? [resolve(target)] : []), process.cwd()]
+  const project = readProject(root, folders.slice(1))
   const { base, app, files, routes, texts, pages } = project
   const webfonts = []
   const known = fontData(base)
@@ -79,7 +80,7 @@ export function convertNext(root, target) {
   const extracted = extraction(base)
   const output = new Map() // path -> text
   const copies = new Map() // path -> source file
-  const review = []
+  const review = [...project.kept]
   const styles = new Set()
   const sass = new Set()
   const fonts = new Map()
@@ -89,8 +90,10 @@ export function convertNext(root, target) {
   let usesActions = false
   let markdown = false
   const note = (file, node, kind, text) => {
-    const line = node ? file.source.getLineAndCharacterOfPosition(node.getStart(file.source)).line + 1 : 1
-    if (!review.some((r) => r.file === file.name && r.line === line && r.kind === kind)) review.push({ file: file.name, line, kind, text })
+    const row = node ? file.source.getLineAndCharacterOfPosition(node.getStart(file.source)).line : 0
+    // A part that left its file is reported where it was.
+    const { name, line } = file.from ? { name: file.from.name, line: Math.max(1, file.from.line + row + 2) } : { name: file.name, line: (file.places?.[row] ?? row) + 1 }
+    if (!review.some((r) => r.file === name && r.line === line && r.kind === kind)) review.push({ file: name, line, kind, text })
   }
   /** Components of @next/third-parties/google in use. */
   const google = new Set()
@@ -125,7 +128,6 @@ export function convertNext(root, target) {
     return path.startsWith('.') ? path : './' + path
   }
   const missing = new Set()
-  const folders = [base, ...(target ? [resolve(target)] : []), process.cwd()]
   /** A component that a package marks with "use client" runs in the browser, as in Next.js. */
   const isClient = (spec, name) => {
     const found = clientComponent(folders, spec, name)
@@ -209,7 +211,8 @@ export function convertNext(root, target) {
         let text = ''
         let at = from
         for (const { start, end, text: next } of list) {
-          if (start === end && start < at) text += next
+          // Beside a line that left, with its end.
+          if (start === end && start < at) text += next + (file.text[at - 1] === '\n' && !next.endsWith('\n') ? '\n' : '')
           if (start < at) continue // inside a part that was replaced
           text += file.text.slice(at, start) + next
           at = end
@@ -272,6 +275,17 @@ export function convertNext(root, target) {
       }
       if (other) {
         if (other.actions && !server) usesActions = true
+        if (server && other.client && other.still) {
+          const from = link(out, outOf(other, 'browser'))
+          const shown = (name) => /^[A-Z]/.test(name)
+          const parts = [clause.name && [clause.name.text, 'default'], ...values.map((el) => [el.name.text, (el.propertyName ?? el.name).text])].filter(Boolean)
+          for (const [name] of parts) if (shown(name)) wrapped.set(name, name + 'View')
+          const first = clause.name && (shown(clause.name.text) ? clause.name.text + 'View' : clause.name.text)
+          const rest = values.map((el) => (shown(el.name.text) ? (el.propertyName ?? el.name).text + ' as ' + el.name.text + 'View' : text(el)))
+          if (first || rest.length) lines.push(`import ${specText(first, rest)} from '${from}'`)
+          if (types.length) lines.push(`import type { ${types.join(', ')} } from '${from}'`)
+          return lines
+        }
         if (server && other.client) {
           const missing = named.filter((el) => kind(el) === 'value' && !/^[A-Z]/.test(el.name.text))
           if (missing.length || whole) report(node, 'componente', 'Uma página do servidor usa um valor de um arquivo "use client". Mova o valor para um módulo comum.')
@@ -332,7 +346,7 @@ export function convertNext(root, target) {
         return []
       }
       if (spec === 'next') {
-        const same = new Set(['Metadata', 'ResolvingMetadata', 'MetadataRoute', ...(/\bgenerateViewport\b/.test(file.text) ? [] : ['Viewport'])])
+        const same = new Set(['Metadata', 'ResolvingMetadata', 'MetadataRoute', 'Viewport', 'ResolvingViewport'])
         const routed = named.find((el) => (el.propertyName ?? el.name).text === 'MetadataRoute')?.name.text
         if (routed) walk(file.source, (inner) => {
           if (!ts.isQualifiedName(inner) || inner.left.getText() !== routed) return
@@ -340,7 +354,14 @@ export function convertNext(root, target) {
           runtime.add('type ' + type)
           edit.replace(inner, type)
         })
-        for (const { name } of older.rest) if (same.has(name.text) && !/^(MetadataRoute|Viewport)$/.test(name.text)) runtime.add('type ' + name.text)
+        for (const { name } of older.rest) if (same.has(name.text) && !/^(MetadataRoute|(Resolving)?Viewport)$/.test(name.text)) runtime.add('type ' + name.text)
+        // The type has another name, because Viewport is the one of metadata.viewport.
+        if (/\bgenerateViewport\b/.test(file.text)) for (const { name } of older.rest) {
+          const own = { Viewport: 'PageViewport', ResolvingViewport: 'ResolvingMetadata' }[name.text]
+          if (!own) continue
+          runtime.add('type ' + own)
+          walk(file.source, (inner) => { if (ts.isTypeReferenceNode(inner) && inner.typeName.getText() === name.text) edit.replace(inner.typeName, own) })
+        }
         lines.push(...older.lines)
         if (older.rest.some((el) => !same.has((el.propertyName ?? el.name).text))) report(node, 'tipo', 'Tipos de "next" sem equivalente direto.')
         return lines
@@ -610,10 +631,20 @@ export function convertNext(root, target) {
       walk(file.source, (node) => {
         if (ts.isJsxFragment(node)) fragment = true
         if (ts.isTypeReferenceNode(node)) typeName(node)
+        // interface Props extends React.HTMLAttributes<HTMLDivElement>
+        if (ts.isExpressionWithTypeArguments(node) && ts.isInterfaceDeclaration(node.parent.parent)) extended(node)
         if (ts.isJsxElement(node)) element(node, node.openingElement, node)
         if (ts.isJsxSelfClosingElement(node)) element(node, node)
       })
       if (fragment) runtime.add('Fragment')
+      function extended(node) {
+        const name = node.expression.getText()
+        if (!views || !attrTypes.test(name.replace(/^React\./, '')) || !(name.startsWith('React.') || file.imports.some((i) => i.spec === 'react'))) return
+        runtime.add('type Attrs')
+        edit.replace(node, 'Attrs')
+        const { members } = node.parent.parent
+        if (/\bclassName\b/.test(file.text) && !members.some((item) => item.name?.getText() === 'className')) edit.add(members.pos, members.pos, `\n  className?: string${members.length ? '' : '\n'}`)
+      }
       function typeName(node) {
         if (!views) return
         const name = node.typeName.getText()
@@ -630,7 +661,9 @@ export function convertNext(root, target) {
         if (short === 'FC' || short === 'FunctionComponent') return edit.replace(node, `(props: ${node.typeArguments?.[0]?.getText() ?? 'object'}) => HTMLElement`)
         if (attrTypes.test(short) && (name.startsWith('React.') || file.imports.some((i) => i.spec === 'react'))) {
           runtime.add('type Attrs')
-          return edit.replace(node, 'Attrs')
+          // The component still receives className, and gives it to the class of its element.
+          const more = /\bclassName\b/.test(file.text) && !(ts.isIntersectionTypeNode(node.parent) && /\bclassName\?\s*:/.test(node.parent.getText()))
+          return edit.replace(node, more ? (ts.isArrayTypeNode(node.parent) ? '(Attrs & { className?: string })' : 'Attrs & { className?: string }') : 'Attrs')
         }
       }
       function element(node, opening, whole) {
@@ -884,7 +917,6 @@ export function convertNext(root, target) {
             report(s, 'cache', 'revalidate aceita só um número de segundos.')
           }
         }
-        if (ts.isFunctionDeclaration(s) && s.name?.text === 'generateViewport') report(s, 'metadados', 'Devolva themeColor, colorScheme e viewport em generateMetadata no lugar de generateViewport.')
       }
       if (route.meta) {
         // In the build, unless the file reads the visitor or asks for a new answer each time.
@@ -1045,7 +1077,7 @@ export function convertNext(root, target) {
       }))
       continue
     }
-    const out = folder(parts) + '/' + (kind === 'page' ? 'index' : '_' + kind) + '.server.tsx'
+    const out = folder(parts) + '/' + (kind === 'page' ? 'index' : '_' + kind + (route.number ?? '')) + '.server.tsx'
     if (!file.client) {
       output.set(out, transform(file, 'server', out, pageRules(route)))
       continue

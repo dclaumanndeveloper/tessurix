@@ -2,6 +2,7 @@
 import { onlyForms, onlyPassed } from './next-rules.mjs'
 import { readPages } from './next-pages.mjs'
 import { requestFile } from './next-intl.mjs'
+import { keepReact } from './next-react.mjs'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, extname, join, posix, relative, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
@@ -43,7 +44,8 @@ function exportsOf(source) {
 }
 
 const skipped = new Set(['node_modules', '.next', '.git', 'dist', 'out', '.vercel', 'public'])
-export function readProject(root) {
+/** places: folders that may have the packages of the project. */
+export function readProject(root, places = []) {
   const base = resolve(root)
   const folders = (names) => names.map((path) => join(base, path)).find((path) => existsSync(path) && statSync(path).isDirectory())
   const own = folders(['app', 'src/app'])
@@ -84,11 +86,12 @@ export function readProject(root) {
     const plain = target.replace(/\.(m?js|jsx)$/, '')
     for (const path of [target, ...['.tsx', '.ts', '.jsx', '.js', '.mjs'].map((ext) => target + ext), plain + '.ts', plain + '.tsx',
       ...['.tsx', '.ts', '.jsx', '.js'].map((ext) => join(target, 'index' + ext))])
-      if (!relative(base, path).startsWith('..') && existsSync(path) && statSync(path).isFile()) return path
+      if (files.has(path) || (!relative(base, path).startsWith('..') && existsSync(path) && statSync(path).isFile())) return path
   }
   /** text: a part of the file, already separated. */
-  function open(path, text = readFileSync(path, 'utf8'), name = slash(relative(base, path))) {
+  function open(path, given, name = slash(relative(base, path))) {
     if (files.has(path)) return files.get(path)
+    const text = given ?? readFileSync(path, 'utf8')
     const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, /\.(tsx?|mts)$/.test(name) && !name.endsWith('x') ? ts.ScriptKind.TS : ts.ScriptKind.TSX)
     let jsx = /\.(tsx|jsx)$/.test(name)
     // JavaScript may have JSX in any file.
@@ -137,12 +140,12 @@ export function readProject(root) {
   for (const path of all) {
     const inside = slash(relative(app, path))
     if (inside.startsWith('..')) continue
-    const match = /^(.*\/)?(page|layout|loading|error|not-found|route|template|default|global-error|icon|apple-icon|opengraph-image|twitter-image)\.(tsx?|jsx?)$/.exec(inside)
+    const match = /^(.*\/)?(page|layout|loading|error|not-found|route|template|default|global-error|icon(?=\d*\.)|apple-icon(?=\d*\.)|opengraph-image|twitter-image)(\d*)\.(tsx?|jsx?)$/.exec(inside)
     const parts = (match?.[1] ?? '').split('/').filter(Boolean)
     // The ones that are code. The others are copied.
     const meta = /^(?:(.*)\/)?(sitemap|robots|manifest)\.(tsx?|jsx?)$/.exec(inside)
     if (meta && !(meta[2] !== 'sitemap' && meta[1] && !/^\([^/]*\)$/.test(meta[1]))) routes.push({ kind: meta[2], parts: (meta[1] ?? '').split('/').filter(Boolean), file: open(path), meta: true })
-    else if (match && !parts.some((part) => part.startsWith('_'))) routes.push({ kind: match[2], parts, file: open(path) })
+    else if (match && !(match[3] && (!/icon$/.test(match[2]) || /\[/.test(inside))) && !parts.some((part) => part.startsWith('_'))) routes.push({ kind: match[2], number: match[3], parts, file: open(path) })
     else if (/^(favicon\.ico|(icon|apple-icon|opengraph-image|twitter-image)[\w-]*(\.alt)?\.\w+|robots\.\w+|sitemap\.\w+|manifest\.\w+)$/.test(inside.split('/').at(-1)))
       other.push({ path, name: slash(relative(base, path)), inside })
   }
@@ -165,6 +168,7 @@ export function readProject(root) {
     const names = file.imports.flatMap((item) => (item.file?.actions && !onlyTypes(item) ? (item.node.importClause?.namedBindings?.elements ?? []).map((el) => el.name.text) : []))
     if (sends && !waits && !(names.length && (onlyForms(file, names) || onlyPassed(file, names).fine))) file.client = file.promoted = true
   }
+  const kept = keepReact({ files, routes, open, folders: [base, ...places], onlyTypes })
   const sheets = all.filter((path) => /\.s[ac]ss$/.test(path))
   // Texts in MDX. Only their imports are read.
   const texts = []
@@ -248,7 +252,7 @@ export function readProject(root) {
   const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
   /** Files with types only, which no import names. */
   const declarations = () => all.filter((path) => (path.endsWith('.d.ts') || /(^|\/)global\.ts$/.test(slash(path))) && !/^next-env/.test(slash(relative(base, path)))).map((path) => ({ name: slash(relative(base, path)), path, source: ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true) }))
-  return { declarations, base, app, pages, mixed: !!own && !!pages, pkg, dependencies, files, routes, middleware, other, texts, sheets, unused, find, locate }
+  return { kept, declarations, base, app, pages, mixed: !!own && !!pages, pkg, dependencies, files, routes, middleware, other, texts, sheets, unused, find, locate }
 }
 
 /** Path in the new project, before the suffix that tells where the file runs. */

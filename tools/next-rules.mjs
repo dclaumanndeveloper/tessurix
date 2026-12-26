@@ -171,7 +171,7 @@ export function cacheRules({ file, edit, runtime, report, place, kind }) {
     const named = file.source.statements.find((node) => (ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node)) && node.name.text === type)?.getText()
     const known = named ?? (type.startsWith('{') ? type : undefined)
     const whole = !known || /&|\bextends\b|\w<["']/.test(known)
-    const all = kind !== 'layout' ? ['params', 'searchParams'] : own === 'generateMetadata' ? ['params'] : ['params', 'children', ...readdirSync(dirname(file.path)).filter((name) => name[0] === '@' && name !== '@children').map((name) => name.slice(1))]
+    const all = kind !== 'layout' ? ['params', 'searchParams'] : /^generate(Metadata|Viewport)$/.test(own) ? ['params'] : ['params', 'children', ...readdirSync(dirname(file.path)).filter((name) => name[0] === '@' && name !== '@children').map((name) => name.slice(1))]
     // The query makes the page wait for the visitor, so a type that does not have it leaves it out.
     return all.filter((name) => whole || new RegExp('\\b' + name + '\\b').test(known))
   }
@@ -208,11 +208,11 @@ export function cacheRules({ file, edit, runtime, report, place, kind }) {
     const name = count > 1 ? plain + '-' + count : plain
     const isDefault = defaultNode(fn) || ts.isExportAssignment(fn.parent)
     const listed = byName.get(fn)
-    const routed = top && ((page && (isDefault || listed?.names.includes('default') || plain === 'generateMetadata')) || (kind && plain === 'generateStaticParams'))
+    const routed = top && ((page && (isDefault || listed?.names.includes('default') || /^generate(Metadata|Viewport)$/.test(plain))) || (kind && plain === 'generateStaticParams'))
     if (routed) {
       const given = received(fn)
       // What the levels above decided. The cache needs the value, and not its promise.
-      const above = plain === 'generateMetadata' ? fn.parameters[1] : undefined
+      const above = /^generate(Metadata|Viewport)$/.test(plain) ? fn.parameters[1] : undefined
       if (above) {
         let waits = true
         walk(fn.body, (node) => {
@@ -389,11 +389,11 @@ export function useRules({ file, edit, report, entries }) {
   })
 }
 
-/** The functions of a page or layout that Next.js calls: the default one and generateMetadata. */
+/** The functions of a page or layout that Next.js calls: the default one, generateMetadata and generateViewport. */
 export function entriesOf(file) {
   const main = mainOf(file)
-  const meta = main && namedOf(file).get('generateMetadata')
-  return main ? [main, meta].filter(Boolean) : []
+  const named = main && namedOf(file)
+  return main ? [main, named.get('generateMetadata'), named.get('generateViewport')].filter(Boolean) : []
 }
 function namedOf(file) {
   const named = new Map()

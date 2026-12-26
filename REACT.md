@@ -199,7 +199,7 @@ O visitante vê o `fallback`, já pode usar o resto do componente e recebe o val
 
 ## Limites
 
-- Não há React Server Components nem compatibilidade com pacotes que importam `next/*`.
+- Não há React Server Components. Pacotes que importam `next/navigation`, `next/link`, `next/image`, `next/dynamic`, `next/script`, `next/form`, `next/head` ou `next/router` recebem os equivalentes do Tessurix. `next/headers`, `next/cache` e `next/server` dentro de pacotes não têm equivalente.
 - Um contexto React passa de uma ilha para as que estão nos filhos dela, inclusive do layout para as páginas, como no Next.js. Cada ilha ainda é uma raiz React separada: um evento não sobe de uma ilha para a de fora, e um limite de erro só cobre a ilha em que está.
 - Um módulo com estado, como uma store ou `createContext`, é o mesmo em todas as ilhas. Um módulo só com funções e constantes simples pode ter uma cópia em cada arquivo.
 - Os filhos recebidos de uma página Tessurix aparecem uma única vez dentro do componente.

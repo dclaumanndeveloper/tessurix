@@ -333,6 +333,7 @@ O tipo `Metadata` aceita todas as chaves do Next.js, mais `canonical`, `dir`, `t
 - `links` acrescenta outros `<link>`: `[{ rel: 'preconnect', href: 'https://cdn.exemplo.com' }]`. Uma folha de estilo de outro site também precisa da origem em `csp`.
 - Endereços relativos usam `site.origin`, no lugar de `metadataBase`. `./` parte do endereço da página.
 - `openGraph.title` de um layout vale mais que o `title` da página. Para trocar, defina `openGraph.title` na página.
+- `generateViewport({ params })`, em uma página ou layout, devolve os campos de `viewport` junto com `themeColor` e `colorScheme`. O tipo é `PageViewport`.
 - `viewport` recebe `width`, `height`, `initialScale`, `minimumScale`, `maximumScale`, `userScalable`, `viewportFit` e `interactiveWidget`. Os campos da página completam os do site, e o padrão é `width=device-width,initial-scale=1`. `themeColor` aceita uma cor ou uma lista de `{ color, media }`.
 - `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`. Cada item aceita `images`, `alternates` por idioma e `videos`, com os nomes do formato do Google: `title`, `thumbnail_loc`, `description`, `duration` e os demais. Acima de 50 mil endereços, `/sitemap.xml` vira um índice de `/sitemap/1.xml` e seguintes.
 - `site.robots` em `_routes.server.ts` acrescenta regras por robô ao `/robots.txt`: `{ rules: [{ userAgent: 'Googlebot', allow: '/', disallow: '/busca', crawlDelay: 5, other: { 'Request-Rate': '10/1m' } }], sitemap, host }`. Os caminhos privados e `site.disallow` entram nas regras de todos os robôs.
@@ -379,7 +380,7 @@ export default async function Imagem({ params }: ServerProps) {
 
 - Um arquivo pronto usa o mesmo nome: `_opengraph-image.png`, `_twitter-image.jpg`, `_icon.svg`, `_icon.ico` ou `_apple-icon.png`. O texto alternativo vai em `_opengraph-image.alt.txt`. Vários ícones levam um número, como `_icon1.png` e `_icon2.png`. O limite é 8 MB para Open Graph e 5 MB para Twitter.
 - A função recebe as propriedades da página. Ela pode devolver uma `ImageResponse`, HTML ou um `<svg>`.
-- `_twitter-image.server.tsx`, `_icon.server.tsx` e `_apple-icon.server.tsx` seguem as mesmas regras. Sem `size`, os ícones têm 32 e 180 pixels de lado. Um ícone dentro de uma pasta com parâmetro, como `[slug]`, é desenhado para cada página.
+- `_twitter-image.server.tsx`, `_icon.server.tsx` e `_apple-icon.server.tsx` seguem as mesmas regras. Sem `size`, os ícones têm 32 e 180 pixels de lado. Vários ícones também levam um número, como `_icon1.server.tsx`, menos em uma pasta com parâmetro, que usa `generateImageMetadata`. Um ícone dentro de uma pasta com parâmetro, como `[slug]`, é desenhado para cada página.
 - `export function openGraphImage(props)` faz o mesmo para uma só página, no arquivo dela.
 - `export function generateImageMetadata(props)` devolve `[{ id, alt, size }]` quando há mais de uma imagem. O desenho roda uma vez para cada item e recebe `id`.
 - `ImageResponse` também funciona em handlers. Para escrever HTML em um handler, use o nome `route.server.tsx`.
