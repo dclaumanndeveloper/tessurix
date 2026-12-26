@@ -18,6 +18,14 @@ import React, {
 } from 'react'
 import { embed, foreign, here, isBinding, lifeNow, read, type Binding, type Child, type Embedded } from '../runtime.js'
 
+declare module 'react' {
+  interface StyleHTMLAttributes<T> {
+    /** CSS of this component. The build puts it in the style sheet. */
+    jsx?: boolean | undefined
+    global?: boolean | undefined
+  }
+}
+
 interface Around {
   children?: Child | ReactNode
   /** With another key, the component starts again when the page brings new data. */

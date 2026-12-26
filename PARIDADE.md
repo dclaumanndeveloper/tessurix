@@ -144,6 +144,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `experimental.inlineCss` | `inlineCss`, ligado por padrão | Pronto |
 | `NEXT_PUBLIC_` | `PUBLIC_` | Pronto |
 | `env`, `compiler.define`, `compiler.defineServer` | `tessurix.compiler.define` e `defineServer` no `package.json` | Pronto |
+| `styled-jsx`: `<style jsx>`, `global`, `css`, `css.global`, `css.resolve` | Os mesmos, em componentes do Tessurix e do React, resolvidos no build | Pronto. Um valor que muda em um seletor ou em `@media` não é aceito |
 | `compiler.removeConsole`, `reactRemoveProperties`, `styledComponents`, `emotion`, `relay` | Os mesmos nomes em `tessurix.compiler` | Pronto, sem `minify` e `transpileTemplateLiterals` do `styledComponents`, que só diminuem o código |
 | `experimentalDecorators`, `emitDecoratorMetadata` | As mesmas opções do `tsconfig.json` | Pronto |
 | `compiler.runAfterProductionCompile` | Um script `postbuild` no `package.json` | Não se aplica |

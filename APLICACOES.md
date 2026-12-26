@@ -676,7 +676,37 @@ Notificações usam `pushManager` do navegador e um handler que guarda a inscri�
 
 ## CSS Modules
 
-`import estilos from './cartao.module.css'` devolve os nomes das classes. Endereços em `url()` devem começar com `/` e apontar para `public/`. Todos os módulos entram em `/style.css`. `@apply` do Tailwind não funciona neles.
+`import estilos from './cartao.module.css'` devolve os nomes das classes. Todos os módulos entram em `/style.css`. `@apply` do Tailwind não funciona neles.
+
+Em `url()`, nos módulos e em `src/style.css`, `/fundo.png` aponta para `public/` e `./fundo.png` para um arquivo ao lado. O build publica o arquivo em `/_media/` com o conteúdo no nome. O mesmo vale para fontes e imagens de um pacote importado com `@import 'pacote/style.css'`.
+
+## Estilo dentro do componente
+
+`<style jsx>` vale só para os elementos do componente em que está. Ele fica direto dentro do primeiro elemento:
+
+```tsx
+import { h, signal } from '@tessurix/runtime'
+
+export default function Luz() {
+  const cor = signal('gold')
+  return (
+    <div>
+      <p>Luz</p>
+      <button onClick={() => cor.set('tomato')}>Trocar</button>
+      <style jsx>{`
+        p { color: ${cor.get()} }
+        button:hover { text-decoration: underline }
+      `}</style>
+    </div>
+  )
+}
+```
+
+- O build tira o texto do componente e o põe em `/style.css`. O navegador não recebe um programa de estilos, e a CSP não muda.
+- Um valor que muda vira uma variável de CSS. Ele pode ficar no valor de uma propriedade, ou escolher entre textos fixos, como `${aberta ? 'opacity: 1' : ''}`. Em um seletor ou em `@media`, use uma constante: o build avisa.
+- `<style jsx global>` vale na página toda enquanto o componente está nela. `:global(.nome)` solta um pedaço do seletor.
+- `css` guarda o texto em outro arquivo, `css.global` guarda um global, e `css.resolve` devolve `{ className, styles }` para passar a outro componente.
+- Em componentes React é igual, com os nomes do `styled-jsx`.
 
 ## Dados que não podem ir ao navegador
 
@@ -822,7 +852,7 @@ Os arquivos baixados ficam em `.tessurix-releases/fonts`, ou na pasta de `distDi
 export const basePath = '/loja'
 ```
 
-Com `basePath` em `_routes.server.ts`, o aplicativo responde só em `/loja`. Continue escrevendo os endereços sem o prefixo: `Link`, `<a>`, `Image`, `navigate()`, `redirect()`, regras, sitemap e metadados o recebem sozinhos, e `path` e `usePathname()` chegam sem ele. Dois casos ficam com você: em `fetch()` use `basePath + '/api/…'`, importado de `@tessurix/runtime`, e em `src/style.css` escreva o endereço completo em `url()`. Em componentes React, use `Link` e `Image`: um `<a>` comum não recebe o prefixo. `/_tessurix/live` e `/_tessurix/ready` também respondem na raiz, para a verificação do servidor. A troca exige novo build.
+Com `basePath` em `_routes.server.ts`, o aplicativo responde só em `/loja`. Continue escrevendo os endereços sem o prefixo: `Link`, `<a>`, `Image`, `navigate()`, `redirect()`, regras, sitemap e metadados o recebem sozinhos, e `path` e `usePathname()` chegam sem ele. `url()` em `src/style.css` também. Um caso fica com você: em `fetch()` use `basePath + '/api/…'`, importado de `@tessurix/runtime`. Em componentes React, use `Link` e `Image`: um `<a>` comum não recebe o prefixo. `/_tessurix/live` e `/_tessurix/ready` também respondem na raiz, para a verificação do servidor. A troca exige novo build.
 
 ## Várias aplicações no mesmo domínio
 

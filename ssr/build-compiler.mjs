@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative } from 'node:path'
 import ts from 'typescript'
+import { scopedStyles } from './build-scoped.mjs'
 
 const K = ts.SyntaxKind
 const known = ['removeConsole', 'reactRemoveProperties', 'define', 'defineServer', 'styledComponents', 'emotion', 'relay']
@@ -245,17 +246,24 @@ function decorated(text, place) {
   return outputText
 }
 /** Changes the copy of src/ that this build uses. */
-export async function compileSources(value, folder, { dev, metadata }) {
+export async function compileSources(value, folder, { dev, metadata, load }) {
   const options = compilerOptions(value)
-  if (!Object.keys(options).some((name) => !/^define/.test(name) && options[name]) && !metadata) return
+  const scoped = new Map()
   await Promise.all(
     (await readdir(folder, { recursive: true }))
       .filter((path) => /\.tsx?$/.test(path) && !/\.d\.ts$|(^|[\\/])__generated__[\\/]/.test(path))
       .map(async (path) => {
         const file = join(folder, path)
         const text = await readFile(file, 'utf8')
-        const result = compileText(text, path.replaceAll('\\', '/'), options, { dev, metadata: metadata && /^\s*@\w/m.test(text) })
-        if (result !== undefined) await writeFile(file, result)
+        const place = path.replaceAll('\\', '/')
+        // Other files are read as the project wrote them, so nothing is written before all of them are ready.
+        const own = scopedStyles(text, place, load)
+        if (own) scoped.set(place, own)
+        const result = compileText(own?.text ?? text, place, options, { dev, metadata: metadata && /^\s*@\w/m.test(text) }) ?? own?.text
+        return result !== undefined && [file, result]
       }),
-  )
+  ).then((all) => Promise.all(all.filter(Boolean).map(([file, text]) => writeFile(file, text))))
+  // The CSS of <style jsx>, in the order of the files. The same sheet goes once.
+  const parts = [...scoped].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, item]) => item)
+  return { css: [...new Set(parts.flatMap((item) => item.css))].join('\n'), early: [...new Set(parts.flatMap((item) => item.early))].join('\n') }
 }

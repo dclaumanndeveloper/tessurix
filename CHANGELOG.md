@@ -2,6 +2,12 @@
 
 ## Não publicado
 
+- `<style jsx>`, `css`, `css.global` e `css.resolve`, em componentes do Tessurix e do React. O build os transforma em CSS comum: nada roda no navegador. `migrate-next` mantém os do `styled-jsx`.
+- `url('./fundo.png')` em `src/style.css`, em CSS Modules e nas folhas dos pacotes publica o arquivo. As fontes do KaTeX, por exemplo, apareciam com erro 404. Com `basePath`, o prefixo entra sozinho.
+- Imagens importadas de um pacote, como `import marca from 'pacote/marca.png'`.
+- `migrate-next` converte `import 'swiper/css'`, os componentes passados a `@portabletext/react` por uma constante, o `StyleRegistry` do `styled-jsx` e as origens `ws` do Socket.IO. Testes e histórias aparecem no relatório com o que fazer.
+- Correção: `__dirname`, dependências opcionais que não foram instaladas e pacotes com partes em C++, como `sharp` 0.35, `firebase-admin`, `knex` e `typeorm`, impediam o build ou o início do servidor.
+- [Bibliotecas](BIBLIOTECAS.md): as mais usadas com o Next.js, com a situação de cada uma e o equivalente do Tessurix.
 - `src/pages/_global-not-found.server.tsx`: a tela dos endereços que nenhuma rota atende, sem os layouts.
 - `tessurix.compiler` no `package.json`, com as opções de `compiler` do Next.js: `define`, `defineServer`, `removeConsole`, `reactRemoveProperties`, `styledComponents`, `emotion` e `relay`. `experimentalDecorators` e `emitDecoratorMetadata` também valem.
 - Uma navegação que termina na tela de erro ou de página não encontrada mantém os layouts e o estado deles, sem recarregar o documento.
