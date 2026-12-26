@@ -404,6 +404,8 @@ const adapter = (client, owner, notes) => ({
       const file = resolve('dist/react', name + '.js')
       return existsSync(file) ? { path: file } : undefined
     })
+    // The classes of an e-mail. The project does not need to have the package.
+    b.onResolve({ filter: /^tailwindcss$/ }, ({ importer }) => (/[\\/]email-styles\.js$/.test(importer) ? { path: resolve(dirname(require.resolve('tailwindcss')), 'lib.mjs') } : undefined))
     if (!client) nested.load(b)
     if (!client)
       b.onResolve({ filter: /^(@[\w.-]+\/)?[\w.-]+(\/.*)?$/ }, async (args) => {

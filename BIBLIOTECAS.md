@@ -70,12 +70,13 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | Stripe, S3, UploadThing, Vercel Blob | Sim | Não | Não. São serviços |
 | OpenAI, AI SDK | Sim | Rotas com fluxo, `message` e `message-scroller` | Médio: a conversa em sinais, ligada à rota |
 | Nodemailer, Resend | Sim | O login envia e-mails | Não |
-| React Email, React PDF | Sim | `renderToString` | Pequeno para e-mail: os elementos que os programas de e-mail aceitam |
+| React Email | Convertido. Com `CodeBlock`, continua como pacote | [E-mails](EMAIL.md) | Pronto |
+| React PDF | Sim | Não | Não. Um gerador de PDF é um produto à parte |
 | BullMQ, Inngest | Sim | `after` | Não. Filas pedem um serviço à parte |
 | Hono | Sim | `handler` | Pronto |
 | Winston, Pino, Sentry | Sim | `_instrumentation.server.ts` e `requestErrors` | Pronto |
 | sharp | Sim | `Image` | Pronto |
-| t3-env | Sim | `.env` e `PUBLIC_` | Pequeno: conferir as variáveis ao iniciar |
+| t3-env | Convertido | [`createEnv`](APLICACOES.md) | Pronto |
 
 ## Conteúdo, SEO e idiomas
 

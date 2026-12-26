@@ -16,8 +16,33 @@ const helpers = '@tessurix/react/helpers'
 const drop = '@tessurix/react/drop'
 const motion = '@tessurix/react/motion'
 const drag = '@tessurix/react/drag'
+const env = '@tessurix/runtime/env'
+const email = '@tessurix/react/email'
+const services = 'coolify fly neonVercel netlify railway render supabaseVercel uploadthing uploadthingV6 upstashRedis vercel'
 /** The same names, in another place. */
 const same = (place, names) => Object.fromEntries(names.split(' ').map((name) => [name, [place]]))
+const emailElements = {
+  body: 'Body BodyProps',
+  button: 'Button ButtonProps',
+  'code-inline': 'CodeInline CodeInlineProps',
+  column: 'Column ColumnProps',
+  container: 'Container ContainerProps',
+  font: 'Font FontProps',
+  head: 'Head HeadProps',
+  heading: 'Heading HeadingAs HeadingProps',
+  hr: 'Hr HrProps',
+  html: 'Html HtmlProps',
+  img: 'Img ImgProps',
+  link: 'Link LinkProps',
+  markdown: 'Markdown MarkdownProps',
+  preview: 'Preview PreviewProps renderWhiteSpace',
+  row: 'Row RowProps',
+  section: 'Section SectionProps',
+  tailwind: 'Tailwind TailwindProps TailwindConfig EmailElementProps pixelBasedPreset',
+  text: 'Text TextProps',
+}
+const emails = { ...same(email, 'render toPlainText plainTextSelectors pretty Options unstableToPlainText'), renderAsync: [email, 'render'] }
+const allEmails = { ...same(email, Object.values(emailElements).join(' ') + ' ElementOptions ResolvedTailwind markAsElement'), ...emails }
 const parsers = 'createLoader createMultiParser createParser createSerializer debounce defaultRateLimit GenericParser GenericParserBuilder inferParserType LimitUrlUpdates MultiParser MultiParserBuilder Nullable Options ParserMap parseAsArrayOf parseAsBoolean parseAsFloat parseAsHex parseAsIndex parseAsInteger parseAsIsoDate parseAsIsoDateTime parseAsJson parseAsNativeArrayOf parseAsNumberLiteral parseAsString parseAsStringEnum parseAsStringLiteral parseAsTimestamp SearchParams SingleParser SingleParserBuilder throttle UrlKeys'
 const queries =
   'CancelledError DataTag DefaultError DefaultOptions DefinedInfiniteQueryObserverResult DefinedQueryObserverResult DehydrateOptions DehydratedState EnsureQueryDataOptions FetchInfiniteQueryOptions FetchQueryOptions FetchStatus GetNextPageParamFunction GetPreviousPageParamFunction HydrateOptions InferDataFromTag InfiniteData InfiniteQueryObserver InfiniteQueryObserverOptions InfiniteQueryObserverResult InitialDataFunction InvalidateQueryFilters MutateFunction MutateOptions Mutation MutationCache MutationCacheConfig MutationCacheNotifyEvent MutationFilters MutationFunction MutationFunctionContext MutationKey MutationMeta MutationObserver MutationObserverOptions MutationObserverResult MutationOptions MutationScope MutationState MutationStatus NetworkMode NonUndefinedGuard PlaceholderDataFunction Query QueryCache QueryCacheConfig QueryCacheNotifyEvent QueryClient QueryClientConfig QueryFilters QueryFunction QueryFunctionContext QueryKey QueryKeyHashFunction QueryMeta QueryObserver QueryObserverOptions QueryObserverPendingResult QueryObserverResult QueryObserverSuccessResult QueryOptions QueryState QueryStatus RefetchOptions RefetchQueryFilters Register SkipToken StaleTime StaleTimeFunction ThrowOnError Updater defaultScheduler defaultShouldDehydrateMutation defaultShouldDehydrateQuery dehydrate environmentManager experimental_streamedQuery focusManager hashKey hydrate isCancelledError isServer keepPreviousData matchMutation matchQuery noop notifyManager onlineManager partialMatchKey replaceEqualDeep shouldThrowError skipToken'
@@ -89,19 +114,33 @@ export const own = {
   '@dnd-kit/sortable': same(drag, 'AnimateLayoutChanges NewIndexGetter SortableContext SortableContextProps SortableData SortingStrategy UseSortableArguments arrayMove arraySwap defaultAnimateLayoutChanges defaultNewIndexGetter hasSortableData horizontalListSortingStrategy rectSortingStrategy rectSwappingStrategy sortableKeyboardCoordinates useSortable verticalListSortingStrategy'),
   '@dnd-kit/utilities': same(drag, 'Arguments CSS Coordinates DeepRequired FirstArgument Transform Transition Without add canUseDOM findFirstFocusableNode getEventCoordinates getOwnerDocument getWindow hasViewportRelativeCoordinates isDocument isHTMLElement isKeyboardEvent isNode isSVGElement isTouchEvent isWindow subtract useCombinedRefs useEvent useInterval useIsomorphicLayoutEffect useLatestValue useLazyMemo useNodeRef usePrevious useUniqueId'),
   '@dnd-kit/modifiers': same(drag, 'createSnapModifier restrictToFirstScrollableAncestor restrictToHorizontalAxis restrictToParentElement restrictToVerticalAxis restrictToWindowEdges snapCenterToCursor'),
+  'react-email': allEmails,
+  '@react-email/components': allEmails,
+  '@react-email/render': emails,
+  ...Object.fromEntries(Object.entries(emailElements).map(([name, names]) => ['@react-email/' + name, same(email, names)])),
+  '@t3-oss/env-nextjs': same(env, 'createEnv'),
+  '@t3-oss/env-core': same(env, 'BaseOptions CreateEnv EnvOptions StandardSchemaDictionary StandardSchemaV1 createEnv'),
+  '@t3-oss/env-nextjs/presets-zod': same(env, services),
+  '@t3-oss/env-nextjs/presets-valibot': same(env, services),
+  '@t3-oss/env-nextjs/presets-arktype': same(env, services),
+  '@t3-oss/env-core/presets-zod': same(env, services),
+  '@t3-oss/env-core/presets-valibot': same(env, services),
+  '@t3-oss/env-core/presets-arktype': same(env, services),
 }
 /** import * as motion from 'motion/react-client': the name inside the own module. */
 export const bags = { 'motion/react-client': 'motion', 'framer-motion/client': 'motion', 'motion/react-m': 'm', 'framer-motion/m': 'm' }
 /** The same names in one place, so import('…') changes too. */
-const whole = { '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag }
+const whole = { '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
 /** What only works together. */
 const together = [
   ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools'],
   ['react-hook-form', '@hookform/resolvers', '@hookform/error-message'],
   ['@dnd-kit/core', '@dnd-kit/sortable', '@dnd-kit/utilities', '@dnd-kit/modifiers'],
+  ['@t3-oss/env-nextjs', '@t3-oss/env-core'],
+  ['react-email', '@react-email/components', '@react-email/render', ...Object.keys(emailElements).map((name) => '@react-email/' + name)],
 ]
 /** The first version with the names of today. An older one stays in the project. */
-const since = { zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
+const since = { 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
 const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
 const known = new Set(Object.keys(own).map(packageOf))
 
@@ -114,11 +153,13 @@ export function sharedPackages(base, dependencies) {
     // "^4.5.0 || ^5.0.0" accepts the new one.
     const majors = [...String(range).matchAll(/(?:^|[\s|^~>=<v])(\d+)/g)].map(([, major]) => Number(major))
     if (majors.length && Math.max(...majors) < since[name]) kept.add(name)
+    // Its render() did not give a Promise yet.
+    if (name === '@react-email/components' && /^\D*0\.0\.([01]?\d|2[0-5])$/.test(range)) kept.add(name)
     if (known.has(name)) continue
     if (partners.test(name)) kept.add('@tanstack/react-query')
     const file = join(base, 'node_modules', name, 'package.json')
     const { peerDependencies, dependencies: inner } = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
-    for (const peer of Object.keys(peerDependencies ?? {})) if (known.has(peer)) kept.add(peer)
+    for (const peer of Object.keys(peerDependencies ?? {})) if (known.has(peer) && !(name === 'resend' && peer === '@react-email/render')) kept.add(peer)
     for (const one of together.flat()) if (inner?.[one]) kept.add(one)
   }
   return kept
@@ -128,7 +169,7 @@ export function ownPackages(output, kept = new Set()) {
   const files = []
   const seen = new Set()
   for (const [path, text] of output) {
-    if (typeof text !== 'string' || !/\.tsx?$/.test(path) || ![...known, 'TopLoader'].some((name) => text.includes(name))) continue
+    if (typeof text !== 'string' || !/\.tsx?$/.test(path) || ![...known, 'TopLoader', 'resend'].some((name) => text.includes(name))) continue
     const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
     const changes = []
     ;(function visit(node) {
@@ -141,6 +182,22 @@ export function ownPackages(output, kept = new Set()) {
         if (lines) changes.push({ name, start: node.getStart(), end: node.end, line: lines.join('\n') })
         else kept.add(name)
         return
+      }
+      // { react: <Welcome /> } of Resend, which looks for the package to draw it.
+      if (ts.isObjectLiteralExpression(node) && resends(source)) {
+        const view = node.properties.find((item) => item.name?.getText() === 'react' && (ts.isPropertyAssignment(item) || ts.isShorthandPropertyAssignment(item)))
+        if (view && sent(node)) {
+          let outer = node.parent
+          while (outer && !ts.isFunctionLike(outer)) outer = outer.parent
+          const name = '@react-email/render'
+          seen.add(name)
+          if (outer?.modifiers?.some((item) => item.kind === ts.SyntaxKind.AsyncKeyword) && !node.properties.some((item) => item.name?.getText() === 'html')) {
+            const line = view.initializer?.getText() ?? 'react'
+            changes.push({ name, start: view.getStart(), end: view.end, line: `html: await ${drawer(source)}(${line})`, draws: true })
+            return
+          }
+          kept.add(name)
+        }
       }
       // import('clsx'), require('clsx'), and types such as import('clsx').ClassValue.
       if (ts.isStringLiteralLike(node) && node.text && known.has(packageOf(node.text))) {
@@ -158,6 +215,10 @@ export function ownPackages(output, kept = new Set()) {
       if (ts.isJsxAttribute(node) && node.name.getText() === 'template' && /TopLoader$/.test(node.parent.parent.tagName.getText())) kept.add('nextjs-toploader')
       ts.forEachChild(node, visit)
     })(source)
+    if (changes.some((item) => item.draws) && drawer(source) === 'renderEmail') {
+      const at = source.statements.find(ts.isImportDeclaration).getStart()
+      changes.push({ name: '@react-email/render', start: at, end: at, line: `import { render as renderEmail } from '${email}'\n` })
+    }
     files.push({ path, text, changes })
   }
   for (const group of together) if (group.some((name) => kept.has(name))) for (const name of group) kept.add(name)
@@ -167,6 +228,21 @@ export function ownPackages(output, kept = new Set()) {
     if (next !== text) output.set(path, next)
   }
   return new Set([...seen].filter((name) => !kept.has(name)))
+}
+const resends = (source) => source.statements.some((item) => ts.isImportDeclaration(item) && item.moduleSpecifier.text === 'resend') || /\bresend\b/i.test(source.text)
+/** resend.emails.send({ … }) and resend.batch.send([{ … }]) */
+function sent(node) {
+  let { parent } = node
+  while (parent && (ts.isArrayLiteralExpression(parent) || ts.isParenthesizedExpression(parent) || ts.isAsExpression(parent) || ts.isSatisfiesExpression(parent))) parent = parent.parent
+  return !!parent && ts.isCallExpression(parent) && /\.(emails|batch|broadcasts|templates)\s*\.(send|create|update)$/.test(parent.expression.getText())
+}
+/** The name of render() in the file, when it is already there. */
+function drawer(source) {
+  for (const item of source.statements) {
+    const names = ts.isImportDeclaration(item) && /^(react-email|@react-email\/(render|components))$/.test(item.moduleSpecifier.text) && item.importClause?.namedBindings
+    if (names && ts.isNamedImports(names)) for (const el of names.elements) if ((el.propertyName ?? el.name).text === 'render') return el.name.text
+  }
+  return 'renderEmail'
 }
 /** Where the names that the project adds to are now. */
 function placeOf({ body }, table) {

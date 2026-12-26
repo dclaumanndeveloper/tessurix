@@ -9,6 +9,8 @@
 - `@tessurix/runtime/helpers` e `drop`: [utilitários do navegador](NAVEGADOR.md) para dados guardados, atalhos, consultas de mídia, espera, o que está visível e arquivos. `migrate-next` troca `usehooks-ts`, `use-debounce`, `react-intersection-observer`, `react-hotkeys-hook` e `react-dropzone`.
 - `@tessurix/runtime/motion`: [animações](ANIMACOES.md) de entrada e saída, gestos, molas, mudança de lugar, listas e rolagem, sem pacotes externos. `@tessurix/react/motion` tem os nomes do Motion, e `migrate-next` troca `motion`, `framer-motion` e `@formkit/auto-animate`.
 - `@tessurix/runtime/drag`: [arrastar e soltar](ARRASTAR.md) em listas, quadros e áreas, com mouse, dedo e teclado, sem pacotes externos. `@tessurix/react/drag` tem os nomes do dnd-kit, e `migrate-next` troca os quatro pacotes dele.
+- `@tessurix/runtime/env`: `createEnv` [confere as variáveis de ambiente](APLICACOES.md) no build e ao iniciar, com tipos. `migrate-next` troca o `t3-env`.
+- `@tessurix/runtime/email`: [e-mails em TSX](EMAIL.md) com os elementos que os programas de e-mail aceitam, classes do Tailwind, Markdown e versão em texto. `@tessurix/react/email` tem os nomes do React Email, e `migrate-next` faz a troca.
 - `migrate-next` mantém no projeto as versões antigas dos pacotes que ele troca, como `zustand` 4 e TanStack Query 4.
 - O evento `tessurix:route` avisa também o fim da navegação, com `phase: 'end'`.
 - `<style jsx>`, `css`, `css.global` e `css.resolve`, em componentes do Tessurix e do React. O build os transforma em CSS comum: nada roda no navegador. `migrate-next` mantém os do `styled-jsx`.
