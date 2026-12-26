@@ -45,19 +45,11 @@ jobs:
       - if: runner.os == 'Windows'
         run: pnpm test:release
       - if: runner.os == 'Windows'
-        run: pnpm test:foundations
-      - if: runner.os == 'Windows'
         run: pnpm test:applications
       - if: runner.os == 'Windows'
         run: pnpm test:delivery
       - if: runner.os == 'Windows'
-        run: pnpm test:react
-      - if: runner.os == 'Windows'
         run: pnpm test:migration
-      - if: runner.os == 'Windows'
-        run: pnpm test:tooling
-      - if: runner.os == 'Windows'
-        run: pnpm test:parity
       - run: node tools/alpha-check.mjs --stage
       - run: node --test test-publish.mjs
       - if: runner.os == 'Linux'
@@ -75,14 +67,20 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # An installed app on the other supported versions of Node, the oldest one included.
+  # An installed app on the other supported versions of Node, the oldest one included, and on Windows.
   node:
     strategy:
       fail-fast: false
       matrix:
         node: ['22.18.0', '26']
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+        # Side by side: one after another, they no longer fit in the time of the job.
+        part: [tooling, parity]
+        os: [ubuntu-latest]
+        include:
+          - { node: '24', part: tooling, os: windows-latest }
+          - { node: '24', part: parity, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     env:
       BROWSER_CHANNEL: chromium
     steps:
@@ -96,13 +94,13 @@ jobs:
       - run: npm install --global pnpm@11.3.0
       - run: pnpm install --frozen-lockfile
       - run: rustup show
-      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
       - run: pnpm run build
       - run: pnpm run pack:artifacts
-      - run: pnpm test:foundations
-      - run: pnpm test:react
-      - run: pnpm test:tooling
+      - run: pnpm test:foundations && pnpm test:react && pnpm test:tooling
+        if: matrix.part == 'tooling'
       - run: pnpm test:parity
+        if: matrix.part == 'parity'
 
   # The Safari of macOS, which differs from the WebKit of Playwright. VoiceOver needs a person.
   safari:
