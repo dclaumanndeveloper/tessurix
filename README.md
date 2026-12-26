@@ -21,6 +21,7 @@ pnpm dev
 | [Aplicações](APLICACOES.md) | Estado, rotas, formulários, middleware, variáveis e metadados |
 | [Login](LOGIN.md) | Provedores, senha, link por e-mail, passkeys e sessões |
 | [Idiomas](IDIOMAS.md) | Endereço por idioma, primeira visita, links e domínios |
+| [Textos](TEXTOS.md) | Traduções, plurais, datas e números, no lugar do next-intl |
 | [Desempenho](DESEMPENHO.md) | Cache, regiões adiadas e compressão |
 | [Paridade](PARIDADE.md) | Cada função do Next.js e sua situação no Tessurix |
 | [Ferramentas](FERRAMENTAS.md) | Biome, testes, OpenTelemetry e registro de erros |

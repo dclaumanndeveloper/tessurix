@@ -1010,7 +1010,7 @@ function outlets(next) {
   for (;;) {
     const a = old.firstElementChild?.dataset,
       b = next.firstElementChild?.dataset
-    if (!a?.layout || a.layout !== b?.layout || a.key !== b.key) return [old, next]
+    if (!a?.txLayout || a.txLayout !== b?.txLayout || a.key !== b.key) return [old, next]
     old = old.querySelector('[data-tx-outlet]')
     next = next.querySelector('[data-tx-outlet]')
   }

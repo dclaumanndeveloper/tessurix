@@ -113,7 +113,7 @@ async function pages(url) {
   const plain = (await get('/quadro/a')).replace(/<!--.*?-->/g, '')
   assert.match(plain, /<aside id="lado"><div class="contents" data-tx-region="lista"><section class="lista">[\s\S]*<footer><div class="contents" data-tx-region="aviso"><small>\/quadro\/a<\/small><\/div><\/footer>/)
   has(plain, 'Lista padrão')
-  assert(!plain.includes('data-parallel="') && !plain.includes('tx-region'), plain.replace(/<style[\s\S]*?<\/style>/g, ''))
+  assert(!plain.includes('data-parallel="') && !plain.replaceAll('data-tx-region', '').includes('tx-region'), plain.replace(/<style[\s\S]*?<\/style>/g, ''))
   has(await get('/quadro/b'), 'A lista falhou')
   // The part of an address that opens inside another page.
   const part = (query) => fetch(url + '/_tessurix/region?' + new URLSearchParams(query))

@@ -32,6 +32,7 @@ export default function Sobre({ locale }: ServerProps) {
 | `detect` | `false` não escolhe o idioma da primeira visita |
 | `cookie` | Nome do cookie com o idioma escolhido, ou `false`. Padrão: `'locale'` |
 | `domains` | Um domínio para cada idioma |
+| `pathnames` | Um endereço traduzido para cada página |
 
 ## Endereços
 
@@ -40,11 +41,22 @@ export default function Sobre({ locale }: ServerProps) {
 - Uma página com `prerender` é feita em todos os idiomas. `generateStaticParams` pode omitir o idioma: `[{ id: '1' }]` vale para todos.
 - `canonical`, `hreflang` e `sitemap.xml` usam o endereço que o visitante vê.
 
+## Endereços traduzidos
+
+```ts
+pathnames: {
+  '/sobre': { en: '/about', fr: '/a-propos' },
+  '/blog/[slug]': { en: '/news/[slug]' },
+}
+```
+
+A chave é a pasta da página, e é ela que você escreve em `Link`, `redirect()`, `navigate()`, `redirects` e no `matcher`. O visitante vê o endereço do idioma dele: `/en/about`. O endereço antigo, como `/en/sobre`, leva ao certo. Os dois lados precisam dos mesmos parâmetros. Um idioma que falta usa a pasta.
+
 ## Primeira visita
 
 Em `/`, o servidor usa o cookie e depois o `Accept-Language` do navegador. Com `prefix: 'always'`, isso vale para qualquer endereço sem idioma. Um clique dentro do site nunca troca o idioma sozinho.
 
-Um link para o idioma padrão na página inicial, como `<Link href="/" locale="pt-BR">`, grava o cookie, e a próxima visita mantém a escolha. Para guardar outra escolha, grave o cookie `locale` em uma ação.
+Um link para o idioma padrão na página inicial, como `<Link href="/" locale="pt-BR">`, grava o cookie. Trocar de idioma por qualquer link do site também grava, quando a página abre sem carregar o documento. A próxima visita mantém a escolha.
 
 ## Links
 
@@ -64,6 +76,7 @@ O mesmo vale para `Link`, `Form` e `useRouter()` de `@tessurix/react`. Um `<a>` 
 | `useLocale()` | O mesmo dentro de um componente do navegador, e acompanha a navegação |
 | `getLocales()` | Lista de idiomas |
 | `localePath('/sobre', 'en')` | `/en/sobre`. Sem o segundo argumento, usa o idioma atual |
+| `pageOf('/en/news/oi')` | `/blog/[slug]`, com `pathnames`. Sem eles, o endereço sem o idioma |
 | `localeOf('/en/sobre')`, `withoutLocale('/en/sobre')` | `en` e `/sobre` |
 | `matchLocale(acceptLanguage, locales, padrao)` | O melhor idioma para um cabeçalho, só no servidor |
 
@@ -71,7 +84,7 @@ O resultado de `cache()` é o mesmo para todos os visitantes. Um `Link` dentro d
 
 ## Textos
 
-`createTranslator` lê os textos de um objeto e usa o idioma padrão quando falta uma chave:
+Para plurais, datas, números e textos com elementos, use [`@tessurix/runtime/intl`](TEXTOS.md). Para poucos textos simples, `createTranslator` lê os textos de um objeto e usa o idioma padrão quando falta uma chave:
 
 ```ts
 import { createTranslator } from '@tessurix/runtime'
@@ -80,7 +93,7 @@ const t = createTranslator({ 'pt-BR': { ola: 'Olá, {nome}' }, en: { ola: 'Hello
 t(locale, 'ola', { nome: 'Bia' })
 ```
 
-Usado só em arquivos `.server`, o objeto não vai para o navegador. Datas, números e plurais usam `Intl`, que já faz parte do JavaScript.
+Usado só em arquivos `.server`, o objeto não vai para o navegador.
 
 ## Regras e proteção
 
