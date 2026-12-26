@@ -1,5 +1,6 @@
 import { fromSite, toSite } from './origins.mjs'
 import { revalidated } from './request.mjs'
+import { pack, unpack } from '../dist/runtime.js'
 import { destination } from './patterns.mjs'
 const megabyte = 1024 * 1024
 const secret = /pass|senha|secret|token|cvv|cvc/i
@@ -25,18 +26,24 @@ export async function submit(ctx, form, { origin, router, context, query, ssoEna
   const { req, res, user, requestId } = ctx
   const { action, name, params } = form
   const enhanced = req.headers['x-tessurix-action'] === '1'
+  // From a function that an island received in its props.
+  const called = enhanced && req.headers['x-tessurix-call'] === '1'
   const fail = (code) => {
     // Discard the rest of the body, so the browser reads the status instead of a broken connection.
     req.resume()
     res.writeHead(code).end()
   }
+  const reply = (answer) => {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(answer))
+  }
   const go = (location, replace) => {
+    if (called) return reply({ redirect: location, replace })
     // fetch() cannot read a cross-origin redirect, so the enhanced form receives the address.
     if (enhanced) res.writeHead(204, { 'X-Tessurix-Location': location, ...(replace && { 'X-Tessurix-Replace': '1' }) }).end()
     else res.writeHead(303, { Location: location }).end()
   }
   if (!fromSite(req, origin, router) || !toSite(req, origin, router)) return fail(403)
-  if (!action) return fail(404)
+  if (!action || (called && !action.call)) return fail(404)
   const search = new URLSearchParams(query)
   search.delete('_action')
   const actionContext = {
@@ -70,6 +77,17 @@ export async function submit(ctx, form, { origin, router, context, query, ssoEna
     } catch {
       return fail(400)
     }
+    if (called) {
+      let args
+      try {
+        args = unpack(JSON.parse(String(data.get('call'))).args, data)
+      } catch {}
+      if (!Array.isArray(args)) return fail(400)
+      const value = await action.call(args)
+      const changed = await revalidated()
+      // Cookies may change what the page shows.
+      return reply({ value: value === undefined ? undefined : pack(value), refresh: changed || res.hasHeader('Set-Cookie') })
+    }
     for (const [key, value] of data)
       if (typeof value === 'string' && !secret.test(key)) state.values[key] = value
     const input = await action.parse(data, invalid)
@@ -86,7 +104,7 @@ export async function submit(ctx, form, { origin, router, context, query, ssoEna
     await revalidated()
     if (error?.txRedirect) return go(destination(error.txRedirect, router.origins), error.txReplace)
     if (error?.txNotFound || error?.txDenied) return fail(error.txDenied ?? 404)
-    const errors = fieldErrors(error)
+    const errors = !called && fieldErrors(error)
     if (!errors || state.ok) throw error
     state.errors = errors
     return page(422)

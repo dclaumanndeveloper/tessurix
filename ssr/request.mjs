@@ -12,10 +12,12 @@ export function withoutVisitor(place, run) {
   const request = requests.get()
   return request ? requests.run({ after: request.after, draft: request.draft, fresh: request.fresh, place }, run) : run()
 }
-/** Waits for what revalidatePath(), revalidateTag() and updateTag() started in this request. */
+/** Waits for what revalidatePath(), revalidateTag() and updateTag() started in this request. true: the page has to be read again. */
 export async function revalidated() {
-  const work = requests.get()?.work
-  while (work?.length) await Promise.all(work.splice(0))
+  const request = requests.get()
+  const changed = !!request?.work?.length || request?.refresh === true
+  while (request?.work?.length) await Promise.all(request.work.splice(0))
+  return changed
 }
 /** cacheComponents: this view needs a request, so it is not in the shared part. The mark stays even if a catch hides the error. */
 export function postpone(name) {

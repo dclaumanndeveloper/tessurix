@@ -11,8 +11,9 @@ import { eachAttribute, activateAttributes, svgTags, withBase } from '../dist/ru
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
 import { effect as domEffect, superviseView, keepContext, living, read } from '../dist/runtime.js'
 import { signal as createSignal, computed as derive, here as whereabouts } from '../dist/runtime.js'
+import { pack, special, unpack } from '../dist/runtime.js'
 export { sendGAEvent, sendGTMEvent, getLocale, getLocales, localeAt, localeOf, localePath, withoutLocale, translatePath, pageOf, pagePath, mapAddress, videoAddress, basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, imageParts, lateImage, getImageProps, loadScript, imageSizes, pageUrl, here } from '../dist/runtime.js'
-export { computed, batch, untrack, createContext, defineAction, navigate, prefetch, isBinding, lifeNow, read } from '../dist/runtime.js'
+export { computed, batch, untrack, createContext, defineAction, navigate, prefetch, isBinding, lifeNow, read, special, pack, unpack, callServer } from '../dist/runtime.js'
 
 let collecting
 export function capture(signals, mount) {
@@ -731,20 +732,32 @@ export function refresh() {
   changes('refresh()').refresh = true
 }
 /** ssr/form-actions.mjs opens and closes the addresses. */
-export function formAction(run, { key, authorize, maxBytes } = {}) {
-  if (typeof run !== 'function' || typeof authorize !== 'function') throw Error('formAction() needs a function and authorize()')
-  if (typeof key !== 'string' || !key) throw Error('formAction() needs a key')
-  if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1)) throw Error('Invalid maxBytes in formAction()')
+function serverAction(name, run, { key, authorize, maxBytes } = {}, open) {
+  if (typeof run !== 'function' || typeof authorize !== 'function') throw Error(name + '() needs a function and authorize()')
+  if (typeof key !== 'string' || !key) throw Error(name + '() needs a key')
+  if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1)) throw Error('Invalid maxBytes in ' + name + '()')
   // The bundles of pages and of server modules have separate copies of this file.
   const shared = (globalThis[Symbol.for('tessurix.form-actions')] ??= { actions: new Map() })
-  shared.actions.set(key, { run, authorize, maxBytes })
-  const bound = (values) => ({
-    with: (...more) => bound([...values, ...more]),
-    toString() {
-      if (!shared.address) throw Error('formAction() needs the Tessurix server')
-      return shared.address(key, values)
-    },
-  })
+  shared.actions.set(key, { run, authorize, maxBytes, open })
+  return (values) => {
+    if (shared.address) return shared.address(key, values)
+    throw Error(name + '() needs the Tessurix server')
+  }
+}
+export function formAction(run, options) {
+  const address = serverAction('formAction', run, options)
+  const bound = (values) => ({ with: (...more) => bound([...values, ...more]), toString: () => address(values) })
+  return bound([])
+}
+/** On the server it is the function itself. An island receives one that calls it. */
+export function clientAction(run, options) {
+  const address = serverAction('clientAction', run, options, true)
+  const bound = (values) =>
+    Object.assign(async (...args) => run(...values, ...args), {
+      [Symbol.for('tessurix.action')]: true,
+      with: (...more) => bound([...values, ...more]),
+      toString: () => address(values),
+    })
   return bound([])
 }
 export const userAgent = (source = headers()) => parseAgent((source.headers ?? source).get('user-agent'))
@@ -949,6 +962,9 @@ const slotNode = (slot, items) => finish({ [marker]: true, slot, items })
 function rooted(tree) {
   return tree?.tag ? tree : h('div', { class: 'contents' }, tree)
 }
+const onlyBrowser = () => () => {
+  throw Error('A component cannot call an action while it is drawn. Call it in an event or in an effect')
+}
 export function island(View, id, mode, props, persist) {
   if (inline) return View(props)
   const data = {},
@@ -959,21 +975,33 @@ export function island(View, id, mode, props, persist) {
       slots.push(slotNode(name, normalize([value])))
     } else data[name] = value
   }
-  const json = JSON.stringify(data, function (key, value) {
+  // Dates, actions and the like need more than JSON, and a small file in the browser that reads them.
+  let rich = false
+  const text = JSON.stringify(data, function (key, value) {
     // Before toJSON(), which some objects have.
-    checkTaint(this[key])
+    const raw = this[key]
+    checkTaint(raw)
+    if (special(raw)) {
+      rich = true
+      if (typeof raw === 'function') return null
+      if (raw instanceof Map || raw instanceof Set) return [...raw].flat()
+      return typeof raw === 'object' && Object.hasOwn(raw, '$') ? value : null
+    }
     if (typeof value === 'function' || typeof value === 'symbol' || value?.[marker])
       throw Error('Client props must be JSON or elements passed directly as a prop: ' + key)
     return value
   })
+  const json = rich ? JSON.stringify(pack(data)) : text
   const attrs = { 'data-tx-island': id, 'data-hydrate': mode ?? 'eager', 'data-props': json }
+  if (rich) attrs['data-rich'] = ''
   // The next page that has the same island receives it, with its state.
   if (persist === true) attrs['data-persist'] = ''
   if (slots.length) attrs['data-slots'] = slots.map((s) => s.slot).join(' ')
   const before = asked
   asked = undefined
   const view = hydrated(() => {
-    const tree = View({ ...JSON.parse(json), ...Object.fromEntries(slots.map((s) => [s.slot, s])) })
+    const values = JSON.parse(json)
+    const tree = View({ ...(rich ? unpack(values, undefined, onlyBrowser) : values), ...Object.fromEntries(slots.map((s) => [s.slot, s])) })
     if (thenable(tree)) throw Error('Async components only work in .server.tsx pages and layouts')
     return rooted(tree)
   })
@@ -1041,13 +1069,15 @@ function slotNodes(node) {
   }
   return node.nodes
 }
+// ssr/navigation.mjs loads ssr/rich.mjs before the islands that need it.
+const propsOf = ({ dataset }) => ('rich' in dataset ? globalThis[Symbol.for('tessurix.props')] : JSON.parse)(dataset.props)
 const viewOf = (root, View) => {
   const slots = (root.dataset.slots?.split(' ') ?? []).map((name) => {
     const node = slotNode(name, [])
     node.template = [...root.children].find((el) => el.localName === 'template' && el.dataset.slot === name)
     return [name, node]
   })
-  return starting(root, () => collect(() => rooted(View({ ...JSON.parse(root.dataset.props), ...Object.fromEntries(slots) }))))
+  return starting(root, () => collect(() => rooted(View({ ...propsOf(root), ...Object.fromEntries(slots) }))))
 }
 export function hydrateIsland(root, View) {
   return living((life) => {
@@ -1059,6 +1089,7 @@ export function hydrateIsland(root, View) {
       release.update = (fresh) => {
         element.update(viewOf(fresh, View).tree.element, fresh.firstElementChild)
         root.dataset.props = fresh.dataset.props
+        root.toggleAttribute('data-rich', 'rich' in fresh.dataset)
       }
     return release
   })

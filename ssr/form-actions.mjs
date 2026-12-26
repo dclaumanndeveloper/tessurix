@@ -23,7 +23,7 @@ function seal(key, id, values) {
   const iv = createHmac('sha256', key).update(id).update(data).digest().subarray(0, 12)
   const cipher = createCipheriv('aes-256-gcm', key, iv).setAAD(Buffer.from(id))
   const text = Buffer.concat([iv, cipher.update(data), cipher.final(), cipher.getAuthTag()]).toString('base64url')
-  if (text.length > 6000) throw Error('formAction().with() accepts about 4 KB. Send an id and read the rest in the action')
+  if (text.length > 6000) throw Error('with() accepts about 4 KB. Send an id and read the rest in the action')
   return text
 }
 function open(keys, id, text) {
@@ -49,6 +49,8 @@ export function openedAction(name) {
     authorize: found.authorize,
     maxBytes: found.maxBytes,
     parse: (form) => form,
+    // Only what was declared to be called receives other arguments than a form.
+    call: found.open && ((args) => found.run(...values, ...args)),
     // As in every form, the browser goes back to the page.
     run: async (form) => void (await found.run(...values, form)),
   }

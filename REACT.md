@@ -107,6 +107,35 @@ export const salvar = serverAction<typeof acoes.salvar>('/api/recados', 'salvar'
 
 Cada função exportada vira um endereço público, por isso `authorize` é obrigatório. Os argumentos chegam do navegador e podem ter sido alterados: valide todos dentro da ação. O limite padrão é de 1 MiB por chamada.
 
+### Ação recebida como propriedade
+
+Um componente do servidor também pode entregar a ação a uma ilha, sem arquivo de rota:
+
+```tsx
+// src/pages/recados.server.tsx
+import { clientAction, h, revalidatePath } from '@tessurix/runtime'
+import Recado from './recado.client.js'
+
+const apagar = clientAction(
+  async (id: string, motivo: string) => {
+    await banco.apagar(id, motivo)
+    revalidatePath('/recados')
+  },
+  { key: 'apagar-recado', authorize: ({ user }) => user !== null },
+)
+
+export default async function Recados() {
+  const recados = await banco.listar()
+  return <ul>{recados.map((recado) => <Recado texto={recado.texto} data={recado.data} aoApagar={apagar.with(recado.id)} />)}</ul>
+}
+```
+
+Na ilha, `aoApagar` é uma função comum: `await aoApagar('repetido')`. Funciona em `<form action>`, em `useActionState` e em ilhas com sinais. O visitante não lê nem muda os valores de `with()`. Os outros argumentos vêm do navegador e precisam de validação. A mesma ação também serve em `Form` de uma página do servidor.
+
+### Valores
+
+As propriedades das ilhas, os argumentos das ações e as respostas aceitam `Date`, `Map`, `Set`, `BigInt`, `undefined`, `ArrayBuffer` e vetores de bytes, além de JSON. Arquivos e `FormData` vão só do navegador para o servidor. O navegador baixa o leitor desses valores só nas páginas que os usam nas propriedades.
+
 ## Limites
 
 - Não há React Server Components nem compatibilidade com pacotes que importam `next/*`.

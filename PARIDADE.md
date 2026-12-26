@@ -84,6 +84,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Textos com `next-intl` (pacote à parte no Next.js) | `defineIntl`, `useTranslations` e `useFormatter` em `@tessurix/runtime/intl`: [TEXTOS.md](TEXTOS.md) | Pronto: mensagens ICU, chaves conferidas, `pathnames` e conversão. Sem `localePrefix: 'never'`, prefixos com outro nome e `useExtracted` |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
 | Ação dentro de um componente do servidor, `bind` e `formAction` em botões | `formAction()` e `with()`, com valores cifrados | Pronto |
+| Ação passada como propriedade a um componente do cliente | `clientAction()` e `with()` | Pronto |
+| `Date`, `Map`, `Set`, `BigInt` e bytes nas propriedades, nos argumentos e nas respostas | Os mesmos valores | Pronto. Uma promessa como propriedade ainda não é aceita |
 | `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` | `TESSURIX_ACTION_KEY` | Pronto |
 
 ## Componentes e navegação

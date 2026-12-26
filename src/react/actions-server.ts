@@ -1,7 +1,7 @@
 // biome-ignore lint/suspicious/noTsIgnore: only some projects install the types of Node, so there is not always an error here.
 // @ts-ignore
 import { AsyncLocalStorage } from 'node:async_hooks'
-import type { RouteContext } from '../runtime.js'
+import { pack, type RouteContext, unpack } from '../runtime.js'
 
 type Context = RouteContext
 interface Call {
@@ -71,14 +71,10 @@ export function actionHandler(actions: object, { authorize, maxBytes = 1024 * 10
     try {
       const type = request.headers.get('content-type') ?? ''
       const body = await new Response(new Blob(chunks as BlobPart[]), { headers: { 'content-type': type } }).formData()
-      const call = JSON.parse(String(body.get('call'))) as { name: string; args: { value?: unknown; form?: boolean }[] }
+      const call = JSON.parse(String(body.get('call'))) as { name: string; args: unknown }
       name = call.name
-      args = call.args.map(({ value, form }, i) => {
-        if (!form) return value
-        const data = new FormData()
-        for (const [key, item] of body) if (key.startsWith(i + '.')) data.append(key.slice(String(i).length + 1), item)
-        return data
-      })
+      args = unpack(call.args, body) as unknown[]
+      if (!Array.isArray(args)) return refuse(400)
     } catch {
       return refuse(400)
     }
@@ -89,7 +85,7 @@ export function actionHandler(actions: object, { authorize, maxBytes = 1024 * 10
     try {
       const value = await calls().run({ context, work }, () => run(...args))
       await Promise.all(work)
-      return Response.json({ value, refresh: (await outside()) || work.length > 0 })
+      return Response.json({ value: value === undefined ? undefined : pack(value), refresh: (await outside()) || work.length > 0 })
     } catch (error) {
       await Promise.all(work)
       await outside()

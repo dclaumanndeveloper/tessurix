@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { installedApp } from './tools/installed-app.mjs'
+import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 
-const { app, root, cli, build, serve } = await installedApp('migracao-servidor', { '@tessurix/react': '' })
+const { app, root, cli, build, serve } = await installedApp('migracao-servidor', { '@tessurix/react': '', react: '^19', 'react-dom': '^19', '@types/react': '^19', '@types/react-dom': '^19' })
 const files = {
   'package.json': JSON.stringify({ dependencies: { next: 'latest', react: '^19' } }),
   'tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./*"] } } }',
@@ -145,6 +145,35 @@ export default async function Page({ params }: { params: Promise<{ sala: string 
     <form action={criar} className="nova"><input name="texto" /><button>criar</button><button formAction={limpar}>limpar</button></form>
     <form action={async () => { 'use server'; vistos.push('direto') }}><button>direto</button></form></main>
 }`,
+  'components/botoes.tsx': `'use client'
+import { useState } from 'react'
+type Props = { quando: Date; tirar: () => Promise<void>; marcar: (nota: string) => Promise<string>; acoes: { remover: (texto: string) => Promise<void> }; direto: (form: FormData) => Promise<void> }
+export function Botoes({ quando, tirar, marcar, acoes, direto }: Props) {
+  const [nota, setNota] = useState('')
+  return <div><button id="tirar" onClick={() => tirar()}>tirar</button><button id="marcar" onClick={async () => setNota(await marcar('n1'))}>marcar</button>
+    <button id="outro" onClick={() => acoes.remover('sulz')}>outro</button><form action={direto}><input name="v" defaultValue="z" /><button id="direto">direto</button></form><output>{quando.getUTCFullYear()}{nota}</output></div>
+}`,
+  'components/caixa.tsx': `import { remover } from '@/lib/acoes'
+import { Botoes } from './botoes'
+export function Caixa({ marcar, direto }: { marcar: (nota: string) => Promise<string>; direto: (form: FormData) => Promise<void> }) {
+  const tirar = remover.bind(null, 'a')
+  return <Botoes quando={new Date(0)} tirar={tirar} acoes={{ remover }} marcar={marcar} direto={direto} />
+}`,
+  'app/quadro/[sala]/page.tsx': `import { revalidatePath } from 'next/cache'
+import { connection } from 'next/server'
+import { vistos } from '@/lib/registro'
+import { Caixa } from '@/components/caixa'
+export default async function Page({ params }: { params: Promise<{ sala: string }> }) {
+  await connection()
+  const { sala } = await params
+  async function marcar(nota: string) {
+    'use server'
+    vistos.push(sala + nota)
+    revalidatePath('/quadro/[sala]', 'page')
+    return '-' + nota
+  }
+  return <main><p id="vistos">{vistos.filter((texto) => !texto.startsWith('/')).join(',')}</p><Caixa marcar={marcar} direto={async (form: FormData) => { 'use server'; vistos.push(sala + form.get('v')); revalidatePath('/quadro/[sala]', 'page') }} /></main>
+}`,
   'app/painel/page.tsx': `export default function Page() { return <p>painel</p> }`,
   'app/entrar/page.tsx': `import { Suspense } from 'react'
 async function De({ searchParams }: { searchParams: Promise<{ de?: string }> }) { return <p>de {(await searchParams).de}</p> }
@@ -179,7 +208,7 @@ for (const [path, text] of Object.entries(files)) {
 const done = spawnSync(process.execPath, [cli, 'migrate-next', next, '--write', '.'], { cwd: app, encoding: 'utf8' })
 assert.equal(done.status, 0, done.stderr)
 const read = (path) => readFile(join(app, path), 'utf8')
-if (process.env.VER) for (const path of ['MIGRACAO-NEXT.md', 'src/pages/_middleware.server.ts', 'src/lib/dados.ts', 'src/lib/arquivo.ts', 'src/pages/index.server.tsx', 'src/pages/post/[slug]/index.server.tsx', 'src/pages/api/renovar/route.server.ts', 'src/pages/api/simples/route.server.ts', 'src/pages/_routes.server.ts', 'src/pages/mural/[sala]/index.server.tsx', 'src/components/remover.tsx', 'src/lib/acoes.server.ts'])
+if (process.env.VER) for (const path of ['MIGRACAO-NEXT.md', 'src/pages/_middleware.server.ts', 'src/lib/dados.ts', 'src/lib/arquivo.ts', 'src/pages/index.server.tsx', 'src/pages/post/[slug]/index.server.tsx', 'src/pages/api/renovar/route.server.ts', 'src/pages/api/simples/route.server.ts', 'src/pages/_routes.server.ts', 'src/pages/mural/[sala]/index.server.tsx', 'src/components/remover.tsx', 'src/pages/quadro/[sala]/index.server.tsx', 'src/components/caixa.tsx', 'src/lib/acoes.server.ts'])
   console.log('=====', path + '\n' + (await read(path).catch((error) => error.message)))
 
 const report = await read('MIGRACAO-NEXT.md')
@@ -237,7 +266,7 @@ await serve('start', async (base) => {
   assert.deepEqual([hello.status, await hello.text()], [201, 'ola /api/renovar0'])
   assert.deepEqual(await (await fetch(base + '/api/simples')).json(), { url: '/api/simples' })
 })
-for (const path of ['src/pages/mural/[sala]/index.server.tsx', 'src/components/remover.tsx']) await writeFile(join(app, path), (await read(path)).replaceAll('() => false', '() => true'))
+for (const path of ['src/pages/mural/[sala]/index.server.tsx', 'src/components/remover.tsx', 'src/pages/quadro/[sala]/index.server.tsx', 'src/components/caixa.tsx']) await writeFile(join(app, path), (await read(path)).replaceAll('() => false', '() => true'))
 assert.equal(build().status, 0)
 await serve('start', async (base) => {
   const open = async () => (await (await fetch(base + '/mural/azul')).text()).replaceAll(/<!--.*?-->/g, '')
@@ -256,6 +285,25 @@ await serve('start', async (base) => {
   assert.doesNotMatch(await open(), /<li>direto/)
   await send('limpar')
   assert.doesNotMatch(await open(), /<li>azul-7/)
+  // Actions that a component of the server gives to one of the browser.
+  const browser = await launchBrowser()
+  try {
+    const page = await browser.newPage()
+    await page.goto(base + '/quadro/sul')
+    await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+    const shows = (text) => page.waitForFunction((text) => document.querySelector('#vistos').textContent === text, text, { timeout: 5000 }).catch(async () => assert.equal(await page.textContent('#vistos'), text))
+    await page.click('#marcar')
+    await shows('suln1')
+    await page.waitForFunction(() => document.querySelector('output').textContent === '1970-n1')
+    await page.click('#direto')
+    await shows('suln1,sulz')
+    await page.click('#outro')
+    await shows('suln1')
+    await page.click('#marcar')
+    await shows('suln1,suln1')
+  } finally {
+    await browser.close()
+  }
 })
 await rm(root, { recursive: true, force: true })
 console.log('OK migration of the server: "use cache", unstable_cache, proxy, next/server and next/headers')

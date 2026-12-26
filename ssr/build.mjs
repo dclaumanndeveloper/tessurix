@@ -744,6 +744,20 @@ const browserHooks = {
     b.onLoad({ filter: /.*/, namespace: 'tx-none' }, () => ({ contents: 'export {}' }))
   },
 }
+// What reads actions and dates in the props of islands. Only pages that have them ask for this file.
+const rich = await build({
+  define: defines(true, false),
+  logOverride: { 'import-is-undefined': 'silent' },
+  plugins: [adapter(true)],
+  entryPoints: ['ssr/rich.mjs'],
+  ...footer,
+  bundle: true,
+  format: 'esm',
+  ...compact,
+  write: false,
+})
+const richName = '/_tessurix/chunk-' + createHash('sha256').update(rich.outputFiles[0].contents).digest('hex').slice(0, 24).toUpperCase() + '.js'
+chunks[richName.slice('/_tessurix/'.length)] = rich.outputFiles[0].text
 const client = await build({
   metafile: analyzing,
   define: {
@@ -751,6 +765,7 @@ const client = await build({
     __TX_DEV__: JSON.stringify(process.env.TESSURIX_DEV_ID || ''),
     __TX_TRANSITIONS__: String(transitions),
     __TX_ACTIVITY__: String(activity),
+    __TX_RICH__: JSON.stringify(richName),
     __TX_EAGER__: String(eager),
     __TX_STALE__: stale,
     __TX_BROWSER_LOG__: browserLog,

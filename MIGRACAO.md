@@ -14,7 +14,7 @@ pnpm exec tessurix build
 ```
 
 1. Leia `MIGRACAO-NEXT.md`, criado no destino. Cada item tem arquivo, linha e orientação.
-2. Escreva `authorize` nas rotas de `src/pages/api/actions/`. Faça o mesmo em cada `formAction()`. Até lá todas as ações respondem 403.
+2. Escreva `authorize` nas rotas de `src/pages/api/actions/`. Faça o mesmo em cada `formAction()` e `clientAction()`. Até lá todas as ações respondem 403.
 3. Corrija os erros do build. Eles costumam repetir os itens da lista.
 4. Teste cada página no navegador. A conversão não garante o mesmo comportamento.
 
@@ -28,6 +28,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `"use client"` | Componente React mantido, com uma ilha em `src/pages/react/` |
 | `"use server"` em um arquivo | Módulo `.server.ts`, rota com `authorize` e chamada para o componente |
 | `"use server"` dentro de um componente do servidor | `formAction` fora do componente, com os valores usados em `with()` |
+| Ação passada como propriedade a um componente do cliente | `clientAction`, com `authorize` |
 | `<form action={acao}>`, `formAction={acao}` e `acao.bind(null, id)` no servidor | `Form` e `formAction`, com `authorize` |
 | `metadata`, `generateMetadata`, `generateStaticParams` | Metadados e parâmetros da página |
 | `opengraph-image.tsx`, `twitter-image.tsx`, `icon.tsx`, `apple-icon.tsx` | Os mesmos nomes, com `_` na frente e `.server.tsx` |
@@ -117,7 +118,7 @@ Um projeto com `next-intl` é convertido inteiro: `getRequestConfig` vira `src/p
 
 ### O que fica para você
 
-Ficam para você: `"use cache"` em uma página que lê `searchParams`, o restante do `next.config`, scripts escritos dentro da página, ações do servidor passadas como propriedade e pacotes que dependem de `next/*`.
+Ficam para você: `"use cache"` em uma página que lê `searchParams`, o restante do `next.config`, scripts escritos dentro da página, e pacotes que dependem de `next/*`.
 
 ## Resultado em dois projetos
 
