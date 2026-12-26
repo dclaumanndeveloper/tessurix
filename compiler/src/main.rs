@@ -17,7 +17,7 @@ fn compile(path: &Path, source: &str) -> Result<String> {
         return Err(format!("{}: {:?}", path.display(), parsed.diagnostics).into());
     }
     let mut program = parsed.program;
-    let analysis = SemanticBuilder::new().build(&program);
+    let analysis = SemanticBuilder::new().with_enum_eval(true).build(&program);
     let mut options = TransformOptions::default();
     options.jsx.runtime = JsxRuntime::Classic;
     options.jsx.pragma = Some("h".into());

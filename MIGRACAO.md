@@ -83,6 +83,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `zustand`, `nuqs`, `next-themes`, `nextjs-toploader`, `clsx`, `class-variance-authority` | Os módulos próprios do Tessurix, com os mesmos nomes: [Estado, endereço, tema e progresso](ESTADO.md). Os pacotes saem do `package.json` |
 | `@tanstack/react-query`, `@tanstack/react-query-devtools`, `swr` | Os módulos próprios, com os mesmos nomes: [Consultas no navegador](CONSULTAS.md). O pacote fica quando outro precisa dele, como o tRPC |
 | `react-hook-form`, `@hookform/resolvers`, `@hookform/error-message` | Os módulos próprios, com os mesmos nomes: [Formulários no navegador](FORMULARIOS.md). O pacote fica quando outra biblioteca precisa dele |
+| `usehooks-ts`, `use-debounce`, `react-intersection-observer`, `react-hotkeys-hook`, `react-dropzone` | Os módulos próprios, com os mesmos nomes: [Utilitários do navegador](NAVEGADOR.md) |
 | Arquivos `"use server"` dentro de um pacote | Só as funções que o navegador usa respondem, em `/api/_tessurix`. Como no Next.js, o pacote decide quem pode chamar |
 | `velite` | `src/velite.config.ts`, com os dados em `src/.velite/` e o comando em `tessurix.generate` |
 | `fumadocs-mdx`, `contentlayer`, `nextra` | Não são convertidos. O relatório avisa |

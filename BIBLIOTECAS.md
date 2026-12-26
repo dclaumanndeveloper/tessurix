@@ -24,9 +24,10 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | dnd-kit | Sim | Não | Médio: listas e quadros, com teclado |
 | Tiptap, Lexical | Sim | Não | Não. Um editor é um produto à parte |
 | Monaco | Convertido, não aberto: o editor vem de uma CDN que o ambiente do teste bloqueia | Não | Não |
-| react-dropzone | Sim | `attachment` | Pequeno: soltar arquivos em qualquer elemento |
+| react-dropzone | Convertido | [Arquivos](NAVEGADOR.md) e `attachment` | Pronto |
 | react-player | Sim | `YouTubeEmbed` | Não |
-| react-intersection-observer, react-hotkeys-hook, usehooks-ts, react-use, use-debounce | Sim | Não | Pequeno: os mais usados, para sinais |
+| react-intersection-observer, react-hotkeys-hook, usehooks-ts, use-debounce | Convertidos | [Utilitários do navegador](NAVEGADOR.md) | Pronto |
+| react-use | Sim | [Utilitários do navegador](NAVEGADOR.md) | Pronto, com outros nomes |
 | nextjs-toploader, nprogress | Convertido. `nprogress` chamado direto continua | [Barra de progresso](ESTADO.md) | Pronto |
 | next-themes | Convertido | [Tema](ESTADO.md) | Pronto |
 | clsx, cva | Convertidos | [Classes](ESTADO.md) | Pronto |
