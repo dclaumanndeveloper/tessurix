@@ -2,6 +2,7 @@ import { h, Image, Link, createTranslator } from '../../runtime.js'
 import Vote from './vote.client.js'
 export const cdn = 30
 export const sitemap = true
+export const dynamicParams = false
 export const generateStaticParams = () => [{ locale: 'pt-BR' }, { locale: 'en' }]
 const t = createTranslator(
   { en: { title: 'Explore {name}' }, 'pt-BR': { title: 'Conheça o {name}' } },
