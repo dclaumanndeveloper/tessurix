@@ -108,7 +108,7 @@ async function check(partial) {
     if (partial) {
       const shell = await fetch(base + '/parcial')
       const text = clean(await shell.text())
-      assert.match(text, /<h1>parte<\/h1>[^]*<em id="espera">espera<\/em>[^]*<\/main>[^]*data-tx-value="/)
+      assert.match(text, /<h1>parte<\/h1>[\s\S]*<em id="espera">espera<\/em>[\s\S]*<\/main>[\s\S]*data-tx-value="/)
       assert(!text.includes('data-tx-again'), 'the shared part is the same in each request')
     }
     await fetch(base + '/elemento').then((response) => response.text())
