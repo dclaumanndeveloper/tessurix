@@ -3,10 +3,12 @@ import { pageOf, type Route } from '../runtime.js'
 import { Link as PageLink, type LinkProps } from './link.js'
 import { usePathname as useAddress, useRouter as usePageRouter } from './navigation.js'
 import { cloneElement, createContext, createElement, isValidElement, type ReactNode, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { type Formats, type Formatter, formatterOf, type IntlConfig, intlNow, type Locale, makeTranslator, type Messages, type Namespace, type Translator as BaseTranslator, translatorOf, zoneOf } from '../intl.js'
+import { type Formats, type Formatter, formatterOf, type IntlConfig, intlNow, type Extractor as BaseExtractor, type Locale, makeExtractor, makeTranslator, type Messages, type Namespace, type Translator as BaseTranslator, translatorOf, zoneOf } from '../intl.js'
 
-export { addressIn, type AppIntl, createFormatter, type Formats, type Formatter, getPathname, hasLocale, IntlError, type IntlAddress, type IntlHref, IntlErrorCode, type IntlConfig, type DateTimeOptions, type NumberOptions, type RelativeOptions, type Locale, type MessageKey, type Messages, type Namespace } from '../intl.js'
+export { addressIn, type AppIntl, createFormatter, type ExtractedMessage, type Formats, type Formatter, getPathname, hasLocale, IntlError, type IntlAddress, type IntlHref, IntlErrorCode, type IntlConfig, type DateTimeOptions, type NumberOptions, type RelativeOptions, type Locale, type MessageKey, type Messages, type Namespace } from '../intl.js'
 export type Translator<N = undefined> = BaseTranslator<N, ReactNode>
+
+export type Extractor = BaseExtractor<ReactNode>
 
 const Own = createContext<IntlConfig | undefined>(undefined)
 const follow = (notify: () => void) => {
@@ -45,6 +47,11 @@ export function IntlProvider({ children, ...changes }: IntlProviderProps): React
 }
 /** Texts of the page: const t = useTranslations('Cart'), and then t('title'). */
 export const useTranslations = <N extends Namespace | undefined = undefined>(namespace?: N): Translator<N> => translate<N>(useConfig(), namespace as string | undefined)
+/** Texts written in the component: const t = useExtracted(), and then t('Hello!'). The build puts them in the files of messages. */
+export function useExtracted(_namespace?: string): Extractor {
+  const config = useConfig()
+  return translatorOf(config, 'react:extract:', () => makeExtractor<ReactNode>(config, keyed))
+}
 export const useFormatter = (): Formatter => formatterOf(useConfig())
 export const useLocale = (): Locale => useConfig().locale as Locale
 export const useTimeZone = (): string => zoneOf(useConfig())

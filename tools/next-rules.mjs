@@ -1,4 +1,6 @@
 // Rules of migrate-next for what runs only on the server: "use cache", next/cache, next/server and next/headers.
+import { readdirSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { ts, walk } from './next-source.mjs'
 
 const isFunction = (node) => ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isMethodDeclaration(node)
@@ -141,12 +143,11 @@ export function cacheRules({ file, edit, runtime, report, place, kind }) {
   }
   /** What a page receives also has the visitor. Only the values that it reads go to the cache. */
   function received(fn) {
-    const [first, second] = fn.parameters
-    if (second) return
+    const [first] = fn.parameters
     if (!first) return []
     const list = new Set()
     if (ts.isObjectBindingPattern(first.name)) for (const item of first.name.elements) {
-      if (item.dotDotDotToken) return
+      if (item.dotDotDotToken) return everything(fn)
       list.add((item.propertyName ?? item.name).getText())
     }
     else {
@@ -158,9 +159,21 @@ export function cacheRules({ file, edit, runtime, report, place, kind }) {
         else if (ts.isVariableDeclaration(up) && ts.isObjectBindingPattern(up.name)) for (const item of up.name.elements) list.add((item.propertyName ?? item.name).getText())
         else if (!(ts.isPropertyAccessExpression(up) && up.name === node)) whole = true
       })
-      if (whole) return
+      if (whole) return everything(fn)
     }
     return [...list]
+  }
+  /** Every property that the file receives, when it passes all of them on. */
+  function everything(fn) {
+    const own = nameOf(fn)
+    if (own === 'generateStaticParams') return ['params']
+    const type = fn.parameters[0].type?.getText() ?? ''
+    const named = file.source.statements.find((node) => (ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node)) && node.name.text === type)?.getText()
+    const known = named ?? (type.startsWith('{') ? type : undefined)
+    const whole = !known || /&|\bextends\b|\w<["']/.test(known)
+    const all = kind !== 'layout' ? ['params', 'searchParams'] : own === 'generateMetadata' ? ['params'] : ['params', 'children', ...readdirSync(dirname(file.path)).filter((name) => name[0] === '@' && name !== '@children').map((name) => name.slice(1))]
+    // The query makes the page wait for the visitor, so a type that does not have it leaves it out.
+    return all.filter((name) => whole || new RegExp('\\b' + name + '\\b').test(known))
   }
   const keyNames = new Map()
   function convert(fn, mode) {
@@ -177,14 +190,24 @@ export function cacheRules({ file, edit, runtime, report, place, kind }) {
     const routed = top && ((page && (isDefault || plain === 'generateMetadata')) || (kind && plain === 'generateStaticParams'))
     if (routed) {
       const given = received(fn)
-      if (!given || given.includes('parent'))
-        return report(fn, 'cache', '"use cache" não aceita o parent dos metadados nem a repetição de todas as propriedades. Mova a leitura guardada para uma função com cache().')
+      // What the levels above decided. The cache needs the value, and not its promise.
+      const above = plain === 'generateMetadata' ? fn.parameters[1] : undefined
+      if (above) {
+        let waits = true
+        walk(fn.body, (node) => {
+          if (ts.isPropertyAccessExpression(node) && node.expression.getText() === above.name.getText()) waits = false
+        })
+        if (!waits) return report(fn, 'cache', 'Com "use cache", leia ' + above.name.getText() + ' com await. Depois converta de novo, ou use cache() em uma função à parte.')
+      }
       const { call, options } = settings(fn, mode, name)
       const label = plain === 'default' ? (kind === 'layout' ? 'Layout' : 'Page') : plain
       const inside = 'cached' + label[0].toUpperCase() + label.slice(1)
       const head = isDefault ? 'export default function ' : 'export function '
-      const outer = given.length
-        ? `${head}${label}(props: Parameters<typeof ${inside}>[0]) {\n  return ${inside}({ ${given.map((key) => (key === 'searchParams' ? 'query' : key)).map((key) => key + ': props.' + key).join(', ')} } as typeof props)\n}`
+      const some = given.map((key) => (key === 'searchParams' ? 'query' : key)).map((key) => key + ': props.' + key).join(', ')
+      const outer = above
+        ? `${head.replace('function', 'async function')}${label}(${given.length ? '' : '_'}props: Parameters<typeof ${inside}>[0], parent: Parameters<typeof ${inside}>[1]) {\n  return ${inside}({ ${some} } as Parameters<typeof ${inside}>[0], (await parent) as never)\n}`
+        : given.length
+        ? `${head}${label}(props: Parameters<typeof ${inside}>[0]) {\n  return ${inside}({ ${some} } as typeof props)\n}`
         : `${head}${label}() {\n  return ${inside}()\n}`
       if (ts.isFunctionDeclaration(fn)) return arrow(fn, `const ${inside} = ${call}(`, options + `)\n\n${outer}`)
       const statement = ts.isExportAssignment(fn.parent) ? fn.parent : fn.parent.parent.parent

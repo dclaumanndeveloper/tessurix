@@ -212,6 +212,26 @@ export default function Page({ searchParams }: { searchParams: Promise<{ de?: st
 export async function generateMetadata({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
   return { title: 'Busca ' + [(await searchParams).q].flat().join('+') }
 }`,
+  'app/guia/layout.tsx': `import type { Metadata } from 'next'
+export const metadata: Metadata = { title: 'Guia', openGraph: { siteName: 'Guias' } }
+export default async function Layout({ children, ...resto }: { children: React.ReactNode; lado: React.ReactNode }) {
+  'use cache'
+  return <section><aside>{resto.lado}</aside>{children}</section>
+}`,
+  'app/guia/@lado/[nome]/page.tsx': `export default function Lado() { return <em>ao lado</em> }`,
+  'app/guia/[nome]/page.tsx': `import type { Metadata, ResolvingMetadata } from 'next'
+type Props = { params: Promise<{ nome: string }> }
+export async function generateMetadata({ params }: Props, parent: ResolvingMetadata): Promise<Metadata> {
+  'use cache'
+  const { openGraph } = await parent
+  return { title: (await params).nome + ' em ' + openGraph?.siteName }
+}
+export const generateStaticParams = async () => [{ nome: 'sul' }]
+async function Nome(props: { params: Promise<{ nome: string }> | { nome: string } }) { return <b>{(await props.params).nome}</b> }
+export default async function Page(props: Props) {
+  'use cache'
+  return <p><Nome {...props} />{Math.random()}</p>
+}`,
   'app/fotos/page.tsx': `import { use } from 'react'
 import Image from 'next/legacy/image'
 import Nova from 'next/image'
@@ -265,11 +285,11 @@ for (const [path, text] of Object.entries(files)) {
 const done = spawnSync(process.execPath, [cli, 'migrate-next', next, '--write', '.'], { cwd: app, encoding: 'utf8' })
 assert.equal(done.status, 0, done.stderr)
 const read = (path) => readFile(join(app, path), 'utf8')
-if (process.env.VER) for (const path of ['MIGRACAO-NEXT.md', 'src/pages/_middleware.server.ts', 'src/lib/dados.ts', 'src/lib/arquivo.ts', 'src/pages/index.server.tsx', 'src/pages/post/[slug]/index.server.tsx', 'src/pages/api/renovar/route.server.ts', 'src/pages/api/simples/route.server.ts', 'src/pages/_routes.server.ts', 'src/pages/mural/[sala]/index.server.tsx', 'src/lib/fichas.server.tsx', 'src/components/fichas.tsx', 'src/components/remover.tsx', 'src/pages/quadro/[sala]/index.server.tsx', 'src/components/caixa.tsx', 'src/lib/acoes.server.ts'])
+if (process.env.VER) for (const path of ['MIGRACAO-NEXT.md', 'src/pages/_middleware.server.ts', 'src/lib/dados.ts', 'src/lib/arquivo.ts', 'src/pages/index.server.tsx', 'src/pages/post/[slug]/index.server.tsx', 'src/pages/api/renovar/route.server.ts', 'src/pages/api/simples/route.server.ts', 'src/pages/_routes.server.ts', 'src/pages/mural/[sala]/index.server.tsx', 'src/lib/fichas.server.tsx', 'src/components/fichas.tsx', 'src/components/remover.tsx', 'src/pages/quadro/[sala]/index.server.tsx', 'src/components/caixa.tsx', 'src/lib/acoes.server.ts', 'src/pages/guia/_layout.server.tsx', 'src/pages/guia/[nome]/index.server.tsx'])
   console.log('=====', path + '\n' + (await read(path).catch((error) => error.message)))
 
 const report = await read('MIGRACAO-NEXT.md')
-assert.doesNotMatch(report, /app\/(busca|fotos)\/page\.tsx|foto\.tsx/)
+assert.doesNotMatch(report, /app\/(busca|fotos)\/page\.tsx|guia\/layout|foto\.tsx|Com "use cache"/)
 assert.doesNotMatch(report, /proxy\.ts/)
 const middleware = await read('src/pages/_middleware.server.ts')
 for (const text of ["import { AppResponse, middleware, type AppRequest, type MiddlewareEvent } from '@tessurix/runtime/server'", 'export default middleware(async (request: AppRequest, event: MiddlewareEvent) => {', 'request.address.clone()', "export const matcher = ['/((?!api|_next).*)']"]) assert(middleware.includes(text), text + '\n' + middleware)
@@ -283,6 +303,11 @@ assert.equal(result.status, 0, result.stdout + result.stderr)
 await serve('start', async (base) => {
   const body = async (path, tag = 'p', headers) => new RegExp(`<${tag}>(.*?)</${tag}>`, 's').exec((await (await fetch(base + path, { headers })).text()).split('</head>')[1])?.[1].replaceAll(/<!--.*?-->/g, '')
   const renew = async (search) => (await fetch(base + '/api/renovar?' + search, { method: 'POST', headers: { cookie: 'eu=ana' } }))
+  const guide = await fetch(base + '/guia/sul')
+  assert.match(guide.headers.get('x-tessurix-cache'), /^(SSG|HIT)$/)
+  const shown = (await guide.text()).replaceAll(/<!--.*?-->/g, '')
+  assert.match(shown, /<title>sul em Guias<\/title>/)
+  assert.match(shown, /<aside>[\s\S]*<em>ao lado<\/em>[\s\S]*<\/aside>[\s\S]*<p><b>sul<\/b>0\.\d+/)
   const numbers = await body('/')
   assert.match(numbers, /^\d+\/\d+\/\d+\/u\d+$/)
   assert.equal(await body('/'), numbers)

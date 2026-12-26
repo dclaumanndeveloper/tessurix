@@ -11,6 +11,7 @@ import { networkInterfaces } from 'node:os'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { copyOutput, note } from './dev-log.mjs'
+import { extractMessages } from './extract-messages.mjs'
 import { answerTools } from './dev-tools.mjs'
 import { environmentFiles, loadEnvironment } from './environment.mjs'
 import { kindOf, waitOf } from './project-tools.mjs'
@@ -281,9 +282,13 @@ async function fill(stage) {
   const { writeRouteTypes } = await import(pathToFileURL(join(stage, 'ssr/route-types.mjs')))
   await writeRouteTypes(root, stage)
   await writeFile(join(stage, 'src/tessurix-modules.d.ts'), await missingTypes())
+  const extracted = await extractMessages(root, stage)
+  for (const { locale, count } of extracted.missing) if (cmd !== 'dev') console.log(count + (count === 1 ? ' texto' : ' textos') + ' sem tradução em ' + locale)
   // In development the types are checked by another process, while the page already shows the edit.
   if (cmd !== 'dev' && !types.skip)
     await run(stage, [resolve('node_modules/typescript/bin/tsc'), '-p', types.config, '--noEmit', '--jsxFragmentFactory', 'Fragment'], process.env)
+  // The types see the texts, and the build sees their keys.
+  await extracted.write()
   if (!local) await copy(source('runtime'), 'src/runtime.ts')
   await run(stage, ['tools/build-vercel.mjs', '--portable', '--project'], {
     ...process.env,

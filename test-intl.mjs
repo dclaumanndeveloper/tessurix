@@ -78,6 +78,85 @@ none('MISSING_FORMAT', () => format.number(1, 'nada'))
 assert.equal(hasLocale(['en'], 'en') && !hasLocale(['en'], 'pt'), true)
 
 // ---------- An installed project ----------
+// ---------- Texts written in the components ----------
+{
+  const { makeExtractor } = await import('./dist/intl.js')
+  const t = makeExtractor({ locale: 'pt-BR' }, (value) => value)
+  assert.equal(t('Olá, {nome}!', { nome: 'Bia' }), 'Olá, Bia!')
+  assert.equal(t({ id: 'x', message: '{n, number}', values: { n: 1234 } }), '1.234')
+  assert.equal(t.markup('<b>{nome}</b>', { nome: 'Bia', b: (text) => '[' + text + ']' }), '[Bia]')
+  assert.deepEqual(t.rich('a <b>c</b>', { b: (text) => ({ text }) }), ['a ', { text: 'c' }])
+
+  const { extractFile, extractMessages, keyOf } = await import('./tools/extract-messages.mjs')
+  const { mkdir, mkdtemp, readFile, rm, symlink, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { dirname, join, resolve } = await import('node:path')
+  const home = await mkdtemp(join(tmpdir(), 'tessurix-textos-'))
+  const [root, stage] = [join(home, 'root'), join(home, 'stage')]
+  const put = async (path, text) => {
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, typeof text === 'string' ? text : JSON.stringify(text, null, 2) + '\n')
+  }
+  const extracted = async () => {
+    const { missing, write } = await extractMessages(root, stage)
+    await write()
+    return missing
+  }
+  const read = async (path) => JSON.parse(await readFile(path, 'utf8'))
+  const head = "import { useExtracted, type Extractor } from '@tessurix/runtime/intl'\n"
+  try {
+    await mkdir(join(root, 'node_modules'), { recursive: true })
+    await symlink(resolve('node_modules/typescript'), join(root, 'node_modules/typescript'), 'junction')
+    await put(join(root, 'package.json'), { tessurix: { extract: { sourceLocale: 'pt', locales: ['en', 'fr'] } } })
+    await put(join(stage, 'src/a.tsx'), head + `const Outro = (t: (x: string) => string) => t('fica')
+export function A({ n }: { n: number }) {
+  const t = useExtracted('Loja.Topo')
+  return [t(
+    'Um ' +
+    'texto', { n }), t({
+    message: 'Dentro {a}',
+    description: 'x',
+    values: { a: t('Aninhado') },
+  }), ['x'].map((t) => t.length), Outro]
+}
+`)
+    assert.deepEqual(await extracted(), [{ locale: 'en', count: 3 }, { locale: 'fr', count: 3 }])
+    const keys = ['Um texto', 'Dentro {a}', 'Aninhado'].map(keyOf)
+    const group = (values) => ({ Loja: { Topo: Object.fromEntries(keys.map((key, i) => [key, values[i]])) } })
+    assert.deepEqual(await read(join(root, 'src/messages/pt.json')), group(['Um texto', 'Dentro {a}', 'Aninhado']))
+    assert.deepEqual(await read(join(root, 'src/messages/en.json')), group(['', '', '']))
+    assert.deepEqual(await read(join(stage, 'src/messages/en.json')), group(['Um texto', 'Dentro {a}', 'Aninhado']))
+    const code = await readFile(join(stage, 'src/a.tsx'), 'utf8')
+    assert.match(code, /import \{ useTranslations as useExtracted, type Extractor \}/)
+    assert.match(code, /t\('fica'\)[\s\S]*\["x"\]|\['x'\]\.map\(\(t\) => t\.length\)/)
+    assert.equal(code.split('\n').findIndex((line) => line.includes("['x'].map")), 10)
+    for (const key of keys) assert(code.includes(JSON.stringify(key)), code)
+    assert(!/Um |Dentro|Aninhado|descri/.test(code), code)
+
+    // A text that left takes its translations. What a person wrote stays, and so does the look of the file.
+    await put(join(root, 'src/messages/pt.json'), { ...group(['Um texto', 'Dentro {a}', 'Aninhado']), titulo: 'Título' })
+    const own = '{"titulo":"Title", "Loja":{"Topo":{"' + keys[0] + '":"A text"}}}'
+    await put(join(root, 'src/messages/en.json'), own)
+    await put(join(stage, 'src/a.tsx'), head + "export function A() { const t = useExtracted('Loja.Topo'); return t('Um texto') }\n")
+    assert.deepEqual(await extracted(), [{ locale: 'fr', count: 1 }])
+    assert.deepEqual(await read(join(root, 'src/messages/pt.json')), { Loja: { Topo: { [keys[0]]: 'Um texto' } }, titulo: 'Título' })
+    assert.equal(await readFile(join(root, 'src/messages/en.json'), 'utf8'), own)
+
+    const wrong = (body, reason) => assert.throws(() => extractFile(head + 'export function A(x: string) {\n' + body + '\n}', 'src/b.tsx'), reason)
+    wrong('const t = useExtracted(); return t(x)', /src\/b\.tsx:3:36 O texto precisa/)
+    wrong('const t = useExtracted(); return t("a " + x)', /O texto precisa/)
+    wrong('const t = useExtracted(); return A(t)', /mesmo arquivo/)
+    wrong('const t = useExtracted(x); return t("a")', /O grupo/)
+    wrong('return useExtracted()("a")', /Guarde/)
+    assert.equal(extractFile("import { useExtracted } from './meu.js'\nuseExtracted()", 'src/c.ts'), undefined)
+    await put(join(stage, 'src/b.tsx'), head + "export function B() { const t = useExtracted(); return t({ id: 'Loja.Topo." + keys[0] + "', message: 'Outro' }) }\n")
+    await put(join(stage, 'src/a.tsx'), head + "export function A() { const t = useExtracted('Loja.Topo'); return t('Um texto') }\n")
+    await assert.rejects(extracted(), /já tem outro texto em src\/a\.tsx:2/)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+}
+
 const site = await installedApp('intl', { '@tessurix/react': 'pack', react: '^19.0.0', 'react-dom': '^19.0.0', '@types/react': '^19.0.0', '@types/react-dom': '^19.0.0' })
 const { app, put, build, serve } = site
 const texts = (own) => JSON.stringify(own)

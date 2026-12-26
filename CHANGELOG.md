@@ -2,6 +2,8 @@
 
 ## Não publicado
 
+- `useExtracted()` e `getExtracted()`: o texto fica no componente, e o build o leva para os arquivos de cada idioma, com as mesmas chaves do `next-intl`. Configuração em `tessurix.extract`. `migrate-next` converte, também com catálogos em PO.
+- `migrate-next` converte `"use cache"` em `generateMetadata` com `parent` e em páginas e layouts que repassam todas as propriedades.
 - `.react.mdx`: textos em MDX como componentes de React, com `src/mdx-components.react.tsx`. `migrate-next` converte as páginas em MDX de `pages/` e os textos importados por componentes React.
 - `useRouter()` de `@tessurix/react/router` tem `domainLocales` e `isLocaleDomain`, e `getDomains()` traz os domínios de `i18n`. `redirect` de `getServerSideProps` aceita `basePath: false`.
 - Correção: hooks na página 404 ou 500 de `servePage()` podiam falhar no servidor, com o status 500.

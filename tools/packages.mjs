@@ -171,7 +171,7 @@ export async function createApplication({origin,waitUntil}={}){
   if (name === 'cli') {
     await copy('tools/project.mjs')
     await copy('tools/test.mjs')
-    for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze']) await copy('tools/' + file + '.mjs')
+    for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze', 'extract-messages']) await copy('tools/' + file + '.mjs')
     for (const file of ['migrate-next', 'migrate-next-write', 'next-auth', 'next-intl', 'next-pages', 'next-rules', 'next-source']) await copy('tools/' + file + '.mjs')
     for (const file of ['environment', 'embed']) await copy('tools/' + file + '.d.ts')
     spec.bin = { tessurix: 'tools/project.mjs' }

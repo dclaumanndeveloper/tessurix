@@ -1,7 +1,7 @@
 // tessurix migrate-next <next project> --write <tessurix project>
 // Edits the source text in place, so names, comments and format are kept. What needs a decision goes to a report.
 import { authClient, authImports, authRules, authTypes, optionsImport, readAuth } from './next-auth.mjs'
-import { intlImports, intlRules, intlTypes, readIntl, routingText } from './next-intl.mjs'
+import { extraction, fromPo, intlImports, intlRules, intlTypes, readIntl, routingText } from './next-intl.mjs'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
 import { cacheImports, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, oldImage, oldImages, periodOf, richServer, searchText, serverRules, useRules } from './next-rules.mjs'
@@ -47,6 +47,7 @@ export function convertNext(root) {
   const known = fontData(base)
   const auth = readAuth(project)
   const intl = readIntl(project)
+  const extracted = extraction(base)
   const output = new Map() // path -> text
   const copies = new Map() // path -> source file
   const review = []
@@ -451,18 +452,25 @@ export function convertNext(root) {
       // import('./texts/pt.json') and import(`./texts/${locale}.json`)
       if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0]) {
         const [from] = node.arguments
-        const placed = (path) => posix.join('src', slash(relative(base, path)).replace(/^src\//, ''))
-        if (ts.isStringLiteralLike(from) && from.text.endsWith('.json')) {
+        const placed = (path) => posix.join('src', slash(relative(base, path)).replace(/^src\//, '')).replace(/\.po$/, '.json')
+        const bring = (path) => {
+          if (path.endsWith('.po')) output.set(placed(path), JSON.stringify(fromPo(readFileSync(path, 'utf8'), basename(path, '.po') === extracted?.sourceLocale), null, 2) + '\n')
+          else copies.set(placed(path), path)
+        }
+        const textual = (name) => name.endsWith('.json') || (name.endsWith('.po') && extracted?.format === 'po')
+        if (ts.isStringLiteralLike(from) && textual(from.text)) {
           const path = project.find(file.path, from.text)
           if (path) {
-            copies.set(placed(path), path)
+            bring(path)
             edit.replace(node, `import('${link(out, placed(path))}', { with: { type: 'json' } })`)
           }
-        } else if (ts.isTemplateExpression(from) && from.templateSpans.at(-1).literal.text.endsWith('.json')) {
+        } else if (ts.isTemplateExpression(from) && textual(from.templateSpans.at(-1).literal.text)) {
           const start = from.head.text.slice(0, from.head.text.lastIndexOf('/') + 1)
           const folder = start && project.locate(file.path, start)
           if (folder && existsSync(folder)) {
-            for (const entry of readdirSync(folder, { recursive: true })) if (entry.endsWith('.json')) copies.set(placed(join(folder, entry)), join(folder, entry))
+            for (const entry of readdirSync(folder, { recursive: true })) if (textual(entry)) bring(join(folder, entry))
+            const end = from.templateSpans.at(-1).literal
+            if (end.text.endsWith('.po')) edit.replace(end, '}' + end.text.replace(/\.po$/, '.json') + '`')
             edit.replace(from.head, '`' + link(out, placed(folder)) + '/' + from.head.text.slice(start.length) + '${')
           }
         }
@@ -1224,10 +1232,19 @@ ${languages}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typed
   const devDependencies = Object.fromEntries(Object.entries(pkg.devDependencies ?? {}).filter(([name]) => !dropped.test(name)))
   for (const name of project.unused)
     if (/^(src\/)?(app|components|lib|pages|hooks|utils)\//.test(name)) general(name, 'não usado', 'Nenhuma rota importa este arquivo. Ele não foi copiado.')
-  const code = [...output].filter(([path]) => !/\.css$/.test(path))
+  const options = { ...rules.options }
+  if (extracted?.extract) {
+    const { path = 'messages', sourceLocale, locales, format, outside } = extracted
+    options.extract = { path: posix.join('src', path.replace(/^(\.\/)?(src\/)?/, '')), ...(sourceLocale && { sourceLocale }), ...(locales && { locales }) }
+    if (!sourceLocale) general('next.config', 'idioma', 'Escreva em "tessurix.extract.sourceLocale", no package.json, o idioma dos textos do código.')
+    if (format === 'own') general('next.config', 'idioma', 'Os textos ficam em arquivos .json. Converta os do seu formato.')
+    if (format === 'po') general('next.config', 'conferir', 'Os textos dos arquivos .po foram para arquivos .json, sem as descrições.')
+    if (outside) general('next.config', 'idioma', 'O build só procura useExtracted() em src. Traga para lá os componentes de fora.')
+  }
+  const code = [...output].filter(([path]) => !/\.(css|json)$/.test(path))
   const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
   return {
-    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options: rules.options ?? {}, mdx: texts.length > 0, markdown, data: [...data], dependencies, devDependencies,
+    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options, mdx: texts.length > 0, markdown, data: [...data], dependencies, devDependencies,
     review: review.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
     react: usesActions || code.some(([, text]) => text.includes('@tessurix/react')),
     counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
