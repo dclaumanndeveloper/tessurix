@@ -32,7 +32,7 @@ for (const entry of await readdir(fn, { recursive: true, withFileTypes: true }))
     const path = relative(fn, join(entry.parentPath, entry.name)).replaceAll('\\', '/')
     if (
       !allowed.has(path) &&
-      (/^\.tessurix\/[a-f0-9]{64}\.asset$/.test(path) ||
+      (/^\.tessurix\/([a-f0-9]{64}\.asset|file-[a-f0-9]{24}(\.\w+)?)$/.test(path) ||
         /^\.tessurix\/(?:shared-[a-f0-9]{24}|\d+(?:-\d+)?)\.(m?js|html)$/.test(path))
     ) {
       const old = resolve(fn, path)
@@ -162,7 +162,6 @@ await json(root + '/config.json', {
       headers: { 'Cache-Control': 'public, max-age=31536000, immutable', ...(assets ? { 'Access-Control-Allow-Origin': '*' } : {}) },
       continue: true,
     },
-    { src: '^' + base.replaceAll('.', '\\.') + '/_tessurix/file/.+$', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true },
     // Images that the code imports have the hash of the file in the name.
     ...(existsSync('public/_media') ? [{ src: '^' + base.replaceAll('.', '\\.') + '/(_tessurix/img/\\w+/)?_media/.+$', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true }] : []),
     { handle: 'filesystem' },

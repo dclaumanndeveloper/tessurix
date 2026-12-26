@@ -2,7 +2,7 @@
 // elements that go to a package instead of a page, files beside the code and the csp of the services.
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { spawn, spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
@@ -185,6 +185,12 @@ try {
   } finally {
     child.kill()
   }
+
+  // The function of Vercel has them too.
+  const vercel = build(env, '--vercel')
+  assert.equal(vercel.status, 0, vercel.stdout + vercel.stderr)
+  const inside = await readdir(join(app, '.vercel/output/functions/tessurix.func/.tessurix'))
+  assert.ok(inside.some((name) => /^file-[a-f0-9]{24}\.txt$/.test(name)) && inside.some((name) => /^file-[a-f0-9]{24}\.mjs$/.test(name)), inside.join())
 
   // Twice, so the second build finds the first one stored.
   for (let n = 0; n < 2; n++) await serve('dev', async (base, log) => {

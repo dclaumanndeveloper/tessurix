@@ -1,8 +1,9 @@
 // The cache options that Next.js adds to fetch: cache: 'force-cache', next.revalidate and next.tags.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { basename, dirname, resolve } from 'node:path'
+import { basename, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { changing, forever } from './request.mjs'
 
@@ -194,7 +195,9 @@ const clean = (text) => text.replace(/[\0-\x1f\x7f-\x9f]+/g, ' ').slice(0, 500)
 function besideFile(input) {
   if (!(input instanceof URL) || input.protocol !== 'file:') return
   const path = fileURLToPath(input)
-  if (dirname(path) !== resolve('.tessurix') || !/^file-[a-f0-9]{24}(\.\w+)?$/.test(basename(path))) return
+  if (basename(dirname(path)) !== '.tessurix' || !/^file-[a-f0-9]{24}(\.\w+)?$/.test(basename(path))) return
+  // Windows has a short and a long name for the same folder.
+  if (realpathSync.native(dirname(path)) !== realpathSync.native('.tessurix')) return
   return readFile(path).then((data) => new Response(data))
 }
 /** Replaces the fetch of the server once. Without options and outside a render, it is the original one. */
