@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { readFile, writeFile } from 'node:fs/promises'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, fork, spawn } from 'node:child_process'
 import { createApp } from './tessurix-server.mjs'
 import { loadRoutes } from './ssr/routes.mjs'
 import { version } from './ssr/operations.mjs'
@@ -27,6 +27,15 @@ try {
   assert.equal(code, 0)
 } finally {
   if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+}
+// The process that opened it may end while it starts. It must not stay alone.
+for (const wait of [0, 40, 80, 120, 160, 200, 300]) {
+  const orphan = fork('server.mjs', [], { env: { ...process.env, PORT: '0' }, stdio: ['ignore', 'ignore', 'inherit', 'ipc'], windowsHide: true })
+  const ended = once(orphan, 'exit', { signal: AbortSignal.timeout(15000) })
+  ended.catch(() => orphan.kill('SIGKILL'))
+  await sleep(wait)
+  if (orphan.connected) orphan.disconnect()
+  await ended
 }
 const catalog = await json('tools/shadcn-catalog.json')
 const cli = JSON.parse(

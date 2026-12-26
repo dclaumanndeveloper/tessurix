@@ -19,9 +19,12 @@ if (import.meta.main)
     process.send?.({ port })
   })
 
+// `tessurix dev` opens this file and may end at any moment, also before the server listens.
+if (import.meta.main && process.connected === false) process.exit()
 if (process.channel) {
   process.once('disconnect', () => {
     if (server.listening) server.drain().catch(() => { process.exitCode = 1 })
+    else if (import.meta.main) process.exit()
   })
   // The parent can still notify us while listening, but IPC must not keep
   // a drained server alive after SIGTERM on POSIX.
