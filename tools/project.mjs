@@ -228,6 +228,7 @@ async function missingTypes() {
     '*.module.css': '  const classes: Readonly<Record<string, string>>\n  export default classes\n',
     '*.module.scss': '  const classes: Readonly<Record<string, string>>\n  export default classes\n',
     '*.module.sass': '  const classes: Readonly<Record<string, string>>\n  export default classes\n',
+    ...Object.fromEntries(['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif', 'svg', 'ico', 'bmp'].map((end) => ['*.' + end, "  const image: Readonly<{ src: string; width: number; height: number; blurDataURL?: string }>\n  export default image\n"])),
     '*.react.mdx': '  export default function Content' + text.replace('HTMLElement', 'never') + '\n  export const metadata: Record<string, unknown> | undefined\n',
     '*.react.md': '  export default function Content' + text.replace('HTMLElement', 'never') + '\n',
     '*.mdx': '  export default function Content' + text + '\n  export const metadata: Record<string, unknown> | undefined\n',

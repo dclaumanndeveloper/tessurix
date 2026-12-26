@@ -357,8 +357,25 @@ type SvgTag =
 type UnsupportedTag =
   | 'html' | 'head' | 'body' | 'base' | 'link' | 'meta' | 'script' | 'style' | 'noscript' | 'template'
   | 'slot' | 'object' | 'embed' | 'frame' | 'frameset' | 'param'
+/** CSS with the names of JavaScript: { fontSize: 20, '--cor': 'red' }. A number is in pixels, except in properties without a unit. */
+export type CSSProperties = { readonly [name: string]: string | number | boolean | null | undefined }
+/** CSS as text or as an object. */
+export type Style = string | CSSProperties
+/** The same list as React, with the names of CSS. */
+const unitless = /^(-\w+-)?(animation-iteration-count|aspect-ratio|border-image-(outset|slice|width)|box-(flex|flex-group|ordinal-group)|column-count|columns|flex|flex-(grow|positive|shrink|negative|order)|grid-(area|(row|column)(-(start|end|span))?)|font-weight|line-clamp|line-height|opacity|order|orphans|scale|tab-size|widows|z-index|zoom|(fill|flood|stop|stroke)-opacity|stroke-(dasharray|dashoffset|miterlimit|width))$/
+export function styleText(style: Style | null | undefined): string {
+  if (typeof style !== 'object') return style ?? ''
+  const lines = []
+  for (const [name, value] of Object.entries(style ?? {})) {
+    if (value == null || value === '' || typeof value === 'boolean') continue
+    const own = name.startsWith('--')
+    const css = own ? name : name.replace(/^ms(?=[A-Z])/, 'Ms').replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase())
+    lines.push(css + ':' + (typeof value === 'number' && value && !own && !unitless.test(css) ? value + 'px' : String(value).trim()))
+  }
+  return lines.join(';')
+}
 export type Attrs = Partial<Record<SvgAttribute, Text>> & {
-  style?: string
+  style?: Style
   lang?: string
   target?: string
   rel?: string
@@ -530,6 +547,7 @@ declare global {
           | Attrs[K]
           | undefined
           | (K extends `on${string}` | 'ref' | 'children' | 'method' ? never : Binding)
+          | (K extends 'style' ? Readable<Style | null | undefined> : never)
       }
     >
   }
@@ -674,6 +692,9 @@ export function eachAttribute(
     if (kind === 'url') {
       const url = safeUrl(tag, value)
       if (url !== undefined) emit(name, (name === 'href' || name === 'action' || name === 'formaction' ? pageUrl : withBase)(url), 'text')
+    } else if (name === 'style') {
+      const text = styleText(value as Style)
+      if (text || typeof value === 'string') emit(name, text, 'text')
     } else if (kind === 'flag' || (kind && typeof value !== 'object' && typeof value !== 'function'))
       emit(name, value, kind)
   }
@@ -1307,6 +1328,8 @@ export interface Metadata {
         other?: Many<MetaIcon>
       }
   jsonLd?: object | readonly object[]
+  /** Other <link> tags: { rel: 'preconnect', href: 'https://cdn.example' }. A style sheet of another site also goes in csp. */
+  links?: Many<{ rel: string; href: MetaUrl; [attribute: string]: MetaUrl | number | boolean | undefined }>
   /** Other <meta name> tags. */
   other?: Record<string, Many<string | number>>
   applicationName?: string
@@ -1776,8 +1799,28 @@ export function checkImage(alt: unknown, fill: boolean | undefined, sizes: (numb
   if (typeof alt !== 'string' || (fill ? sizes.some((n) => n !== undefined) : !sizes.every((n) => Number.isSafeInteger(n) && n! > 0)))
     throw Error(fill ? 'Image with fill requires alt, without width and height' : 'Image requires alt and dimensions')
 }
-export interface ImageOptimization extends ImageLook {
+/** What `import foto from './foto.png'` gives. */
+export interface StaticImage {
   src: string
+  width: number
+  height: number
+  blurDataURL?: string | undefined
+}
+/** The size of an imported image, or the other side of the one that is written. */
+export function withStatic<P extends { src: string | StaticImage; width?: number | undefined; height?: number | undefined; fill?: boolean | undefined }>(props: P): Omit<P, 'src'> & { src: string } {
+  const { src, width, height, fill } = props
+  if (typeof src === 'string') return props as P & { src: string }
+  const size = fill
+    ? {}
+    : {
+        width: width ?? (height === undefined ? src.width : Math.round((height * src.width) / src.height)),
+        height: height ?? (width === undefined ? src.height : Math.round((width * src.height) / src.width)),
+      }
+  return { ...props, ...size, src: src.src }
+}
+export interface ImageOptimization extends ImageLook {
+  /** Address, or an imported image, which already has its size. */
+  src: string | StaticImage
   alt: string
   width?: number | undefined
   height?: number | undefined
@@ -1796,7 +1839,7 @@ export interface ImageOptimization extends ImageLook {
   sizes?: string | undefined
 }
 /** What the images of Tessurix and React have in common. */
-export function imageParts({ src, alt, width, height, quality, loader, priority, preload, unoptimized, overrideSrc, sizes = '100vw', fill, fit, placeholder, blurDataURL }: ImageOptimization) {
+export function imageParts({ src, alt, width, height, quality, loader, priority, preload, unoptimized, overrideSrc, sizes = '100vw', fill, fit, placeholder, blurDataURL }: Omit<ImageOptimization, 'src'> & { src: string }) {
   checkImage(alt, fill, [width, height])
   const look = { fill, fit, placeholder, blurDataURL }
   const remote = unoptimized ? undefined : imageSizes(src, width, quality, loader)
@@ -1813,12 +1856,13 @@ export function imageParts({ src, alt, width, height, quality, loader, priority,
     priority: main ? ('high' as const) : ('auto' as const),
   }
 }
-type ImageProps = ImageOptimization & {
+export type ImageProps = ImageOptimization & {
   class?: string
   loading?: 'eager' | 'lazy'
   decoding?: 'async' | 'sync' | 'auto'
 } & Omit<Attrs, keyof ImageOptimization | 'srcset' | 'loading' | 'decoding'>
-function imageAttributes({ src, alt, width, height, quality, loader, priority, preload, unoptimized, overrideSrc, sizes, fill, fit, placeholder, blurDataURL, style, ...rest }: ImageProps) {
+function imageAttributes(props: ImageProps) {
+  const { src, alt, width, height, quality, loader, priority, preload, unoptimized, overrideSrc, sizes, fill, fit, placeholder, blurDataURL, style, ...rest } = withStatic(props)
   const parts = imageParts({ src, alt, width, height, quality, loader, priority, preload, unoptimized, overrideSrc, sizes, fill, fit, placeholder, blurDataURL })
   const attrs: Attrs = {
     src: parts.src,
@@ -1831,7 +1875,7 @@ function imageAttributes({ src, alt, width, height, quality, loader, priority, p
     fetchpriority: parts.priority,
     ...rest,
   }
-  const text = [...parts.style.map((pair) => pair.join(':')), ...(style ? [style] : [])].join(';')
+  const text = [...parts.style.map((pair) => pair.join(':')), ...(style ? [styleText(style)] : [])].join(';')
   if (text) attrs.style = text
   if (parts.blur) attrs['data-blur'] = ''
   return { attrs, set: parts.set }
@@ -1846,6 +1890,47 @@ export function makeImage(create: typeof h) {
     const { attrs, set } = imageAttributes(props)
     return create('img', { ...attrs, responsiveSet: set })
   }
+}
+// Addresses written as { pathname: '/blog/[slug]', query: { slug: 'a' } }.
+type AddressValue = string | number | boolean | null | undefined
+export interface Address {
+  protocol?: string | null | undefined
+  host?: string | null | undefined
+  hostname?: string | null | undefined
+  port?: string | number | null | undefined
+  pathname?: string | null | undefined
+  query?: string | { [name: string]: AddressValue | readonly AddressValue[] } | null | undefined
+  search?: string | null | undefined
+  hash?: string | null | undefined
+}
+export type Url = string | Address
+/** A part of an address with a parameter: [id], [...path] or [[...path]]. */
+export const parameter = /^\[(\[?)(\.\.\.)?([^[\]]+)\]\]?$/
+const addressItems = (value: AddressValue | readonly AddressValue[]) => (Array.isArray(value) ? (value as readonly AddressValue[]) : [value as AddressValue]).filter((item) => item != null).map(String)
+/** Text of an address. The parameters of the page leave the query and enter the path. here: for an address without pathname. */
+export function addressOf(url: Url, here = ''): string {
+  if (typeof url === 'string') {
+    // Only the query: the path is the one of the browser.
+    return url.startsWith('?') ? here.replace(/[?#].*$/s, '') + url : url
+  }
+  const { protocol, hostname, port, pathname, search, hash } = url
+  const query = typeof url.query === 'string' ? Object.fromEntries(new URLSearchParams(url.query)) : { ...url.query }
+  const path = (pathname ?? here.replace(/[?#].*$/s, ''))
+    .split('/')
+    .flatMap((part) => {
+      const [, , many, key] = parameter.exec(part) ?? []
+      if (!key) return [part]
+      const values = addressItems(query[key])
+      delete query[key]
+      return many ? values.map(encodeURIComponent) : [values[0] === undefined ? part : encodeURIComponent(values[0])]
+    })
+    .join('/')
+  const text = new URLSearchParams()
+  for (const [name, value] of Object.entries(query)) for (const item of addressItems(value)) text.append(name, item)
+  const host = url.host ?? (hostname ? hostname + (port ? ':' + port : '') : '')
+  const start = host ? (protocol ? protocol.replace(/:?$/, ':') : '') + '//' + host : ''
+  const tail = search ? search.replace(/^\??/, '?') : text.size ? '?' + text : ''
+  return start + path + tail + (hash ? hash.replace(/^#?/, '#') : '')
 }
 /** With typedRoutes, the build writes the addresses of the project here. */
 // biome-ignore lint/suspicious/noEmptyInterface: completed by src/tessurix-routes.d.ts
@@ -1886,7 +1971,8 @@ export function makeLink(create: typeof h) {
     children,
     ...rest
   }: Omit<Attrs, 'href'> & {
-    href: Route<T>
+    /** Also { pathname: '/blog/[slug]', query: { slug: 'a' } }. */
+    href: Route<T> | Address
     /** With i18n: opens the page in another language. Without it, in the current one. false keeps the address as it is written. */
     locale?: string | false | undefined
     /**
@@ -1908,7 +1994,7 @@ export function makeLink(create: typeof h) {
       'a',
       {
         ...rest,
-        href: typeof href === 'string' ? pagePath(href, locale) : href,
+        href: href && pagePath(addressOf(href), locale),
         'data-prefetch': prefetch,
         'data-scroll': scroll ? undefined : 'false',
         ...(replace && { 'data-replace': '' }),
@@ -1918,7 +2004,8 @@ export function makeLink(create: typeof h) {
     )
   }
 }
-type FormProps<A> = Omit<Attrs, 'action' | 'method' | 'enctype'> & {
+export type LinkProps = Parameters<typeof Link>[0]
+export type FormProps<A = Record<string, unknown>> = Omit<Attrs, 'action' | 'method' | 'enctype'> & {
   /** Name of an action exported by this page. A path, such as /busca, opens it with the fields in the query. '' is the current page. */
   action: (keyof A & string) | `/${string}` | '' | FormAction | ClientAction<[FormData], unknown> | ClientAction<[], unknown>
   /** false sends the form with a full page load. */
@@ -1979,7 +2066,7 @@ export interface ScriptProps {
    * lazyOnload: after the page and its images. Default: exactly the attributes that you write.
    */
   strategy?: 'beforeInteractive' | 'afterInteractive' | 'lazyOnload'
-  /** Inline code. Requires the nonce of the page props. */
+  /** Inline code. The policy of the page accepts it by its hash. */
   children?: string
   nonce?: string | undefined
   type?: string
@@ -2063,7 +2150,7 @@ export interface GoogleMapsParts {
 export interface GoogleMapsEmbedProps extends GoogleMapsParts {
   width?: string | number
   height?: string | number
-  style?: string
+  style?: Style
   title?: string
   loading?: 'lazy' | 'eager'
   allowfullscreen?: boolean
@@ -2084,7 +2171,7 @@ export function makeGoogleMaps(create: typeof h) {
       title,
       loading,
       referrerpolicy: 'strict-origin-when-cross-origin',
-      style: 'border:0' + (style ? ';' + style : ''),
+      style: 'border:0' + (style ? ';' + styleText(style) : ''),
       ...rest,
     })
   }
@@ -2125,7 +2212,7 @@ export function makeYouTube(create: typeof h) {
         href: page,
         'aria-label': playlabel,
         'data-video': player,
-        style: 'display:block;position:relative;overflow:hidden;max-width:100%;aspect-ratio:16/9;background:#000' + size + (style ? ';' + style : ''),
+        style: 'display:block;position:relative;overflow:hidden;max-width:100%;aspect-ratio:16/9;background:#000' + size + (style ? ';' + styleText(style) : ''),
       },
       create('img', { src: poster, alt: '', loading: 'lazy', decoding: 'async', style: 'display:block;width:100%;height:100%;object-fit:cover' }),
       create(

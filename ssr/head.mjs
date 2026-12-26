@@ -1,11 +1,12 @@
 // The tags of metadata that only copy a value, written from tables.
 import { escape as e } from './renderer.mjs'
 
+const attributes = { crossOrigin: 'crossorigin', hrefLang: 'hreflang', referrerPolicy: 'referrerpolicy', fetchPriority: 'fetchpriority', imageSrcSet: 'imagesrcset', imageSizes: 'imagesizes' }
 const list = (value) => [value ?? []].flat()
 const words = (text) => text.split(' ')
 export const known = {
   '': words(
-    'title description keywords canonical robots dir themeColor colorScheme viewport openGraph twitter icons jsonLd other applicationName authors generator referrer creator publisher ' +
+    'title description keywords canonical robots dir themeColor colorScheme viewport openGraph twitter icons jsonLd links other applicationName authors generator referrer creator publisher ' +
       'alternates manifest facebook pinterest verification appleWebApp formatDetection itunes abstract appLinks archives assets bookmarks pagination category classification',
   ),
   title: words('default template absolute'),
@@ -75,6 +76,7 @@ export function headTags(m, { url, title, og, twitter, images, card }) {
   }
   for (const key of ['generator', 'referrer', 'creator', 'publisher', 'abstract', 'category', 'classification']) meta(key, m[key])
   if (m.robots && typeof m.robots === 'object') meta('googlebot', robotsText(m.robots.googleBot))
+  for (const { rel, href, ...more } of list(m.links)) link(rel, href, Object.fromEntries(Object.entries(more).filter(([, value]) => value !== false).map(([key, value]) => [attributes[key] ?? key, value === true ? '' : value])))
   for (const rel of ['archives', 'assets', 'bookmarks']) for (const href of list(m[rel])) link(rel, href)
   if (m.pagination?.previous) link('prev', m.pagination.previous)
   if (m.pagination?.next) link('next', m.pagination.next)

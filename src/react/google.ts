@@ -1,10 +1,11 @@
 import { createElement, useState, type CSSProperties } from 'react'
-import { type GoogleMapsEmbedProps, type YouTubeEmbedProps, mapAddress, videoAddress } from '../runtime.js'
+import { type GoogleMapsEmbedProps, type Style, type YouTubeEmbedProps, mapAddress, videoAddress } from '../runtime.js'
 
 export { sendGAEvent, sendGTMEvent } from '../runtime.js'
 type Named<T> = Omit<T, 'class'> & { className?: string }
 /** React takes the declarations as an object. */
-function look(text = ''): CSSProperties {
+function look(text: Style = ''): CSSProperties {
+  if (typeof text !== 'string') return text as CSSProperties
   const pairs = text.split(';').flatMap((line) => {
     const at = line.indexOf(':')
     return at > 0 ? [[line.slice(0, at).trim().replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase()), line.slice(at + 1).trim()]] : []

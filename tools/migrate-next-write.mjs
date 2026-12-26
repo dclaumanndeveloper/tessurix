@@ -23,8 +23,14 @@ function attribute(name) {
   return name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase())
 }
 const unitless = /^(opacity|zIndex|fontWeight|lineHeight|flex|flexGrow|flexShrink|order|zoom|aspectRatio|columnCount|scale|gridRow|gridColumn)$/
+/** Weights of the variable fonts of most projects, for when next is not installed. */
+const weights = new Map(Object.entries({
+  '100..900': 'Inter Geist Geist_Mono Roboto Montserrat Raleway Noto_Sans Work_Sans Outfit Urbanist Lexend',
+  '300..800': 'Open_Sans', '100..1000': 'DM_Sans', '200..1000': 'Nunito', '200..800': 'Manrope Plus_Jakarta_Sans', '300..700': 'Space_Grotesk Quicksand Fira_Code',
+  '400..900': 'Playfair_Display', '300..900': 'Figtree Rubik', '100..800': 'Sora JetBrains_Mono', '100..700': 'Roboto_Mono', '400..700': 'Lora', '200..900': 'Source_Sans_3', '200..700': 'Oswald',
+}).flatMap(([range, names]) => names.split(' ').map((name) => [name.replaceAll('_', ' '), range])))
 const reactTypes = {
-  ReactNode: 'Child', ReactElement: 'HTMLElement', PropsWithChildren: null, FC: null, FunctionComponent: null,
+  ReactNode: 'Child', ReactElement: 'HTMLElement', CSSProperties: 'CSSProperties', PropsWithChildren: null, FC: null, FunctionComponent: null,
 }
 const attrTypes = /^(HTMLAttributes|HTMLProps|SVGProps|SVGAttributes|DetailedHTMLProps|ComponentProps|ComponentPropsWithoutRef|\w+HTMLAttributes)$/
 const kebab = (text) => text.replace(/([a-z\d])([A-Z])/g, '$1-$2').replace(/[^A-Za-z\d]+/g, '-').replace(/^-|-$/g, '').toLowerCase()
@@ -65,6 +71,8 @@ export function convertNext(root) {
   }
   /** Components of @next/third-parties/google in use. */
   const google = new Set()
+  /** Style sheets of other sites in the head. */
+  const sheets = []
   /** Origins of the scripts of other sites. */
   const scripts = new Set()
   const general = (file, kind, text) => review.push({ file, line: 0, kind, text })
@@ -122,8 +130,8 @@ export function convertNext(root) {
     if (family !== 'localFont') {
       const wght = known?.[family]?.axes?.find((axis) => axis.tag === 'wght')
       const automatic = !weight || /^['"]variable['"]$/.test(weight)
-      const range = wght ? wght.min + '..' + wght.max : known?.[family] ? undefined : '100..900'
-      if (automatic && !known?.[family]) note(file, node, 'conferir', 'Confira o peso de ' + family + ' em site.fonts. Fontes variáveis usam uma faixa, como 100..900.')
+      const range = wght ? wght.min + '..' + wght.max : known?.[family] ? undefined : (weights.get(family) ?? '100..900')
+      if (automatic && !known?.[family] && !weights.has(family)) note(file, node, 'conferir', 'Confira o peso de ' + family + ' em site.fonts. Fontes variáveis usam uma faixa, como 100..900.')
       webfonts.push(`googleFont({ family: ${quote(family)}` + (automatic ? (range ? `, weight: '${range}'` : '') : ', weight: ' + weight) + (style ? ', style: ' + style : '') + (subsets ? ', subsets: ' + subsets : '') + rest + ' })')
       return true
     }
@@ -267,9 +275,16 @@ export function convertNext(root) {
           if (target.endsWith('.md') && !texts.some((item) => item.path === target)) copies.set(placeOfText(target, where), target)
           return lines
         }
+        if (/\.(png|jpe?g|webp|avif|gif|svg|ico|bmp)$/i.test(target)) {
+          const own = slash(relative(base, target))
+          const path = own.startsWith('public/') ? own : posix.join('src', own.replace(/^src\//, ''))
+          copies.set(path, target)
+          both(link(out, path))
+          return lines
+        }
         const path = 'public/' + basename(target)
         copies.set(path, target)
-        report(node, 'imagem', 'Imagem importada. O arquivo foi copiado para ' + path + '. Informe width e height no lugar do objeto importado.')
+        report(node, 'imagem', 'Arquivo importado. Ele foi copiado para ' + path + ', e o nome importado é o endereço dele.')
         return [`const ${clause.name?.text ?? 'imagem'} = '/${basename(target)}'`]
       }
       // Packages
@@ -283,7 +298,7 @@ export function convertNext(root) {
         return []
       }
       if (spec === 'next') {
-        const same = new Set(['Metadata', 'ResolvingMetadata', 'MetadataRoute'])
+        const same = new Set(['Metadata', 'ResolvingMetadata', 'MetadataRoute', ...(/\bgenerateViewport\b/.test(file.text) ? [] : ['Viewport'])])
         const routed = named.find((el) => (el.propertyName ?? el.name).text === 'MetadataRoute')?.name.text
         if (routed) walk(file.source, (inner) => {
           if (!ts.isQualifiedName(inner) || inner.left.getText() !== routed) return
@@ -291,7 +306,7 @@ export function convertNext(root) {
           runtime.add('type ' + type)
           edit.replace(inner, type)
         })
-        for (const { name } of older.rest) if (same.has(name.text) && name.text !== 'MetadataRoute') runtime.add('type ' + name.text)
+        for (const { name } of older.rest) if (same.has(name.text) && !/^(MetadataRoute|Viewport)$/.test(name.text)) runtime.add('type ' + name.text)
         lines.push(...older.lines)
         if (older.rest.some((el) => !same.has((el.propertyName ?? el.name).text))) report(node, 'tipo', 'Tipos de "next" sem equivalente direto.')
         return lines
@@ -301,6 +316,14 @@ export function convertNext(root) {
         const parts = values.filter((el) => el.name.text === 'getImageProps').map(text)
         if (parts.length && views) parts.forEach((part) => runtime.add(part))
         else if (parts.length) lines.push(`import { ${parts.join(', ')} } from '@tessurix/react/image'`)
+        // The types of the props and of an imported image.
+        for (const el of named) {
+          const type = { StaticImageData: 'StaticImage', StaticImport: 'StaticImage', ImageProps: 'ImageProps', LinkProps: 'LinkProps', FormProps: 'FormProps', ImageLoader: 'ImageLoader' }[(el.propertyName ?? el.name).text]
+          if (!type) continue
+          const as = type === el.name.text ? type : type + ' as ' + el.name.text
+          if (views || /^(StaticImage|ImageLoader)$/.test(type)) server ? runtime.add('type ' + as) : lines.push(`import type { ${as} } from '@tessurix/runtime'`)
+          else lines.push(`import type { ${as} } from '@tessurix/react/${name.toLowerCase()}'`)
+        }
         const status = values.filter((el) => (el.propertyName ?? el.name).text === 'useLinkStatus').map(text)
         if (status.length) lines.push(`import { ${status.join(', ')} } from '@tessurix/react/link'`)
         if (!clause.name) return lines
@@ -538,7 +561,7 @@ export function convertNext(root) {
         const short = name.replace(/^React\./, '')
         if (name === 'JSX.Element' || name === 'React.JSX.Element') return edit.replace(node, 'HTMLElement')
         if (reactTypes[short]) {
-          if (reactTypes[short] === 'Child') runtime.add('type Child')
+          if (/^(Child|CSSProperties)$/.test(reactTypes[short])) runtime.add('type ' + reactTypes[short])
           return edit.replace(node, reactTypes[short])
         }
         if (short === 'PropsWithChildren') {
@@ -556,7 +579,8 @@ export function convertNext(root) {
         if (tag === local.suspense || tag === 'React.Suspense') return suspense(node, opening, whole)
         const intrinsic = /^[a-z]/.test(tag)
         const raw = opening.attributes.properties.find((p) => p.name?.getText() === 'dangerouslySetInnerHTML')
-        if (intrinsic && /^(script|style|link|meta|base|object|embed|template|iframe)$/.test(tag) && tag !== 'iframe' && !insideDocument(node))
+        if (tag === 'script' || (raw && file.imports.some((item) => item.spec === 'next/script' && item.node.importClause?.name?.text === tag))) return scriptOf(node, opening, whole, raw)
+        if (intrinsic && /^(style|link|meta|base|object|embed|template|iframe)$/.test(tag) && tag !== 'iframe' && !insideDocument(node))
           report(node, 'html', `<${tag}> não é aceito no TSX. Scripts usam Script, metadados usam metadata e estilos ficam em src/style.css.`)
         if (intrinsic && raw) {
           const name = 'Raw' + tag[0].toUpperCase() + tag.slice(1)
@@ -594,8 +618,6 @@ export function convertNext(root) {
               edit.remove(prop)
             }
             if (tag === local.link && name === 'onNavigate') report(prop, 'evento', 'onNavigate em um componente do servidor não funciona. Mova-o para um componente do cliente.')
-            if (tag === local.link && tag !== local.place && name === 'href' && prop.initializer && ts.isJsxExpression(prop.initializer) && objectOf(prop.initializer.expression))
-              report(prop, 'navegação', 'Escreva href como texto, com a consulta incluída.')
             continue
           }
           if (!intrinsic) continue
@@ -604,6 +626,30 @@ export function convertNext(root) {
           else if (attribute(name) !== name) edit.replace(prop.name, attribute(name))
         }
       }
+      /** The code of a script goes as its child, and the policy of the page accepts it by its hash. */
+      function scriptOf(node, opening, whole, raw) {
+        const name = opening.tagName.getText() === 'script' ? 'Script' : opening.tagName.getText()
+        if (name === 'Script') runtime.add('Script')
+        for (const prop of opening.attributes.properties) {
+          const own = prop.name?.getText()
+          if (!own || prop === raw) continue
+          if (own === 'src') {
+            const text = ts.isStringLiteral(prop.initializer) ? prop.initializer.text : ''
+            if (/^https:\/\//.test(text)) scripts.add(new URL(text).origin)
+          } else if (own === 'crossOrigin') edit.replace(prop, `crossorigin=${prop.initializer?.getText() ?? '"anonymous"'}`)
+          else if (!/^(type|nonce|async|defer|id|integrity|strategy|data-.+)$/.test(own)) edit.remove(prop)
+        }
+        if (name !== opening.tagName.getText()) {
+          edit.replace(opening.tagName, name)
+          if (whole) edit.replace(whole.closingElement.tagName, name)
+        }
+        const html = raw && isProp(objectOf(raw.initializer?.expression), '__html')
+        if (!raw) return
+        if (!html) return report(node, 'script', 'Escreva o código do script como filho de Script.')
+        const code = ts.isShorthandPropertyAssignment(html) ? '__html' : edit.result(html.initializer.getStart(), html.initializer.end)
+        const attributes = opening.attributes.properties.filter((prop) => prop !== raw).map((prop) => ' ' + edit.result(prop.getStart(), prop.end)).filter((text) => text.trim()).join('')
+        edit.replace(node, `<${name}${attributes}>{${code}}</${name}>`)
+      }
       function styleText(list) {
         const dynamic = list.some(([, value]) => !ts.isStringLiteralLike(value))
         const parts = list.map(([name, value]) => name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()) + ':' + (ts.isStringLiteralLike(value) ? value.text : '${' + value.getText() + '}'))
@@ -611,22 +657,22 @@ export function convertNext(root) {
       }
       function style(prop, before = []) {
         const object = prop.initializer && ts.isJsxExpression(prop.initializer) && objectOf(prop.initializer.expression)
-        if (!object?.properties.every((p) => ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name)))
-          return report(prop, 'estilo', 'style recebe texto, como "width:10px", e não um objeto.')
-        let dynamic = before.some(([, value]) => !ts.isStringLiteralLike(value))
+        // Written values become text. The others stay as the object, which has the same rules.
+        if (!object?.properties.every((p) => ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name) && (ts.isStringLiteralLike(p.initializer) || ts.isNumericLiteral(p.initializer))) || !before.every(([, value]) => ts.isStringLiteralLike(value))) {
+          const value = prop.initializer?.expression
+          if (!value || !before.length) return
+          edit.add(value.getStart(), value.getStart(), '{ ' + before.map(([name, own]) => name + ': ' + (own.pos < 0 ? quote(own.text) : own.getText())).join(', ') + ', ...(')
+          return edit.add(value.end, value.end, ') }')
+        }
         const parts = object.properties.map((p) => {
           const name = ts.isStringLiteral(p.name) ? p.name.text : p.name.text
           const css = name.startsWith('--') ? name : name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())
           const value = p.initializer
           if (ts.isStringLiteralLike(value)) return css + ':' + value.text
-          if (ts.isNumericLiteral(value)) return css + ':' + value.text + (value.text === '0' || unitless.test(name) ? '' : 'px')
-          dynamic = true
-          if (ts.isTemplateExpression(value)) return css + ':' + value.getText().slice(1, -1)
-          if (!unitless.test(name)) report(prop, 'estilo', 'Confira se ' + name + ' já inclui a unidade, como px.')
-          return css + ':${' + value.getText() + '}'
+          return css + ':' + value.text + (value.text === '0' || unitless.test(name) ? '' : 'px')
         })
-        parts.unshift(...before.map(([name, value]) => name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()) + ':' + (ts.isStringLiteralLike(value) ? value.text : '${' + value.getText() + '}')))
-        edit.replace(prop, dynamic ? 'style={`' + parts.join(';') + '`}' : 'style="' + parts.join(';').replaceAll('"', "'") + '"')
+        parts.unshift(...before.map(([name, value]) => name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()) + ':' + value.text))
+        edit.replace(prop, 'style="' + parts.join(';').replaceAll('"', "'") + '"')
       }
       function suspense(node, opening, whole) {
         if (!whole) return edit.replace(node, 'null')
@@ -838,37 +884,64 @@ export function convertNext(root) {
         const lang = attr(html, 'lang')?.initializer
         if (lang && ts.isStringLiteral(lang)) site.lang ??= lang.text
         else if (lang) site.param ??= parts.map((part) => /^\[(\w+)\]$/.exec(part)?.[1]).find((name) => name && new RegExp('\\b' + name + '\\b').test(lang.getText())) ?? parts.map((part) => /^\[(\w+)\]$/.exec(part)?.[1]).find(Boolean)
-        if (attr(html, 'className')) report(attr(html, 'className'), 'layout', 'Classes de <html> não são aplicadas. Use um seletor em src/style.css.')
+        for (const prop of html.openingElement.attributes.properties) {
+          const name = prop.name?.getText()
+          if (/^(lang|suppressHydrationWarning)$/.test(name)) continue
+          const text = !prop.name ? undefined : prop.initializer ? textOf(file, ts.isJsxExpression(prop.initializer) ? prop.initializer.expression : prop.initializer) : ''
+          if (text === undefined || !/^(className|dir|id|translate|prefix|data-[\w-]+)$/.test(name)) report(prop, 'layout', (name ?? 'Um atributo') + ' de <html> não é um valor escrito. Escreva-o em site.html, no arquivo _routes.server.ts.')
+          else if (name === 'dir') site.dir = text
+          else if (text || name !== 'className') (site.html ??= {})[name === 'className' ? 'class' : name] = text
+        }
         const child = (name) => html.children.find((c) => ts.isJsxElement(c) && c.openingElement.tagName.getText() === name)
         const body = child('body')
         const head = child('head')
-        if (head) headOf(head)
+        const first = head ? headOf(head) : ''
         if (!body) return report(html, 'layout', 'Layout raiz sem <body>. Converta à mão.')
         const cls = attr(body, 'className')
         edit.add(html.getStart(), body.getStart(), '')
         // The background of <body> covers the whole window, and margins inside it do not leave it.
-        edit.replace(body.openingElement, cls ? `<div class=${cls.initializer.getText()} style="display:flow-root;min-height:100vh">` : '<div>')
+        edit.replace(body.openingElement, cls ? `<div class=${cls.initializer.getText()} style="display:flow-root;min-height:100vh">${first}` : '<div>' + first)
         // Components beside <body>, such as GoogleAnalytics, go to its end.
         const beside = [...html.children.filter((c) => c !== body && c !== head), ...(head?.children ?? []).filter(isGoogle)].filter((c) => ts.isJsxElement(c) || ts.isJsxSelfClosingElement(c))
         edit.replace(body.closingElement, beside.map((c) => c.getText()).join('') + '</div>')
         edit.add(body.end, html.end, '')
       }
       function headOf(head) {
+        // The scripts go before all that is visible, so they still run before the first paint.
+        const isScript = (node) => (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && (node.tagName.getText() === 'script' || file.imports.some((item) => item.spec === 'next/script' && item.node.importClause?.name?.text === node.tagName.getText()))
+        const first = head.children.filter((child) => {
+          let found = false
+          walk(child, (node) => { if (isScript(node)) found = true })
+          return found
+        })
         walk(head, (node) => {
           if (!ts.isJsxSelfClosingElement(node) && !ts.isJsxElement(node)) return
-          if (node === head || isGoogle(node)) return
+          if (node === head || isGoogle(node) || first.some((child) => child.pos <= node.pos && node.end <= child.end)) return
           const opening = ts.isJsxElement(node) ? node.openingElement : node
           const get = (name) => {
             const init = opening.attributes.properties.find((p) => p.name?.getText() === name)?.initializer
             return init && ts.isStringLiteral(init) ? init.text : undefined
           }
           const tag = opening.tagName.getText()
+          const values = {}
+          for (const prop of opening.attributes.properties) {
+            const name = prop.name?.getText()
+            const value = !prop.initializer ? true : textOf(file, ts.isJsxExpression(prop.initializer) ? prop.initializer.expression : prop.initializer)
+            if (!name || value === undefined) values.unknown = true
+            else if (name !== 'key') values[name] = value
+          }
+          if (tag === 'meta' && (values.charSet || values.name === 'viewport' && /^width=device-width,\s*initial-scale=1(\.0)?$/.test(values.content))) return
+          if (tag === 'title' && ts.isJsxElement(node) && node.children.length === 1 && ts.isJsxText(node.children[0])) return void (site.title = node.children[0].text.trim())
           if (tag === 'link' && get('rel') === 'icon' && get('href')) site.icons.icon ??= get('href')
           else if (tag === 'link' && get('rel') === 'apple-touch-icon' && get('href')) site.icons.apple ??= get('href')
           else if (tag === 'meta' && get('name') === 'theme-color') site.themeColor = get('content')
           else if (tag === 'meta' && get('name') && get('content')) (site.other ??= {})[get('name')] = get('content')
-          else report(node, 'metadados', `<${tag}${get('rel') ? ' rel="' + get('rel') + '"' : ''}> do <head> não tem equivalente em metadata.`)
+          else if (tag === 'link' && values.rel && values.href && !values.unknown) {
+            ;(site.links ??= []).push(values)
+            if (/\bstylesheet\b/.test(values.rel)) sheets.push(['link', values.href])
+          } else report(node, 'metadados', `<${tag}${get('rel') ? ' rel="' + get('rel') + '"' : ''}> do <head> não tem equivalente em metadata.`)
         })
+        return first.map((child) => edit.result(child.getStart(), child.end)).join('')
       }
     }
   }
@@ -1160,9 +1233,23 @@ export const POST = actionHandler(actions, {
   const metaText = meta ? metadata(rootLayout, meta.object) : '{\n}'
   const originNode = meta && isProp(meta.object, 'metadataBase')?.initializer
   const originText = originNode && ts.isNewExpression(originNode) && ts.isStringLiteralLike(originNode.arguments?.[0]) ? new URL(originNode.arguments[0].text).origin : undefined
-  if (originNode && !originText) note(rootLayout, originNode, 'metadados', 'Informe a origem do site em site.origin.')
+  const addressNode = originNode && ts.isNewExpression(originNode) ? originNode.arguments?.[0] : originNode
+  const originCode = originText ? quote(originText) : addressNode && `new URL(${addressNode.getText()}).origin`
   const names = new Set()
   if (meta) walk(meta.object, (node) => { if (ts.isIdentifier(node)) names.add(node.text) })
+  const screenNode = rootLayout && exported(rootLayout, 'viewport')
+  if (screenNode) walk(screenNode, (node) => { if (ts.isIdentifier(node)) names.add(node.text) })
+  // The constants that the metadata uses go with it.
+  const constants = new Set()
+  for (let size = -1; size !== constants.size; ) {
+    size = constants.size
+    for (const s of rootLayout?.source.statements ?? []) {
+      if (!ts.isVariableStatement(s) || constants.has(s) || s.declarationList.declarations.some((d) => /^(metadata|viewport)$/.test(d.name.getText()) || !names.has(d.name.getText()) || (d.initializer && ts.isCallExpression(d.initializer) && rootLayout.imports.some((item) => /^next\/font\//.test(item.spec) && item.node.importClause?.getText().includes(d.initializer.expression.getText()))))) continue
+      constants.add(s)
+      walk(s, (node) => { if (ts.isIdentifier(node)) names.add(node.text) })
+    }
+  }
+  const constantText = (rootLayout?.source.statements ?? []).filter((s) => constants.has(s)).map((s) => s.getText().replace(/^export\s+/, '') + '\n').join('')
   for (const item of rootLayout?.imports ?? []) {
     const bindings = item.node.importClause?.namedBindings
     const list = bindings && ts.isNamedImports(bindings) ? bindings.elements.filter((el) => names.has(el.name.text)) : []
@@ -1170,7 +1257,7 @@ export const POST = actionHandler(actions, {
   }
   // The icons that @tailwindcss/forms draws inside fields are data: images.
   const csp = googleSources(google)
-  for (const [name, list] of Object.entries(sourcesOf(scripts, pages?.document?.scripts))) csp[name] = [...new Set([...(csp[name] ?? []), ...list])]
+  for (const [name, list] of Object.entries(sourcesOf(scripts, [...(pages?.document?.scripts ?? []), ...sheets]))) csp[name] = [...new Set([...(csp[name] ?? []), ...list])]
   const embedded = !!(project.dependencies['@tailwindcss/forms'] || [...styles].some((path) => /url\(\s*['"]?data:image/.test(readFileSync(path, 'utf8'))))
   if (embedded) (csp['img-src'] ??= []).push('data:')
   const icon = project.other.find((o) => /^favicon\.ico$/.test(o.inside))
@@ -1192,6 +1279,9 @@ export const POST = actionHandler(actions, {
   const screen = rootLayout && exported(rootLayout, 'viewport')
   if (screen) extras.push(...viewportLines(rootLayout, screen).map((line) => `  ${line},`))
   if (site.themeColor && !(screen && isProp(screen, 'themeColor'))) extras.push(`  themeColor: ${quote(site.themeColor)},`)
+  if (site.title && !(meta && isProp(meta.object, 'title'))) extras.push(`  title: ${quote(site.title)},`)
+  if (site.dir) extras.push(`  dir: ${quote(site.dir)},`)
+  if (site.links) extras.push(`  links: [\n${site.links.map((item) => `    { ${Object.entries(item).map(([name, value]) => `${/^\w+$/.test(name) ? name : quote(name)}: ${value === true ? 'true' : quote(value)}`).join(', ')} },\n`).join('')}  ],`)
   if (site.manifest) extras.push(`  manifest: ${quote(site.manifest)},`)
   if (site.other) extras.push(`  other: ${JSON.stringify(site.other)},`)
   const metaBlock = metaText.slice(0, -1) + extras.map((line) => line + '\n').join('') + '}'
@@ -1212,9 +1302,9 @@ export const POST = actionHandler(actions, {
   }
   const fontNames = ['googleFont', 'localFont'].filter((name) => webfonts.some((line) => line.startsWith(name)))
   if (fontNames.length) site.imports.unshift(`import { ${fontNames.join(', ')} } from '@tessurix/runtime'`)
-  output.set(routesFile, `${site.imports.join('\n')}${site.imports.length ? '\n\n' : ''}export const site = {
-  ${originText ? `origin: '${originText}',\n  ` : ''}defaultLocale: '${site.lang ?? pages?.languages?.first ?? pages?.document?.lang ?? 'en'}',${site.param ? `\n  // The language of <html> comes from this folder.\n  localeParam: '${site.param}',` : ''}
-  metadata: ${metaBlock.replaceAll('\n', '\n  ')},
+  output.set(routesFile, `${site.imports.join('\n')}${site.imports.length ? '\n\n' : ''}${constantText ? constantText.replaceAll('process.env.NEXT_PUBLIC_', 'process.env.PUBLIC_') + '\n' : ''}export const site = {
+  ${originCode ? `origin: ${originCode.replaceAll('process.env.NEXT_PUBLIC_', 'process.env.PUBLIC_')},\n  ` : ''}defaultLocale: '${site.lang ?? pages?.languages?.first ?? pages?.document?.lang ?? 'en'}',${site.html ? `\n  html: { ${Object.entries(site.html).map(([name, value]) => `${/^\w+$/.test(name) ? name : quote(name)}: ${quote(value)}`).join(', ')} },` : ''}${site.param ? `\n  // The language of <html> comes from this folder.\n  localeParam: '${site.param}',` : ''}
+  metadata: ${metaBlock.replaceAll('process.env.NEXT_PUBLIC_', 'process.env.PUBLIC_').replaceAll('\n', '\n  ')},
 ${webfonts.length ? '  fonts: [\n' + [...new Set(webfonts)].map((line) => '    ' + line + ',\n').join('') + '  ],\n' : ''}}
 ${languages}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${Object.keys(csp).length ? 'export const csp = { ' + Object.entries(csp).map(([name, list]) => `'${name}': [${list.map((item) => `'${item}'`).join(', ')}]`).join(', ') + ' }\n' : ''}${rules.text}`)
 
@@ -1282,6 +1372,43 @@ ${languages}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typed
   }
 }
 
+/** Classes that a font of next/font has in the converted project. */
+function fontClasses(file, name) {
+  for (const s of file.source.statements)
+    if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations) {
+      if (d.name.getText() !== name || !d.initializer || !ts.isCallExpression(d.initializer)) continue
+      const from = d.initializer.expression.getText()
+      const item = file.imports.find((i) => /^next\/font\//.test(i.spec) && i.node.importClause && new RegExp('\\b' + from + '\\b').test(i.node.importClause.getText()))
+      if (!item) return
+      const className = 'font-' + kebab(item.spec.endsWith('/local') ? name : from.replaceAll('_', ' '))
+      return { className, variable: className + '-variable' }
+    }
+  for (const item of file.imports) {
+    const list = item.file && item.node.importClause?.namedBindings
+    const el = list && ts.isNamedImports(list) && list.elements.find((one) => one.name.text === name)
+    if (el) return fontClasses(item.file, (el.propertyName ?? el.name).text)
+  }
+}
+/** The text of a value that does not change, such as `${inter.variable} dark` or cn('dark', inter.className). */
+function textOf(file, node) {
+  node = unwrap(node)
+  if (!node) return
+  if (ts.isStringLiteralLike(node) || ts.isNumericLiteral(node)) return node.text
+  const all = (nodes, between) => {
+    const list = nodes.map((item) => textOf(file, item))
+    return list.includes(undefined) ? undefined : list.filter(Boolean).join(between)
+  }
+  if (ts.isTemplateExpression(node)) {
+    const list = node.templateSpans.map((span) => [textOf(file, span.expression), span.literal.text])
+    return list.some(([text]) => text === undefined) ? undefined : node.head.text + list.flat().join('')
+  }
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) return all([node.left, node.right], '')
+  if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) return fontClasses(file, node.expression.text)?.[node.name.text]
+  if (ts.isCallExpression(node)) {
+    if (/^(cn|clsx|cx|classNames|classnames|twMerge)$/.test(node.expression.getText())) return all([...node.arguments], ' ')
+    if (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'join' && ts.isArrayLiteralExpression(node.expression.expression)) return all([...node.expression.expression.elements], node.arguments[0] ? (textOf(file, node.arguments[0]) ?? ' ') : ',')
+  }
+}
 /** Addresses written in the Script of a file. */
 function scriptSources(file, name) {
   const found = []
@@ -1574,7 +1701,7 @@ function nextRules(base, general) {
     if (missing) return void general(file, 'configuração', name + ' usa outros valores do arquivo. Copie a função para _routes.server.ts: a sintaxe é a mesma.')
     const body = run.body.getText()
     text += 'export const ' + name + ' = async () => ' + body + '\n'
-    general(file, 'conferir', name + ' foi copiado para _routes.server.ts. locale e destinos com partes variáveis no domínio não são aceitos.')
+    if (/locale:\s*false|:\/\/[^'"`/]*:\w/.test(body)) general(file, 'conferir', name + ' foi copiado para _routes.server.ts. locale e destinos com partes variáveis no domínio não são aceitos.')
   })
   return { text, base: prefix, sass, devHosts, distDir, options }
 }

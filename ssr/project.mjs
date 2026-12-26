@@ -1,6 +1,8 @@
 import { build, transform } from 'esbuild'
-import { readdir, readFile } from 'node:fs/promises'
-import { resolve, sep } from 'node:path'
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { basename, dirname, extname, resolve, sep } from 'node:path'
 import { compileSass, sassFile } from './sass.mjs'
 
 // Build-time checks and transformations of the project files.
@@ -40,6 +42,39 @@ export async function checkEnvironment(path) {
         : 'Use process.env.PUBLIC_NAME directly in browser code',
     )
   }
+}
+export const pictureFile = /\.(png|jpe?g|webp|avif|gif|svg|ico|bmp)$/i
+/**
+ * Images that the code imports: path in the disk -> { src, width, height }.
+ * One of src/ goes to public/_media with the hash of its content in the name. One of public/ keeps its address.
+ */
+export async function importedImages() {
+  const found = new Map()
+  for (const file of await source(/(?<!\.d)\.(tsx?|mdx?)$/)) {
+    const text = await readFile('src/' + file, 'utf8')
+    for (const [, spec] of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"\n]+)['"]/g)) {
+      const path = resolve('src', dirname(file), spec)
+      if (!pictureFile.test(spec) || found.has(path)) continue
+      // An import inside a comment or a text does not stop the build. The real one fails in the bundle.
+      if (!existsSync(path)) continue
+      const data = await readFile(path)
+      const shared = path.startsWith(resolve('public') + sep)
+      const end = extname(path)
+      const hash = createHash('sha256').update(data).digest('hex').slice(0, 12)
+      const name = basename(path, end).replace(/[^\w-]+/g, '-').replace(/^-+/, '') || 'imagem'
+      const src = shared ? path.slice(resolve('public').length).split(sep).join('/') : '/_media/' + name + '.' + hash + end.toLowerCase()
+      if (!shared) {
+        await mkdir('public/_media', { recursive: true })
+        await writeFile('public' + src, data)
+      }
+      const { default: sharp } = await import('sharp')
+      // Some formats, such as .ico, have no size here.
+      const { width, height, orientation } = await sharp(data).metadata().catch(() => ({}))
+      const turned = orientation >= 5
+      found.set(path, { src, ...(width && { width: turned ? height : width, height: turned ? width : height }) })
+    }
+  }
+  return found
 }
 /** All modules in one pass, so names never collide and are the same on the server and in the browser. */
 export async function cssModules() {

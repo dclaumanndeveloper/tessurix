@@ -2,6 +2,13 @@
 
 ## Não publicado
 
+- `style` aceita um objeto e `href` de `Link` aceita `{ pathname, query, hash }`, também com sinais e em `Image`.
+- `import foto from './foto.png'` em páginas e ilhas, com largura e altura prontas.
+- `Script` com código funciona em qualquer página, inclusive estática, por hash na CSP. Antes exigia `nonce`.
+- `site.html` para atributos de `<html>`, e `metadata.links` para outros `<link>`.
+- `migrate-next` usa essas formas: mantém imagens importadas, objetos em `style` e `href`, converte `<script>` embutido, JSON-LD, classes de `<html>` e links do `<head>`, e aceita `metadataBase` com uma expressão, `Viewport` e `React.CSSProperties`.
+- Correção: um componente React com estado, dentro dos filhos de outro componente React, falhava no servidor.
+- Correção: em páginas enviadas em partes, o CSS de `useServerInsertedHTML()` não entrava na CSP.
 - `_sitemap.server.ts`, com `generateSitemaps`, `_robots.server.ts` e `_manifest.server.ts` em `src/pages`. `migrate-next` converte `sitemap.ts`, `robots.ts` e `manifest.ts`, que antes ficavam para você.
 - Correção: `robots.txt` e `sitemap.xml` de `public/` eram ignorados. Agora tomam o lugar dos gerados.
 - `useExtracted()` e `getExtracted()`: o texto fica no componente, e o build o leva para os arquivos de cada idioma, com as mesmas chaves do `next-intl`. Configuração em `tessurix.extract`. `migrate-next` converte, também com catálogos em PO.

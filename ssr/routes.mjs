@@ -27,7 +27,7 @@ import { senders } from './origins.mjs'
 import { installFetch, locate, oneRender } from './fetch.mjs'
 import { installIntl, prepareIntl, textsOf } from './intl.mjs'
 import { withoutVisitor } from './request.mjs'
-import { escape } from './renderer.mjs'
+import { escape, styleText } from './renderer.mjs'
 import { basePath, crossOrigin, fillVersions, pageUrl, setAssets, setCrossOrigin, setBase, setSlash, versions, withAssets, withVersion } from './base.mjs'
 import { fonts, loadFonts } from './fonts.mjs'
 import { selected, withProps } from './slots.mjs'
@@ -123,6 +123,15 @@ const partialFrame = (route, props, regions) => async ({ draw }) => {
   return [...html.split(outletMark), value, (part) => fillHoles(part, (key) => ready.get(key))]
 }
 const framesOf = (route, props, regions) => Promise.all(layoutParts(route, props).map(route.partial ? partialFrame(route, props, regions) : ({ whole }) => whole()))
+/** site.html: other attributes of <html>. */
+function rootAttributes(attributes) {
+  let text = ''
+  for (const [name, value] of Object.entries(attributes ?? {})) {
+    if (!/^(class|style|id|translate|prefix|data-[\w-]+)$/.test(name) || name.startsWith('data-tx')) throw Error('site.html does not accept ' + name + '. Use class, style, id, translate, prefix or data-*')
+    if (value != null && value !== false) text += ' ' + name + '="' + escape(name === 'style' ? styleText(value) : value === true ? '' : value) + '"'
+  }
+  return text
+}
 /** frames: the layouts, when they are already drawn. */
 async function documentParts(route, props, meta = {}, regions, frames) {
   const { page, layouts, serverOnly } = route
@@ -132,7 +141,7 @@ async function documentParts(route, props, meta = {}, regions, frames) {
   const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="' + withVersion('/style.css') + '">'
   const script = serverOnly ? '' : withAssets('/_tessurix/' + route.asset + '.js')
   const preload = script ? '<link rel="modulepreload"' + credentials() + ' href="' + script + '">' : ''
-  let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"><head><meta charset="utf-8"><meta name="viewport" content="${escape(meta.viewport ?? viewportText())}">${meta.title === null ? '' : '<title>' + escape(meta.title ?? page.title ?? 'Tessurix') + '</title>'}${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${meta.fonts ?? ''}${preload}${boot()}</script></head><body><div id="tessurix"${basePath() ? ' data-base="' + basePath() + '"' : ''}>`
+  let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"${rootAttributes(route.site?.html)}><head><meta charset="utf-8"><meta name="viewport" content="${escape(meta.viewport ?? viewportText())}">${meta.title === null ? '' : '<title>' + escape(meta.title ?? page.title ?? 'Tessurix') + '</title>'}${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${meta.fonts ?? ''}${preload}${boot()}</script></head><body><div id="tessurix"${basePath() ? ' data-base="' + basePath() + '"' : ''}>`
   let tail = '</div></body></html>'
   frames.forEach(([before, after, changes, fill = (part) => part], i) => {
     // The browser keeps a layout, and the state inside it, while its HTML is the same.

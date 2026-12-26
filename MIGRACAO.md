@@ -100,6 +100,9 @@ Cada arquivo de `pages/` é separado em dois: a tela vai para `src/views/`, e os
 | Página sem dados | Pronta no build |
 | `revalidate` no resultado, `fallback: false` | `export const revalidate` e `dynamicParams = false` |
 | `_app`, `404`, `500`, `_error` | `pagesApp()`, `_not-found` e `_error` |
+| `<html className>`, `data-*` e `<link>` do `<head>` | `site.html` e `metadata.links`, quando o valor está escrito no arquivo |
+| `<script dangerouslySetInnerHTML>`, no `<head>` ou no `<body>`, e JSON-LD | `Script`, com o código aceito pela CSP por hash |
+| `import foto from './foto.png'`, `style` e `href` com objeto | Os mesmos, sem mudança |
 | `_document` | `<html lang>`, partes fixas do `<head>` e do `<body>` |
 | `pages/api/*` | `nodeHandlers()`. Com `runtime: 'edge'`, um handler com `Request` |
 | `next/router`, `next/head`, `next/script`, `next/error`, `next/app` | Os módulos correspondentes de `@tessurix/react` |
@@ -122,7 +125,7 @@ Um projeto com `next-intl` é convertido inteiro: `getRequestConfig` vira `src/p
 
 ### O que fica para você
 
-Ficam para você: o restante do `next.config`, scripts escritos dentro da página, e pacotes que dependem de `next/*`.
+Ficam para você: o restante do `next.config` e pacotes que dependem de `next/*`.
 
 ## Resultado em dois projetos
 
@@ -135,7 +138,7 @@ Medido com dois exemplos mantidos pela Vercel: `blog-starter`, um site de conte�
 | Itens no relatório | 8 | 12 |
 | Build logo após a conversão | Passa | Falha no login e na ação do menu, ambos listados |
 
-No blog, foi preciso mover para `public/` o script que escolhe o tema antes da pintura. As fontes e alguns links do `<head>` são opcionais.
+No blog, foi preciso mover para `public/` o script que escolhe o tema antes da pintura. As fontes e alguns links do `<head>` são opcionais. Depois desta medição, o conversor passou a tratar scripts embutidos e links do `<head>`.
 
 No painel, as mudanças manuais foram estas:
 

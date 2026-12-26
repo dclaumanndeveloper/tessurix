@@ -10,6 +10,10 @@ export function setActionKeys(...secrets) {
   const keys = secrets.filter(Boolean).map((secret) => createHash('sha256').update('tessurix form actions\0' + secret).digest())
   const found = shared()
   found.keys = keys
+  // Script marks the inline code that the project wrote. HTML of a visitor cannot have the mark.
+  // A stored page may have the mark of another key, so any of them is accepted.
+  const mark = (key, code) => createHmac('sha256', key).update('script\0').update(code).digest('base64url').slice(0, 24)
+  if (keys.length) globalThis[Symbol.for('tessurix.sign')] = (code, given) => (given === undefined ? mark(keys[0], code) : keys.some((key) => mark(key, code) === given))
   // formAction() is in ssr/renderer.mjs, which also goes to bundles without the modules of Node.
   found.address = (key, values) => {
     const id = idOf(key)

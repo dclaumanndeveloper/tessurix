@@ -18,6 +18,26 @@ function allowStyles(res, html) {
   // With too many, the header would not fit. The browser applies the CSS when the page starts.
   if (hashes.size <= 32) res.setHeader('Content-Security-Policy', policy.replace(/\bstyle-src [^;]*/, (text) => text + ' ' + [...hashes].join(' ')))
 }
+const codes = new Map()
+/** The inline code of Script. Only what the project wrote has the mark, so HTML of a visitor stays blocked. */
+function allowScripts(res, html) {
+  if (typeof html !== 'string' || !html.includes(' data-tx-code="')) return
+  const sign = globalThis[Symbol.for('tessurix.sign')]
+  const hashes = new Set()
+  for (const [, mark, code] of html.matchAll(/<script [^>]* data-tx-code="([\w-]+)">([\s\S]*?)<\/script>/g)) {
+    const key = mark + code
+    let hash = codes.get(key)
+    if (hash === undefined) {
+      hash = !!sign?.(code, mark) && "'sha256-" + createHash('sha256').update(code).digest('base64') + "'"
+      if (codes.size >= 256) codes.clear()
+      codes.set(key, hash)
+    }
+    if (hash) hashes.add(hash)
+  }
+  const policy = String(res.getHeader('Content-Security-Policy') ?? '')
+  if (hashes.size > 32) console.warn('[tessurix] A page has more than 32 inline scripts, so the policy blocks them. Use files.')
+  else if (hashes.size) res.setHeader('Content-Security-Policy', policy.replace(/\bscript-src [^;]*/, (text) => text + ' ' + [...hashes].join(' ')))
+}
 /**
  * sri: { algorithm }. An import map has the hash of every script of the build, so the browser also checks
  * the ones that other scripts import, and the ones of the next pages.
@@ -74,6 +94,7 @@ export function inlineStyles(enabled = true, map) {
     /** stored: the same text is sent again. Internal navigations keep the link, because the page already has the CSS. */
     document(req, res, html, stored) {
       allowStyles(res, html)
+      allowScripts(res, html)
       if ((!parts.length && !map) || typeof html !== 'string' || req.headers['sec-fetch-dest'] === 'empty') return html
       // headers() or a middleware may have written another policy.
       const policy = String(res.getHeader('Content-Security-Policy') ?? '')
