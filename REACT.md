@@ -78,7 +78,14 @@ const Limite = catchError(({ titulo }: { titulo: string }, { reset }: ErrorInfo)
 
 ### CSS em JavaScript
 
-Bibliotecas como `styled-components` funcionam com `useServerInsertedHTML`, com o mesmo registro usado no Next.js. O CSS chega com o HTML do servidor. A CSP aceita só esse CSS, por hash, sem `'unsafe-inline'`. Envolva cada ilha no registro, porque cada uma é uma raiz React.
+Bibliotecas como `styled-components` funcionam com `useServerInsertedHTML`, com o mesmo registro usado no Next.js. O CSS chega com o HTML do servidor. A CSP aceita só esse CSS, por hash, sem `'unsafe-inline'`. Envolva cada ilha no registro.
+
+Pacotes que escrevem CSS ou scripts na página, como `sonner`, `next-themes` e os componentes do Radix, funcionam sem `'unsafe-inline'`:
+
+- `<style>` e `<script>` escritos no código de um componente React entram na CSP por hash. O script do `next-themes` roda antes da primeira pintura.
+- Um `<style>` que o código cria no navegador tem as regras aplicadas uma a uma. O texto aparece em `textContent`, mas não no HTML da página.
+- O mesmo elemento vindo do HTML de um visitante, inclusive quando um pacote o transforma em elemento React, continua bloqueado.
+- `createElement(tipo, …)` com o nome em uma variável, e propriedades passadas só com `{...props}` em `createElement`, também ficam bloqueados. Escreva `<style>` direto no código.
 
 ## Ações do servidor
 
@@ -193,7 +200,8 @@ O visitante vê o `fallback`, já pode usar o resto do componente e recebe o val
 ## Limites
 
 - Não há React Server Components nem compatibilidade com pacotes que importam `next/*`.
-- Cada ilha é uma raiz React separada. Um contexto React não passa de uma ilha para outra. Coloque o provedor e quem o usa no mesmo componente.
+- Um contexto React passa de uma ilha para as que estão nos filhos dela, inclusive do layout para as páginas, como no Next.js. Cada ilha ainda é uma raiz React separada: um evento não sobe de uma ilha para a de fora, e um limite de erro só cobre a ilha em que está.
+- Um módulo com estado, como uma store ou `createContext`, é o mesmo em todas as ilhas. Um módulo só com funções e constantes simples pode ter uma cópia em cada arquivo.
 - Os filhos recebidos de uma página Tessurix aparecem uma única vez dentro do componente.
 - Formulários com função em `action` precisam de JavaScript. Para funcionar sem ele, use `defineAction` e `Form`.
 - Quando a mesma página recebe dados novos (uma ação, `router.refresh()`, outra consulta no endereço), as ilhas React recebem as propriedades e os filhos novos e mantêm o estado, o foco e os campos. Para começar de novo, mude a `key` do componente. Enquanto uma região `Defer` espera, ela continua mostrando os dados anteriores. Ao navegar para outra página, ilhas dentro de um layout que imprime `path` começam de novo.

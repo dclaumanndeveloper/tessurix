@@ -345,7 +345,8 @@ try {
     await press('Abrir')
     await page.locator('nav button[aria-expanded=true]').waitFor()
     assert.deepEqual(problems, [])
-    assert.equal(new Set(vendors).size, 1)
+    const copies = await Promise.all([...new Set(vendors)].map(async (url) => (await (await fetch(url)).text()).includes('react.dev/errors/')))
+    assert.equal(copies.filter(Boolean).length, 1, 'React arrives once')
     // Code that arrives after the page: the server already sent the HTML, and its nodes stay.
     const slow = await context.newPage()
     slow.on('pageerror', (error) => problems.push(error.message))

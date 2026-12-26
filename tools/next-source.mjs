@@ -257,3 +257,81 @@ export function placeOf(file) {
   const name = file.name.replace(/^src\//, '')
   return posix.join('src', name.slice(0, -extname(name).length))
 }
+
+const graphs = new Map()
+/** The modules that a name of a package comes from, by the bundler of the project where the command runs. */
+function graphOf(folder, spec) {
+  const key = folder + ' ' + spec
+  if (!graphs.has(key)) {
+    let inputs
+    try {
+      const { buildSync } = createRequire(join(process.cwd(), 'package.json'))('esbuild')
+      const { metafile } = buildSync({
+        stdin: { contents: `export * from ${JSON.stringify(spec)}`, resolveDir: folder }, absWorkingDir: folder, bundle: true, write: false, metafile: true, logLevel: 'silent', format: 'esm', platform: 'browser',
+        external: ['react', 'react-dom', 'react/*', 'react-dom/*', 'next', 'next/*'],
+        loader: Object.fromEntries(['.css', '.png', '.svg', '.woff', '.woff2', '.ttf', '.gif', '.jpg'].map((end) => [end, 'empty'])),
+      })
+      inputs = metafile.inputs
+    } catch {
+      // It is not installed there, or needs something that the browser does not have.
+    }
+    graphs.set(key, inputs)
+  }
+  return graphs.get(key)
+}
+const parsed = new Map()
+const parse = (path) => {
+  if (!parsed.has(path)) parsed.set(path, ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS))
+  return parsed.get(path)
+}
+/**
+ * Whether a component of a package is marked with "use client", in the file that defines it or in one that passes it on.
+ * undefined: the package is in none of the folders.
+ */
+export function clientComponent(folders, spec, name) {
+  for (const folder of folders) {
+    const inputs = graphOf(folder, spec)
+    if (!inputs) continue
+    const seen = new Set()
+    const from = (path, name) => {
+      if (!path || !inputs[path] || seen.has(path + '#' + name)) return
+      seen.add(path + '#' + name)
+      const source = parse(join(folder, path))
+      if (directive(source.statements, 'use client')) return true
+      // Everything else is inside this file.
+      if (inputs[path].format === 'cjs') return false
+      const next = (node, name) => from(inputs[path].imports.find((item) => item.original === node.moduleSpecifier.text)?.path, name)
+      let local = name
+      for (const node of source.statements) {
+        if (!ts.isExportDeclaration(node) || !node.exportClause) continue
+        if (ts.isNamespaceExport(node.exportClause)) {
+          if (node.exportClause.name.text === name) return next(node, '*')
+          continue
+        }
+        const item = node.exportClause.elements.find((el) => el.name.text === name)
+        if (!item) continue
+        local = (item.propertyName ?? item.name).text
+        if (node.moduleSpecifier) return next(node, local) ?? false
+      }
+      for (const node of source.statements) {
+        if (!ts.isImportDeclaration(node) || !node.importClause) continue
+        const { name: whole, namedBindings } = node.importClause
+        if (whole?.text === local) return next(node, 'default') ?? false
+        if (!namedBindings) continue
+        if (ts.isNamespaceImport(namedBindings)) {
+          if (namedBindings.name.text === local) return next(node, '*') ?? false
+          continue
+        }
+        const item = namedBindings.elements.find((el) => el.name.text === local)
+        if (item) return next(node, (item.propertyName ?? item.name).text) ?? false
+      }
+      if (exportsOf(source).has(name) || name === '*') return false
+      for (const node of source.statements)
+        if (ts.isExportDeclaration(node) && !node.exportClause) {
+          const found = next(node, name)
+          if (found !== undefined) return found
+        }
+    }
+    return from(inputs['<stdin>'].imports[0]?.path, name) ?? false
+  }
+}

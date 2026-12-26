@@ -6,7 +6,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
 import { cacheImports, mainOf, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, oldImage, oldImages, periodOf, richServer, searchText, serverRules, useRules } from './next-rules.mjs'
 import { pagesImports } from './next-pages.mjs'
-import { placeOf, readProject, slash, ts, walk } from './next-source.mjs'
+import { clientComponent, placeOf, readProject, slash, ts, walk } from './next-source.mjs'
 
 const K = ts.SyntaxKind
 const svgNames = new Set(
@@ -46,7 +46,30 @@ const objectOf = (node) => {
   return value && ts.isObjectLiteralExpression(value) ? value : undefined
 }
 
-export function convertNext(root) {
+const tagOf = (...names) => names.map((name) => name[0].toUpperCase() + name.slice(1)).join('')
+const reactHead = `import { reactComponent } from '@tessurix/react'`
+const isTag = (node) => ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxClosingElement(node)
+/** Names used as elements, and the parts of each one, such as Root in <Tabs.Root>. */
+function partsOf(source) {
+  const found = new Map()
+  walk(source, (node) => {
+    if (!isTag(node)) return
+    const [name, part] = node.tagName.getText().split('.')
+    if (!found.has(name)) found.set(name, new Set())
+    if (part) found.get(name).add(part)
+  })
+  return found
+}
+/** Something other than an element reads the whole package. */
+function usesWhole(source, name) {
+  let found = false
+  walk(source, (node) => {
+    if (ts.isIdentifier(node) && node.text === name && !ts.isNamespaceImport(node.parent) && !(ts.isPropertyAccessExpression(node.parent) && isTag(node.parent.parent))) found = true
+  })
+  return found
+}
+/** target: the project that receives the files, which may have the packages when the other one does not. */
+export function convertNext(root, target) {
   const project = readProject(root)
   const { base, app, files, routes, texts, pages } = project
   const webfonts = []
@@ -101,14 +124,24 @@ export function convertNext(root) {
     const path = posix.relative(posix.dirname(from), to).replace(/\.tsx?$/, '.js')
     return path.startsWith('.') ? path : './' + path
   }
-  function island(file, name) {
-    const key = file.path + '#' + name
+  const missing = new Set()
+  const folders = [base, ...(target ? [resolve(target)] : []), process.cwd()]
+  /** A component that a package marks with "use client" runs in the browser, as in Next.js. */
+  const isClient = (spec, name) => {
+    const found = clientComponent(folders, spec, name)
+    if (found === undefined) missing.add(spec.split('/').slice(0, spec[0] === '@' ? 2 : 1).join('/'))
+    return found
+  }
+  /** file: a file of the project, or the name of a package. */
+  function island(file, name, called = name) {
+    const own = typeof file !== 'string'
+    const key = (own ? file.path : file) + '#' + name
     if (!islands.has(key)) {
-      const label = name === 'default' ? kebab(basename(placeOf(file)) === 'page' ? file.name.replace(/\.\w+$/, '') : basename(placeOf(file))) : kebab(name)
+      const label = !own ? kebab(called) : name === 'default' ? kebab(basename(placeOf(file)) === 'page' ? file.name.replace(/\.\w+$/, '') : basename(placeOf(file))) : kebab(name)
       let path = 'src/pages/react/' + label + '.client.tsx'
       for (let n = 2; output.has(path); n++) path = 'src/pages/react/' + label + '-' + n + '.client.tsx'
       islands.set(key, path)
-      const view = link(path, outOf(file, 'browser'))
+      const view = own ? link(path, outOf(file, 'browser')) : file
       output.set(path, `import { reactComponent } from '@tessurix/react'\nimport ${name === 'default' ? 'View' : `{ ${name} as View }`} from '${view}'\n\nexport default reactComponent(View)\n`)
     }
     return islands.get(key)
@@ -195,6 +228,7 @@ export function convertNext(root) {
     const extra = [] // lines after the imports
     const heads = []
     const wrapped = new Map()
+    const joined = new Map() // Tabs.Root of a package -> TabsRoot
     const images = new Map() // name -> it is next/legacy/image
     const local = { link: undefined, suspense: undefined, fragment: undefined, form: undefined }
     const packages = new Set() // names of components that came from packages
@@ -416,9 +450,34 @@ export function convertNext(root) {
         }
         return []
       }
-      both(spec)
-      if (views && !clause.isTypeOnly && !spec.startsWith('node:'))
-        for (const name of [clause.name?.text, ...values.map((el) => el.name.text)]) if (name && /^[A-Z]/.test(name)) packages.add(name)
+      if (!views || clause.isTypeOnly || spec.startsWith('node:')) {
+        both(spec)
+        return lines
+      }
+      const parts = partsOf(file.source)
+      const shown = (name) => /^[A-Z]/.test(name) && parts.has(name)
+      const browsers = values.filter((el) => shown(el.name.text) && isClient(spec, (el.propertyName ?? el.name).text))
+      for (const el of browsers) lines.push(`import ${el.name.text} from '${link(out, island(spec, (el.propertyName ?? el.name).text))}'`)
+      const first = clause.name?.text
+      const alone = first && shown(first) && isClient(spec, 'default')
+      if (alone) lines.push(`import ${first} from '${link(out, island(spec, 'default', first))}'`)
+      // <Tabs.Root> of import * as Tabs.
+      if (whole)
+        for (const name of parts.get(whole) ?? []) {
+          if (isClient(spec, name)) lines.push(`import ${tagOf(whole, name)} from '${link(out, island(spec, name, tagOf(whole, name)))}'`)
+          else {
+            extra.push(`const ${tagOf(whole, name)} = reactComponent(${whole}.${name})`)
+            if (!heads.includes(reactHead)) heads.push(reactHead)
+          }
+        }
+      const rest = values.filter((el) => !browsers.includes(el))
+      if (whole) {
+        const members = [...(parts.get(whole) ?? [])]
+        if (!members.length || members.some((name) => !isClient(spec, name)) || usesWhole(file.source, whole)) lines.push(`import * as ${whole} from '${spec}'`)
+        for (const name of members) joined.set(whole + '.' + name, tagOf(whole, name))
+      } else if ((first && !alone) || rest.length) lines.push(`import ${specText(alone ? undefined : first, rest.map(text))} from '${spec}'`)
+      if (types.length) lines.push(`import type { ${types.join(', ')} } from '${spec}'`)
+      for (const name of [alone ? undefined : first, ...rest.map((el) => el.name.text)]) if (name && /^[A-Z]/.test(name)) packages.add(name)
       return lines
     }
 
@@ -466,7 +525,7 @@ export function convertNext(root) {
       else edit.remove(item.node)
     }
     for (const [name, view] of wrapped) extra.push(`const ${name} = reactComponent(${view})`)
-    if (wrapped.size) heads.push(`import { reactComponent } from '@tessurix/react'`)
+    if (wrapped.size && !heads.includes(reactHead)) heads.push(reactHead)
 
     for (const { node, file: other } of file.later) {
       // import('./x').then((m) => m.Name): each client component has its own file, with a default export.
@@ -577,7 +636,9 @@ export function convertNext(root) {
       function element(node, opening, whole) {
         const tag = opening.tagName.getText()
         if (tag === local.suspense || tag === 'React.Suspense') return suspense(node, opening, whole)
-        const intrinsic = /^[a-z]/.test(tag)
+        const joint = joined.get(tag)
+        if (joint) for (const end of [opening, whole?.closingElement]) if (end) edit.replace(end.tagName, joint)
+        const intrinsic = /^[a-z][^.]*$/.test(tag)
         const raw = opening.attributes.properties.find((p) => p.name?.getText() === 'dangerouslySetInnerHTML')
         if (tag === 'script' || (raw && file.imports.some((item) => item.spec === 'next/script' && item.node.importClause?.name?.text === tag))) return scriptOf(node, opening, whole, raw)
         if (intrinsic && /^(style|link|meta|base|object|embed|template|iframe)$/.test(tag) && tag !== 'iframe' && !insideDocument(node))
@@ -1361,6 +1422,7 @@ ${languages}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typed
     if (format === 'po') general('next.config', 'conferir', 'Os textos dos arquivos .po foram para arquivos .json, sem as descrições.')
     if (outside) general('next.config', 'idioma', 'O build só procura useExtracted() em src. Traga para lá os componentes de fora.')
   }
+  if (missing.size) general('package.json', 'conferir', 'Instale os pacotes do projeto Next.js e converta de novo. Sem eles não dá para saber quais componentes rodam no navegador, e estes só aparecem no HTML do servidor: ' + [...missing].join(', ') + '.')
   const code = [...output].filter(([path]) => !/\.(css|json)$/.test(path))
   const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
   return {
@@ -1725,7 +1787,7 @@ export function writeMigration(root, target, { force = false } = {}) {
   const pkg = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
   const version = pkg.dependencies?.['@tessurix/runtime']
   if (!version) throw Error('Crie o destino com create-tessurix antes de migrar: ' + dest)
-  const result = convertNext(root)
+  const result = convertNext(root, dest)
   if (dest === result.base || !relative(result.base, dest).startsWith('..')) throw Error('O destino deve ficar fora do projeto Next.js')
   const isNew = starter(join(dest, 'src/pages/index.tsx'))
   const taken = [...result.output.keys(), ...result.copies.keys()].filter((path) => existsSync(join(dest, path)) && !(isNew && path === 'src/style.css'))

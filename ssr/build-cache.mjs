@@ -19,14 +19,14 @@ export async function bundler(folder) {
   }
   // The build itself and the installed packages also decide the result.
   const base = await Promise.all(
-    ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/project.mjs', 'package.json', '../../pnpm-lock.yaml']
+    ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/project.mjs', 'package.json', '../../pnpm-lock.yaml']
       .filter(existsSync)
       .map(fileHash),
   )
-  /** check(notes) confirms what a plugin decided outside the files, noted during the build. */
-  return async (name, options, notes = [], check = () => true) => {
+  /** extra: what else decides the result, such as the code of the entries. check(notes) confirms what a plugin decided outside the files, noted during the build. */
+  return async (name, options, notes = [], check = () => true, extra = '') => {
     const { plugins, ...plain } = options
-    const key = digest(JSON.stringify([base, plain]))
+    const key = digest(JSON.stringify([base, plain, extra]))
     const store = join(folder, digest(name) + '.json')
     const saved = await readFile(store, 'utf8').then(JSON.parse, () => undefined)
     if (saved?.key === key) {
@@ -37,15 +37,17 @@ export async function bundler(folder) {
             const contents = Buffer.from(data, 'base64')
             return { path: resolve(path), contents, text: contents.toString() }
           }),
+          ...(saved.metafile && { metafile: saved.metafile }),
         }
     }
     const result = await build({ ...options, metafile: true })
     const inputs = Object.keys(result.metafile.inputs)
-      .map((path) => path.replace(/^tx-client:/, ''))
-      .filter((path) => path !== '<stdin>')
+      .map((path) => path.replace(/^tx-(client|react|whole):/, ''))
+      .filter((path) => path !== '<stdin>' && !(extra && /^tx-(entry|vendor|hold|mark|mdx|none):/.test(path)))
     const entry = {
       key,
       notes,
+      ...(options.metafile && { metafile: result.metafile }),
       inputs: await Promise.all([...new Set(inputs)].map(async (path) => [path, await fileHash(path)])),
       outputs: result.outputFiles.map((file) => [
         file.path.slice(process.cwd().length + 1),

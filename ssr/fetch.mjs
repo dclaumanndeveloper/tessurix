@@ -21,7 +21,7 @@ export function locate(at) {
 }
 /** The same GET of one render runs once. What answers in parts keeps the same memory until the end. intl: texts that it already has. */
 export async function oneRender(run, intl = { all: new Map() }) {
-  const memory = { requests: new Map(), intl }
+  const memory = { requests: new Map(), intl, contexts: {} }
   const result = await made.run(memory, run)
   if (!result?.chunks) return result
   return {

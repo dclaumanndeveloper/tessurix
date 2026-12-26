@@ -1,3 +1,4 @@
+import { follow as followStyle } from 'tessurix:styles'
 import * as hooks from 'tessurix:instrumentation'
 import './theme.mjs'
 import { vitals } from './vitals.mjs'
@@ -780,6 +781,7 @@ const hydrateIslands = (root, saved) => {
 const adopted = new Set()
 /** The CSS of useServerInsertedHTML(). The policy of the first page does not know the CSS of the next ones. */
 function adoptStyles(root) {
+  if (followStyle) for (const style of root.querySelectorAll('style[data-tx-code]:not([data-tx-code=""],[data-tx-style])')) followStyle(style)
   for (const style of root.querySelectorAll('style[data-tx-style]')) {
     if (style.sheet?.cssRules.length) continue
     const css = style.textContent

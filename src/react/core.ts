@@ -2,10 +2,14 @@ import React, {
   createContext,
   createElement,
   useCallback,
+  use,
   useContext,
+  useLayoutEffect,
   useMemo,
+  useState,
   useSyncExternalStore,
   type ComponentType,
+  type Context,
   type JSX as ReactJSX,
   type ReactElement,
   type ReactNode,
@@ -39,7 +43,7 @@ export type ReactProps<P> = { [K in keyof P]: Accept<P[K]> }
 interface Place {
   text(): string
   /** Position of these children in the region, the same on the server and in the browser. */
-  index(part: Embedded): number
+  index(part: Embedded): number | undefined
   /** Address of the browser now. */
   here?(): string
   /** Changes each time the page opens, and stays the same in the history. */
@@ -53,7 +57,44 @@ const Activity = Reflect.get(React, 'Activity') as typeof React.Activity | undef
 const strict = () => !!Reflect.get(globalThis, Symbol.for('tessurix.strict'))
 /** Pages that leave keep their state. Set by the server with cacheComponents. */
 const keeping = () => !!Reflect.get(globalThis, Symbol.for('tessurix.activity'))
-export const PlaceContext = createContext<Place | undefined>(undefined)
+/** The contexts that the project and its packages created. The build fills it, in the copy of React that they use. */
+type Registry = Set<Context<unknown>> & { plain?: typeof createContext }
+const registry = Reflect.get(createContext, Symbol.for('tessurix.contexts')) as Registry | undefined
+export const PlaceContext = (registry?.plain ?? createContext)<Place | undefined>(undefined)
+
+/**
+ * A component of React inside the children of another one has its own root, so it needs the contexts of the one around it.
+ * The server gives them while it draws the children. The browser keeps them in a room for each place with children.
+ */
+type Values = Map<Context<unknown>, unknown>
+const contextsHere = (): Values => new Map([...(registry ?? [])].map((context) => [context, use(context)]))
+const provide = (values: Values, list: Iterable<Context<unknown>>, view: ReactNode) =>
+  [...list].reduceRight<ReactNode>((inside, context) => createElement(context.Provider, { value: values.get(context) }, inside), view)
+class Room {
+  values: Values | undefined
+  /** What the server also had. */
+  first: Values | undefined
+  listeners = new Set<() => void>()
+  set(values: Values) {
+    const old = this.values
+    if (old?.size === values.size && [...values].every(([context, value]) => Object.is(old.get(context), value))) return
+    this.values = values
+    this.first ??= values
+    for (const notify of this.listeners) notify()
+  }
+  listen = (notify: () => void) => {
+    this.listeners.add(notify)
+    return () => this.listeners.delete(notify)
+  }
+}
+/** By the element that has the children, which moves with them. */
+const rooms = new WeakMap<Element, Room>()
+function Outside({ room, children }: { room: Room; children?: ReactNode }) {
+  const values = useSyncExternalStore(room.listen, () => room.values as Values, () => room.first as Values)
+  // Another list would start the component again.
+  const [list] = useState(() => [...values.keys()])
+  return provide(values, list, children)
+}
 
 export interface Engine {
   toHtml(node: ReactNode, prefix: string | undefined): string
@@ -64,6 +105,8 @@ interface Current {
   text: string
   count: number
   changes?: [string, string][]
+  /** Of the component of React around what is being drawn. */
+  context?: Values | undefined
 }
 const current = () => Reflect.get(globalThis, Symbol.for('tessurix.location')) as Current | undefined
 const element = Symbol.for('tessurix.element')
@@ -78,23 +121,51 @@ type Foreign = { element?: Drawn }
 const isElement = (value: unknown): value is object =>
   typeof value === 'object' && value !== null && element in value
 
+function inside(values: Values, draw: () => string) {
+  const at = current()
+  if (!at || !values.size) return draw()
+  const before = at.context
+  at.context = values
+  try {
+    return draw()
+  } finally {
+    at.context = before
+  }
+}
 /** Children of Tessurix stay in the HTML, and their nodes move with this element. */
 function Part({ part }: { part: Embedded }) {
   const place = useContext(PlaceContext)
+  const index = place?.index(part)
+  const values = contextsHere()
+  const [room] = useState(() => new Room())
+  useLayoutEffect(() => {
+    room.set(values)
+    enterAll()
+  })
   const inner = useMemo(() => {
     let html: string | undefined
     return {
       // On the server React reads it after this component, because another component of React inside has its own hooks.
       get __html() {
-        return (html ??= typeof document === 'undefined' ? part.html() : '')
+        return (html ??= typeof document !== 'undefined' ? '' : index === undefined ? part.html() : inside(values, () => part.html()))
       },
     }
+    // The server draws it once, with the values of that moment.
   }, [part])
-  const ref = useCallback((el: HTMLElement | null) => (el ? part.attach(el) : undefined), [part])
+  const ref = useCallback(
+    (el: HTMLElement | null) => {
+      if (!el) return
+      const release = part.attach(el)
+      const holder = el.firstElementChild
+      if (holder) rooms.set(holder, room)
+      return release
+    },
+    [part, room],
+  )
   return createElement('span', {
     ref,
     className: 'contents',
-    'data-part': place?.index(part),
+    'data-part': index,
     suppressHydrationWarning: true,
     dangerouslySetInnerHTML: inner,
   })
@@ -122,6 +193,45 @@ function convert(value: unknown, parts: Embedded[], signals: Binding[]): () => u
     return () => items.map((item) => item())
   }
   return () => value
+}
+
+const entering = new Map<HTMLElement, (room: Room) => void>()
+let watching: MutationObserver | undefined
+/** Starts the components whose place in the page has the contexts already. */
+function enterAll() {
+  for (const [el, open] of [...entering]) {
+    const holder = el.isConnected && el.parentElement?.closest('[data-part]')?.firstElementChild
+    const room = holder ? rooms.get(holder) : undefined
+    if (!room?.values) continue
+    entering.delete(el)
+    open(room)
+  }
+  if (entering.size) return
+  watching?.disconnect()
+  watching = undefined
+}
+/**
+ * Starts after the component around it. The HTML of a navigation enters the page later, inside a layout that may already be there.
+ * A click that comes before waits too.
+ */
+function enter(el: HTMLElement, open: (room: Room) => void) {
+  const clicks: MouseEvent[] = []
+  const hold = (event: MouseEvent) => {
+    if ((event.target as Element).closest('a[href]')) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    clicks.push(event)
+  }
+  el.addEventListener('click', hold, true)
+  entering.set(el, (room) => {
+    el.removeEventListener('click', hold, true)
+    open(room)
+    for (const event of clicks) if (event.target instanceof Element && event.target.isConnected) event.target.dispatchEvent(new MouseEvent('click', event))
+  })
+  enterAll()
+  if (!entering.size || watching) return
+  watching = new MutationObserver(enterAll)
+  watching.observe(document, { childList: true, subtree: true })
 }
 
 export function bridge({ toHtml, start }: Engine) {
@@ -180,7 +290,8 @@ export function bridge({ toHtml, start }: Engine) {
           const text = at?.text ?? '["/","",{},[],{}]'
           let asked = false
           const place: Place = {
-            index: (part) => parts.indexOf(part),
+            // Without attributes the component never runs in the browser, so its children belong to what is around it.
+            index: (part) => (attrs ? parts.indexOf(part) : undefined),
             text() {
               asked = true
               return text
@@ -188,8 +299,11 @@ export function bridge({ toHtml, start }: Engine) {
           }
           // The scope and the order identify the region, so the same page has the same HTML.
           const prefix = at?.scope ? 'tx' + at.scope + '-' + at.count++ : 'tx' + Math.random().toString(36).slice(2, 10)
-          const html = toHtml(createElement(PlaceContext.Provider, { value: place }, attrs && Activity && keeping() ? createElement(Activity, { mode: 'visible', children: tree() }) : tree()), attrs && prefix)
+          const around = at?.context
+          const view = createElement(PlaceContext.Provider, { value: place }, attrs && Activity && keeping() ? createElement(Activity, { mode: 'visible', children: tree() }) : tree())
+          const html = toHtml(around ? provide(around, around.keys(), view) : view, attrs && prefix)
           if (attrs) {
+            if (around) attrs['data-around'] = ''
             attrs['data-foreign'] = prefix
             if (asked) attrs['data-at'] = text
           }
@@ -215,19 +329,29 @@ export function bridge({ toHtml, start }: Engine) {
           if (hydrate) adopt(el, parts)
           // The same tree as the server, whose HTML starts with the mark of <Activity>.
           const mark = el.firstChild
-          const inside = Activity && life && (!hydrate || (mark?.nodeType === 8 && (mark as Comment).data === '&')) ? Activity : undefined
+          const activity = Activity && life && (!hydrate || (mark?.nodeType === 8 && (mark as Comment).data === '&')) ? Activity : undefined
           let node = tree()
           let mode: 'visible' | 'hidden' = 'visible'
           const draw = () => {
-            const view = createElement(PlaceContext.Provider, { value: place }, inside ? createElement(inside, { mode, children: node }) : node)
+            const own = createElement(PlaceContext.Provider, { value: place }, activity ? createElement(activity, { mode, children: node }) : node)
+            const view = room ? createElement(Outside, { room }, own) : own
             return strict() ? createElement(React.StrictMode, null, view) : view
           }
-          const root = start(el, draw(), el.dataset.foreign ?? '', hydrate)
+          let room: Room | undefined
+          let root: ReturnType<Engine['start']> | undefined
+          let closed = false
+          const open = (found?: Room) => {
+            if (closed) return
+            room = found
+            root = start(el, draw(), el.dataset.foreign ?? '', hydrate)
+          }
           const change = (next: typeof mode) => {
             mode = next
-            root.render(draw())
+            root?.render(draw())
           }
-          const leave = inside && life?.add({ hide: () => change('hidden'), show: () => change('visible') })
+          if ('around' in el.dataset) enter(el, open)
+          else open()
+          const leave = activity && life?.add({ hide: () => change('hidden'), show: () => change('visible') })
           own.update = (next, from, late) => {
             const old = shown
             // Until it enters the page, the address is the one of its HTML.
@@ -236,12 +360,14 @@ export function bridge({ toHtml, start }: Engine) {
             shown = next
             node = next.tree()
             // The children are nodes of the page, which cannot wait.
-            root.render(draw(), late && !old.parts.length && !next.parts.length)
+            root?.render(draw(), late && !old.parts.length && !next.parts.length)
             old.parts.forEach((part) => part.dispose())
           }
           return () => {
             leave?.()
-            root.unmount()
+            closed = true
+            entering.delete(el)
+            root?.unmount()
             shown.parts.forEach((part) => part.dispose())
           }
         },

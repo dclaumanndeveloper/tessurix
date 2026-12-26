@@ -26,6 +26,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 |---|---|
 | `app/**/page.tsx`, `layout`, `loading`, `error`, `not-found` | `src/pages/**` com os nomes do Tessurix |
 | `"use client"` | Componente React mantido, com uma ilha em `src/pages/react/` |
+| Componente de um pacote em um componente do servidor | Uma ilha quando o pacote o marca com `"use client"`, também em `<Tabs.Root>`. Os outros só geram HTML. Instale os pacotes do projeto Next.js antes de converter |
 | `"use server"` em um arquivo | Módulo `.server.ts`, rota com `authorize` e chamada para o componente |
 | `"use server"` dentro de um componente do servidor | `formAction` fora do componente, com os valores usados em `with()` |
 | Ação passada como propriedade a um componente do cliente | `clientAction`, com `authorize` |

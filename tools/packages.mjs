@@ -133,6 +133,8 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     spec.exports = { './manifest': './compiler/Cargo.toml', './package.json': './package.json' }
     await copy('ssr/build.mjs')
     await copy('ssr/build-cache.mjs')
+    await copy('ssr/build-shared.mjs')
+    await copy('ssr/build-code.mjs')
     await copy('ssr/build-analysis.mjs')
     await copy('ssr/build-metadata.mjs')
     await copy('ssr/mdx.mjs')

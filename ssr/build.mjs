@@ -2,6 +2,7 @@ import { metadataImages } from './build-metadata.mjs'
 import { browserLevel, indicator } from './logging.mjs'
 import { buildAssets, buildAvif } from './assets.mjs'
 import { bundler } from './build-cache.mjs'
+import { buildShared } from './build-shared.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
@@ -27,6 +28,7 @@ import { iconSize, imageList, unknownMetadata } from './seo.mjs'
 import { siteOf, withoutLocale } from './i18n.mjs'
 import { compileRules, pathMatcher } from './rules.mjs'
 import { scriptHashes } from './inline.mjs'
+import { markBrowser, markServer, withCode } from './build-code.mjs'
 import { assetPrefix, basePath, setAssets, setBase, setCrossOrigin, setSlash, trailingSlash } from './base.mjs'
 import { bySegments, intercepted, markPart, shape, slotPart } from './slots.mjs'
 import { compileSass, globalSass } from './sass.mjs'
@@ -138,6 +140,10 @@ let images = files.includes('_routes.server.ts') ? {} : await buildAssets()
  * Each island imports only the names it uses.
  */
 const vendor = await reactVendor()
+/** Remembers the contexts that the project creates, so they pass from one island to the ones inside its children. */
+function withContexts(react) {
+  return `if(!${react}.createContext[Symbol.for('tessurix.contexts')]){const plain=${react}.createContext,all=new Set();all.plain=plain;${react}.createContext=Object.assign((value)=>{const context=plain(value);if(all.size<1000)all.add(context);globalThis[Symbol.for('tessurix.context')]=true;return context},{[Symbol.for('tessurix.contexts')]:all})}`
+}
 async function reactVendor() {
   const modules = ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', ...(memoized ? ['react/compiler-runtime'] : [])]
   const local = createRequire(resolve('package.json'))
@@ -152,6 +158,7 @@ async function reactVendor() {
   const imported = (path) => JSON.stringify(process.env.TESSURIX_PROFILE && path === 'react-dom/client' ? 'react-dom/profiling' : path)
   const lines = modules.flatMap((path, i) => [
     'import m' + i + ' from ' + imported(path),
+    ...(path === 'react' ? [withContexts('m' + i)] : []),
     'export {m' + i + '}',
     ...names[i].map((name) => 'export const m' + i + '_' + name + '=m' + i + '.' + name),
   ])
@@ -230,6 +237,15 @@ const adapter = (client, owner, notes) => ({
     })
     b.onLoad({ filter: pictureFile }, (args) => pictures.has(args.path) ? { contents: 'export default ' + JSON.stringify(pictures.get(args.path)) } : undefined)
     if (!client) {
+      b.onResolve({ filter: /^react(\/jsx-runtime)?$/ }, async ({ path, pluginData, ...args }) => {
+        if (pluginData === 'react') return
+        const found = await b.resolve(path, { importer: args.importer, kind: args.kind, resolveDir: args.resolveDir, namespace: args.namespace, pluginData: 'react' })
+        return found.errors.length || found.external ? found : { path: found.path, namespace: 'tx-react', pluginData: path }
+      })
+      b.onLoad({ filter: /.*/, namespace: 'tx-react' }, ({ path, pluginData }) => ({
+        contents: 'const React=require(' + JSON.stringify(path) + ');' + (pluginData === 'react' ? withContexts('React') + withCode('React', ['createElement']) : withCode('React', ['jsx', 'jsxs'])) + 'module.exports=React',
+        resolveDir: dirname(path),
+      }))
       b.onResolve({ filter: /\.server\.js$/ }, async (args) => {
         const path = resolve(args.resolveDir, args.path)
         if (!args.importer.startsWith(resolve('dist') + sep) || !path.startsWith(resolve('dist') + sep)) return
@@ -367,7 +383,7 @@ function sharedModule(path, owner) {
           plugins: [adapter(false, path, notes)],
         }
         const { outputFiles, metafile } = await bundle('shared:' + options.entryPoints[0], options, notes, unchanged(path))
-        const code = outputFiles[0].contents
+        const code = markServer(outputFiles)[0].contents
         const name = 'shared-' + createHash('sha256').update(code).digest('hex').slice(0, 24) + '.mjs'
         await writeFile('.tessurix/' + name, code)
         analysis?.server(name, metafile)
@@ -488,6 +504,135 @@ for (const { from, own, segments, path } of regionPages) {
   const inside = path.split('/').slice(from ? from.split('/').length + 1 : 1)
   sources.set((from ? from + '/' : '') + inside.join('/'), fallback)
 }
+const compiled = (file) => './dist/pages/' + file.replace(/tsx?$/, 'js')
+/** The code of each browser file, by its name without the extension. */
+const scripts = new Map()
+let browser
+const hooks = files.includes('_instrumentation.client.ts')
+// Some code writes a <style> in the page, so the file of every page has ssr/style-tags.mjs. With hooks, that file is built before the answer.
+let tagged = hooks
+const writesStyle = (text) => /\bcreateElement\(\s*["'`]style|["'`]style["'`]\s*,\s*\{"data-tx-code"/.test(text)
+// Runs in the browser before the page becomes interactive.
+const browserHooks = {
+  name: 'instrumentation',
+  setup(b) {
+    b.onResolve({ filter: /^tessurix:instrumentation$/ }, () => (hooks ? { path: resolve('dist/pages/_instrumentation.client.js') } : { path: 'none', namespace: 'tx-none' }))
+    b.onResolve({ filter: /^tessurix:styles$/ }, () => (tagged ? { path: resolve('ssr/style-tags.mjs') } : { path: 'styles', namespace: 'tx-none' }))
+    b.onLoad({ filter: /.*/, namespace: 'tx-none' }, ({ path }) => ({ contents: path === 'styles' ? 'export const follow=undefined' : 'export {}' }))
+  },
+}
+/** What only the code of every page knows about the project. */
+async function navigation() {
+  // What reads actions and dates in the props of islands. Only pages that have them ask for this file.
+  const rich = await build({
+    define: defines(true, false),
+    logOverride: { 'import-is-undefined': 'silent' },
+    plugins: [adapter(true)],
+    entryPoints: ['ssr/rich.mjs'],
+    ...footer,
+    bundle: true,
+    format: 'esm',
+    ...compact,
+    write: false,
+  })
+  const richName = '/_tessurix/chunk-' + createHash('sha256').update(rich.outputFiles[0].contents).digest('hex').slice(0, 24).toUpperCase() + '.js'
+  chunks[richName.slice('/_tessurix/'.length)] = rich.outputFiles[0].text
+  return {
+    define: {
+      ...defines(true, false),
+      __TX_DEV__: JSON.stringify(process.env.TESSURIX_DEV_ID || ''),
+      __TX_TRANSITIONS__: String(transitions),
+      __TX_ACTIVITY__: String(activity),
+      __TX_RICH__: JSON.stringify(richName),
+      __TX_EAGER__: String(eager),
+      __TX_STALE__: stale,
+      __TX_BROWSER_LOG__: browserLog,
+      __TX_INDICATOR__: corner,
+      __TX_STRICT__: String(strict),
+      __TX_CHOICE__: JSON.stringify(site.i18n?.detect && site.i18n.cookie ? [site.i18n.param, site.i18n.cookie] : []),
+    },
+  }
+}
+/** The islands and the pages that also run in the browser. Returns the name of the file of each one. */
+const browserFiles = () => (browser ??= buildBrowser())
+async function buildBrowser() {
+  const track = !!process.env.TESSURIX_DEV_ID
+  const entries = new Map()
+  for (const [path, source] of sources) {
+    const island = path.endsWith('.client.tsx')
+    if (!island && (!path.endsWith('.tsx') || path.endsWith('.server.tsx') || !isPage(path))) continue
+    const page = compiled(source)
+    // What an island loads before it starts.
+    const ahead = island && exportsName('prepare').test(await readFile(page, 'utf8'))
+    entries.set(path, (island
+      ? `import Component from '${page}'
+       ${ahead ? `export {prepare} from '${page}'` : ''}
+       import {hydrateIsland} from './ssr/renderer.mjs'
+       export function start(root){return hydrateIsland(root,Component)}`
+      : `import Page from '${page}'
+       import {hydratePage,withoutBase} from './ssr/renderer.mjs'
+       export function start(root,url){
+         const params=JSON.parse(root.dataset.params)
+         const dispose=hydratePage(root,()=>Page({locale:root.dataset.locale,path:withoutBase(url.pathname),params,query:url.searchParams,...JSON.parse(root.dataset.identity??"{}")}))
+         performance.mark('ready')
+         return dispose
+       }`) + (track ? `\nexport {capture} from './ssr/renderer.mjs';export const source=${JSON.stringify(path)}` : ''))
+  }
+  const names = new Map()
+  // The modules of the instrumentation, such as an analytics package, are the ones that the islands use.
+  const main = hooks && (await navigation())
+  if (main) entries.set('navigation', "import './ssr/navigation.mjs'")
+  if (!entries.size) return names
+  const built = await buildShared(entries, (name, { plugins, ...options }, extra) => {
+    const notes = []
+    const result = bundle(name, {
+      splitting: true,
+      outdir: 'assets',
+      // The package already said it.
+      logOverride: { 'ignored-bare-import': 'silent' },
+      chunkNames: 'chunk-[hash]',
+      bundle: true,
+      define: defines(true, track),
+      ...tsconfig,
+      format: 'esm',
+      ...compact,
+      write: false,
+      sourcemap: track ? 'inline' : maps && 'external',
+      sourcesContent: true,
+      platform: 'browser',
+      ...footer,
+      ...inject,
+      ...options,
+      ...(name === 'client:navigation' && { ...main, sourcemap: false }),
+      plugins: [...plugins, ...(main ? [browserHooks] : []), adapter(true, undefined, notes)],
+    }, notes, unchanged(), extra + vendor?.name)
+    return vendor ? result.then((done) => ({ ...done, outputFiles: markBrowser(done.outputFiles, vendor.name) })) : result
+  })
+  // The map has the name of its file, which is known only now.
+  const link = ({ name, text, map }) => {
+    if (map) sourceMaps[name + '.map'] = map
+    return map ? text + '//# sourceMappingURL=' + name + '.map\n' : text
+  }
+  for (const [path, file] of built.entries) {
+    if (path === 'navigation') {
+      scripts.set(path, file.text)
+      continue
+    }
+    const asset = file.name.slice(0, -3)
+    names.set(path, asset)
+    scripts.set(asset, link(file))
+  }
+  for (const file of built.chunks) chunks[file.name] = link(file)
+  tagged ||= built.all.some(({ text }) => writesStyle(text))
+  if (vendor && built.all.some(({ text }) => text.includes(vendor.name))) chunks[vendor.name] = vendor.text
+  if (analysis)
+    for (const { id, text, path, metafile, entry } of built.all) {
+      const leaf = path.split(sep).at(-1)
+      const [key] = Object.keys(metafile.outputs).filter((name) => name.split('/').at(-1) === leaf)
+      analysis.browser({ outputs: { [key]: metafile.outputs[key] } }, () => (entry === 'navigation' ? 'navigation.js' : built.nameOf(id)), () => text, built.nameOf)
+    }
+  return names
+}
 setManifest(files.some((path) => metadataFile.exec(path.split('/').at(-1))?.[1] === 'manifest'))
 for (const [path, source] of sources) {
   const leaf = path.split('/').at(-1)
@@ -586,7 +731,6 @@ for (const [path, source] of sources) {
         .filter((part) => !isGroup(part)),
     )
   routes.push(route)
-  const compiled = (file) => './dist/pages/' + file.replace(/tsx?$/, 'js')
   const page = compiled(source)
   const auxiliaries = {
     ...special,
@@ -603,24 +747,15 @@ for (const [path, source] of sources) {
       `${JSON.stringify('slot:' + name)}:slotView(${JSON.stringify(slot.from)},[${slot.pages.map((region) => `[${JSON.stringify(region.segments)},${JSON.stringify(region.tree)},${regionFile(region.path)},${levelsOf(region.path, regionFile)}]`)}],${slot.fallback ? `[${regionFile(slot.fallback)},${levelsOf(slot.fallback, regionFile)}]` : 'undefined'},{errorBoundary,Defer})`,
   )
   const showing = shows.map((item, i) => `{name:${JSON.stringify(item.name)},segments:${JSON.stringify(item.segments)},tree:${JSON.stringify(item.tree)},page:Shown${i},View:nested(Shown${i}.default,${levelsOf(item.path, regionFile)},{errorBoundary,Defer})}`)
-  // What an island loads before it starts.
-  const ahead = island && exportsName('prepare').test(await readFile(page, 'utf8'))
-  for (const client of island ? [true] : serverOnly ? [false] : [true, false]) {
-    const contents = island
-      ? `import Component from '${page}'
-       ${ahead ? `export {prepare} from '${page}'` : ''}
-       import {hydrateIsland} from './ssr/renderer.mjs'
-       export function start(root){return hydrateIsland(root,Component)}`
-      : client
-        ? `import Page from '${page}'
-       import {hydratePage,withoutBase} from './ssr/renderer.mjs'
-       export function start(root,url){
-         const params=JSON.parse(root.dataset.params)
-         const dispose=hydratePage(root,()=>Page({locale:root.dataset.locale,path:withoutBase(url.pathname),params,query:url.searchParams,...JSON.parse(root.dataset.identity??"{}")}))
-         performance.mark('ready')
-         return dispose
-       }`
-        : `${pageModule(page, text, segments)}
+  if (!serverOnly) {
+    route.asset = (await browserFiles()).get(path)
+    if (island) islands.set(resolve(page), route.asset)
+  }
+  if (island) await writeFile('.tessurix/' + id + '.js', scripts.get(route.asset))
+  else {
+    if (!serverOnly) await writeFile('.tessurix/' + id + '.js', scripts.get(route.asset))
+    const contents =
+      `${pageModule(page, text, segments)}
        import {render,frame,hydrated,settle,loaded} from './ssr/renderer.mjs'
        ${layouts.map((layout, i) => 'import Layout' + i + ', * as Head' + i + " from '" + compiled(layout) + "'").join('\n')}
        ${Object.values(auxiliaries)
@@ -640,57 +775,30 @@ for (const [path, source] of sources) {
        export const wrappers=[${layouts.map((_, i) => 'Layout' + i).join(',')}]
        export const heads=[${layouts.map((_, i) => 'Head' + i).join(',')}]
        await loaded()`
-    const track = client && !!process.env.TESSURIX_DEV_ID
-    const hot = track
-      ? `\nexport {capture} from './ssr/renderer.mjs';export const source=${JSON.stringify(path)}`
-      : ''
     const notes = []
     const options = {
-      ...(client ? { splitting: true, outdir: 'assets', chunkNames: 'chunk-[hash]' } : {}),
       bundle: true,
-      define: defines(client, track),
+      define: defines(false, false),
       ...tsconfig,
       format: 'esm',
       ...compact,
       write: false,
       // Server bundles always map stacks to src/. Browser bundles only in development.
-      ...(client
-        ? { sourcemap: track ? 'inline' : maps && 'external', sourcesContent: true }
-        : { sourcemap: 'inline', sourcesContent: false, banner, outfile: '.tessurix/' + id + '.mjs' }),
-      platform: client ? 'browser' : 'node',
-      ...(client && footer),
-      ...(client ? {} : { mainFields }),
-      stdin: { contents: contents + hot, resolveDir: '.' },
+      sourcemap: 'inline',
+      sourcesContent: false,
+      banner,
+      outfile: '.tessurix/' + id + '.mjs',
+      platform: 'node',
+      mainFields,
+      stdin: { contents, resolveDir: '.' },
       ...inject,
-      plugins: [adapter(client, undefined, notes)],
+      plugins: [adapter(false, undefined, notes)],
     }
-    const result = await bundle((client ? 'client:' : 'server:') + path, options, notes, unchanged())
-    if (client) {
-      // The map has the name of its file, which is known only now.
-      const drawn = result.outputFiles.filter((file) => file.path.endsWith('.map'))
-      // The entry comes first. The code of an import() may have a name that is sorted before it.
-      const isEntry = (file) => Number(/(^|[\\/])stdin\.js$/.test(file.path))
-      result.outputFiles = result.outputFiles.filter((file) => !drawn.includes(file)).sort((a, b) => isEntry(b) - isEntry(a))
-      const link = (file, name) => {
-        const map = drawn.find(({ path }) => path === file.path + '.map')
-        if (map) sourceMaps[name + '.map'] = map.text
-        return map ? file.text + '//# sourceMappingURL=' + name + '.map\n' : file.text
-      }
-      route.asset = createHash('sha256')
-        .update(result.outputFiles[0].contents)
-        .digest('hex')
-        .slice(0, 24)
-      if (island) islands.set(resolve(page), route.asset)
-      if (vendor && result.outputFiles.some((file) => file.text.includes(vendor.name))) chunks[vendor.name] = vendor.text
-      for (const file of result.outputFiles.slice(1)) {
-        const name = file.path.split(sep).at(-1)
-        chunks[name] = link(file, name)
-      }
-      analysis?.browser(result.metafile, (file) => (/chunk-/.test(file) ? file.split('/').at(-1) : route.asset + '.js'), (file) => result.outputFiles.find(({ path }) => path.split(sep).join('/').endsWith('/' + file)).contents)
-      if (drawn.length) result.outputFiles[0] = { contents: link(result.outputFiles[0], route.asset + '.js') }
-    }
-    else analysis?.server(id, result.metafile)
-    await writeFile('.tessurix/' + id + (client ? '.js' : '.mjs'), result.outputFiles[0].contents)
+    const result = await bundle('server:' + path, options, notes, unchanged())
+    analysis?.server(id, result.metafile)
+    const [file] = markServer(result.outputFiles)
+    tagged ||= writesStyle(file.text)
+    await writeFile('.tessurix/' + id + '.mjs', file.contents)
   }
   if (config) {
     const { page } = await import('../.tessurix/' + route.id + '.mjs')
@@ -749,56 +857,22 @@ for (const [path, source] of sources) {
   }
 }
 routes.sort((a, b) => bySegments(a.segments, b.segments) || a.id - b.id)
-// Runs in the browser before the page becomes interactive.
-const browserHooks = {
-  name: 'instrumentation',
-  setup(b) {
-    b.onResolve({ filter: /^tessurix:instrumentation$/ }, () =>
-      files.includes('_instrumentation.client.ts')
-        ? { path: resolve('dist/pages/_instrumentation.client.js') }
-        : { path: 'none', namespace: 'tx-none' },
-    )
-    b.onLoad({ filter: /.*/, namespace: 'tx-none' }, () => ({ contents: 'export {}' }))
-  },
-}
-// What reads actions and dates in the props of islands. Only pages that have them ask for this file.
-const rich = await build({
-  define: defines(true, false),
-  logOverride: { 'import-is-undefined': 'silent' },
-  plugins: [adapter(true)],
-  entryPoints: ['ssr/rich.mjs'],
-  ...footer,
-  bundle: true,
-  format: 'esm',
-  ...compact,
-  write: false,
-})
-const richName = '/_tessurix/chunk-' + createHash('sha256').update(rich.outputFiles[0].contents).digest('hex').slice(0, 24).toUpperCase() + '.js'
-chunks[richName.slice('/_tessurix/'.length)] = rich.outputFiles[0].text
-const client = await build({
-  metafile: analyzing,
-  define: {
-    ...defines(true, false),
-    __TX_DEV__: JSON.stringify(process.env.TESSURIX_DEV_ID || ''),
-    __TX_TRANSITIONS__: String(transitions),
-    __TX_ACTIVITY__: String(activity),
-    __TX_RICH__: JSON.stringify(richName),
-    __TX_EAGER__: String(eager),
-    __TX_STALE__: stale,
-    __TX_BROWSER_LOG__: browserLog,
-    __TX_INDICATOR__: corner,
-    __TX_STRICT__: String(strict),
-    __TX_CHOICE__: JSON.stringify(site.i18n?.detect && site.i18n.cookie ? [site.i18n.param, site.i18n.cookie] : []),
-  },
-  logOverride: { 'import-is-undefined': 'silent' },
-  plugins: [browserHooks, adapter(true)],
-  entryPoints: ['ssr/navigation.mjs'],
-  ...footer,
-  bundle: true,
-  format: 'esm',
-  ...compact,
-  write: false,
-})
+if (!hooks) {
+  const client = await build({
+    metafile: analyzing,
+    ...(await navigation()),
+    logOverride: { 'import-is-undefined': 'silent' },
+    plugins: [browserHooks, adapter(true)],
+    entryPoints: ['ssr/navigation.mjs'],
+    ...footer,
+    bundle: true,
+    format: 'esm',
+    ...compact,
+    write: false,
+  })
+  scripts.set('navigation', client.outputFiles[0].contents)
+  analysis?.browser(client.metafile, () => 'navigation.js', () => client.outputFiles[0].contents)
+} else await browserFiles()
 const assets = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
 await writeFile('.tessurix/assets.json', JSON.stringify({ ...assets, ...drawings }))
 if (!files.includes('_routes.server.ts'))
@@ -813,9 +887,8 @@ await writeFile('.tessurix/base.json', JSON.stringify([basePath(), assetPrefix()
 await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
 await writeFile('.tessurix/maps.json', JSON.stringify(sourceMaps))
 await writeFile('.tessurix/draft', secret, { mode: 0o600 })
-await writeFile('.tessurix/navigation.js', client.outputFiles[0].contents)
+await writeFile('.tessurix/navigation.js', scripts.get('navigation'))
 await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
-analysis?.browser(client.metafile, () => 'navigation.js', () => client.outputFiles[0].contents)
 if (analysis) await writeFile('.tessurix/analysis.json', JSON.stringify(analysis.report(routes, islands)))
 
 if ((await styled)[0] !== 0) throw Error('Tailwind failed')

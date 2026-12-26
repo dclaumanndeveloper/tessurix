@@ -8,6 +8,11 @@ export const reactComponent = bridge({
   start(el, node, identifierPrefix, hydrate) {
     // The CSS of useServerInsertedHTML() is not part of the components. In the head, their library finds it.
     for (const style of el.querySelectorAll(':scope > style[data-tx-style]')) document.head.append(style)
+    // Only the policy of the page reads this mark. The code of the browser writes it without a value.
+    for (const code of el.querySelectorAll('[data-tx-code]')) {
+      if (code.localName === 'style') code.setAttribute('data-tx-code', '')
+      else code.removeAttribute('data-tx-code')
+    }
     // The server wrote it for the head, where Head puts it again.
     for (const list of el.querySelectorAll(':scope > template[data-tx-heads]')) list.remove()
     // The server sent the fallback of a promise that had not arrived. It is what the page asked for, not an error.
