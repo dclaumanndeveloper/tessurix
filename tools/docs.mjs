@@ -10,6 +10,7 @@ const guides = [
   ['DESEMPENHO.md', 'Desempenho'],
   ['LOGIN.md', 'Login'],
   ['IDIOMAS.md', 'Idiomas'],
+  ['TEXTOS.md', 'Textos'],
   ['FERRAMENTAS.md', 'Ferramentas'],
   ['REACT.md', 'React'],
   ['PAGES.md', 'Aplicação React'],

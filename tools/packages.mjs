@@ -75,7 +75,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     // The same classes that the project imports.
     await put('types/auth/index.d.ts', (await readFile(join(folder, 'types/auth/index.d.ts'), 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../server.js', '@tessurix/runtime/server'))
     for (const slug of ['runtime', 'server']) await rm(join(folder, 'types/' + slug + '.d.ts'))
-    for (const path of ['src/session.ts', 'dist/session.js'])
+    for (const path of ['src/session.ts', 'dist/session.js', 'src/intl.ts', 'dist/intl.js'])
       await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime').replaceAll('./auth/index.js', '@tessurix/runtime/auth'))
     for (const path of ['src/server.ts', 'dist/server.js', 'src/node.ts', 'dist/node.js']) await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
     spec.exports = {
@@ -84,6 +84,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
       './server': { types: './src/server.ts', default: './dist/server.js' },
       './node': { types: './src/node.ts', default: './dist/node.js' },
       './session': { types: './src/session.ts', default: './dist/session.js' },
+      './intl': { types: './src/intl.ts', default: './dist/intl.js' },
       './testing': { types: './src/testing.ts', default: './dist/testing.js' },
       './playwright': { types: './src/playwright.ts', default: './dist/playwright.js' },
     }
@@ -113,14 +114,14 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
   if (name === 'react') {
     spec.peerDependencies = { '@tessurix/runtime': version, react: '^19.0.0', 'react-dom': '^19.0.0' }
     spec.sideEffects = false
-    for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'head', 'router', 'pages', 'pages-server', 'script', 'address'])
+    for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'address'])
       for (const path of ['src/react/' + slug + '.ts', 'dist/react/' + slug + '.js'])
-        await put(path, (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../session.js', '@tessurix/runtime/session').replaceAll('../node.js', '@tessurix/runtime/node'))
+        await put(path, (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../session.js', '@tessurix/runtime/session').replaceAll('../intl.js', '@tessurix/runtime/intl').replaceAll('../node.js', '@tessurix/runtime/node'))
     const types = './src/react/browser.ts'
     spec.exports = {
       '.': { types, browser: './dist/react/browser.js', default: './dist/react/server.js' },
       ...Object.fromEntries(
-        ['navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'head', 'router', 'pages', 'pages-server', 'script'].map((slug) => [
+        ['navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script'].map((slug) => [
           './' + slug,
           { types: './src/react/' + slug + '.ts', default: './dist/react/' + slug + '.js' },
         ]),
@@ -171,7 +172,7 @@ export async function createApplication({origin,waitUntil}={}){
     await copy('tools/project.mjs')
     await copy('tools/test.mjs')
     for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze']) await copy('tools/' + file + '.mjs')
-    for (const file of ['migrate-next', 'migrate-next-write', 'next-auth', 'next-pages', 'next-rules', 'next-source']) await copy('tools/' + file + '.mjs')
+    for (const file of ['migrate-next', 'migrate-next-write', 'next-auth', 'next-intl', 'next-pages', 'next-rules', 'next-source']) await copy('tools/' + file + '.mjs')
     for (const file of ['environment', 'embed']) await copy('tools/' + file + '.d.ts')
     spec.bin = { tessurix: 'tools/project.mjs' }
     spec.exports = {

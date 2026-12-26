@@ -81,6 +81,13 @@ if (lost()) void connected()
 /** staleTimes: pages that were already open, by address, with the time each one arrived. */
 const kept = new Map()
 const lives = __TX_STALE__
+const [param, choice] = __TX_CHOICE__
+/** Who changed the language by a link finds it again in the next visit to the start page. */
+function choose(lang) {
+  if (choice && lang !== document.documentElement.lang && JSON.parse(document.querySelector('#tessurix [data-tx-page]')?.dataset.params ?? '{}')[param] === lang)
+    // biome-ignore lint/suspicious/noDocumentCookie: Safari and Firefox do not have cookieStore in every version
+    document.cookie = choice + '=' + lang + '; Path=' + (base || '/') + '; Max-Age=31536000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '')
+}
 /** What the links already brought, by address, with the time each one arrived. */
 const shells = new Map()
 /** privateCache(): the regions of this visitor that can be shown again, by address. */
@@ -286,7 +293,7 @@ const bare = (url) => url.href.split('#')[0]
 const plain = (url) => new URL(url.pathname, url)
 /** Address of the page that is in the document. The one in the browser may belong to a region. */
 let shown = bare(new URL(location.href))
-const current = () => container.querySelector('[data-page]')
+const current = () => container.querySelector('[data-tx-page]')
 /** The region that shows this address without leaving the page. */
 function regionFor(url) {
   const { intercepts } = current()?.dataset ?? {}
@@ -531,13 +538,13 @@ visibleLinks()
 const live = new Map()
 const moving = new Map()
 const islandsOf = (root) => {
-  const around = root.closest?.('[data-island]') ?? null
-  return [...root.querySelectorAll('[data-island]')].filter((el) => (el.parentElement?.closest('[data-island]') ?? null) === around)
+  const around = root.closest?.('[data-tx-island]') ?? null
+  return [...root.querySelectorAll('[data-tx-island]')].filter((el) => (el.parentElement?.closest('[data-tx-island]') ?? null) === around)
 }
 /** The same page again: what is in the place that changes, except in the regions that wait for their own answer. */
 function keepIslands(next, waiting) {
   const [old, fresh] = outlets(next)
-  const inPage = (root) => islandsOf(root).filter((el) => !el.closest(boundary)?.matches('[data-region]') && !waiting.some(([, region]) => region.contains(el)))
+  const inPage = (root) => islandsOf(root).filter((el) => !el.closest(boundary)?.matches('[data-tx-region]') && !waiting.some(([, region]) => region.contains(el)))
   pair(inPage(old), inPage(fresh))
 }
 const updates = (el) => !!live.get(el)?.update
@@ -547,7 +554,7 @@ function repeat(before, fresh) {
   const old = before.filter((el) => live.has(el))
   const take = (test) => {
     for (const el of fresh) {
-      const i = moving.has(el) ? -1 : old.findIndex((other) => other.dataset.island === el.dataset.island && test(other, el))
+      const i = moving.has(el) ? -1 : old.findIndex((other) => other.dataset.txIsland === el.dataset.txIsland && test(other, el))
       if (i >= 0) moving.set(el, old.splice(i, 1)[0])
     }
   }
@@ -559,14 +566,14 @@ function repeat(before, fresh) {
 function pair(before, fresh) {
   moving.clear()
   repeat(before, fresh)
-  const all = fresh.flatMap((el) => [el, ...el.querySelectorAll('[data-island]')])
+  const all = fresh.flatMap((el) => [el, ...el.querySelectorAll('[data-tx-island]')])
   // Two regions with the same prefix would repeat the ids of React.
   const prefix = (el) => el.firstElementChild?.dataset.foreign ?? el
   for (let changed = true; changed; ) {
     changed = false
     const taken = new Set(all.filter((el) => !moving.has(el)).map(prefix))
     for (const [el, other] of moving) {
-      const parent = el.parentElement?.closest('[data-island]')
+      const parent = el.parentElement?.closest('[data-tx-island]')
       if (taken.has(prefix(other)) || (parent && !moving.has(parent))) changed = moving.delete(el)
     }
   }
@@ -594,15 +601,15 @@ if (__TX_ACTIVITY__)
 /** The layouts around the place that changes. */
 function around(outlet) {
   const list = []
-  for (let el = outlet; el !== container; el = el.parentElement.closest('[data-outlet],#tessurix')) list.unshift(el.closest('[data-layout]').dataset.layout + ' ' + el.closest('[data-layout]').dataset.key)
+  for (let el = outlet; el !== container; el = el.parentElement.closest('[data-tx-outlet],#tessurix')) list.unshift(el.closest('[data-tx-layout]').dataset.txLayout + ' ' + el.closest('[data-tx-layout]').dataset.key)
   return list
 }
 function outletOf(list) {
   let el = container
   for (const item of list) {
     const layout = el.firstElementChild
-    if (!layout?.dataset.layout || layout.dataset.layout + ' ' + layout.dataset.key !== item) return
-    el = layout.querySelector('[data-outlet]')
+    if (!layout?.dataset.txLayout || layout.dataset.txLayout + ' ' + layout.dataset.key !== item) return
+    el = layout.querySelector('[data-tx-outlet]')
   }
   return el
 }
@@ -625,7 +632,7 @@ function park(outlet) {
     islands: [...live.keys()].filter(inside),
     scrolled: [...scrolled].filter(([el]) => inside(el)),
     // The regions of a layout that stays belong to the address too.
-    alone: ![...container.querySelectorAll('[data-region]')].some((el) => !inside(el)),
+    alone: ![...container.querySelectorAll('[data-tx-region]')].some((el) => !inside(el)),
     head: [...document.head.querySelectorAll('[data-tx-head]')],
     title: document.title,
     lang: document.documentElement.lang,
@@ -660,7 +667,7 @@ function discard({ release, owned }) {
 /** Back or forward: the page returns as it was, without asking the server. */
 function revive(entry, url) {
   const outlet = entry.alone && !entry.old && entry.url === bare(url) && outletOf(entry.list)
-  if (!outlet || [...container.querySelectorAll('[data-region]')].some((el) => !outlet.contains(el))) return false
+  if (!outlet || [...container.querySelectorAll('[data-tx-region]')].some((el) => !outlet.contains(el))) return false
   parked.delete(pathOf(entry.url))
   if (opened.size) {
     for (const name of [...opened.keys()]) uncover(name)
@@ -695,11 +702,11 @@ function revive(entry, url) {
   return true
 }
 const fieldKey = (el) => [el.localName, el.type, el.name, el.id, el.type === 'radio' ? el.value : '', el.localName === 'details' ? el.querySelector('summary')?.textContent : '', el.getAttribute('src')].join('|')
-const fieldsOf = (root) => [...root.querySelectorAll('input,textarea,select,details,video,audio')].filter((el) => !el.closest('[data-island]'))
+const fieldsOf = (root) => [...root.querySelectorAll('input,textarea,select,details,video,audio')].filter((el) => !el.closest('[data-tx-island]'))
 /** What the visitor typed, opened or played outside the islands goes to the new version of the page. Each one is used once. */
 function carry(fields, next) {
   for (const el of next.querySelectorAll('input,textarea,select,details,video,audio')) {
-    if (el.closest('[data-island]')) continue
+    if (el.closest('[data-tx-island]')) continue
     const i = fields.findIndex((old) => fieldKey(old) === fieldKey(el))
     if (i < 0) continue
     const [old] = fields.splice(i, 1)
@@ -725,11 +732,11 @@ function returning(url) {
 }
 /** Regions that a layout places. They outlive pages, and change inside the layouts that stay. */
 const staying = new Set()
-const region = (root, name) => root.querySelector('[data-region="' + name + '"]')
+const region = (root, name) => root.querySelector('[data-tx-region="' + name + '"]')
 /** A region without a page for the new address keeps the one it shows, as long as both addresses have the region. */
 function keepRegions(next) {
-  const now = container.querySelector('[data-page]')
-  const page = next.querySelector('[data-page]')
+  const now = container.querySelector('[data-tx-page]')
+  const page = next.querySelector('[data-tx-page]')
   if (!now?.dataset.regions || !page.dataset.regions) return
   const before = JSON.parse(now.dataset.regions)
   const after = JSON.parse(page.dataset.regions)
@@ -747,8 +754,8 @@ function keepRegions(next) {
     if (!missed || !old || before[name]?.[0] !== from) continue
     // The copy marks the place. The islands that already run move to it.
     const copy = old.cloneNode(true)
-    const fresh = copy.querySelectorAll('[data-island]')
-    old.querySelectorAll('[data-island]').forEach((el, i) => live.has(el) && moving.set(fresh[i], el))
+    const fresh = copy.querySelectorAll('[data-tx-island]')
+    old.querySelectorAll('[data-tx-island]').forEach((el, i) => live.has(el) && moving.set(fresh[i], el))
     const place = find(page, name)
     if (place) place.replaceWith(copy)
     else page.append(copy)
@@ -759,7 +766,7 @@ function keepRegions(next) {
 }
 const hydrateIslands = (root, saved) => {
   adoptStyles(root)
-  return hydrateAll(root.querySelectorAll('[data-island]'), saved)
+  return hydrateAll(root.querySelectorAll('[data-tx-island]'), saved)
 }
 const adopted = new Set()
 /** The CSS of useServerInsertedHTML(). The policy of the first page does not know the CSS of the next ones. */
@@ -810,7 +817,7 @@ function settle(releases, layouts = []) {
   const pairs = [...moving].map(([el, old]) => [el, old, el.closest(boundary)])
   for (const [el, old, holder] of pairs) {
     el.replaceWith(old)
-    if (holder?.matches('[data-layout],[data-region]')) layouts.push([holder, claim(old)])
+    if (holder?.matches('[data-tx-layout],[data-tx-region]')) layouts.push([holder, claim(old)])
     else releases.push(claim(old))
   }
   // The ones inside others are already in the new children.
@@ -841,7 +848,7 @@ async function hydrateAll(islands, saved) {
         waits.push(live.get(moving.get(el)).prepare?.(JSON.parse(el.dataset.props)))
         continue
       }
-      const id = el.dataset.island
+      const id = el.dataset.txIsland
       if (!/^[a-f0-9]{24}$/.test(id)) throw Error('Invalid client boundary')
       const mode = el.dataset.hydrate
       const lazy = ['visible', 'idle', 'interaction'].includes(mode)
@@ -891,12 +898,12 @@ async function hydrateAll(islands, saved) {
     throw error
   }
 }
-const boundary = '[data-layout],[data-region],[data-page],dialog'
+const boundary = '[data-tx-layout],[data-tx-region],[data-tx-page],dialog'
 /** Who releases the islands of a region that arrived. Without an answer, it is the page. */
 function holderOf(target) {
   if (target?.dataset.txLive) return target
   const holder = target?.closest(boundary)
-  return holder?.matches('[data-region]') ? holder : undefined
+  return holder?.matches('[data-tx-region]') ? holder : undefined
 }
 /** The regions of the layouts that stay, when the whole page came at once. */
 async function renew(next) {
@@ -924,8 +931,8 @@ function sweep(all = false) {
 async function hydrateLayouts(root, saved, others = []) {
   const ready = []
   try {
-    for (const layout of new Set([...root.querySelectorAll('[data-layout],[data-region]'), ...others])) {
-      const islands = [...layout.querySelectorAll('[data-island]')].filter(
+    for (const layout of new Set([...root.querySelectorAll('[data-tx-layout],[data-tx-region]'), ...others])) {
+      const islands = [...layout.querySelectorAll('[data-tx-island]')].filter(
         (el) => el.closest(boundary) === layout,
       )
       if (islands.length) ready.push([layout, await hydrateAll(islands, saved)])
@@ -940,8 +947,8 @@ document.addEventListener('tessurix:slot', ({ detail: nodes }) => {
   const elements = nodes.filter((node) => node.nodeType === 1)
   const owner = elements[0]?.closest(boundary) ?? document.body
   const islands = elements.flatMap((el) => [
-    ...(el.matches('[data-island]') ? [el] : []),
-    ...el.querySelectorAll('[data-island]'),
+    ...(el.matches('[data-tx-island]') ? [el] : []),
+    ...el.querySelectorAll('[data-tx-island]'),
   ])
   if (islands.length)
     hydrateAll(islands)
@@ -984,8 +991,8 @@ function intercept(next, doc, url, release, pop, from) {
 }
 async function activate(root, url, saved) {
   if (!arriving || root !== container) placeAll(root)
-  const page = root.querySelector('[data-page]')
-  const src = page.dataset.page
+  const page = root.querySelector('[data-tx-page]')
+  const src = page.dataset.txPage
   page.querySelector('[data-tx-loading]')?.remove()
   if (!src) return hydrateIslands(page, saved)
   if (!src.startsWith(assets) || !/^\/_tessurix\/[a-f0-9]{24}\.js$/.test(src.slice(assets.length))) throw Error('Invalid page bundle')
@@ -1003,9 +1010,9 @@ function outlets(next) {
   for (;;) {
     const a = old.firstElementChild?.dataset,
       b = next.firstElementChild?.dataset
-    if (!a?.layout || a.layout !== b?.layout || a.key !== b.key) return [old, next]
-    old = old.querySelector('[data-outlet]')
-    next = next.querySelector('[data-outlet]')
+    if (!a?.txLayout || a.txLayout !== b?.txLayout || a.key !== b.key) return [old, next]
+    old = old.querySelector('[data-tx-outlet]')
+    next = next.querySelector('[data-tx-outlet]')
   }
 }
 /** Scripts only run on a full load, so a page with new ones needs it. */
@@ -1017,9 +1024,9 @@ function needsLoad(root) {
 }
 function swap(next) {
   const [old, fresh] = outlets(next)
-  for (const el of next.querySelectorAll('[data-region]')) {
-    const current = region(container, el.dataset.region)
-    if (!staying.has(el.dataset.region)) {
+  for (const el of next.querySelectorAll('[data-tx-region]')) {
+    const current = region(container, el.dataset.txRegion)
+    if (!staying.has(el.dataset.txRegion)) {
       if (!fresh.contains(el)) current?.replaceWith(el)
     } else if (fresh.contains(el)) el.replaceWith(current)
   }
@@ -1204,14 +1211,14 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
     // Another application of the same domain needs its own document.
     if (!next || seq !== version || (next.dataset.base ?? '') !== base) throw Error()
     // The scripts of a page that answers its own form already ran.
-    if (!(submitted && provided) && (needsLoad(outlets(next)[1]) || [...next.querySelectorAll('[data-region]')].some(needsLoad))) throw Error('Scripts need a full load')
+    if (!(submitted && provided) && (needsLoad(outlets(next)[1]) || [...next.querySelectorAll('[data-tx-region]')].some(needsLoad))) throw Error('Scripts need a full load')
     const state = __TX_DEV__ && refresh ? snapshot(container) : undefined
     if (__TX_ACTIVITY__ && !same) back = returning(url)
     const waiting = same && !refresh ? waitingRegions(next) : []
     if ((pop === 'replace' || same) && !refresh) keepIslands(next, waiting)
     else if (back) pair(islandsOf(back.box), islandsOf(outlets(next)[1]))
     else moving.clear()
-    const page = next.querySelector('[data-page]')
+    const page = next.querySelector('[data-tx-page]')
     const origin = pop === 'replace' ? undefined : pop ? history.state?.from : location.href
     const above = origin && canIntercept(page, local(new URL(origin).pathname))
     if (!refresh && !same && !back && !above) {
@@ -1239,9 +1246,9 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
       sweep()
       describe()
     }
-    if (!canIntercept(next.querySelector('[data-page]'), local(location.pathname))) keepRegions(next)
+    if (!canIntercept(next.querySelector('[data-tx-page]'), local(location.pathname))) keepRegions(next)
     // A page that runs whole in the browser draws the same thing for the same address.
-    const whole = back?.page.dataset.page && back.url === bare(url) && ['page', 'params', 'identity', 'locale'].every((name) => back.page.dataset[name] === page.dataset[name])
+    const whole = back?.page.dataset.txPage && back.url === bare(url) && ['txPage', 'params', 'identity', 'locale'].every((name) => back.page.dataset[name] === page.dataset[name])
     if (whole) {
       back.page.dataset.visit = visit
       page.replaceWith(back.page)
@@ -1258,7 +1265,7 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
       if (submitted) focusInvalid(overlay.dialog)
       return
     }
-    const layouts = await hydrateLayouts(outlets(next)[1], state, next.querySelectorAll('[data-region]'))
+    const layouts = await hydrateLayouts(outlets(next)[1], state, next.querySelectorAll('[data-tx-region]'))
     if (seq !== version) {
       cleanup?.()
       layouts.forEach(([, release]) => release())
@@ -1312,6 +1319,7 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
     if (!blocks) await renew(next)
     layouts.forEach(([layout, release]) => own(layout, release))
     visibleLinks()
+    choose(doc.documentElement.lang)
     document.documentElement.lang = doc.documentElement.lang
     document.documentElement.dir = doc.documentElement.dir
     document.head.querySelectorAll('[data-tx-head]').forEach((el) => el.remove())

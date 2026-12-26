@@ -111,9 +111,9 @@ async function pages(url) {
   assert.equal((await fetch(url + '/painel/_slot-equipe/ajustes')).status, 404)
   // The layout places the regions, each with its own layout, error and loading files.
   const plain = (await get('/quadro/a')).replace(/<!--.*?-->/g, '')
-  assert.match(plain, /<aside id="lado"><div class="contents" data-region="lista"><section class="lista">[\s\S]*<footer><div class="contents" data-region="aviso"><small>\/quadro\/a<\/small><\/div><\/footer>/)
+  assert.match(plain, /<aside id="lado"><div class="contents" data-tx-region="lista"><section class="lista">[\s\S]*<footer><div class="contents" data-tx-region="aviso"><small>\/quadro\/a<\/small><\/div><\/footer>/)
   has(plain, 'Lista padrão')
-  assert(!plain.includes('data-parallel="') && !plain.includes('tx-region'), plain.replace(/<style[\s\S]*?<\/style>/g, ''))
+  assert(!plain.includes('data-parallel="') && !plain.replaceAll('data-tx-region', '').includes('tx-region'), plain.replace(/<style[\s\S]*?<\/style>/g, ''))
   has(await get('/quadro/b'), 'A lista falhou')
   // The part of an address that opens inside another page.
   const part = (query) => fetch(url + '/_tessurix/region?' + new URLSearchParams(query))
@@ -156,7 +156,7 @@ async function pages(url) {
 async function gallery(page, url) {
   const heading = (text, selector = 'h1') => page.waitForFunction(([text, selector]) => [...document.querySelectorAll(selector)].find((el) => el.checkVisibility())?.textContent.replace(/\s+$/, '') === text, [text, selector])
   const link = (name) => page.click(`#fotos >> text="${name}"`)
-  const place = () => page.evaluate((base) => [location.pathname.slice(base.length) + location.search, document.title, JSON.parse(document.querySelector('[data-page]').dataset.params).id ?? null, document.querySelectorAll('[role=dialog]').length], new URL(url).pathname.replace(/\/$/, ''))
+  const place = () => page.evaluate((base) => [location.pathname.slice(base.length) + location.search, document.title, JSON.parse(document.querySelector('[data-tx-page]').dataset.params).id ?? null, document.querySelectorAll('[role=dialog]').length], new URL(url).pathname.replace(/\/$/, ''))
   await page.goto(url + '/galeria')
   await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
   await page.evaluate(() => (globalThis.mesma = true))
@@ -286,10 +286,10 @@ async function browse(url) {
       return document.querySelector('#lado #conta').textContent !== 'cliques 0'
     })
     assert.equal(await page.evaluate(() => document.querySelector('#quadro').marca), 1, 'the layout stays')
-    assert.equal(await page.locator('[data-region]').count(), 2)
+    assert.equal(await page.locator('[data-tx-region]').count(), 2)
     await page.click('#menu >> text="Sair"')
     await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Início')
-    assert.equal(await page.locator('[data-region]').count(), 0)
+    assert.equal(await page.locator('[data-tx-region]').count(), 0)
     assert(await page.evaluate(() => globalThis.mesma), 'one document')
     await go('Loja', 'a b')
     assert.deepEqual(await read('raiz'), ['loja', ['loja', 'a/b'], []])

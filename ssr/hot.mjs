@@ -3,7 +3,7 @@ const simple = (value) => ['string', 'number', 'boolean'].includes(typeof value)
 
 export function snapshot(container) {
   const saved = new Map()
-  for (const el of container.querySelectorAll('[data-page], [data-island]')) {
+  for (const el of container.querySelectorAll('[data-tx-page], [data-tx-island]')) {
     const entry = el.__txSignals
     if (!entry) continue
     const { key, signals } = entry

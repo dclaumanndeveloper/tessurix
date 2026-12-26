@@ -218,6 +218,77 @@ export default async function middleware(_:Request,c:MiddlewareContext){c.header
     has(await (await get(base, '/sitemap.xml')).text(), '<loc>https://site.fr/sobre</loc>', '<loc>https://site.example/sobre</loc>')
   })
 
+  // Addresses in each language. The code names the folder.
+  await put('src/pages/_routes.server.ts', config(`{locales:['en','fr','pt-BR'],defaultLocale:'en',pathnames:{'/sobre':{en:'/about',fr:'/a-propos'},'/item/[id]':{fr:'/article/[id]'},'/docs/[[...parte]]':{fr:'/aide/[[...parte]]'}}}`, rules))
+  await put('src/reacao.tsx', files['reacao.tsx'].replace('</button></p>', '</button><Troca/></p>').replace('export function R', `import {Link as Lugar,usePathname,useRouter as useRota} from '@tessurix/react/intl'
+    export function Troca(){const p=usePathname();const r=useRota();return <span><u id="pagina">{p}</u><Lugar id="lugar" href={{pathname:'/item/[id]',params:{id:'a b'},query:{q:1}}}>Lugar</Lugar><button id="troca" onClick={()=>r.replace({pathname:p,params:{id:'a b'}},{locale:'en'})}>Troca</button></span>}
+    export function R`))
+  await put('src/pages/[locale]/mudar.server.tsx', rt('type ServerProps') + `import {redirect} from '@tessurix/runtime/intl'\nexport default function P({query}:ServerProps){return redirect({href:{pathname:'/item/[id]',params:{id:4}},locale:query.get('l')??undefined})}\n`)
+  await put('src/pages/api/lugar.server.ts', `import {getPathname} from '@tessurix/runtime/intl'\nexport const GET=()=>Response.json([getPathname({href:'/',locale:'en'}),getPathname({href:{pathname:'/docs/[[...parte]]'},locale:'fr'}),getPathname({href:{pathname:'/docs/[[...parte]]',params:{parte:['a','b']},hash:'c'},locale:'fr'})])\n`)
+  await put('src/pages/[locale]/sobre.server.tsx', files['[locale]/sobre.server.tsx'])
+  await put('src/pages/[locale]/docs/[[...parte]].server.tsx', rt('h,type ServerProps') + `export default function P({params}:ServerProps){return <h1>Docs {String(params.parte??'-')}</h1>}\n`)
+  result = build()
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  await serve('start', async (base) => {
+    const { html } = await shows(base, '/about', 'Sobre en /about')
+    has(html, '<link rel="canonical" href="https://site.example/about"', 'hreflang="fr" href="https://site.example/fr/a-propos"', 'hreflang="pt-BR" href="https://site.example/pt-BR/sobre"', 'id="sobre" href="/about"', 'href="/about?a=1#b"', 'id="fr" href="/fr/a-propos"', 'href="/sobre">Cru')
+    has((await shows(base, '/fr/a-propos', 'Sobre fr /fr/a-propos')).html, 'id="sobre" href="/fr/a-propos"', 'id="rl" href="/fr/article/3"')
+    // One address for each page, whoever wrote the link.
+    await goes(base, '/sobre?x=1', '/about?x=1')
+    await goes(base, '/fr/sobre', '/fr/a-propos', {}, 308)
+    await goes(base, '/a-propos', '/about')
+    await goes(base, '/en/about', '/about')
+    await shows(base, '/fr/article/9', 'Item 9 fr')
+    await goes(base, '/fr/item/9', '/fr/article/9', {}, 308)
+    await shows(base, '/item/9', 'Item 9 en')
+    await shows(base, '/docs', 'Docs -')
+    await shows(base, '/fr/aide', 'Docs -')
+    await shows(base, '/fr/aide/a/b', 'Docs a,b')
+    await goes(base, '/fr/entrar', '/fr/a-propos', {}, 303)
+    await goes(base, '/antigo', '/about', {}, 308)
+    await shows(base, '/fr/apelido', 'Sobre fr')
+    assert.equal((await get(base, '/fr/a-propos')).headers.get('x-regra'), 'sim')
+    assert.equal((await get(base, '/fr/cofre')).status, 401)
+    await goes(base, '/fr/mudar', '/fr/article/4', {}, 303)
+    await goes(base, '/fr/mudar?l=en', '/item/4', {}, 303)
+    await goes(base, '/mudar?l=fr', '/fr/article/4', {}, 303)
+    assert.deepEqual(await (await get(base, '/api/lugar')).json(), ['/', '/fr/aide', '/fr/aide/a/b#c'])
+    const map = await (await get(base, '/sitemap.xml')).text()
+    has(map, '<loc>https://site.example/about</loc>', '<loc>https://site.example/fr/a-propos</loc>')
+    assert.deepEqual((await (await get(base, '/api/escolha')).json()).slice(1, 3), ['/fr/a-propos?x=1', '/about'])
+    const browser = await launchBrowser()
+    try {
+      const page = await browser.newPage({ locale: 'fr-FR' })
+      const errors = []
+      page.on('pageerror', (error) => errors.push(error.message))
+      await page.goto(base + '/fr')
+      await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+      await page.evaluate(() => (window.kept = true))
+      for (const [button, address, text] of [['#sobre', '/fr/a-propos', 'Sobre fr'], ['#item', '/fr/article/7', 'Item 7 fr'], ['#ir', '/pt-BR/sobre', 'Sobre pt-BR'], ['#fr', '/fr/a-propos', 'Sobre fr']]) {
+        await page.click(button)
+        await page.waitForURL(base + address)
+        await page.locator('h1', { hasText: text }).waitFor()
+        assert.equal(await page.evaluate(() => window.kept), true, page.url())
+      }
+      await page.click('#lugar')
+      await page.waitForURL(base + '/fr/article/a%20b?q=1')
+      await page.locator('#pagina', { hasText: '/item/[id]' }).waitFor()
+      await page.click('#troca')
+      await page.waitForURL(base + '/item/a%20b')
+      await page.locator('h1', { hasText: ' en' }).waitFor()
+      // The language that the visitor opened by a link is the one of the next visit.
+      await page.waitForFunction(() => document.cookie.includes('locale=en'))
+      await page.goto(base + '/')
+      await page.locator('h1', { hasText: 'Home en' }).waitFor()
+      assert.deepEqual(errors, [])
+    } finally {
+      await browser.close()
+    }
+  })
+  await rm(join(app, 'src/pages/[locale]/docs'), { recursive: true })
+  await rm(join(app, 'src/pages/[locale]/mudar.server.tsx'))
+  await put('src/pages/[locale]/sobre.server.tsx', files['[locale]/sobre.server.tsx'].replace(",{locale:'pt-BR'}", ''))
+
   // Only files.
   await put('src/pages/_routes.server.ts', config(`{locales:['en','fr'],defaultLocale:'en',detect:false}`))
   for (const path of ['busca', 'cofre', 'entrar', 'memoria', 'item/[id]']) await rm(join(app, 'src/pages/[locale]/' + path + '.server.tsx'))
@@ -239,6 +310,7 @@ export default async function middleware(_:Request,c:MiddlewareContext){c.header
   for (const [wrong, message] of [
     [`{locales:['en'],defaultLocale:'fr'}`, 'i18n.defaultLocale needs to be in locales'],
     [`{locales:['en','fr'],defaultLocale:'en',domains:[{domain:'a.example',defaultLocale:'en'}]}`, 'Each language of i18n needs a domain: fr'],
+    [`{locales:['en'],defaultLocale:'en',pathnames:{'/item/[id]':'/article/[slug]'}}`, 'i18n.pathnames needs the same parameters'],
   ]) {
     await put('src/pages/_routes.server.ts', config(wrong))
     result = build()

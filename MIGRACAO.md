@@ -111,7 +111,9 @@ Diferenças para conferir:
 
 ### Idiomas
 
-Um projeto com `app/[lang]`, `proxy` e dicionários em JSON é convertido e continua com as mesmas regras. `<html lang={lang}>` vira `site.localeParam`. Depois, você pode trocar o `proxy` e o prefixo escrito nos links por [`i18n`](IDIOMAS.md). `next-intl` não é convertido.
+Um projeto com `app/[lang]`, `proxy` e dicionários em JSON é convertido e continua com as mesmas regras. `<html lang={lang}>` vira `site.localeParam`. Depois, você pode trocar o `proxy` e o prefixo escrito nos links por [`i18n`](IDIOMAS.md).
+
+Um projeto com `next-intl` é convertido inteiro: `getRequestConfig` vira `src/pages/_intl.server.ts`, `defineRouting` vira `i18n`, com `pathnames` e domínios, e o middleware sai, porque `i18n` faz o trabalho dele. `Link`, `redirect` e `useRouter` de `createNavigation` vêm de `@tessurix/runtime/intl` e `@tessurix/react/intl`. O cookie continua `NEXT_LOCALE`, então a escolha dos visitantes se mantém. Ficam para você: `localePrefix: 'never'`, prefixos com outro nome e `useExtracted`. Veja [Textos](TEXTOS.md).
 
 ### O que fica para você
 

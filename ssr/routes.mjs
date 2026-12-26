@@ -24,6 +24,7 @@ import { development } from './logging.mjs'
 import { keepAnswers } from './hmr.mjs'
 import { senders } from './origins.mjs'
 import { installFetch, locate, oneRender } from './fetch.mjs'
+import { installIntl, prepareIntl, textsOf } from './intl.mjs'
 import { withoutVisitor } from './request.mjs'
 import { escape } from './renderer.mjs'
 import { basePath, crossOrigin, fillVersions, setAssets, setCrossOrigin, setBase, setSlash, versions, withAssets, withVersion } from './base.mjs'
@@ -136,6 +137,8 @@ async function documentParts(route, props, meta = {}, regions, frames) {
     const stable = (html) => {
       for (const [part, fixed] of changes) html = html.replace(part, () => fixed)
       if (changes.length) html = html.replaceAll(/ data-at="[^"]*"/g, '')
+      // The moment of the relative times is another one in each answer.
+      html = html.replace(/ data-now="\d+"/g, '')
       return props.nonce ? html.replaceAll(' nonce="' + escape(props.nonce) + '"', '') : html
     }
     const key = createHash('sha256')
@@ -145,7 +148,7 @@ async function documentParts(route, props, meta = {}, regions, frames) {
       // A template starts again on each address.
       .update(/(^|\/)_template\./.test(layouts[i]) ? '\0' + props.path : '')
       .digest('base64url')
-    head += `<div data-layout="${escape(layouts[i])}" data-key="${key.slice(0, 16)}">` + fill(before) + '<div data-outlet>'
+    head += `<div data-tx-layout="${escape(layouts[i])}" data-key="${key.slice(0, 16)}">` + fill(before) + '<div data-tx-outlet>'
     tail = '</div>' + fill(after) + '</div>' + tail
   })
   const identity = page.identity
@@ -159,7 +162,7 @@ async function documentParts(route, props, meta = {}, regions, frames) {
     interception(page.interceptFrom) +
     ' data-locale="' +
     escape(meta.locale ?? 'pt-BR') +
-    '" data-page="' +
+    '" data-tx-page="' +
     script +
     (route.intercepts?.length ? '" data-intercepts="' + escape(JSON.stringify(route.intercepts.map(({ name, segments }) => [name, segments]))) : '') +
     '" data-params="' +
@@ -197,6 +200,7 @@ async function output(route, props, regions, frame) {
   locate(at(props, 'p'))
   // The layouts may read it before the metadata is ready.
   props.locale ??= language(route.site, props.params)
+  await prepareIntl(route, props)
   const head = frame ? undefined : metadata(route, props)
   head?.catch(() => {})
   const regional = auxiliary(route, props, regions)
@@ -266,7 +270,7 @@ const leave = (route, error) => '<meta data-tx-head http-equiv="refresh" content
 /** Puts each region where its layout asks for it. */
 function arrange([head, body, tail], views) {
   for (const [name, inside] of views) {
-    const placed = '<div class="contents" data-region="' + name + '">' + inside + '</div>'
+    const placed = '<div class="contents" data-tx-region="' + name + '">' + inside + '</div>'
     // Only the HTML of the layouts has these marks. A region that no layout places goes after the page.
     if (head.includes(regionMark(name))) head = head.replace(regionMark(name), () => placed)
     else if (tail.includes(regionMark(name))) tail = tail.replace(regionMark(name), () => placed)
@@ -312,7 +316,15 @@ function pageParts(route, props, here) {
 /** The shared part of a page, as the text that is stored: one line about it, then the HTML. */
 async function shellOf(route, params, path) {
   const here = { ...publicProps(params, path), locale: language(route.site, params) }
-  const { why, failed, values, parts, holes, shapes, data, fill, tags, life } = await drawShell(() => pageParts(route, anonymous(here, route.nonce), here))
+  // The texts come first, because a file that is still being read is not part of the shared part.
+  const read = new Set()
+  let intl
+  try {
+    intl = await recordTags(read, () => textsOf(route, here))
+  } catch (error) {
+    return { text: 'null\n', why: error.txDynamic ?? String(error?.message ?? error), tags: [], life: error.txDynamic ? undefined : 60 }
+  }
+  const { why, failed, values, parts, holes, shapes, data, fill, tags, life } = await drawShell(() => pageParts(route, anonymous(here, route.nonce), here), intl)
   // A failure may pass, such as a database that was away.
   if (why) return { text: 'null\n', why, tags: [], life: failed ? 60 : undefined }
   const frames = route.wrappers.map((_, i) => [...parts['l' + i].split(outletMark), values['l' + i], fill])
@@ -320,7 +332,7 @@ async function shellOf(route, params, path) {
   const views = slots(route, here).map(([name]) => [name, fill(parts['s-' + name])])
   const whole = arrange([head, fill(parts.p), tail], views)
   if (holes.length) whole[0] = streamed(whole[0])
-  return { text: JSON.stringify({ holes, shapes, data: pack(data), v8: process.versions.v8 }) + '\n' + whole.join(''), holes, tags: [...new Set(tags)], life }
+  return { text: JSON.stringify({ holes, shapes, data: pack(data), v8: process.versions.v8 }) + '\n' + whole.join(''), holes, tags: [...new Set([...read, ...tags])], life: read.life === undefined ? life : Math.min(read.life, life ?? Infinity) }
 }
 /** Sends the shared part at once, and then what each region shows to this visitor. */
 function resumed(route, props, here, { holes, shapes, data, v8, edition }, html, miss, have) {
@@ -334,6 +346,7 @@ function resumed(route, props, here, { holes, shapes, data, v8, edition }, html,
     edition,
     progressive: !route.page.interceptFrom,
     async *chunks(progressive = false) {
+      await prepareIntl(route, props)
       const regions = Object.assign([], { edition, early: props.early, ...(late && !props.early && { head: metadata(route, props) }) })
       // The format of the data belongs to the version of Node.js that wrote it.
       const stored = v8 === process.versions.v8 ? data : {}
@@ -442,8 +455,10 @@ function deferred(route, props, [head, body, tail], regions) {
 const publicProps = (params = {}, path = '/') => ({ params, path: shown(path), query: new URLSearchParams(), locals: {} })
 const shared = (route, params, path) => withoutVisitor('page', () => oneRender(() => (route.kind === 'api' ? storedAnswer(route, params, path) : output(route, publicProps(params, path)))))
 const covers = (paths = [], path) => paths.some((p) => path === p || path.startsWith(p + '/'))
-async function draw(route, { kind, view }, props, { id, size = kind.endsWith('icon') ? iconSize(kind) : undefined }) {
+const draw = (...args) => oneRender(() => drawImage(...args))
+async function drawImage(route, { kind, view }, props, { id, size = kind.endsWith('icon') ? iconSize(kind) : undefined }) {
   props.locale = language(route.site, props.params)
+  await prepareIntl(route, props)
   return imageOf(view({ ...props, id }), route, size)
 }
 const levels = ['auto', 'shell', 'prefetch', 'navigation', false]
@@ -651,6 +666,9 @@ export async function loadRoutes(redis, waitUntil) {
   const early = manifest.find((r) => r.kind === 'instrumentation')
   const instrumentation = early && (await load(early)).page
   await instrumentation?.register?.()
+  const texts = manifest.find((r) => r.kind === 'intl')
+  const intl = texts && load(texts)
+  installIntl(intl && (() => intl))
   const routes = await Promise.all(manifest.map(load))
   const scripts = new Map([['/_tessurix/navigation.js', await readFile('.tessurix/navigation.js')]])
   for (const [name, body] of Object.entries(JSON.parse(await readFile('.tessurix/chunks.json', 'utf8'))))
@@ -1139,6 +1157,7 @@ export async function loadRoutes(redis, waitUntil) {
     }, context.draft ? undefined : context.have)
   }
   async function boundary(route, props, name, status) {
+    await prepareIntl(route, props)
     const view = route.boundaries[name]
     if (!view) return { status, body: plainText[status] ?? 'Erro interno' }
     const plain = { ...route, serverOnly: true }
@@ -1152,6 +1171,7 @@ export async function loadRoutes(redis, waitUntil) {
   }
   /** The document of a page that is sent in parts. */
   async function framed(route, props, regions) {
+    await prepareIntl(route, props)
     const job = metadata(route, props)
     job.catch(() => {})
     const frames = await framesOf(route, props)
@@ -1338,6 +1358,7 @@ export async function loadRoutes(redis, waitUntil) {
           if (result) return { status: 200, ...result }
         }
         if (context.early === 'shell') return
+        await prepareIntl(route, props)
         if (route.page.exists && !(await route.page.exists(props)))
           return boundary(route, props, 'not-found', 404)
         const parallel = route.serverOnly && Object.keys(route.boundaries).some((k) => k.startsWith('slot:'))

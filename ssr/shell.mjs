@@ -87,13 +87,13 @@ function begin(shell, { key, draw, fallback = '', late }) {
   return region
 }
 /** Runs the views and looks at them before any file, timer or network can answer. */
-const inOneTurn = (start, look) =>
+const inOneTurn = (start, look, intl) =>
   new Promise((resolve, reject) => {
     let regions
     setImmediate(() => {
       oneRender(async () => {
         regions = start()
-      }).catch(reject)
+      }, intl).catch(reject)
     })
     setImmediate(() => {
       try {
@@ -143,9 +143,9 @@ function merge(result, { holes, shapes, data, tags, life = Infinity }) {
 }
 const limit = 50000
 /** Waits for the cached data that the views read. The rest of what they do is not awaited. */
-async function warm(shell, start) {
+async function warm(shell, start, intl) {
   const end = Date.now() + limit
-  await inOneTurn(start, () => {})
+  await inOneTurn(start, () => {}, intl)
   while (shell.pending.size && Date.now() < end) {
     let timer
     await Promise.race([
@@ -156,20 +156,20 @@ async function warm(shell, start) {
     ])
     clearTimeout(timer)
     // What was read may ask for more.
-    await inOneTurn(() => {}, () => {})
+    await inOneTurn(() => {}, () => {}, intl)
   }
 }
 /**
  * list: the parts of the page, as { key, draw }. The shared part does not wait for one with late. draw() returns { html, holes, value }, and each hole is one more part.
  * Without a shared part, the result has only why.
  */
-export async function drawShell(list) {
+export async function drawShell(list, intl) {
   watch()
   const shell = { ready: new Map(), pending: new Set() }
   const start = () => list().map((part) => begin(shell, part))
-  await warm(shell, start)
+  await warm(shell, start, intl)
   // Drawn twice, some milliseconds apart: a clock or a random number gives another text.
-  const first = await inOneTurn(start, (regions) => shapes(regions))
+  const first = await inOneTurn(start, (regions) => shapes(regions), intl)
   await new Promise((done) => setTimeout(done, 5))
   return inOneTurn(start, (regions) => {
     const moving = new Set([...shapes(regions)].filter(([key, html]) => first.has(key) && first.get(key) !== html).map(([key]) => key))
@@ -190,5 +190,5 @@ export async function drawShell(list) {
     }
     result.fill = (html) => fillHoles(html, (key) => ready.get(key))
     return result
-  })
+  }, intl)
 }

@@ -144,7 +144,7 @@ async function content(browser) {
       const get = (path, init) => fetch(base + path, { redirect: 'manual', ...init })
       const read = async (path) => (await get(path)).text()
       const post = await read('/blog/primeiro')
-      assert.match(post, /<header class="[\w-]+caixa">Cabeçalho<\/header><div data-outlet>/)
+      assert.match(post, /<header class="[\w-]+caixa">Cabeçalho<\/header><div data-tx-outlet>/)
       assert.match(post, /<time datetime="2026-01-02">2026-01-02<\/time><p>por(?:<!--sep-->)? /i)
       assert.match(post, /<b>Ana<\/b>.* e .*<b>Bia<\/b>/)
       for (const tag of [

@@ -112,7 +112,7 @@ async function serve(cmd, fn) {
 await serve('start', async (base) => {
   assert.match(await (await fetch(base)).text(), /Segundo projeto/)
   assert.equal((await fetch(base + '/api/pedidos')).status, 404)
-  assert.match(await (await fetch(base + '/resumo')).text(), /data-island=/)
+  assert.match(await (await fetch(base + '/resumo')).text(), /data-tx-island=/)
   const old = await fetch(base + '/_tessurix/' + prev.asset + '.js')
   assert.equal(old.status, 200)
   assert.doesNotMatch(await old.text(), /__txSignals|\bcapture as capture\b/)

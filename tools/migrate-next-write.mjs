@@ -1,6 +1,7 @@
 // tessurix migrate-next <next project> --write <tessurix project>
 // Edits the source text in place, so names, comments and format are kept. What needs a decision goes to a report.
 import { authClient, authImports, authRules, authTypes, optionsImport, readAuth } from './next-auth.mjs'
+import { intlImports, intlRules, intlTypes, readIntl, routingText } from './next-intl.mjs'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
 import { cacheImports, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, periodOf, richServer, serverRules } from './next-rules.mjs'
@@ -26,6 +27,14 @@ const reactTypes = {
   ReactNode: 'Child', ReactElement: 'HTMLElement', PropsWithChildren: null, FC: null, FunctionComponent: null,
 }
 const attrTypes = /^(HTMLAttributes|HTMLProps|SVGProps|SVGAttributes|DetailedHTMLProps|ComponentProps|ComponentPropsWithoutRef|\w+HTMLAttributes)$/
+/** use(params) becomes params. */
+const onlyParams = (file) => {
+  let only = true
+  walk(file.source, (node) => {
+    if (ts.isCallExpression(node) && node.expression.getText() === 'use' && !/^(\w+\.)?(params|searchParams)$/.test(node.arguments[0]?.getText())) only = false
+  })
+  return only
+}
 const kebab = (text) => text.replace(/([a-z\d])([A-Z])/g, '$1-$2').replace(/[^A-Za-z\d]+/g, '-').replace(/^-|-$/g, '').toLowerCase()
 const quote = (text) => "'" + text.replaceAll('\\', '\\\\').replaceAll("'", "\\'") + "'"
 const isProp = (object, name) =>
@@ -45,6 +54,7 @@ export function convertNext(root) {
   const webfonts = []
   const known = fontData(base)
   const auth = readAuth(project)
+  const intl = readIntl(project)
   const output = new Map() // path -> text
   const copies = new Map() // path -> source file
   const review = []
@@ -73,9 +83,10 @@ export function convertNext(root) {
   // ---------------------------------------------------------------- places
   const needsServer = (file) =>
     !file.tsx && file.server && !file.browser &&
-    file.imports.some((item) => !item.target && !item.node.importClause?.isTypeOnly && !/^next(\/|$)/.test(item.spec))
+    file.imports.some((item) => !item.target && !item.node.importClause?.isTypeOnly && !/^next(-intl)?(\/|$)/.test(item.spec))
   const outOf = (file, where) => {
     const place = placeOf(file)
+    if (file.request) return place + '.server.ts' + (file.tsx ? 'x' : '')
     if (file.actions) return where === 'browser' ? place + '.ts' : place + '.server.ts'
     if (!file.tsx) return needsServer(file) ? place + '.server.ts' : place + '.ts'
     if (file.client || !file.server || !file.browser) return place + '.tsx'
@@ -209,6 +220,11 @@ export function convertNext(root) {
           return []
         }
         return [`import '${other ? link(out, outOf(other, where)) : spec}'`]
+      }
+      const texts = intlImports({ item, server, views, local, intl, report })
+      if (texts) {
+        if (texts.rest?.length) texts.lines.push(`import ${clause.isTypeOnly ? 'type ' : ''}{ ${texts.rest.map(text).join(', ')} } from '${link(out, outOf(other, where))}'`)
+        return texts.lines
       }
       if (other) {
         if (other.actions && !server) usesActions = true
@@ -361,6 +377,7 @@ export function convertNext(root) {
           if (el.name.text === 'Suspense') local.suspense = 'Suspense'
           else if (el.name.text === 'Fragment') runtime.add('Fragment')
           else if (/^experimental_taint(ObjectReference|UniqueValue)$/.test((el.propertyName ?? el.name).text)) runtime.add((el.propertyName ?? el.name).text.replace('experimental_', '') + ' as ' + el.name.text)
+          else if (el.name.text === 'use' && onlyParams(file)) continue
           else if (!(el.name.text in reactTypes) && !attrTypes.test(el.name.text))
             report(node, 'react', el.name.text + ' do React em um componente do servidor. Para repetir uma leitura na mesma página use cache() de @tessurix/runtime.')
         }
@@ -553,7 +570,7 @@ export function convertNext(root) {
               edit.remove(prop)
             }
             if (tag === local.link && name === 'onNavigate') report(prop, 'evento', 'onNavigate em um componente do servidor não funciona. Mova-o para um componente do cliente.')
-            if (tag === local.link && name === 'href' && prop.initializer && ts.isJsxExpression(prop.initializer) && objectOf(prop.initializer.expression))
+            if (tag === local.link && tag !== local.place && name === 'href' && prop.initializer && ts.isJsxExpression(prop.initializer) && objectOf(prop.initializer.expression))
               report(prop, 'navegação', 'Escreva href como texto, com a consulta incluída.')
             continue
           }
@@ -609,11 +626,13 @@ export function convertNext(root) {
     }
     // ---- pages, layouts and handlers
     if (title) title({ edit, runtime, heads, extra, report, where })
+    const wanted = new Set()
+    if (intl.used) intlRules({ file, edit, heads, runtime, intl, needs: wanted, report })
     if (server) {
       const kind = file === project.middleware ? 'middleware' : routes.find((route) => route.file === file)?.kind
       cacheRules({ file, edit, runtime, report, kind, place: placeOf(file).replace(/^src\//, '') })
       const login = authRules({ file, edit, heads, runtime, report, kind, auth, link: (other) => link(out, outOf(other, 'server')) })
-      serverRules({ file, edit, heads, report, kind, rich: richServer(file, kind === 'middleware' || login.needs.size > 0 || login.rich), done: login.done, needs: login.needs })
+      serverRules({ file, edit, heads, report, kind, rich: richServer(file, kind === 'middleware' || login.needs.size + wanted.size > 0 || login.rich), done: login.done, needs: new Set([...login.needs, ...wanted]) })
       cookieRules({ file, edit, report })
       formRules({ file, edit, runtime, extra, report, place: placeOf(file).replace(/^src\//, '') })
     }
@@ -1005,6 +1024,7 @@ export default reactComponent(app.Pages)
     if (routes.some((r) => r.file === file) && !file.client) continue
     if (separated.has(file)) continue
     usedFiles.add(file)
+    if (intl.dropped.has(file)) continue
     if (file === project.middleware) {
       const target = 'src/pages/_middleware.server.ts'
       output.set(target, transform(file, 'server', target))
@@ -1048,6 +1068,18 @@ export const POST = actionHandler(actions, {
     if (file.promoted) note(file, undefined, 'conferir', 'Convertido em componente do cliente, porque envia uma ação do servidor.')
   }
 
+  const textTypes = intlTypes([...files.values(), ...project.declarations()], {
+    place(from, spec) {
+      const path = project.find(from, spec)
+      const file = path && files.get(path)
+      if (file) return link('src/intl-types.d.ts', outOf(file, 'server'))
+      if (!path?.endsWith('.json')) return
+      copies.set(placeOfText(path), path)
+      return link('src/intl-types.d.ts', placeOfText(path))
+    },
+    report: (name, source, node, text) => review.push({ file: name, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, kind: 'idioma', text }),
+  })
+  if (textTypes) output.set('src/intl-types.d.ts', textTypes)
   const typed = authTypes([...files.values(), ...project.declarations()], (name, source, node, text) => review.push({ file: name, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, kind: 'autenticação', text }))
   if (typed) output.set('src/auth-types.d.ts', typed)
   if (auth.results.size || auth.options) general('.env', 'autenticação', 'Defina AUTH_SECRET, com 32 caracteres ou mais, as chaves dos provedores e, em produção, TESSURIX_ORIGIN.')
@@ -1087,13 +1119,27 @@ export const POST = actionHandler(actions, {
   if (site.other) extras.push(`  other: ${JSON.stringify(site.other)},`)
   const metaBlock = metaText.slice(0, -1) + extras.map((line) => line + '\n').join('') + '}'
   const rules = nextRules(base, general)
+  let languages = pages?.languages?.text ?? ''
+  if (intl.routing) {
+    const { file, name, exported: shared } = intl.routing
+    const result = routingText(intl.routing, intl.folder, shared ? () => {} : note)
+    if (result?.possible && shared) {
+      site.imports.push(`import { ${name} } from '${link(routesFile, outOf(file, 'server'))}'`)
+      languages = `export const i18n = ${name}\n`
+    } else if (result?.possible) {
+      languages = `export const i18n: I18n = ${result.text}\n`
+      site.imports.push(`import type { I18n } from '@tessurix/runtime'`)
+      note(file, intl.routing.object, 'conferir', 'i18n foi copiado para _routes.server.ts. Confira se ele não usa outros valores do arquivo.')
+    }
+    if (languages) site.param = undefined
+  }
   const fontNames = ['googleFont', 'localFont'].filter((name) => webfonts.some((line) => line.startsWith(name)))
   if (fontNames.length) site.imports.unshift(`import { ${fontNames.join(', ')} } from '@tessurix/runtime'`)
   output.set(routesFile, `${site.imports.join('\n')}${site.imports.length ? '\n\n' : ''}export const site = {
   ${originText ? `origin: '${originText}',\n  ` : ''}defaultLocale: '${site.lang ?? pages?.languages?.first ?? pages?.document?.lang ?? 'en'}',${site.param ? `\n  // The language of <html> comes from this folder.\n  localeParam: '${site.param}',` : ''}
   metadata: ${metaBlock.replaceAll('\n', '\n  ')},
 ${webfonts.length ? '  fonts: [\n' + [...new Set(webfonts)].map((line) => '    ' + line + ',\n').join('') + '  ],\n' : ''}}
-${pages?.languages?.text ?? ''}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${Object.keys(csp).length ? 'export const csp = { ' + Object.entries(csp).map(([name, list]) => `'${name}': [${list.map((item) => `'${item}'`).join(', ')}]`).join(', ') + ' }\n' : ''}${rules.text}`)
+${languages}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${Object.keys(csp).length ? 'export const csp = { ' + Object.entries(csp).map(([name, list]) => `'${name}': [${list.map((item) => `'${item}'`).join(', ')}]`).join(', ') + ' }\n' : ''}${rules.text}`)
 
   const { pkg, dependencies: deps } = project
   const old = /^\D*3/.test(deps.tailwindcss ?? '')
@@ -1134,7 +1180,7 @@ ${pages?.languages?.text ?? ''}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 
     const output = /\boutput:\s*['"](export|standalone)['"]/.exec(text)?.[1]
     if (output) general(next, 'configuração', 'output: use tessurix build --' + output + '.')
   }
-  const dropped = /^(next|next-auth|@auth\/core|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*)$/
+  const dropped = /^(next|next-intl|use-intl|next-auth|@auth\/core|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*)$/
   const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => !dropped.test(name)))
   const devDependencies = Object.fromEntries(Object.entries(pkg.devDependencies ?? {}).filter(([name]) => !dropped.test(name)))
   for (const name of project.unused)

@@ -6,12 +6,12 @@ export const Form = /* @__PURE__ */ makeForm(h)
 export const Image = /* @__PURE__ */ makeImage(h)
 export const Link = /* @__PURE__ */ makeLink(h)
 import { h as dom, mount as domMount, focusSnapshot } from '../dist/runtime.js'
-import { localeAt, localePath as inLanguage } from '../dist/runtime.js'
+import { getLocales, localeAt, localeOf, localePath as inLanguage, withoutLocale } from '../dist/runtime.js'
 import { eachAttribute, activateAttributes, svgTags, withBase } from '../dist/runtime.js'
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
 import { effect as domEffect, superviseView, keepContext, living, read } from '../dist/runtime.js'
 import { signal as createSignal, computed as derive, here as whereabouts } from '../dist/runtime.js'
-export { sendGAEvent, sendGTMEvent, getLocale, getLocales, localeAt, localeOf, localePath, withoutLocale, pagePath, mapAddress, videoAddress, basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, imageParts, lateImage, getImageProps, loadScript, imageSizes, pageUrl, here } from '../dist/runtime.js'
+export { sendGAEvent, sendGTMEvent, getLocale, getLocales, localeAt, localeOf, localePath, withoutLocale, translatePath, pageOf, pagePath, mapAddress, videoAddress, basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, imageParts, lateImage, getImageProps, loadScript, imageSizes, pageUrl, here } from '../dist/runtime.js'
 export { computed, batch, untrack, createContext, defineAction, navigate, prefetch, isBinding, lifeNow, read } from '../dist/runtime.js'
 
 let collecting
@@ -542,7 +542,7 @@ export function Script({ src, children, strategy, ...attrs }) {
   if (inline || typeof document !== 'undefined')
     throw Error('Script only works in .server.tsx pages and layouts')
   const code = [children ?? ''].flat().join('')
-  const data = attrs.type === 'application/ld+json'
+  const data = /^application\/(ld\+)?json$/.test(attrs.type)
   if (src ? code || !/^(https:\/\/|\/(?!\/))/.test(src) : !code)
     throw Error('Script needs either src (https or local path) or inline code')
   if (!src && !data && !attrs.nonce)
@@ -577,13 +577,21 @@ export const GoogleTagManager = /* @__PURE__ */ google('gtm')
 export function notFound() {
   throw Object.assign(Error('not found'), { txNotFound: true })
 }
+/** An address with another language, such as /en/about, goes at once to the one that visitors see. */
+function opened(path) {
+  const first = /^\/([^/?#]+)/.exec(path)?.[1].toLowerCase()
+  if (!getLocales().some((locale) => locale.toLowerCase() === first) || withoutLocale(path).replace(/[?#].*$/s, '') === '/') return inLanguage(path)
+  const address = inLanguage(withoutLocale(path), localeOf(path))
+  // Another domain opens by the server, which knows it.
+  return address.startsWith('/') ? address : path
+}
 /** Local path, or an absolute URL whose origin is in redirectOrigins. type: 'replace' keeps the form out of the history. */
 export function redirect(path, type) {
-  throw Object.assign(Error('redirect'), { txRedirect: inLanguage(String(path)), txReplace: type === 'replace' })
+  throw Object.assign(Error('redirect'), { txRedirect: opened(String(path)), txReplace: type === 'replace' })
 }
 /** 308, which browsers and search engines remember. */
 export function permanentRedirect(path) {
-  throw Object.assign(Error('redirect'), { txRedirect: inLanguage(String(path)), txPermanent: true })
+  throw Object.assign(Error('redirect'), { txRedirect: opened(String(path)), txPermanent: true })
 }
 
 /** 403 with the closest _forbidden: the visitor is known, but may not see this page. */
@@ -958,7 +966,7 @@ export function island(View, id, mode, props, persist) {
       throw Error('Client props must be JSON or elements passed directly as a prop: ' + key)
     return value
   })
-  const attrs = { 'data-island': id, 'data-hydrate': mode ?? 'eager', 'data-props': json }
+  const attrs = { 'data-tx-island': id, 'data-hydrate': mode ?? 'eager', 'data-props': json }
   // The next page that has the same island receives it, with its state.
   if (persist === true) attrs['data-persist'] = ''
   if (slots.length) attrs['data-slots'] = slots.map((s) => s.slot).join(' ')
