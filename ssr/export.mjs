@@ -26,6 +26,7 @@ for (const route of manifest) {
   if (route.kind === 'config') {
     siteOf(page)
     if (page.i18n?.domains?.length) problems.push('i18n.domains precisa de um servidor')
+    if (page.i18n?.prefix === 'never') problems.push("i18n.prefix: 'never' precisa de um servidor")
     if (page.i18n && page.i18n.detect !== false) console.warn('A escolha do idioma na primeira visita precisa de um servidor: a página inicial abre no idioma padrão.')
     if (page.images?.remote?.length) problems.push('images.remote precisa de um servidor')
     if (page.protectedPaths?.length) problems.push('protectedPaths precisa de um servidor')

@@ -2,6 +2,8 @@
 
 ## Não publicado
 
+- `i18n.prefix: 'never'`: um endereço para todos os idiomas, com a escolha no cookie. `i18n.prefixes`: outro começo de endereço, como `/br` para `pt-BR`. `migrate-next` converte os dois de `next-intl`.
+- Correção: `sitemap.xml` repetia uma página quando `sitemap()` escrevia o endereço dela sem o prefixo do idioma padrão.
 - `searchValues(query)`: a consulta como objeto, com uma lista quando o nome se repete.
 - `migrate-next` converte páginas `"use cache"` que leem `searchParams`, `use()` com promessas em componentes do servidor, `next/legacy/image`, e `layout`, `objectFit` e `objectPosition` em `next/image`, que antes eram retirados sem aviso.
 - As páginas de `createAuth()` escritas em `pages` abrem no idioma do visitante. Correção: com `i18n`, `middleware` podia redirecionar a página de entrada para ela mesma.

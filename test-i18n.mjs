@@ -197,6 +197,113 @@ export const {handlers,middleware}=createAuth({secret:'x'.repeat(40),providers:[
   for (const path of ['auth.server.ts', 'pages/api/auth', 'pages/_middleware.server.ts']) await rm(join(app, 'src', path), { recursive: true })
   await put('src/pages/[locale]/entrar.server.tsx', files['[locale]/entrar.server.tsx'])
 
+  // Prefixes with other names, also with two parts.
+  await put('src/pages/_routes.server.ts', config(`{locales:['en','fr','pt-BR'],defaultLocale:'en',prefixes:{fr:'/eu/fr','pt-BR':'/br'},pathnames:{'/sobre':{fr:'/a-propos'}}}`, rules))
+  result = build()
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  await serve('start', async (base) => {
+    const { html } = await shows(base, '/eu/fr/a-propos', 'Sobre fr /eu/fr/a-propos')
+    has(html, '<html lang="fr"', '<link rel="canonical" href="https://site.example/eu/fr/a-propos"', 'hreflang="pt-BR" href="https://site.example/br/sobre"', '<b id="idioma">fr</b>', 'href="/eu/fr"', 'id="sobre" href="/eu/fr/a-propos"', 'id="en" href="/en"', 'action="/eu/fr/busca"', 'id="rl" href="/eu/fr/item/3"', '<em id="ilha">fr</em>', '<i id="react">fr</i>')
+    await goes(base, '/fr/sobre', '/eu/fr/a-propos', {}, 308)
+    await goes(base, '/EU/fr/sobre', '/eu/fr/a-propos', {}, 308)
+    await goes(base, '/pt-BR/item/9?a=1', '/br/item/9?a=1', {}, 308)
+    await goes(base, '/', '/eu/fr', french)
+    await shows(base, '/br', 'Home pt-BR')
+    await shows(base, '/eu/fr/nada', 'Nada fr', {}, 404)
+    await goes(base, '/eu/fr/entrar', '/eu/fr/a-propos', {}, 303)
+    await goes(base, '/br/antigo', '/br/sobre', {}, 308)
+    assert.equal((await get(base, '/br/cofre')).status, 401)
+    has(await (await get(base, '/sitemap.xml')).text(), '<loc>https://site.example/br/sobre</loc>', '<loc>https://site.example/eu/fr/a-propos</loc>')
+    has(await (await get(base, '/robots.txt')).text(), 'Disallow: /eu/fr/cofre')
+    const browser = await launchBrowser()
+    try {
+      const page = await browser.newPage({ locale: 'fr-FR' })
+      await page.goto(base + '/')
+      await page.waitForURL(base + '/eu/fr')
+      await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+      await page.evaluate(() => (window.kept = true))
+      await page.click('#item')
+      await page.waitForURL(base + '/eu/fr/item/7')
+      await page.click('#ir')
+      await page.waitForURL(base + '/br/sobre')
+      await page.locator('#ilha', { hasText: 'pt-BR' }).waitFor()
+      assert.equal(await page.evaluate(() => window.kept), true)
+    } finally {
+      await browser.close()
+    }
+  })
+
+  // One address for all the languages.
+  await put('src/pages/[locale]/rede.server.tsx', rt('h,type ServerProps') + `export const prerender=true\nexport const cdn=60\nexport default function P({locale}:ServerProps){return <h1>Rede {locale}</h1>}\n`)
+  await put('src/pages/_routes.server.ts', config(`{locales:['en','fr','pt-BR'],defaultLocale:'en',prefix:'never',pathnames:{'/sobre':{fr:'/a-propos'}}}`, rules))
+  result = build()
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  await serve('start', async (base) => {
+    const { html, answer } = await shows(base, '/a-propos', 'Sobre fr /a-propos', french)
+    has(html, '<html lang="fr"', '<link rel="canonical" href="https://site.example/a-propos"', '<b id="idioma">fr</b>', 'id="sobre" href="/a-propos"', 'id="fr" href="/a-propos"', 'id="en" href="/en"', 'action="/busca"', 'id="rl" href="/item/3"', '<em id="ilha">fr</em>', '<i id="react">fr</i>')
+    assert(!html.includes('hreflang'), html)
+    // A shared cache would give the language of one visitor to the others.
+    const kept = await get(base, '/rede', { 'accept-language': 'fr' })
+    for (const { headers } of [answer, kept]) assert.doesNotMatch(headers.get('cache-control') ?? '', /s-maxage|public/)
+    has(kept.headers.get('vary'), 'Accept-Language')
+    await shows(base, '/sobre', 'Sobre en', { cookie: 'locale=en' })
+    await shows(base, '/item/9', 'Item 9 pt-BR', { ...french, cookie: 'locale=pt-BR' })
+    await shows(base, '/item/9', 'Item 9 fr', { ...french, cookie: 'locale=xx', 'sec-fetch-site': 'same-origin' })
+    await goes(base, '/sobre', '/a-propos', french)
+    has((await goes(base, '/pt-BR/item/9', '/item/9', french)).headers.get('set-cookie'), 'locale=pt-BR')
+    assert.equal((await get(base, '/fr/item/9', { 'x-tessurix-prefetch': 'shell' })).headers.get('set-cookie'), null)
+    await shows(base, '/nada', 'Nada fr', french, 404)
+    await shows(base, '/admin', 'Admin', french)
+    await goes(base, '/entrar', '/a-propos', french, 303)
+    await goes(base, '/antigo', '/a-propos', french, 308)
+    assert.equal((await get(base, '/cofre', french)).status, 401)
+    const map = await (await get(base, '/sitemap.xml')).text()
+    has(map, '<loc>https://site.example/a-propos</loc>')
+    assert.equal(map.split('<loc>https://site.example/item/1</loc>').length, 2, map)
+    // The address of a page is the one of every language.
+    const stored = async (path, lang) => /data-hora="([^"]+)/.exec(await (await get(base, path, { cookie: 'locale=' + lang })).text())[1]
+    const before = [await stored('/item/1', 'en'), await stored('/item/1', 'fr')]
+    assert.deepEqual([await stored('/item/1', 'en'), await stored('/item/1', 'fr')], before)
+    const form = (await shows(base, '/busca?q=oi', 'Busca oi', french)).html
+    const action = /action="([^"]*_action=[^"]+)"/.exec(form)[1].replaceAll('&amp;', '&')
+    const sent = await fetch(new URL(action, base + '/busca'), { method: 'POST', redirect: 'manual', headers: { ...french, origin: base }, body: new FormData() })
+    assert.deepEqual([sent.status, sent.headers.get('location')], [303, '/a-propos'], await sent.text())
+    for (const [i, lang] of ['en', 'fr'].entries()) assert.notEqual(await stored('/item/1', lang), before[i], lang)
+    const browser = await launchBrowser()
+    try {
+      const page = await browser.newPage({ locale: 'fr-FR' })
+      const errors = []
+      page.on('pageerror', (error) => errors.push(error.message))
+      await page.goto(base + '/')
+      await page.locator('h1', { hasText: 'Home fr' }).waitFor()
+      const ready = () => page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+      await ready()
+      await page.evaluate(() => (window.kept = true))
+      await page.click('#item')
+      await page.waitForURL(base + '/item/7')
+      await page.locator('h1', { hasText: 'Item 7 fr' }).waitFor()
+      assert.equal(await page.evaluate(() => window.kept), true)
+      assert.equal(await page.locator('#rl').getAttribute('href'), '/item/3')
+      // Another language changes the cookie, and opens the whole document.
+      await page.click('#ir')
+      await page.waitForURL(base + '/sobre')
+      await page.locator('h1', { hasText: 'Sobre pt-BR' }).waitFor()
+      await page.locator('#ilha', { hasText: 'pt-BR' }).waitFor()
+      await ready()
+      await page.click('#item')
+      await page.locator('h1', { hasText: 'Item 7 pt-BR' }).waitFor()
+      await page.hover('#en')
+      await page.click('#en')
+      await page.locator('h1', { hasText: 'Home en' }).waitFor()
+      assert.equal(page.url(), base + '/')
+      assert.deepEqual(errors, [])
+    } finally {
+      await browser.close()
+    }
+  })
+  result = build({}, '--export')
+  has(result.stdout + result.stderr, "i18n.prefix: 'never' precisa de um servidor")
+
   // Every language with its prefix, under a base path.
   await put('src/pages/_routes.server.ts', config(`{locales:['en','fr'],defaultLocale:'en',prefix:'always',cookie:'idioma'}`, `export const basePath='/loja'\nexport const trailingSlash=true\n`))
   await put('src/pages/[locale]/sobre.server.tsx', files['[locale]/sobre.server.tsx'].replace(",{locale:'pt-BR'}", ''))

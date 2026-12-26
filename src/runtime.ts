@@ -1515,6 +1515,7 @@ interface Languages {
   defaultLocale: string
   detect: boolean
   prefix: string
+  prefixes?: Record<string, string>
   param: string
   pathnames?: Pathnames | undefined
   homes?: Record<string, [origin: string, bare: boolean]>
@@ -1522,34 +1523,50 @@ interface Languages {
 let written: Languages | undefined
 /** i18n of _routes.server.ts. */
 const languages = () => (typeof __TX_I18N__ === 'undefined' || !__TX_I18N__ ? undefined : (written ??= JSON.parse(__TX_I18N__) as Languages))
-const named = (path: string) => {
-  const first = /^\/([^/?#]+)/.exec(path)?.[1]?.toLowerCase()
-  return first && languages()?.locales.find((locale) => locale.toLowerCase() === first)
+/** The language at the start of an address, and the size of that start. */
+const start = (path: string): [locale: string, size: number] | undefined => {
+  const own = languages()
+  const low = path.replace(/[?#].*$/s, '').toLowerCase() + '/'
+  const starts = own?.locales.flatMap((locale): [string, number][] =>
+    [own.prefixes?.[locale], '/' + locale].flatMap((text): [string, number][] => (text && low.startsWith(text.toLowerCase() + '/') ? [[locale, text.length]] : [])),
+  )
+  return starts?.sort(([, a], [, b]) => b - a)[0]
+}
+const named = (path: string) => start(path)?.[0]
+/** prefix: 'never': the page says its language, and not the address. */
+function visitor(): string {
+  const own = languages()!
+  if (typeof document === 'undefined') return ((globalThis as Record<symbol, unknown>)[Symbol.for('tessurix.request')] as { get(): Asked | undefined } | undefined)?.get()?.said ?? own.defaultLocale
+  const { params = '{}' } = document.querySelector<HTMLElement>('#tessurix [data-tx-page]')?.dataset ?? {}
+  const given = [(JSON.parse(params) as Record<string, unknown>)[own.param], document.documentElement.lang]
+  return own.locales.find((locale) => given.includes(locale)) ?? own.defaultLocale
 }
 /** Languages of i18n, in _routes.server.ts. */
 export const getLocales = (): readonly string[] => languages()?.locales ?? []
-/** Language of an address such as /en/about. Without one in it, the default language, or the one of this domain. */
-export function localeOf(path: string): string {
+/** Language of an address such as /en/about. Without one in it, the default language, or the one of this domain, or fallback. */
+export function localeOf(path: string, fallback?: string): string {
   const own = languages()
   if (!own) return ''
+  if (fallback !== undefined) return named(path) || fallback
   const home = typeof location === 'undefined' ? undefined : Object.entries(own.homes ?? {}).filter(([, [origin]]) => new URL(origin).host === location.host)
   return named(path) || ((home?.find(([, [, bare]]) => bare) ?? home?.[0])?.[0] ?? own.defaultLocale)
 }
 /** Language of a page. Two domains may have the same address, so the parameter comes first. */
 export function localeAt([path, , params]: readonly [path: string, search: string, params?: Record<string, unknown>, ...rest: unknown[]]): string {
   const own = languages()
-  return own?.locales.find((locale) => locale === params?.[own.param]) ?? localeOf(path)
+  return own?.locales.find((locale) => locale === params?.[own.param]) ?? (own?.prefix === 'never' && !named(path) ? visitor() : localeOf(path))
 }
 /** /en/about becomes /about. With pathnames, /pt/sobre also becomes /about, which is its folder. */
 export function withoutLocale(path: string): string {
   const own = languages()
   if (!own) return path
-  const locale = named(path)
-  const after = locale ? path.slice(locale.length + 1) : path
+  const [locale, size] = start(path) ?? ['', 0]
+  const after = path.slice(size)
   const rest = after.startsWith('/') ? after : '/' + after
-  return own.pathnames ? (swapped(rest, locale || localeOf(path), true) ?? rest) : locale ? rest : path
+  return own.pathnames ? (swapped(rest, locale || (own.prefix === 'never' && !inCache() ? getLocale() : localeOf(path)), true) ?? rest) : locale ? rest : path
 }
 interface Asked {
+  said?: string
   place?: string
   locale?: string
 }
@@ -1557,7 +1574,7 @@ interface Asked {
 export function getLocale(): string {
   const own = languages()
   if (!own) return ''
-  if (typeof document !== 'undefined') return localeOf(withoutBase(location.pathname))
+  if (typeof document !== 'undefined') return localeAt([withoutBase(location.pathname), ''])
   const global = globalThis as Record<symbol, unknown>
   const at = (global[Symbol.for('tessurix.location')] ?? (global[Symbol.for('tessurix.rendering')] as { at(): unknown } | undefined)?.at()) as { text: string } | undefined
   const request = (global[Symbol.for('tessurix.request')] as { get(): Asked | undefined } | undefined)?.get()
@@ -1575,17 +1592,20 @@ export function localePath(path: string, locale?: string, chooses = true): strin
   const from = path.replace(/[?#].*$/s, '')
   // Files, and what the server answers by itself, are the same in every language.
   if (/^\/(_tessurix|_actions|_vercel|api|auth|\.well-known)(\/|$)|\.[^/]*$/.test(from) || (locale === undefined && named(from))) return path
-  const now = locale === undefined || own.homes ? (locale !== undefined && typeof document === 'undefined' && inCache() ? undefined : getLocale()) : undefined
+  const never = own.prefix === 'never'
+  const now = locale === undefined || own.homes || never ? (locale !== undefined && typeof document === 'undefined' && inCache() ? undefined : getLocale()) : undefined
   const to = locale ?? now!
   if (!own.locales.includes(to)) throw Error('Unknown locale: ' + to)
   // What is written in the code is the folder of the page. An address with a language came from the browser.
   const folder = !own.pathnames || named(path) || swapped(path, to) === undefined ? withoutLocale(path) : path
   const rest = swapped(folder, to) ?? folder
   const home = own.homes?.[to]
-  const [origin, bare] = home ?? ['', own.prefix === 'as-needed' && to === own.defaultLocale]
+  const [origin, first] = home ?? ['', own.prefix === 'as-needed' && to === own.defaultLocale]
+  // Without a prefix, the server only changes the language when an address asks for it.
+  const bare = never ? to === now || !chooses : first
   // The start page chooses a language, so the prefix says which one the visitor asked for.
-  const asks = chooses && locale !== undefined && own.detect && !home && withoutLocale(from) === '/'
-  const local = bare && !asks ? rest : '/' + to + rest.replace(/^\/(?=[?#]|$)/, '')
+  const asks = !never && chooses && locale !== undefined && own.detect && !home && withoutLocale(from) === '/'
+  const local = bare && !asks ? rest : (own.prefixes?.[to] ?? '/' + to) + rest.replace(/^\/(?=[?#]|$)/, '')
   return home && own.homes![now ?? '']?.[0] !== origin ? origin + pageUrl(local) : local
 }
 const inCache = () => ((globalThis as Record<symbol, unknown>)[Symbol.for('tessurix.request')] as { get(): Asked | undefined } | undefined)?.get()?.place === 'cache'
@@ -2277,8 +2297,13 @@ export interface I18n {
   locales: readonly string[]
   /** For who has no known language. Its addresses have no prefix. */
   defaultLocale: string
-  /** 'always' also writes the prefix of the default language. Default: 'as-needed'. */
-  prefix?: 'as-needed' | 'always'
+  /**
+   * 'always' also writes the prefix of the default language. Default: 'as-needed'.
+   * 'never': one address for all the languages. The cookie and the browser choose, and a link to another language changes the cookie.
+   */
+  prefix?: 'as-needed' | 'always' | 'never'
+  /** Another start for the addresses of a language: { 'pt-BR': '/br', 'de-AT': '/eu/at' }. The folder still receives the name in locales. */
+  prefixes?: Readonly<Record<string, string>>
   /** Name of the folder: 'lang' for src/pages/[lang]/. Default: 'locale'. */
   param?: string
   /** false does not choose the language of the first visit by the cookie and by the browser. */

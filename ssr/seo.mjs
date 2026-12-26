@@ -196,7 +196,8 @@ export async function metadata(route, props) {
   if (m.manifest) tags.push('<link data-tx-head rel="manifest" href="' + e(address(null, m.manifest, path)) + '">')
   else if (site.manifest) tags.push('<link data-tx-head rel="manifest" href="' + withBase('/manifest.webmanifest') + '">')
   tags.push('<link data-tx-head rel="canonical"' + (main?.title ? ' title="' + e(main.title) + '"' : '') + ' href="' + e(canonical) + '">')
-  if (!m.alternates?.languages && segments.includes(':' + param))
+  // With prefix: 'never', one address has every language.
+  if (!m.alternates?.languages && site.i18n?.prefix !== 'never' && segments.includes(':' + param))
     for (const lang of site.locales ?? []) {
       const path = pathname(segments, { ...props.params, [param]: lang })
       if (!(route.entries ?? route.shells) || (route.entries ?? route.shells).some((x) => x.path === path))
@@ -279,7 +280,7 @@ export function resources(config, pages, files) {
   map.paths = paths
   map.set('/robots.txt', {
     type: 'text/plain',
-    body: robotsFile(site, [...denied, ...(site.i18n?.locales ?? []).flatMap((locale) => denied.filter((path) => !/^\/(api|_actions|login|conta)$/.test(path)).map((path) => '/' + locale + path))].map(withBase)),
+    body: robotsFile(site, [...denied, ...(site.i18n && site.i18n.prefix !== 'never' ? site.i18n.locales : []).flatMap((locale) => denied.filter((path) => !/^\/(api|_actions|login|conta)$/.test(path)).map((path) => (site.i18n.prefixes?.[locale] ?? '/' + locale) + path))].map(withBase)),
   })
   return map
 }
@@ -332,7 +333,8 @@ function addresses(site, ...lists) {
     for (const entry of list) {
       const item = typeof entry === 'string' ? { path: entry } : entry
       const { path, lastModified, changeFrequency, priority, images, videos, alternates } = item
-      let tags = '<loc>' + e(visible(site, path)) + '</loc>'
+      const url = visible(site, path)
+      let tags = '<loc>' + e(url) + '</loc>'
       if (lastModified != null) tags += '<lastmod>' + new Date(lastModified).toISOString() + '</lastmod>'
       if (changeFrequency != null) {
         if (!frequencies.has(changeFrequency)) throw Error('Invalid changeFrequency: ' + changeFrequency)
@@ -346,7 +348,7 @@ function addresses(site, ...lists) {
         tags += '<xhtml:link rel="alternate" hreflang="' + e(language) + '" href="' + e(visible(site, address)) + '"/>'
       for (const image of images ?? []) tags += '<image:image><image:loc>' + e(absolute(site, image)) + '</image:loc></image:image>'
       for (const video of videos ?? []) tags += videoTag(site, video)
-      urls.set(path, '<url>' + tags + '</url>')
+      urls.set(url, '<url>' + tags + '</url>')
     }
   return [...urls.values()]
 }
