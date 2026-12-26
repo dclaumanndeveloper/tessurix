@@ -118,7 +118,8 @@ const visit = async (address, log) => {
   await page.goto(address)
   await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
   await until(() => document.getElementById('carta').getAttribute('role'), 'button')
-  assert.match(await page.evaluate(() => document.getElementById(document.getElementById('carta').getAttribute('aria-describedby')).textContent), /espaço/)
+  // The role comes from the server. The instructions only show when the component is ready.
+  await until(() => /espaço/.test(document.getElementById(document.getElementById('carta').getAttribute('aria-describedby'))?.textContent ?? ''), true)
 
   // From one place to another, and out of all.
   await drag('carta', 'cesta', { drop: false })
