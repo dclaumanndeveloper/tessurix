@@ -23,7 +23,7 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | Motion, auto-animate | Convertidos | [Animações](ANIMACOES.md) | Pronto |
 | react-spring | Sim | [Animações](ANIMACOES.md) | Pronto, com outros nomes |
 | GSAP, lottie-react | Sim | [Animações](ANIMACOES.md) e transições entre páginas | Não. Continuam externos |
-| dnd-kit | Sim | Não | Médio: listas e quadros, com teclado |
+| dnd-kit | Convertido. `@dnd-kit/react` continua como pacote | [Arrastar e soltar](ARRASTAR.md) | Pronto |
 | Tiptap, Lexical | Sim | Não | Não. Um editor é um produto à parte |
 | Monaco | Convertido, não aberto: o editor vem de uma CDN que o ambiente do teste bloqueia | Não | Não |
 | react-dropzone | Convertido | [Arquivos](NAVEGADOR.md) e `attachment` | Pronto |
