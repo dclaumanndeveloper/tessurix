@@ -68,7 +68,8 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | Supabase, Firebase, firebase-admin | Sim | Não | Não. São serviços |
 | Sanity, Contentful, Prismic, Portable Text | Sim | Não | Não. São serviços |
 | Stripe, S3, UploadThing, Vercel Blob | Sim | Não | Não. São serviços |
-| OpenAI, AI SDK | Sim | Rotas com fluxo, `message` e `message-scroller` | Médio: a conversa em sinais, ligada à rota |
+| AI SDK (tela) | Convertido. Com `experimental_useRealtime` ou `MCPAppRenderer`, continua como pacote | [Conversa com IA](CONVERSA.md), `message` e `message-scroller` | Pronto |
+| AI SDK (servidor), OpenAI, Anthropic | Sim | A rota, com `chatResponse` | Não. São os clientes dos modelos |
 | Nodemailer, Resend | Sim | O login envia e-mails | Não |
 | React Email | Convertido. Com `CodeBlock`, continua como pacote | [E-mails](EMAIL.md) | Pronto |
 | React PDF | Sim | Não | Não. Um gerador de PDF é um produto à parte |
