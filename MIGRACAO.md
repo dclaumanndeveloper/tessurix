@@ -41,11 +41,13 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `cacheComponents` | O mesmo nome em `_routes.server.ts`. Suas páginas precisam de `Defer` nos mesmos lugares de `Suspense` |
 | `"use cache"`, `"use cache: remote"`, `unstable_cache` | `cache()` com `key`, prazo e tags. Em uma função dentro de outra, os valores de fora entram na lista de argumentos |
 | `"use cache: private"` | `privateCache()` |
+| `use(promessa)` em um componente do servidor | `await` |
+| `next/legacy/image`, e `layout`, `objectFit` e `objectPosition` | `Image` com `fill` e `style` |
 | `cacheLife`, `cacheTag`, `revalidatePath`, `revalidateTag`, `updateTag`, `refresh` | Os mesmos nomes em `@tessurix/runtime`. `cacheLife` do `next.config` vai para `_routes.server.ts` |
 | `middleware.ts` ou `proxy.ts`, com `config.matcher` | `src/pages/_middleware.server.ts`, com `matcher` |
 | `NextRequest`, `NextResponse` | `AppRequest` e `AppResponse`, de `@tessurix/runtime/server`. `nextUrl` vira `address`. Quando o arquivo só usa `json`, ficam `Request` e `Response` |
 | `cookies().get('x')?.value` | `cookies().get('x')` |
-| `params` e `searchParams` | Valores na página: `params` e `query`. Os componentes que recebem as promessas continuam com elas |
+| `params` e `searchParams` | Valores na página: `params` e `query`, que `searchValues(query)` lê como objeto. Os componentes que recebem as promessas continuam com elas |
 | `partialPrefetching`, `ensureStatic`, `instant`, `prefetch`, `navigation()` | Os mesmos nomes |
 | `next/root-params` | `useParams()`. Em `generateStaticParams`, use o parâmetro que a função recebe |
 | `<Link prefetch>` | `prefetch="full"` |
@@ -108,7 +110,7 @@ Diferenças para conferir:
 - `getInitialProps` roda sempre no servidor. No Next.js, roda no navegador depois do primeiro acesso.
 - `router.isFallback` é sempre `false`.
 - `revalidate` é um só valor por página. O relatório avisa quando ele muda com o resultado.
-- `_document.getInitialProps`, AMP, `next/legacy/image`, `next/config` e textos MDX em `pages/` ficam no relatório ou para você.
+- `_document.getInitialProps`, AMP, `next/config` e textos MDX em `pages/` ficam no relatório ou para você.
 
 ### Idiomas
 
@@ -118,7 +120,7 @@ Um projeto com `next-intl` é convertido inteiro: `getRequestConfig` vira `src/p
 
 ### O que fica para você
 
-Ficam para você: `"use cache"` em uma página que lê `searchParams`, o restante do `next.config`, scripts escritos dentro da página, e pacotes que dependem de `next/*`.
+Ficam para você: o restante do `next.config`, scripts escritos dentro da página, e pacotes que dependem de `next/*`.
 
 ## Resultado em dois projetos
 

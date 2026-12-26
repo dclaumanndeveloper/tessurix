@@ -177,14 +177,14 @@ export function cacheRules({ file, edit, runtime, report, place, kind }) {
     const routed = top && ((page && (isDefault || plain === 'generateMetadata')) || (kind && plain === 'generateStaticParams'))
     if (routed) {
       const given = received(fn)
-      if (!given || given.includes('searchParams') || given.includes('parent'))
-        return report(fn, 'cache', '"use cache" não aceita searchParams, o parent dos metadados nem a repetição de todas as propriedades. Mova a leitura guardada para uma função com cache().')
+      if (!given || given.includes('parent'))
+        return report(fn, 'cache', '"use cache" não aceita o parent dos metadados nem a repetição de todas as propriedades. Mova a leitura guardada para uma função com cache().')
       const { call, options } = settings(fn, mode, name)
       const label = plain === 'default' ? (kind === 'layout' ? 'Layout' : 'Page') : plain
       const inside = 'cached' + label[0].toUpperCase() + label.slice(1)
       const head = isDefault ? 'export default function ' : 'export function '
       const outer = given.length
-        ? `${head}${label}(props: Parameters<typeof ${inside}>[0]) {\n  return ${inside}({ ${given.map((key) => key + ': props.' + key).join(', ')} } as typeof props)\n}`
+        ? `${head}${label}(props: Parameters<typeof ${inside}>[0]) {\n  return ${inside}({ ${given.map((key) => (key === 'searchParams' ? 'query' : key)).map((key) => key + ': props.' + key).join(', ')} } as typeof props)\n}`
         : `${head}${label}() {\n  return ${inside}()\n}`
       if (ts.isFunctionDeclaration(fn)) return arrow(fn, `const ${inside} = ${call}(`, options + `)\n\n${outer}`)
       const statement = ts.isExportAssignment(fn.parent) ? fn.parent : fn.parent.parent.parent
@@ -260,6 +260,84 @@ export function cacheRules({ file, edit, runtime, report, place, kind }) {
   }
 }
 
+const fixed = (text) => ts.factory.createStringLiteral(text)
+/** layout, objectFit and objectPosition of next/legacy/image, which next/image also accepts. Returns the CSS that takes their place. */
+export function oldImage({ opening, legacy, edit, report }) {
+  const look = []
+  const old = new Map()
+  for (const prop of opening.attributes.properties) if (ts.isJsxAttribute(prop)) old.set(prop.name.getText(), prop)
+  const valueOf = (prop) => (prop.initializer && ts.isJsxExpression(prop.initializer) ? prop.initializer.expression : prop.initializer)
+  const layout = old.get('layout')
+  const how = layout ? valueOf(layout) : undefined
+  const kind = layout ? (how && ts.isStringLiteralLike(how) ? how.text : undefined) : legacy && !old.has('fill') ? 'intrinsic' : 'fixed'
+  if (!kind) report(layout, 'imagem', 'layout vem de uma variável. Use fill, ou width e height com style.')
+  if (layout) kind === 'fill' ? edit.replace(layout, 'fill') : edit.remove(layout)
+  if (kind === 'intrinsic') look.push(['maxWidth', fixed('100%')], ['height', fixed('auto')])
+  if (kind === 'responsive') look.push(['width', fixed('100%')], ['height', fixed('auto')])
+  for (const name of ['objectFit', 'objectPosition']) {
+    const prop = old.get(name)
+    if (!prop) continue
+    const value = valueOf(prop)
+    if (value) look.push([name, value])
+    edit.remove(prop)
+  }
+  for (const name of ['lazyBoundary', 'lazyRoot']) if (old.has(name)) edit.remove(old.get(name))
+  return look
+}
+/** The same in a component of React. */
+export function oldImages({ file, edit, report, images }) {
+  if (images.size) walk(file.source, (node) => {
+    if (!ts.isJsxOpeningLikeElement(node) || !images.has(node.tagName.getText())) return
+    const legacy = images.get(node.tagName.getText())
+    const look = oldImage({ opening: node, legacy, edit, report })
+    const props = node.attributes.properties.filter(ts.isJsxAttribute)
+    const loaded = legacy && props.find((prop) => prop.name.getText() === 'onLoadingComplete')
+    if (loaded?.initializer && ts.isJsxExpression(loaded.initializer)) {
+      edit.replace(loaded.name, 'onLoad')
+      edit.add(loaded.initializer.expression.getStart(), loaded.initializer.expression.getStart(), '(event) => (')
+      edit.add(loaded.initializer.expression.end, loaded.initializer.expression.end, ')(event.currentTarget)')
+    }
+    if (!look.length) return
+    const text = look.map(([name, value]) => name + ': ' + (value.pos < 0 ? `'${value.text}'` : value.getText())).join(', ')
+    const style = props.find((prop) => prop.name.getText() === 'style')?.initializer?.expression
+    if (!style) edit.add(node.tagName.end, node.tagName.end, ` style={{ ${text} }}`)
+    else if (ts.isObjectLiteralExpression(style)) edit.add(style.getStart() + 1, style.getStart() + 1, ` ${text},`)
+    else {
+      edit.add(style.getStart(), style.getStart(), `{ ${text}, ...(`)
+      edit.add(style.end, style.end, ') }')
+    }
+  })
+}
+/** use(promise) of a component of the server becomes await. use(params) of a page belongs to entryRules(). */
+export function useRules({ file, edit, report, entries }) {
+  const names = new Set()
+  for (const { node, spec } of file.imports) {
+    const named = spec === 'react' && node.importClause?.namedBindings
+    if (named && ts.isNamedImports(named)) for (const el of named.elements) if ((el.propertyName ?? el.name).text === 'use') names.add(el.name.text)
+  }
+  const waiting = new Set()
+  walk(file.source, (node) => {
+    if (!ts.isCallExpression(node) || !(names.has(node.expression.getText()) || node.expression.getText() === 'React.use') || !node.arguments[0]) return
+    let fn = node.parent
+    while (fn && !isFunction(fn)) fn = fn.parent
+    if (!fn) return
+    if (entries.includes(fn) && /^(\w+\.)?(params|searchParams)$/.test(node.arguments[0].getText())) return
+    const name = fn.name?.getText() ?? (ts.isVariableDeclaration(fn.parent) ? fn.parent.name.getText() : '')
+    if (/^use[A-Z]/.test(name)) return report(node, 'react', name + '() usa use(). Troque por await e chame ' + name + '() com await.')
+    const bare = ts.isExpressionStatement(node.parent) || ts.isVariableDeclaration(node.parent)
+    const [value] = node.arguments
+    const single = ts.isIdentifier(value) || ts.isCallExpression(value) || ts.isPropertyAccessExpression(value)
+    edit.add(node.getStart(), value.getStart(), (bare ? 'await ' : '(await ') + (single ? '' : '('))
+    edit.add(value.end, node.end, (bare ? '' : ')') + (single ? '' : ')'))
+    if (waiting.has(fn) || fn.modifiers?.some((item) => item.kind === ts.SyntaxKind.AsyncKeyword)) return
+    waiting.add(fn)
+    const start = ts.isFunctionDeclaration(fn) || ts.isFunctionExpression(fn) ? fn.getChildren().find((item) => item.kind === ts.SyntaxKind.FunctionKeyword).getStart() : fn.getStart()
+    edit.add(start, start, 'async ')
+    // TypeScript finds the type of the promise.
+    if (fn.type) edit.add(file.text.lastIndexOf(':', fn.type.getStart()), fn.type.end, '')
+  })
+}
+
 /** The functions of a page or layout that Next.js calls: the default one and generateMetadata. */
 export function entriesOf(file) {
   const named = new Map()
@@ -275,9 +353,24 @@ export function entriesOf(file) {
     if (ts.isExportAssignment(node)) main = ts.isIdentifier(node.expression) ? named.get(node.expression.text) : isFunction(node.expression) ? node.expression : undefined
   return main ? [main, named.get('generateMetadata')].filter(Boolean) : []
 }
-const searchText = 'Object.fromEntries(query)'
+/** query as the object that searchParams was, with the type that the page gave it. */
+export function searchText(file, param, query = 'query') {
+  let type = ''
+  const look = (node, depth = 0) => {
+    if (!node || depth > 3) return
+    walk(node, (inner) => {
+      if (ts.isPropertySignature(inner) && inner.name.getText() === 'searchParams' && inner.type)
+        type ||= ts.isTypeReferenceNode(inner.type) && inner.type.typeName.getText() === 'Promise' ? (inner.type.typeArguments?.[0]?.getText() ?? '') : ts.isTypeReferenceNode(inner.type) ? `Awaited<${inner.type.getText()}>` : inner.type.getText()
+      if (!ts.isTypeReferenceNode(inner) || !ts.isIdentifier(inner.typeName)) return
+      const declared = file.source.statements.find((item) => (ts.isTypeAliasDeclaration(item) || ts.isInterfaceDeclaration(item)) && item.name.text === inner.typeName.text)
+      if (declared && declared !== node) look(declared, depth + 1)
+    })
+  }
+  look(param?.type)
+  return `searchValues${type && !/^(any|unknown)$/.test(type) ? `<${type}>` : ''}(${query})`
+}
 /** params and searchParams are promises in Next.js. Here they are values: params and query. */
-export function entryRules({ file, edit, report, entries }) {
+export function entryRules({ file, edit, runtime, report, entries }) {
   const member = (node) => {
     const name = node.name?.getText()
     if (!ts.isPropertySignature(node) || !node.type || !/^(params|searchParams)$/.test(name)) return
@@ -301,7 +394,7 @@ export function entryRules({ file, edit, report, entries }) {
       if (!ts.isTypeReferenceNode(node)) return
       const type = declared(node.typeName.getText())
       const members = type && (ts.isInterfaceDeclaration(type) ? type.members : ts.isTypeLiteralNode(type.type) && type.type.members)
-      if (!members?.some((item) => member(item))) return
+      if (!members || !Array.from(members).some(member)) return
       // A component of the same file may use this type for the promises.
       let shared = false
       walk(file.source, (use) => {
@@ -343,7 +436,10 @@ export function entryRules({ file, edit, report, entries }) {
         if (!/^(params|searchParams)$/.test(name) || !ts.isIdentifier(item.name)) continue
         const isQuery = name === 'searchParams'
         if (isQuery) edit.replace(item, 'query')
-        uses(item.name.text, (node) => read(node, isQuery ? searchText : item.name.text, isQuery))
+        uses(item.name.text, (node) => {
+          if (isQuery) runtime.add('searchValues')
+          read(node, isQuery ? searchText(file, param) : item.name.text, isQuery)
+        })
       }
     } else {
       const props = param.name.text
@@ -351,7 +447,11 @@ export function entryRules({ file, edit, report, entries }) {
         const up = node.parent
         if (ts.isPropertyAccessExpression(up) && up.expression === node) {
           const name = up.name.text
-          if (/^(params|searchParams)$/.test(name)) read(up, name === 'params' ? up.getText() : `Object.fromEntries(${props}.query)`, name === 'searchParams')
+          if (name === 'params') read(up, up.getText(), false)
+          if (name === 'searchParams') {
+            runtime.add('searchValues')
+            read(up, searchText(file, param, props + '.query'), true)
+          }
         } else if (/searchParams|params/.test(param.type?.getText() ?? '') || /Props/.test(param.type?.getText() ?? '')) report(up, 'rota', 'Aqui as propriedades da página são { params, query }, com os valores e não com promessas.')
       })
     }

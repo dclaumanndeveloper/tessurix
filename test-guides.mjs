@@ -90,6 +90,8 @@ addEventListener('fetch',(event)=>{
         await page.waitForSelector('h1:text("Blog")')
         assert.equal(await page.evaluate(() => window.marca), undefined)
         assert.equal(await page.locator('main').count(), 1)
+        // Until the page starts, a link opens as in any site.
+        await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
         await mark()
         await page.click('#post')
         await page.waitForSelector('h1:text("Post")')

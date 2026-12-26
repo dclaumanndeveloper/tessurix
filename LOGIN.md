@@ -284,7 +284,7 @@ Para juntar com outras regras, use `middleware()` de `@tessurix/runtime/server` 
 
 ## Páginas suas
 
-`pages: { signIn: '/entrar', error: '/erro', verifyRequest: '/confira', newUser: '/bem-vinda' }`. A página de entrada recebe `?error=`, `?code=` e `?callbackUrl=`. O formulário dela envia para `/api/auth/signin/<provedor>` ou usa uma ação com `signIn`.
+`pages: { signIn: '/entrar', error: '/erro', verifyRequest: '/confira', newUser: '/bem-vinda' }`. A página de entrada recebe `?error=`, `?code=` e `?callbackUrl=`. O formulário dela envia para `/api/auth/signin/<provedor>` ou usa uma ação com `signIn`. Com `i18n`, escreva os endereços sem o idioma: cada página abre no idioma do visitante.
 
 ## Segurança
 

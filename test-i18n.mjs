@@ -172,6 +172,31 @@ try {
   assert.notEqual(result.status, 0)
   has(result.stdout + result.stderr, 'protectedPaths precisa de um servidor')
 
+  // The pages of createAuth() open in the language of the visitor.
+  const login = async (prefix, basePath = '') => {
+    await put('src/pages/_routes.server.ts', config(`{locales:['en','fr','pt-BR'],defaultLocale:'en',cookie:'idioma',prefix:'${prefix}'}`, basePath && `export const basePath='${basePath}'\n`))
+    await put('src/auth.server.ts', `import {createAuth,credentials} from '@tessurix/runtime/auth'
+export const {handlers,middleware}=createAuth({secret:'x'.repeat(40),providers:[credentials({fields:{nome:{label:'Nome'}},authorize:()=>null})],pages:{signIn:'/entrar',error:'/falha'},callbacks:{authorized:({auth})=>auth!==null}})\n`)
+    await put('src/pages/api/auth/[...auth].server.ts', `import {handlers} from '../../../auth.server.js'\nexport const {GET,POST}=handlers\n`)
+    await put('src/pages/_middleware.server.ts', `import {middleware} from '../auth.server.js'\nexport const matcher=['/item/:id','/entrar']\nexport default middleware\n`)
+    await put('src/pages/[locale]/entrar.server.tsx', rt('h,type ServerProps') + `export default function P({locale}:ServerProps){return <h1>Entrar {locale}</h1>}\n`)
+    result = build()
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    const bare = basePath + (prefix === 'always' ? '/en' : '')
+    await serve('start', async (base) => {
+      await goes(base, basePath + '/fr/item/9', basePath + '/fr/entrar?callbackUrl=%2Ffr%2Fitem%2F9')
+      await goes(base, bare + '/item/9', bare + '/entrar?callbackUrl=' + encodeURIComponent(bare.slice(basePath.length) + '/item/9'))
+      await shows(base, basePath + '/fr/entrar', 'Entrar fr')
+      await goes(base, basePath + '/api/auth/signin?callbackUrl=/fr/item/9', basePath + '/fr/entrar?callbackUrl=%2Ffr%2Fitem%2F9', {}, 303)
+      await goes(base, basePath + '/api/auth/signin', basePath + '/fr/entrar', { cookie: 'idioma=fr' }, 303)
+      await goes(base, basePath + '/api/auth/signin', bare + '/entrar', { cookie: 'idioma=en' }, 303)
+    })
+  }
+  await login('as-needed')
+  await login('always', '/loja')
+  for (const path of ['auth.server.ts', 'pages/api/auth', 'pages/_middleware.server.ts']) await rm(join(app, 'src', path), { recursive: true })
+  await put('src/pages/[locale]/entrar.server.tsx', files['[locale]/entrar.server.tsx'])
+
   // Every language with its prefix, under a base path.
   await put('src/pages/_routes.server.ts', config(`{locales:['en','fr'],defaultLocale:'en',prefix:'always',cookie:'idioma'}`, `export const basePath='/loja'\nexport const trailingSlash=true\n`))
   await put('src/pages/[locale]/sobre.server.tsx', files['[locale]/sobre.server.tsx'].replace(",{locale:'pt-BR'}", ''))

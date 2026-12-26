@@ -65,12 +65,14 @@ export const posts = async () => todos
 export const post = async (slug: string) => todos.find((item) => item.slug === slug)
 export const segredo = () => readFileSync(join(process.cwd(), 'package.json'), 'utf8').length > 0 ? 'segredo-do-servidor' : ''
 `,
+    'public/logo.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>',
     'components/Layout.tsx': `import Link from 'next/link'
+import Foto from 'next/legacy/image'
 import { useRouter } from 'next/router'
 import type { ReactNode } from 'react'
 export default function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useRouter()
-  return <div><nav>
+  return <div><div style={{ position: 'relative', width: 20, height: 20 }}><Foto src="/logo.svg" alt="logo" layout="fill" objectFit="cover" /></div><nav>
     <Link href="/">inicio</Link>
     <Link href="/sobre"><a className={pathname === '/sobre' ? 'ativo' : ''}>sobre</a></Link>
     <Link href={{ pathname: '/blog/[slug]', query: { slug: 'um' } }}>um</Link>
@@ -224,6 +226,7 @@ export default async function borda(req: NextRequest) { return new Response('bor
     const broken = await get(base + '/falha')
     assert.equal(broken.status, 500)
     assert.match(await broken.text(), /<h1>Erro (<!-- -->)?500<\/h1>/)
+    assert.match(await (await get(base + '/blog/um')).text(), /<img(?=[^>]*alt="logo")[^>]*object-fit:cover/)
     const panel = await get(base + '/painel?nome=ana', { headers: { 'x-teste': 'sim' } })
     assert.equal(panel.headers.get('cache-control'), 'private, max-age=5')
     assert.match(await panel.text(), /<h1>ana<\/h1><i>sim<\/i>/)
