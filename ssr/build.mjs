@@ -315,7 +315,8 @@ const adapter = (client, owner, notes) => ({
         // Inside another package, only the copy that the project itself finds.
         if (!args.importer.startsWith(resolve('dist') + sep)) {
           const found = await b.resolve(args.path, { importer: args.importer, kind: args.kind, resolveDir: args.resolveDir, namespace: args.namespace, pluginData: 'tx-own' })
-          if (!found.path?.startsWith(folder + sep)) return
+          // Windows has a short and a long name for the same folder.
+          if (!(await realpath(found.path).catch(() => '')).startsWith(folder + sep)) return
         }
         externals.add(args.path)
         return { path: args.path, external: true }
