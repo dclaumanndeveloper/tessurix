@@ -81,6 +81,13 @@ if (lost()) void connected()
 /** staleTimes: pages that were already open, by address, with the time each one arrived. */
 const kept = new Map()
 const lives = __TX_STALE__
+const [param, choice] = __TX_CHOICE__
+/** Who changed the language by a link finds it again in the next visit to the start page. */
+function choose(lang) {
+  if (choice && lang !== document.documentElement.lang && JSON.parse(document.querySelector('#tessurix [data-page]')?.dataset.params ?? '{}')[param] === lang)
+    // biome-ignore lint/suspicious/noDocumentCookie: Safari and Firefox do not have cookieStore in every version
+    document.cookie = choice + '=' + lang + '; Path=' + (base || '/') + '; Max-Age=31536000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '')
+}
 /** What the links already brought, by address, with the time each one arrived. */
 const shells = new Map()
 /** privateCache(): the regions of this visitor that can be shown again, by address. */
@@ -1312,6 +1319,7 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
     if (!blocks) await renew(next)
     layouts.forEach(([layout, release]) => own(layout, release))
     visibleLinks()
+    choose(doc.documentElement.lang)
     document.documentElement.lang = doc.documentElement.lang
     document.documentElement.dir = doc.documentElement.dir
     document.head.querySelectorAll('[data-tx-head]').forEach((el) => el.remove())

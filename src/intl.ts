@@ -1,5 +1,5 @@
 // Texts, plurals, dates and numbers in the language of the page. The messages use the ICU syntax.
-import { type Child, getLocale as addressLocale, h, type Readable, Script, effect, signal } from './runtime.js'
+import { type Child, getLocale as addressLocale, getLocales, h, Link as PageLink, localePath, permanentRedirect as moveForever, type Readable, type RedirectType, redirect as move, type Route, Script, effect, signal } from './runtime.js'
 
 // biome-ignore lint/suspicious/noExplicitAny: a tree of messages written by the project
 type Tree = Record<string, any>
@@ -613,3 +613,50 @@ export function IntlProvider({ namespaces, messages, locale, timeZone, now, form
     children,
   ] as unknown as HTMLElement
 }
+
+// ---------- Addresses ----------
+type Value = string | number | boolean
+/** A page and its values: { pathname: '/blog/[slug]', params: { slug: 'oi' }, query: { page: 2 } }. */
+export interface IntlAddress {
+  pathname: string
+  params?: Readonly<Record<string, Value | readonly Value[] | undefined>> | undefined
+  query?: Readonly<Record<string, Value | readonly Value[] | null | undefined>> | undefined
+  hash?: string | undefined
+}
+export type IntlHref = string | IntlAddress
+/** Text of an address, without the language. */
+export function addressIn(href: IntlHref): string {
+  if (typeof href === 'string') return href
+  const { pathname, params = {}, query = {}, hash } = href
+  const path = pathname.replace(/\/?\[(\[?)(?:\.\.\.)?(\w+)\]\]?/g, (part, optional: string, name: string) => {
+    const value = params[name]
+    if (value === undefined && !optional) throw Error('Missing param ' + name + ' in ' + pathname)
+    const parts = [value ?? []].flat().map((item) => encodeURIComponent(String(item)))
+    return parts.length ? (part.startsWith('/') ? '/' : '') + parts.join('/') : ''
+  })
+  const search = new URLSearchParams()
+  for (const [name, value] of Object.entries(query)) for (const item of [value ?? []].flat()) search.append(name, String(item))
+  return (path || '/') + (search.size ? '?' + search : '') + (hash ? hash.replace(/^#?/, '#') : '')
+}
+interface Place {
+  href: IntlHref
+  locale?: string | undefined
+}
+/** Address of a page in a language, such as for a sitemap or an e-mail. */
+export const getPathname = ({ href, locale }: Place): string => localePath(addressIn(href), locale, false)
+/** The server changes the address to the one of its language. */
+const target = (to: IntlHref | Place) => {
+  const { href, locale } = typeof to === 'object' && 'href' in to ? to : { href: to, locale: undefined }
+  const path = addressIn(href)
+  return locale && getLocales().includes(locale) && /^\/(?![\\/])/.test(path) ? '/' + locale + (path === '/' ? '' : path) : path
+}
+/** redirect() that also opens another language: redirect({ href: '/about', locale: 'pt-BR' }). */
+export function redirect(to: IntlHref | Place, type?: RedirectType): never {
+  return move(target(to) as Route<string>, type)
+}
+export function permanentRedirect(to: IntlHref | Place): never {
+  return moveForever(target(to))
+}
+export type IntlLinkProps = Omit<Parameters<typeof PageLink>[0], 'href'> & { href: IntlHref }
+/** Link that also receives { pathname, params, query, hash }. */
+export const Link = ({ href, ...props }: IntlLinkProps): HTMLElement => h(PageLink as (props: object) => HTMLElement, { ...props, href: addressIn(href) })

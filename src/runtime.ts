@@ -1552,8 +1552,11 @@ export function getLocale(): string {
     throw Error('cache() is the same in every language: pass the locale as an argument, and as locale in Link and Form')
   return at ? localeAt(JSON.parse(at.text)) : (request?.locale ?? own.defaultLocale)
 }
-/** Address of a page in a language, or in the current one: /about becomes /en/about, or stays without the prefix. */
-export function localePath(path: string, locale?: string): string {
+/**
+ * Address of a page in a language, or in the current one: /about becomes /en/about, or stays without the prefix.
+ * chooses: false gives / for the default language, and not /en, which a visitor opens to choose it.
+ */
+export function localePath(path: string, locale?: string, chooses = true): string {
   const own = languages()
   if (!own || !/^\/(?![\\/])/.test(path)) return path
   const from = path.replace(/[?#].*$/s, '')
@@ -1568,11 +1571,16 @@ export function localePath(path: string, locale?: string): string {
   const home = own.homes?.[to]
   const [origin, bare] = home ?? ['', own.prefix === 'as-needed' && to === own.defaultLocale]
   // The start page chooses a language, so the prefix says which one the visitor asked for.
-  const asks = locale !== undefined && own.detect && !home && withoutLocale(from) === '/'
+  const asks = chooses && locale !== undefined && own.detect && !home && withoutLocale(from) === '/'
   const local = bare && !asks ? rest : '/' + to + rest.replace(/^\/(?=[?#]|$)/, '')
   return home && own.homes![now ?? '']?.[0] !== origin ? origin + pageUrl(local) : local
 }
 const inCache = () => ((globalThis as Record<symbol, unknown>)[Symbol.for('tessurix.request')] as { get(): Asked | undefined } | undefined)?.get()?.place === 'cache'
+/** Page of an address, without the language: /pt/noticia/7 is /item/[id] when i18n.pathnames has it. */
+export function pageOf(path: string): string {
+  const rest = withoutLocale(path)
+  return languages()?.pathnames?.find(([inner]) => valuesIn(inner, rest))?.[0] ?? rest
+}
 /** Address that Link, Form and navigate() open. locale: false keeps it as it is written. */
 export const pagePath = (path: string, locale?: string | false) => (locale === false ? path : localePath(path, locale))
 /** Address, parameters and segments of the page that is in the document, for a component inside el. */

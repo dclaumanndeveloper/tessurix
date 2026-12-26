@@ -220,7 +220,11 @@ export default async function middleware(_:Request,c:MiddlewareContext){c.header
 
   // Addresses in each language. The code names the folder.
   await put('src/pages/_routes.server.ts', config(`{locales:['en','fr','pt-BR'],defaultLocale:'en',pathnames:{'/sobre':{en:'/about',fr:'/a-propos'},'/item/[id]':{fr:'/article/[id]'},'/docs/[[...parte]]':{fr:'/aide/[[...parte]]'}}}`, rules))
-  await put('src/reacao.tsx', files['reacao.tsx'])
+  await put('src/reacao.tsx', files['reacao.tsx'].replace('</button></p>', '</button><Troca/></p>').replace('export function R', `import {Link as Lugar,usePathname,useRouter as useRota} from '@tessurix/react/intl'
+    export function Troca(){const p=usePathname();const r=useRota();return <span><u id="pagina">{p}</u><Lugar id="lugar" href={{pathname:'/item/[id]',params:{id:'a b'},query:{q:1}}}>Lugar</Lugar><button id="troca" onClick={()=>r.replace({pathname:p,params:{id:'a b'}},{locale:'en'})}>Troca</button></span>}
+    export function R`))
+  await put('src/pages/[locale]/mudar.server.tsx', rt('type ServerProps') + `import {redirect} from '@tessurix/runtime/intl'\nexport default function P({query}:ServerProps){return redirect({href:{pathname:'/item/[id]',params:{id:4}},locale:query.get('l')??undefined})}\n`)
+  await put('src/pages/api/lugar.server.ts', `import {getPathname} from '@tessurix/runtime/intl'\nexport const GET=()=>Response.json([getPathname({href:'/',locale:'en'}),getPathname({href:{pathname:'/docs/[[...parte]]'},locale:'fr'}),getPathname({href:{pathname:'/docs/[[...parte]]',params:{parte:['a','b']},hash:'c'},locale:'fr'})])\n`)
   await put('src/pages/[locale]/sobre.server.tsx', files['[locale]/sobre.server.tsx'])
   await put('src/pages/[locale]/docs/[[...parte]].server.tsx', rt('h,type ServerProps') + `export default function P({params}:ServerProps){return <h1>Docs {String(params.parte??'-')}</h1>}\n`)
   result = build()
@@ -245,6 +249,10 @@ export default async function middleware(_:Request,c:MiddlewareContext){c.header
     await shows(base, '/fr/apelido', 'Sobre fr')
     assert.equal((await get(base, '/fr/a-propos')).headers.get('x-regra'), 'sim')
     assert.equal((await get(base, '/fr/cofre')).status, 401)
+    await goes(base, '/fr/mudar', '/fr/article/4', {}, 303)
+    await goes(base, '/fr/mudar?l=en', '/item/4', {}, 303)
+    await goes(base, '/mudar?l=fr', '/fr/article/4', {}, 303)
+    assert.deepEqual(await (await get(base, '/api/lugar')).json(), ['/', '/fr/aide', '/fr/aide/a/b#c'])
     const map = await (await get(base, '/sitemap.xml')).text()
     has(map, '<loc>https://site.example/about</loc>', '<loc>https://site.example/fr/a-propos</loc>')
     assert.deepEqual((await (await get(base, '/api/escolha')).json()).slice(1, 3), ['/fr/a-propos?x=1', '/about'])
@@ -262,12 +270,23 @@ export default async function middleware(_:Request,c:MiddlewareContext){c.header
         await page.locator('h1', { hasText: text }).waitFor()
         assert.equal(await page.evaluate(() => window.kept), true, page.url())
       }
+      await page.click('#lugar')
+      await page.waitForURL(base + '/fr/article/a%20b?q=1')
+      await page.locator('#pagina', { hasText: '/item/[id]' }).waitFor()
+      await page.click('#troca')
+      await page.waitForURL(base + '/item/a%20b')
+      await page.locator('h1', { hasText: ' en' }).waitFor()
+      // The language that the visitor opened by a link is the one of the next visit.
+      await page.waitForFunction(() => document.cookie.includes('locale=en'))
+      await page.goto(base + '/')
+      await page.locator('h1', { hasText: 'Home en' }).waitFor()
       assert.deepEqual(errors, [])
     } finally {
       await browser.close()
     }
   })
   await rm(join(app, 'src/pages/[locale]/docs'), { recursive: true })
+  await rm(join(app, 'src/pages/[locale]/mudar.server.tsx'))
   await put('src/pages/[locale]/sobre.server.tsx', files['[locale]/sobre.server.tsx'].replace(",{locale:'pt-BR'}", ''))
 
   // Only files.

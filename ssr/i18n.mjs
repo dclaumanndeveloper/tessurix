@@ -185,7 +185,11 @@ export function localeRouter(i18n, kindOf) {
     /** A local address written in a rule, in the language of the visitor. */
     shown(locale, address) {
       const [path] = address.split(/[?#]/, 1)
-      if (!locale || !/^\/(?!\/)/.test(path) || splitLocale(i18n, path).locale || pathOf(locale, path) === path) return address
+      if (!locale || !/^\/(?!\/)/.test(path)) return address
+      const written = splitLocale(i18n, path)
+      // Another language: its address at once. The start page keeps the prefix, which is the choice of the visitor.
+      if (written.locale) return homes || written.rest === '/' ? address : shownPath(i18n, path) + address.slice(path.length)
+      if (pathOf(locale, path) === path) return address
       return shownPath(i18n, join(locale, path)) + address.slice(path.length)
     },
   }

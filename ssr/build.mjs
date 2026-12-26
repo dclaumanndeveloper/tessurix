@@ -756,6 +756,7 @@ const client = await build({
     __TX_BROWSER_LOG__: browserLog,
     __TX_INDICATOR__: corner,
     __TX_STRICT__: String(strict),
+    __TX_CHOICE__: JSON.stringify(site.i18n?.detect && site.i18n.cookie ? [site.i18n.param, site.i18n.cookie] : []),
   },
   logOverride: { 'import-is-undefined': 'silent' },
   plugins: [browserHooks, adapter(true)],
