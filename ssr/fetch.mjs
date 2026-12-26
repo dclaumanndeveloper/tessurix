@@ -19,9 +19,9 @@ export function locate(at) {
   const store = made.getStore()
   if (store) store.at = at
 }
-/** The same GET of one render runs once. What answers in parts keeps the same memory until the end. */
-export async function oneRender(run) {
-  const memory = { requests: new Map() }
+/** The same GET of one render runs once. What answers in parts keeps the same memory until the end. intl: texts that it already has. */
+export async function oneRender(run, intl = { all: new Map() }) {
+  const memory = { requests: new Map(), intl }
   const result = await made.run(memory, run)
   if (!result?.chunks) return result
   return {
@@ -38,6 +38,8 @@ export async function oneRender(run) {
     },
   }
 }
+/** What this render already has, or undefined outside one. */
+export const memoryOf = () => made.getStore()
 /** What is stored for everybody does not reuse the requests of one render. */
 export const alone = (run) => made.run(undefined, run)
 

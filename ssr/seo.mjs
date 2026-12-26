@@ -3,6 +3,7 @@ import { escape as e } from './renderer.mjs'
 import { pageUrl, withAssets, withBase, withVersion } from './base.mjs'
 import { originOf, shownPath, splitLocale, withoutLocale } from './i18n.mjs'
 import { fonts } from './fonts.mjs'
+import { intlLocale, prepareIntl } from './intl.mjs'
 import { headTags, known, robotsText, titleText } from './head.mjs'
 function absolute(site, path) {
   const local = pageUrl(localPath(path))
@@ -111,7 +112,9 @@ export function language(site = {}, params = {}) {
 }
 export async function metadata(route, props) {
   const { site: whole = {}, page, segments } = route
-  const locale = (props.locale = language(whole, props.params))
+  // Metadata of a handler or of a region may come before the page.
+  await prepareIntl(route, props)
+  const locale = (props.locale = intlLocale() ?? language(whole, props.params))
   if (!locale) throw Error('Unsupported locale')
   const param = whole.i18n?.param ?? 'locale'
   const site = whole.i18n ? { ...whole, origin: originOf(whole, props.params[param]) } : whole

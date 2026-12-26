@@ -17,6 +17,7 @@ import { build } from 'esbuild'
 import { readdir, mkdir, writeFile, appendFile } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
 import { setActionKeys } from './form-actions.mjs'
+import { installIntl } from './intl.mjs'
 import { generateAnswers, generateStatic } from './routes.mjs'
 
 import { parseSegments, isGroup, canonicalPath } from './patterns.mjs'
@@ -124,7 +125,7 @@ const files = (await readdir('src/pages', { recursive: true }))
 for (const path of await readdir('src', { recursive: true })) if (path.endsWith('.json') && existsSync('dist')) await cp(join('src', path), join('dist', path), { recursive: true })
 files.sort((a, b) => Number(b.endsWith('.client.tsx')) - Number(a.endsWith('.client.tsx')))
 // The configuration and the middleware decide how the pages are built.
-const first = ['_middleware.server.ts', '_routes.server.ts']
+const first = ['_intl.server.ts', '_middleware.server.ts', '_routes.server.ts']
 files.sort((a, b) => first.indexOf(b) - first.indexOf(a))
 // images.widths is known only after _routes.server.ts, which is built first.
 let images = files.includes('_routes.server.ts') ? {} : await buildAssets()
@@ -482,25 +483,27 @@ for (const [path, source] of sources) {
   const config = path === '_routes.server.ts'
   const middleware = path === '_middleware.server.ts'
   const instrumentation = path === '_instrumentation.server.ts'
+  const intl = path === '_intl.server.ts'
   const address = path.split('/').filter((part) => !isGroup(part))
   // Outside api/ only route.server.ts answers requests, so helpers such as db.server.ts stay private.
   const api =
     !config &&
     !middleware &&
     !instrumentation &&
+    !intl &&
     ((path.endsWith('.server.ts') && address[0] === 'api') || /^route\.server\.tsx?$/.test(leaf))
   if (
-    !(path.endsWith('.tsx') || text || config || api || middleware || instrumentation) ||
+    !(path.endsWith('.tsx') || text || config || api || middleware || instrumentation || intl) ||
     /^_(layout|loading|error|not-found|forbidden|unauthorized|template|default|icon|apple-icon|opengraph-image|twitter-image|slot-[\w-]+)\.server\.tsx$/.test(leaf) ||
     (inRegion(path) && !island)
   )
     continue
-  const serverOnly = config || api || middleware || instrumentation || text || path.endsWith('.server.tsx')
+  const serverOnly = config || api || middleware || instrumentation || intl || text || path.endsWith('.server.tsx')
   const parts = path.replace(/(\.server|\.client)?\.(tsx?|mdx?)$/, '').split('/')
   const layouts = [],
     special = {},
     slots = {}
-  for (let i = 0; !api && !island && !config && !middleware && !instrumentation && i < parts.length; i++) {
+  for (let i = 0; !api && !island && !config && !middleware && !instrumentation && !intl && i < parts.length; i++) {
     const folder = parts.slice(0, i)
     const file = (name) => [...folder, name + '.server.tsx'].join('/')
     for (const name of ['_layout', '_template']) if (files.includes(file(name))) layouts.push(file(name))
@@ -517,7 +520,7 @@ for (const [path, source] of sources) {
       }
     for (const { from, name } of interceptors) if (name !== 'children' && from === folder.join('/')) slots[name] ??= { from }
   }
-  const kind = island ? 'island' : api ? 'api' : config ? 'config' : middleware ? 'middleware' : instrumentation ? 'instrumentation' : 'page'
+  const kind = island ? 'island' : api ? 'api' : config ? 'config' : middleware ? 'middleware' : instrumentation ? 'instrumentation' : intl ? 'intl' : 'page'
   if (kind === 'page' && parts.at(-1).includes('.') && !parts.at(-1).startsWith('['))
     throw Error('Invalid route ' + path + '. Use a folder with route.server.ts for names with a dot')
   if (parts.at(-1) === 'index' || (api && parts.at(-1) === 'route')) parts.pop()
@@ -710,6 +713,7 @@ for (const [path, source] of sources) {
     if (allow.length || (page.images?.widths && !unoptimized)) remote = JSON.stringify(JSON.stringify({ allow: allow.map(({ whole }) => whole), widths, path, qualities, svg: allowSVG }))
     await writeFile('.tessurix/images.json', JSON.stringify({ allow, widths, maxAge, qualities, formats, allowSVG }))
   }
+  if (intl) installIntl(() => import('../.tessurix/' + route.id + '.mjs'))
   if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher).covers
   // The module runs in the build only when it has something to say.
   const levels = [source, ...(kind === 'page' ? [...layouts].reverse() : [])]

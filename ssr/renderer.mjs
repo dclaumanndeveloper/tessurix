@@ -542,7 +542,7 @@ export function Script({ src, children, strategy, ...attrs }) {
   if (inline || typeof document !== 'undefined')
     throw Error('Script only works in .server.tsx pages and layouts')
   const code = [children ?? ''].flat().join('')
-  const data = attrs.type === 'application/ld+json'
+  const data = /^application\/(ld\+)?json$/.test(attrs.type)
   if (src ? code || !/^(https:\/\/|\/(?!\/))/.test(src) : !code)
     throw Error('Script needs either src (https or local path) or inline code')
   if (!src && !data && !attrs.nonce)
