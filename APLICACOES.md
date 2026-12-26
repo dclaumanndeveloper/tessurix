@@ -479,6 +479,54 @@ Instale o compilador com `pnpm add -D sass`. `src/style.scss` entra depois de `s
 
 `files` lista outras folhas globais no lugar de `src/style.scss`. `implementation` aceita `sass-embedded`. As demais opções vão para o compilador.
 
+## Outros arquivos como módulos
+
+Um SVG vira componente com `?component` no nome:
+
+```tsx
+import Marca from './marca.svg?component'
+
+<Marca class="logo" title="Tessurix" />
+```
+
+- Em componentes React, use `?react`. `&icon` no fim troca as medidas por `1em`, o tamanho do texto em volta.
+- `title` escreve o nome do desenho para leitores de tela. As demais propriedades vão para o `<svg>`.
+- Sem `?`, o nome traz a imagem para `<Image>`, como as outras.
+- Os `id` recebem um prefixo, para dois desenhos não se misturarem. As classes de um `<style>` vão para cada elemento. Um `<style>` com outros seletores, ou um `<script>`, para o build com uma explicação.
+
+Os demais formatos passam por loaders do webpack, instalados no projeto:
+
+```json
+{
+  "tessurix": {
+    "loaders": {
+      "*.yaml": ["yaml-loader"],
+      "*.md": { "loaders": ["html-loader", "markdown-loader"], "as": "*.js" },
+      "*.frase": { "loaders": [{ "loader": "./loaders/frase.cjs", "options": { "idioma": "pt" } }], "as": "*.json" }
+    }
+  }
+}
+```
+
+- As regras têm a forma de `turbopack.rules`, do Next.js. A lista roda do último para o primeiro.
+- `as` diz o que sai do último loader: `*.js`, `*.jsx`, `*.ts`, `*.tsx`, `*.json` ou `*.txt`. No lugar dele, `type` aceita `ecmascript`, `typescript`, `json`, `text`, `raw` e `bytes`.
+- `condition` escolhe os arquivos: `browser`, `node`, `foreign` (de um pacote), `development` e `production`, ou `{ "path": … }`, `{ "content": … }` e `{ "query": … }`. `all`, `any` e `not` combinam condições. Uma expressão regular vai entre barras: `"/^src\\/dados/"`.
+- Uma regra que cobre `.ts` ou `.tsx` recebe o código como você o escreveu.
+- Em desenvolvimento, a página muda quando o arquivo, o loader ou o que ele leu com `addDependency()` muda.
+- `emitFile()`, `loadModule()` e `importModule()` não existem aqui, e o resultado não pode ser CSS. Para estilos, use Sass ou CSS.
+- O tipo do módulo é `any` até você o declarar em um `.d.ts` de `src`.
+
+## Caminhos curtos
+
+`paths` no `tsconfig.json` dá nomes às pastas. Projetos novos já trazem `@/` para `src`:
+
+```tsx
+import { formatarPreco } from '@/lib/preco'
+import foto from '@/imagens/foto.png'
+```
+
+Vale em páginas, ilhas, estilos, imagens e testes. `baseUrl` também funciona.
+
 ## Imagens
 
 - `import foto from './foto.png'` traz `{ src, width, height }`, e `<Image src={foto} alt="…" />` dispensa as medidas. Com só `width` ou só `height`, a outra segue a proporção. Vale em páginas e em ilhas, para png, jpg, webp, avif, gif, svg, ico e bmp. O arquivo pode ficar em qualquer pasta de `src`, e o navegador o guarda por um ano, porque o endereço leva o hash do conteúdo. O tipo é `StaticImage`.

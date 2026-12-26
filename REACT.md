@@ -83,6 +83,8 @@ pnpm add -D babel-plugin-react-compiler @babel/core@7
 
 Só passam por ele os arquivos do projeto escritos para React. `{ "compilationMode": "annotation" }` compila apenas as funções com `'use memo'`, e `'use no memo'` deixa uma de fora. Componentes do Tessurix não precisam dele: um sinal muda só o texto ou o atributo que o usa.
 
+`import Marca from './marca.svg?react'` traz um SVG como componente React, sem o SVGR. Veja `APLICACOES.md`.
+
 ## Navegação, links e imagens
 
 | Import | Conteúdo |

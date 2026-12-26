@@ -21,12 +21,14 @@ export async function reactCompiler(value) {
   const { transformAsync } = await import(pathToFileURL(find('@babel/core')).href)
   const major = JSON.parse(await readFile(local.resolve('react/package.json'), 'utf8')).version.split('.')[0]
   const done = new Map()
-  return (source) => {
-    if (!done.has(source)) done.set(source, compile(source))
-    return done.get(source)
+  /** given: the text of the file, when a loader changed it. */
+  return (source, given) => {
+    const key = JSON.stringify([source, given])
+    if (!done.has(key)) done.set(key, compile(source, given))
+    return done.get(key)
   }
-  async function compile(source) {
-    const text = await readFile(source, 'utf8')
+  async function compile(source, given) {
+    const text = given ?? (await readFile(source, 'utf8'))
     // The components of Tessurix have no renders to save.
     if (!/@jsxImportSource\s+react\b/.test(text) && !(/\.ts$/.test(source) && /from\s*['"]react['"]/.test(text))) return
     const loader = source.endsWith('x') ? 'tsx' : 'ts'

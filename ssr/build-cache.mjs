@@ -19,7 +19,7 @@ export async function bundler(folder) {
   }
   // The build itself and the installed packages also decide the result.
   const base = await Promise.all(
-    ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/build-actions.mjs', 'ssr/build-worker.mjs', 'ssr/build-nested.mjs', 'ssr/next-names.mjs', 'ssr/project.mjs', 'package.json', '../../pnpm-lock.yaml']
+    ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/build-actions.mjs', 'ssr/build-worker.mjs', 'ssr/build-nested.mjs', 'ssr/build-loaders.mjs', 'ssr/next-names.mjs', 'ssr/project.mjs', 'package.json', '../../pnpm-lock.yaml']
       .filter(existsSync)
       .map(fileHash),
   )
@@ -42,7 +42,7 @@ export async function bundler(folder) {
     }
     const result = await build({ ...options, metafile: true })
     const inputs = Object.keys(result.metafile.inputs)
-      .map((path) => path.replace(/^tx-(client|react|whole):/, ''))
+      .map((path) => path.replace(/^tx-(client|react|whole|draw-[a-z-]+):/, '').replace(/\?.*$/, ''))
       .filter((path) => path !== '<stdin>' && !(extra && /^tx-(entry|vendor|hold|mark|mdx|none):/.test(path)))
     const entry = {
       key,

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { SourceMap } from 'node:module'
-import { mkdir, rm, cp, writeFile, readFile, rename, mkdtemp, lstat, realpath } from 'node:fs/promises'
+import { mkdir, rm, cp, writeFile, readFile, readdir, rename, mkdtemp, lstat, realpath } from 'node:fs/promises'
 import { existsSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs'
-import { resolve, join, basename, relative, sep } from 'node:path'
+import { resolve, join, basename, dirname, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { fork, spawn } from 'node:child_process'
 import { createServer, request } from 'node:http'
@@ -237,11 +237,26 @@ async function missingTypes() {
     '*.mdx': '  export default function Content' + text + '\n  export const metadata: Record<string, unknown> | undefined\n',
     '*.md': '  export default function Content' + text + '\n',
   }
-  const own = existsSync('src/tessurix.d.ts') ? await readFile('src/tessurix.d.ts', 'utf8') : ''
+  for (const [kind, result] of [['component', 'HTMLElement'], ['react', 'never']])
+    for (const end of ['', '&icon']) moduleTypes['*.svg?' + kind + end] = '  export default function Drawing(props: { title?: string; [name: string]: unknown }): ' + result + '\n'
+  // What comes out of a loader has no known type, unless the project declares it.
+  for (const { glob, output } of await loaders()) {
+    const name = '*.' + (/\*\.([\w.]+)$/.exec(glob)?.[1] ?? '')
+    if (name !== '*.' && !/\.[cm]?[jt]sx?$/.test(name)) moduleTypes[name] = output === 'text' ? '  const text: string\n  export default text\n' : undefined
+  }
+  const texts = (await readdir('src', { recursive: true })).filter((path) => path.endsWith('.d.ts'))
+  const own = (await Promise.all(texts.map((path) => readFile(join('src', path), 'utf8')))).join('\n')
   return Object.entries(moduleTypes)
     .filter(([name]) => !own.includes("'" + name + "'") && !own.includes('"' + name + '"'))
-    .map(([name, body]) => "declare module '" + name + "' {\n" + body + '}\n')
+    .map(([name, body]) => "declare module '" + name + "'" + (body === undefined ? '\n' : ' {\n' + body + '}\n'))
     .join('')
+}
+/** The rules of tessurix.loaders, which turn other files into modules. */
+async function loaders() {
+  const value = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.loaders
+  if (value === undefined) return []
+  const { loaderRules } = await import(local ? '../ssr/build-loaders.mjs' : pathToFileURL(join(root, 'node_modules/@tessurix/compiler/ssr/build-loaders.mjs')))
+  return loaderRules(value)
 }
 /** Folders and files the server reads, such as texts in Markdown: "tessurix": { "files": ["textos"] }. */
 async function dataFiles() {
@@ -275,7 +290,7 @@ async function fill(stage) {
   const types = await typescriptOptions()
   for (const path of new Set(['src', 'package.json', 'tsconfig.json', types.config])) await copy(root, path)
   for (const path of ['ssr', 'tessurix-server.mjs']) await copy(source('server'), path)
-  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/build-actions.mjs', 'ssr/build-worker.mjs', 'ssr/build-nested.mjs', 'ssr/next-names.mjs', 'ssr/build-analysis.mjs', 'ssr/build-metadata.mjs', 'ssr/mdx.mjs', 'ssr/sass.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
+  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/build-actions.mjs', 'ssr/build-worker.mjs', 'ssr/build-nested.mjs', 'ssr/build-loaders.mjs', 'ssr/next-names.mjs', 'ssr/build-analysis.mjs', 'ssr/build-metadata.mjs', 'ssr/mdx.mjs', 'ssr/sass.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
   if(process.argv.includes('--vercel'))await copy(source('compiler'),'tools/package-vercel.mjs')
   if (local && existsSync('orders.txt')) await copy(root, 'orders.txt')
   if (existsSync('application.mjs')) await copy(root, 'application.mjs')
@@ -687,6 +702,8 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
   for (const path of await dataFiles()) watch(resolve(path), { recursive: true }, onChange)
   for (const path of JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.sass?.loadPaths ?? [])
     if (existsSync(path) && !/^(\.\/)?(src|node_modules)(\/|$)/.test(path)) watch(resolve(path), { recursive: true }, onChange)
+  const near = (await loaders()).flatMap((rule) => rule.loaders).filter(({ loader }) => loader.startsWith('./')).map(({ loader }) => resolve(dirname(loader)))
+  for (const path of new Set(near)) if (existsSync(path) && path !== root && path !== resolve('src') && !path.startsWith(resolve('src') + sep)) watch(path, onChange)
   // An editor may replace the file, so the folder is watched.
   const settings = new Set(environmentFiles('development'))
   watch(root, (_, name) => {

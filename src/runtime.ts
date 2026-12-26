@@ -346,13 +346,22 @@ type SvgAttribute =
   | 'marker-start' | 'marker-mid' | 'marker-end' | 'markerWidth' | 'markerHeight' | 'markerUnits' | 'refX'
   | 'refY' | 'orient' | 'pathLength' | 'vector-effect' | 'clipPathUnits' | 'maskUnits' | 'maskContentUnits'
   | 'filterUnits' | 'in' | 'in2' | 'result' | 'stdDeviation' | 'mode' | 'values' | 'operator'
-  | 'flood-color' | 'flood-opacity'
+  | 'flood-color' | 'flood-opacity' | 'attributeName' | 'dur' | 'begin' | 'end' | 'from' | 'to'
+  | 'keyTimes' | 'keySplines' | 'keyPoints' | 'calcMode' | 'repeatCount' | 'repeatDur' | 'additive' | 'accumulate'
+  | 'baseFrequency' | 'numOctaves' | 'seed' | 'stitchTiles' | 'scale' | 'xChannelSelector' | 'yChannelSelector'
+  | 'radius' | 'tableValues' | 'slope' | 'intercept' | 'amplitude' | 'exponent' | 'surfaceScale'
+  | 'diffuseConstant' | 'specularConstant' | 'specularExponent' | 'azimuth' | 'elevation' | 'pointsAtX'
+  | 'pointsAtY' | 'pointsAtZ' | 'limitingConeAngle' | 'order' | 'kernelMatrix' | 'divisor' | 'bias'
+  | 'targetX' | 'targetY' | 'edgeMode' | 'preserveAlpha' | 'lighting-color'
 type SvgTag =
   | 'svg' | 'g' | 'path' | 'circle' | 'ellipse' | 'line' | 'polyline' | 'polygon' | 'rect' | 'text'
   | 'tspan' | 'textPath' | 'defs' | 'symbol' | 'use' | 'marker' | 'mask' | 'pattern' | 'clipPath'
   | 'linearGradient' | 'radialGradient' | 'stop' | 'filter' | 'feGaussianBlur' | 'feOffset' | 'feBlend'
   | 'feColorMatrix' | 'feMerge' | 'feMergeNode' | 'feFlood' | 'feComposite' | 'feDropShadow' | 'image'
-  | 'desc' | 'title'
+  | 'desc' | 'title' | 'animate' | 'animateMotion' | 'animateTransform' | 'mpath' | 'set'
+  | 'feComponentTransfer' | 'feConvolveMatrix' | 'feDiffuseLighting' | 'feDisplacementMap' | 'feDistantLight'
+  | 'feFuncA' | 'feFuncB' | 'feFuncG' | 'feFuncR' | 'feMorphology' | 'fePointLight' | 'feSpecularLighting'
+  | 'feSpotLight' | 'feTile' | 'feTurbulence'
 /** Elements that would bypass the document head, CSP or escaping are rejected by the type checker. */
 type UnsupportedTag =
   | 'html' | 'head' | 'body' | 'base' | 'link' | 'meta' | 'script' | 'style' | 'noscript' | 'template'
@@ -638,7 +647,7 @@ const urls = /* @__PURE__ */ words('href src poster cite action formaction xlink
 const media = /* @__PURE__ */ words('img image source video audio track')
 // Case matters here: the HTML parser restores the same names inside <svg>.
 export const svgTags = /* @__PURE__ */ words(
-  'svg g path circle ellipse line polyline polygon rect text tspan textPath defs symbol use marker mask pattern clipPath linearGradient radialGradient stop filter feGaussianBlur feOffset feBlend feColorMatrix feMerge feMergeNode feFlood feComposite feDropShadow image desc title',
+  'svg g path circle ellipse line polyline polygon rect text tspan textPath defs symbol use marker mask pattern clipPath linearGradient radialGradient stop filter feGaussianBlur feOffset feBlend feColorMatrix feMerge feMergeNode feFlood feComposite feDropShadow image desc title animate animateMotion animateTransform mpath set feComponentTransfer feConvolveMatrix feDiffuseLighting feDisplacementMap feDistantLight feFuncA feFuncB feFuncG feFuncR feMorphology fePointLight feSpecularLighting feSpotLight feTile feTurbulence',
 )
 const events = /* @__PURE__ */ words(
   'onPointerDown onClick onSubmit onInput onChange onKeyDown onFocus onBlur onClose onContextMenu onPointerEnter onPointerLeave onInvalid onReset onSelect onToggle onLoad onError onScroll onKeyUp onDblClick onMouseEnter onMouseLeave onPointerUp onPointerMove onPointerCancel onWheel onCopy onCut onPaste onDragStart onDragOver onDragEnter onDragLeave onDragEnd onDrop onTransitionEnd onAnimationEnd onNavigate',
