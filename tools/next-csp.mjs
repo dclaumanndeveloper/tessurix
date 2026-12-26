@@ -16,6 +16,8 @@ const vector = [['worker-src', ['blob:']], ['img-src', ['blob:', 'data:']]]
 /** Package -> what its code asks for in the browser. */
 const services = [
   [/^@uploadthing\/react$|^uploadthing\/client$/, [['connect-src', ['https://*.ingest.uploadthing.com']], ['img-src', ['https://*.ufs.sh', 'https://utfs.io']]]],
+  // Only next dev and tessurix dev ask for it.
+  [/^@vercel\/(analytics|speed-insights)(\/|$)/, [['script-src', ['https://va.vercel-scripts.com']]]],
   [/^@vercel\/blob\/client$/, [['connect-src', ['https://vercel.com', 'https://*.blob.vercel-storage.com', 'https://blob.vercel-storage.com']], ['img-src', ['https://*.public.blob.vercel-storage.com']]]],
   [/^@stripe\/(stripe-js|react-stripe-js)(\/|$)/, [['script-src', ['https://js.stripe.com', 'https://*.js.stripe.com']], ['frame-src', ['https://js.stripe.com', 'https://*.js.stripe.com', 'https://hooks.stripe.com']], ['connect-src', ['https://api.stripe.com']], ['img-src', ['https://*.stripe.com']]]],
   [/^@paypal\/react-paypal-js$/, [...every(['script-src', 'frame-src', 'connect-src'], ['https://www.paypal.com', 'https://*.paypal.com']), ['img-src', ['https://www.paypalobjects.com']]]],
@@ -58,10 +60,14 @@ export function servicesOf(files) {
     if (file.react) continue
     // An address that a call of the browser receives, or that an option such as baseURL has.
     if (file.browser || file.client) {
-      for (const item of file.imports) {
-        const [, rules] = services.find(([name]) => name.test(item.spec)) ?? []
-        if (!rules || item.node.importClause?.isTypeOnly) continue
-        packages.add(item.spec)
+      const asked = file.imports.filter((item) => !item.node.importClause?.isTypeOnly).map((item) => item.spec)
+      walk(file.source, (node) => {
+        if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])) asked.push(node.arguments[0].text)
+      })
+      for (const spec of asked) {
+        const [, rules] = services.find(([name]) => name.test(spec)) ?? []
+        if (!rules) continue
+        packages.add(spec)
         for (const [name, list] of rules) allow(name, list)
       }
       for (const [, name] of file.text.matchAll(/process\.env\.NEXT_(PUBLIC_\w*(?:URL|URI|HOST|DSN|ENDPOINT|ORIGIN|API|SERVER|BASE))\b/g)) variables.add(name)

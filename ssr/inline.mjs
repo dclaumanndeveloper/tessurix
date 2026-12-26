@@ -1,5 +1,5 @@
 // A small style sheet goes inside the document, so the first paint does not wait for another request.
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { withAssets, withVersion } from './base.mjs'
 import { fonts } from './fonts.mjs'
@@ -26,6 +26,23 @@ const sha = (code) => "'sha256-" + createHash('sha256').update(code.replace(/\r\
 function allow(res, name, hashes) {
   const policy = String(res.getHeader('Content-Security-Policy') ?? '')
   res.setHeader('Content-Security-Policy', policy.replace(new RegExp('\\b' + name + ' [^;]*'), (text) => text + ' ' + [...hashes].join(' ')))
+}
+/**
+ * The code of the parts that arrive after the headers. A value of this answer allows the code of the project in them.
+ * Returns what writes that value in each part.
+ */
+export function laterCode(res) {
+  if (!globalThis[Symbol.for('tessurix.sign')]) return (html) => html
+  const policy = String(res.getHeader('Content-Security-Policy') ?? '')
+  const known = /'nonce-([^']+)'/.exec(policy)?.[1]
+  const nonce = known ?? randomBytes(16).toString('base64')
+  for (const name of ['script-src', 'style-src']) if (!new RegExp('\\b' + name + " [^;]*'nonce-").test(policy)) allow(res, name, ["'nonce-" + nonce + "'"])
+  return (html) =>
+    typeof html !== 'string' || !html.includes(' data-tx-code="')
+      ? html
+      : html.replace(/<(script|style)(?= )([^>]* data-tx-code="([\w-]+)")>([\s\S]*?)<\/\1>/g, (all, name, attributes, mark, code) =>
+          hashOf(code, mark) && !/ nonce=/.test(attributes) ? '<' + name + attributes + ' nonce="' + nonce + '">' + code + '</' + name + '>' : all,
+        )
 }
 /** The CSS that a library wrote while the page was drawn, with useServerInsertedHTML() or with <style>. */
 function allowStyles(res, html) {

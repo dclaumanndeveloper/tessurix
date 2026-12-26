@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { canonicalPath } from './patterns.mjs'
 import { brotliDecompressSync, inflateSync } from 'node:zlib'
 import { withAssets, withBase } from './base.mjs'
 
@@ -275,10 +276,12 @@ export async function prepareFonts(list = []) {
         console.warn('[tessurix] ' + text)
       }
     } else {
-      const { src, weight = 400, style = 'normal' } = font
+      const { weight = 400, style = 'normal' } = font
+      // Inter[wght].woff2 has another name in the address.
+      const src = typeof font.src === 'string' ? canonicalPath(font.src) : ''
       const range = String(weight).split(' ').map(Number)
       if (
-        !/^\/[\w./-]+\.woff2?$/.test(src) ||
+        !/^\/[\w./%~!'()*-]+\.woff2?$/.test(src) ||
         !Object.hasOwn(assets, src) ||
         range.length > 2 ||
         !range.every((w) => Number.isInteger(w) && w > 0 && w <= 1000) ||

@@ -70,6 +70,11 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | Página que passa `props` inteiro a uma função | `pageProps(page)`, com os nomes e as promessas do Next.js |
 | Página com `"use client"` que lê `use(params)` ou `use(searchParams)` | Componente mantido, com `pageView()` na ilha |
 | Prisma | `schema.prisma`, migrações e `prisma.config.ts` nos mesmos lugares, com o cliente em `src/generated/`. `prisma generate` roda a cada instalação. Bancos `.db` do seu computador não são copiados |
+| `@serwist/next`, `@serwist/turbopack` | O seu `sw.ts` vira `src/pages/_service-worker.ts`, publicado em `/sw.js` com a lista de arquivos do build |
+| `next-pwa`, `@ducanh2912/next-pwa` | Um `_service-worker.ts` que guarda os arquivos do build e mostra a página sem rede. `runtimeCaching` fica para você conferir |
+| `next-sitemap` | O sitemap do Tessurix, com `siteUrl` em `site.origin` e `exclude` como `sitemap = false` em cada página |
+| `registerApolloClient`, `PreloadQuery` | `remember()`, com um cliente por requisição. `PreloadQuery` só mostra os filhos: a consulta roda no servidor quando eles são desenhados |
+| `iron-session` e outros pacotes que recebem `cookies()` | `cookieStore()` |
 | `partialPrefetching`, `ensureStatic`, `instant`, `prefetch`, `navigation()` | Os mesmos nomes |
 | `next/root-params` | `useParams()`. Em `generateStaticParams`, use o parâmetro que a função recebe |
 | `<Link prefetch>` | `prefetch="full"` |

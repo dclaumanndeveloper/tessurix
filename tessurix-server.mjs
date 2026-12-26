@@ -1,10 +1,10 @@
 import { withoutLocale } from './ssr/i18n.mjs'
 import { operations } from './ssr/operations.mjs'
 import { endpoint, cookies } from './ssr/http.mjs'
-import { localPath, destination } from './ssr/patterns.mjs'
+import { canonicalPath, localPath, destination } from './ssr/patterns.mjs'
 import { contentSecurityPolicy } from './ssr/csp.mjs'
 import { pauses } from './ssr/instant.mjs'
-import { inlineStyles, scriptHashes } from './ssr/inline.mjs'
+import { inlineStyles, laterCode, scriptHashes } from './ssr/inline.mjs'
 import { describe, errorPage } from './ssr/errors.mjs'
 import { auth } from './ssr/auth.mjs'
 import { connectStore } from './ssr/store.mjs'
@@ -377,7 +377,7 @@ export function createApp({
         const shared = router && assetPrefix() && (path.startsWith('/_tessurix/') || path === '/style.css')
         if (shared) res.setHeader('Access-Control-Allow-Origin', '*')
         const kept = shared && Object.hasOwn(versions, path) && query === 'v=' + versions[path] ? 31536000 : 0
-        let asset = routes?.assets?.get(path)
+        let asset = routes?.assets?.get(path) ?? (/[^\w./-]/.test(path) ? routes?.assets?.get(canonicalPath(path)) : undefined)
         const avif = asset?.type === 'image/webp' && path.startsWith('/_tessurix/img/') && routes.assets.get(path.slice(0, -4) + 'avif')
         if (avif) {
           res.appendHeader('Vary', 'Accept')
@@ -430,6 +430,7 @@ export function createApp({
           const chunks = route.chunks(progressive)[Symbol.asyncIterator]()
           const opening = !progressive && req.method !== 'HEAD' ? await chunks.next() : undefined
           if (opening && !opening.done) opening.value = styles.document(req, res, opening.value)
+          const allowed = opening && laterCode(res)
           res.writeHead(route.status, { 'Content-Type': type + '; charset=utf-8' })
           const out = coder ?? res
           const sent = coder && pipe(coder, res).catch(() => {})
@@ -444,7 +445,7 @@ export function createApp({
                   await held
                   continue
                 }
-                const data = progressive ? JSON.stringify(chunk) + '\n' : chunk
+                const data = progressive ? JSON.stringify(chunk) + '\n' : next === opening ? chunk : allowed(chunk)
                 if (!out.write(data)) await once(out, 'drain', { signal: AbortSignal.timeout(15000) })
                 if (partly) await held
               }

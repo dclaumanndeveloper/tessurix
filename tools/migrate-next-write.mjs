@@ -4,6 +4,7 @@ import { authClient, authImports, authRules, authTypes, optionsImport, readAuth 
 import { extraction, fromPo, intlImports, intlRules, intlTypes, readIntl, routingText } from './next-intl.mjs'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
+import { apolloImports, apolloRules, ownWorker, asModule, sitemapOf, workerRules, workerText } from './next-extras.mjs'
 import { cacheImports, mainOf, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, oldImage, oldImages, periodOf, richServer, searchText, serverRules, useRules } from './next-rules.mjs'
 import { cspText, servicesOf } from './next-csp.mjs'
 import { writePrisma } from './next-prisma.mjs'
@@ -503,6 +504,8 @@ export function convertNext(root, target) {
       }
       const login = authImports({ item, server, report })
       if (login) return login
+      const apollo = apolloImports({ item, server })
+      if (apollo) return apollo
       if (/^next\//.test(spec) || spec.startsWith('@auth/')) {
         const why = spec.startsWith('@auth/')
           ? spec + ' faz parte do Auth.js. Use @tessurix/runtime/auth.'
@@ -908,7 +911,9 @@ export function convertNext(root, target) {
       cacheRules({ file, edit, runtime, report, kind, place: placeOf(file).replace(/^src\//, '') })
       const login = authRules({ file, edit, heads, runtime, report, kind, auth, link: (other) => link(out, outOf(other, 'server')) })
       serverRules({ file, edit, heads, report, kind, rich: richServer(file, kind === 'middleware' || login.needs.size + wanted.size > 0 || login.rich), done: login.done, needs: new Set([...login.needs, ...wanted]) })
-      cookieRules({ file, edit, report })
+      apolloRules({ file, edit, runtime, report })
+      workerRules({ file, edit, worker: project.worker })
+      cookieRules({ file, edit, heads, runtime, report })
       useRules({ file, edit, report, entries: kind ? entriesOf(file) : [] })
       formRules({ file, edit, runtime, extra, report, place: placeOf(file).replace(/^src\//, '') })
     }
@@ -1422,6 +1427,11 @@ export default reactComponent(app.Pages)
       output.set(target, transform(file, where, target, where === 'server' ? errorsOf(file) : navigationsOf(file)))
       continue
     }
+    if (file === project.worker?.route) continue
+    if (file === project.worker?.file) {
+      output.set('src/pages/_service-worker.ts', '/// <reference lib="webworker" />\n' + asModule(transform(file, 'browser', 'src/pages/_service-worker.ts')))
+      continue
+    }
     if (file === project.middleware) {
       const target = 'src/pages/_middleware.server.ts'
       output.set(target, transform(file, 'server', target))
@@ -1510,6 +1520,19 @@ export const POST = actionHandler(actions, {
   if (auth.results.size || auth.options) general('.env', 'autenticação', 'Defina AUTH_SECRET, com 32 caracteres ou mais, as chaves dos provedores e, em produção, TESSURIX_ORIGIN.')
 
   // ---------------------------------------------------------------- project files
+  if (project.worker?.pwa) {
+    output.set('src/pages/_service-worker.ts', ownWorker(project.worker.offline))
+    general('next.config', 'conferir', 'next-pwa saiu. O service worker está em src/pages/_service-worker.ts. Confira se ele guarda o que o seu runtimeCaching guardava.')
+  }
+  const map = sitemapOf(base)
+  if (map) {
+    for (const { kind, parts } of routes) {
+      const path = folder(parts) + '/index.server.tsx'
+      const address = '/' + parts.filter((part) => !/^(\(.*\)|@.*)$/.test(part)).join('/')
+      if (kind === 'page' && output.has(path) && map.excluded(address)) output.set(path, output.get(path).trimEnd() + '\nexport const sitemap = false\n')
+    }
+    if (map.others.length) general(map.name, 'conferir', map.others.join(', ') + ': use src/pages/_sitemap.server.ts e site.robots.')
+  }
   const rootLayout = layouts.find((l) => !l.parts.length)?.file
   const meta = rootLayout && metadataOf(rootLayout)
   const routesFile = 'src/pages/_routes.server.ts'
@@ -1592,12 +1615,12 @@ export const POST = actionHandler(actions, {
   const fontNames = ['googleFont', 'localFont'].filter((name) => webfonts.some((line) => line.startsWith(name)))
   if (fontNames.length) site.imports.unshift(`import { ${fontNames.join(', ')} } from '@tessurix/runtime'`)
   output.set(routesFile, `${site.imports.join('\n')}${site.imports.length ? '\n\n' : ''}${constantText ? constantText.replaceAll('process.env.NEXT_PUBLIC_', 'process.env.PUBLIC_') + '\n' : ''}export const site = {
-  ${originCode ? `origin: ${originCode.replaceAll('process.env.NEXT_PUBLIC_', 'process.env.PUBLIC_')},\n  ` : ''}defaultLocale: '${site.lang ?? pages?.languages?.first ?? pages?.document?.lang ?? 'en'}',${site.html ? `\n  html: { ${Object.entries(site.html).map(([name, value]) => `${/^\w+$/.test(name) ? name : quote(name)}: ${quote(value)}`).join(', ')} },` : ''}${site.param ? `\n  // The language of <html> comes from this folder.\n  localeParam: '${site.param}',` : ''}
+  ${originCode ?? map ? `origin: ${(originCode ?? `new URL(${map.origin}).origin`).replaceAll('process.env.NEXT_PUBLIC_', 'process.env.PUBLIC_')},\n  ` : ''}defaultLocale: '${site.lang ?? pages?.languages?.first ?? pages?.document?.lang ?? 'en'}',${site.html ? `\n  html: { ${Object.entries(site.html).map(([name, value]) => `${/^\w+$/.test(name) ? name : quote(name)}: ${quote(value)}`).join(', ')} },` : ''}${site.param ? `\n  // The language of <html> comes from this folder.\n  localeParam: '${site.param}',` : ''}
   metadata: ${metaBlock.replaceAll('process.env.NEXT_PUBLIC_', 'process.env.PUBLIC_').replaceAll('\n', '\n  ')},
 ${webfonts.length ? '  fonts: [\n' + [...new Set(webfonts)].map((line) => '    ' + line + ',\n').join('') + '  ],\n' : ''}}
 ${languages}// The site has its own login, so /login, /conta, /auth and /api/me are common addresses.
 export const accounts = false
-${app && !/\bcacheComponents:\s*true/.test(nextText(base)) ? "// Each page is made in the build when it reads nothing of the visitor.\nexport const prerender = 'auto'\n" : ''}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${cspText(csp, services.variables, quote)}${rules.text}`)
+${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:\s*true/.test(nextText(base)) ? "// Each page is made in the build when it reads nothing of the visitor.\nexport const prerender = 'auto'\n" : ''}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${cspText(csp, services.variables, quote)}${rules.text}`)
 
   const { pkg, dependencies: deps } = project
   const old = /^\D*3/.test(deps.tailwindcss ?? '')
@@ -1643,7 +1666,7 @@ ${app && !/\bcacheComponents:\s*true/.test(nextText(base)) ? "// Each page is ma
     const output = /\boutput:\s*['"](export|standalone)['"]/.exec(text)?.[1]
     if (output) general(next, 'configuração', 'output: use tessurix build --' + output + '.')
   }
-  const dropped = /^(next|next-intl|use-intl|next-auth|@auth\/core|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*)$/
+  const dropped = /^(next|next-sitemap|next-pwa|@ducanh2912\/next-pwa|next-intl|use-intl|next-auth|@auth\/core|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*)$/
   // The packages of MDX stay when the converted code still imports them.
   const kept = (name) => /mdx/.test(name) && !name.startsWith('@types/') && [...output.values()].some((text) => new RegExp(`from '${name}[/']`).test(text))
   const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => (!dropped.test(name) || kept(name)) && !(fontPackages.has(name) && [...project.files.values()].every((file) => file.imports.every((item) => item.fonts || (item.spec !== name && !item.spec.startsWith(name + '/')))))))

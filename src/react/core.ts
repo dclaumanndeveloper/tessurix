@@ -59,6 +59,8 @@ interface Place {
   visit?(): string
   /** False while the element is not in the page yet. */
   ready?(): boolean
+  /** On the server: what is being drawn. React may draw some components later. */
+  drawing?: { at: Current; context: Values | undefined; wait: Current['wait'] } | undefined
 }
 // Older versions of React 19 do not have it.
 const Activity = Reflect.get(React, 'Activity') as typeof React.Activity | undefined
@@ -84,7 +86,13 @@ export interface Inserted {
   callback: () => ReactNode
   sent: Set<string>
 }
-export const insertedHere = () => Reflect.get(globalThis, Symbol.for('tessurix.inserted')) as Inserted[] | undefined
+/** What useServerInsertedHTML() calls, and the libraries that read it from the context. */
+export type Insert = ((callback: () => ReactNode) => void) & {
+  list?: Inserted[]
+  /** What Head received. */
+  heads?: ReactNode[]
+}
+export const ServerInsertedHTMLContext = (registry?.plain ?? createContext)<Insert | null>(null)
 const contextsHere = (): Values => new Map([...(registry ?? [])].map((context) => [context, use(context)]))
 const provide = (values: Values, list: Iterable<Context<unknown>>, view: ReactNode) =>
   [...list].reduceRight<ReactNode>((inside, context) => createElement(context.Provider, { value: values.get(context) }, inside), view)
@@ -115,7 +123,8 @@ function Outside({ room, children }: { room: Room; children?: ReactNode }) {
 }
 
 export interface Engine {
-  toHtml(node: ReactNode, prefix: string | undefined, inserted: Inserted[][]): string
+  /** view: the component, when the page can wait for what it asks for while it is drawn. */
+  toHtml(node: ReactNode, prefix: string | undefined, inserted: Inserted[][], view: object | undefined): string | Promise<string>
   start(el: HTMLElement, node: ReactNode, prefix: string, hydrate: boolean): { render(node: ReactNode, later?: boolean): void; unmount(): void }
 }
 interface Current {
@@ -125,6 +134,8 @@ interface Current {
   changes?: [string, string][]
   /** Of the component of React around what is being drawn. */
   context?: Values | undefined
+  /** Gives a mark that the page changes for the HTML when it arrives. */
+  wait?: ((job: Promise<string>) => string) | undefined
 }
 const current = () => Reflect.get(globalThis, Symbol.for('tessurix.location')) as Current | undefined
 const element = Symbol.for('tessurix.element')
@@ -139,15 +150,19 @@ type Foreign = { element?: Drawn }
 const isElement = (value: unknown): value is object =>
   typeof value === 'object' && value !== null && element in value
 
-function inside(values: Values, draw: () => string) {
-  const at = current()
-  if (!at || !values.size) return draw()
-  const before = at.context
-  at.context = values
+function inside(values: Values, { drawing }: Place, draw: () => string) {
+  if (!drawing) return draw()
+  const slot = Symbol.for('tessurix.location')
+  const { at, context, wait } = drawing
+  const outer = current()
+  const before = { context: at.context, wait: at.wait }
+  Object.assign(at, { context: values.size ? values : context, wait })
+  Reflect.set(globalThis, slot, at)
   try {
     return draw()
   } finally {
-    at.context = before
+    Object.assign(at, before)
+    Reflect.set(globalThis, slot, outer)
   }
 }
 export interface ComponentOptions {
@@ -159,8 +174,8 @@ function Part({ part }: { part: Embedded }) {
   const place = useContext(PlaceContext)
   const index = place?.index(part)
   const values = contextsHere()
-  const inserted = insertedHere()
-  if (inserted) values.inserted = [...(current()?.context?.inserted ?? []), inserted]
+  const inserted = useContext(ServerInsertedHTMLContext)?.list
+  if (inserted) values.inserted = [...(place?.drawing?.context?.inserted ?? []), inserted]
   const [room] = useState(() => new Room())
   useLayoutEffect(() => {
     room.set(values)
@@ -171,7 +186,7 @@ function Part({ part }: { part: Embedded }) {
     return {
       // On the server React reads it after this component, because another component of React inside has its own hooks.
       get __html() {
-        return (html ??= typeof document !== 'undefined' ? '' : index === undefined ? part.html() : inside(values, () => part.html()))
+        return (html ??= typeof document !== 'undefined' ? '' : index === undefined || !place ? part.html(values) : inside(values, place, () => part.html(values)))
       },
     }
     // The server draws it once, with the values of that moment.
@@ -322,6 +337,7 @@ export function bridge({ toHtml, start }: Engine) {
           const text = at?.text ?? '["/","",{},[],{}]'
           let asked = false
           const place: Place = {
+            drawing: at && { at, context: at.context, wait: at.wait },
             // Without attributes the component never runs in the browser, so its children belong to what is around it.
             index: (part) => (attrs ? parts.indexOf(part) : undefined),
             text() {
@@ -333,18 +349,24 @@ export function bridge({ toHtml, start }: Engine) {
           const prefix = at?.scope ? 'tx' + at.scope + '-' + at.count++ : 'tx' + Math.random().toString(36).slice(2, 10)
           const around = at?.context
           const view = createElement(PlaceContext.Provider, { value: place }, attrs && Activity && keeping() ? createElement(Activity, { mode: 'visible', children: tree() }) : tree())
-          const html = toHtml(around ? provide(around, around.keys(), view) : view, attrs && prefix, around?.inserted ?? [])
+          const drawn = toHtml(around ? provide(around, around.keys(), view) : view, attrs && prefix, around?.inserted ?? [], at?.wait && (View as object))
+          const html = typeof drawn === 'string' ? drawn : at!.wait!(drawn)
+          // While it waits, nobody knows what it will ask for.
+          if (typeof drawn !== 'string') asked = true
           if (attrs) {
             if (around) attrs['data-around'] = ''
             attrs['data-foreign'] = prefix
             if (asked) attrs['data-at'] = text
+            if (typeof drawn !== 'string') attrs['data-waited'] = ''
           }
-          if (asked && attrs) at?.changes?.push([html, parts.map((part) => part.html()).join('')])
+          if (asked && attrs) at?.changes?.push([html, typeof drawn === 'string' ? parts.map((part) => part.html()).join('') : ''])
           return html
         },
         attach(el, first) {
           let server = el.dataset.at
           let shown = own
+          // It came in a navigation.
+          if ('waited' in el.dataset && !el.isConnected) el.dataset.waited = 'again'
           const place: Place = {
             text: () => server ?? here(el),
             here: () => here(el),

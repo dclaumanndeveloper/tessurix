@@ -1751,8 +1751,19 @@ export function createTranslator<K extends string>(
   }
 }
 const nearest = (list: number[], quality: number) => list.reduce((best, q) => (Math.abs(q - quality) < Math.abs(best - quality) ? q : best))
-export function imageSet(src: string, quality?: number) {
-  if (typeof __TX_IMAGES__ === 'undefined' || !/^\/[\w./-]+$/.test(src)) return ''
+/** /foto 1.png becomes /foto%201.png, the name that the build gives to a file of public/. */
+function fileAddress(src: string) {
+  if (/^\/[\w./-]+$/.test(src)) return src
+  try {
+    return src.split('/').map((part) => encodeURIComponent(decodeURIComponent(part))).join('/')
+  } catch {
+    // A name with %, as it is on the disk.
+    return src.split('/').map(encodeURIComponent).join('/')
+  }
+}
+export function imageSet(address: string, quality?: number) {
+  if (typeof __TX_IMAGES__ === 'undefined' || !/^\/(?!\/)[^?#]+$/.test(address)) return ''
+  const src = fileAddress(address)
   const widths = (imageWidths ??= JSON.parse(__TX_IMAGES__) as Record<string, number[]>)
   const own = quality !== undefined && widths[''] ? 'q' + nearest(widths['']!, quality) : ''
   return widths[src]?.map((w) => '/_tessurix/img/' + w + own + src + '.webp ' + w + 'w').join(', ') ?? ''
@@ -1808,7 +1819,7 @@ export interface ImageLook {
 function imageBlur(src: string, { placeholder, blurDataURL }: ImageLook) {
   if (!placeholder || placeholder === 'empty') return
   const own = placeholder === 'blur' ? blurDataURL : placeholder
-  if (own === undefined) return imageSet(src) ? withBase('/_tessurix/img/blur' + src) + '.webp' : undefined
+  if (own === undefined) return imageSet(src) ? withBase('/_tessurix/img/blur' + fileAddress(src)) + '.webp' : undefined
   if (!/^data:image\/[\w.+-]+;base64,[\w+/=]+$/.test(own)) throw Error('blurDataURL needs an image in base64: data:image/png;base64,…')
   return own
 }
@@ -2666,7 +2677,8 @@ export function taintUniqueValue(_message: string | undefined, _lifetime: object
 /** Tessurix elements inside a region drawn by another library. */
 export interface Embedded {
   readonly node: unknown
-  html(): string
+  /** With another key, the children are drawn again. */
+  html(key?: object): string
   adopt(el: HTMLElement): void
   attach(el: HTMLElement): () => void
   dispose(): void

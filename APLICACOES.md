@@ -141,6 +141,8 @@ cookies().delete('sessao', { domain: 'site.example' })
 
 Sem opções, o cookie vale para o site inteiro, com `HttpOnly`, `SameSite=Lax` e, em HTTPS, `Secure`. `expires`, `secure` e `partitioned` também são aceitos. `SameSite=None` e `partitioned` exigem HTTPS.
 
+Pacotes como o `iron-session` pedem os cookies no formato `{ name, value }`. Para eles, use `cookieStore()`, de `@tessurix/runtime/server`: `getIronSession(cookieStore(), opcoes)`. Nela, um cookie escrito sem `httpOnly: true` pode ser lido pelo JavaScript da página, como no Next.js.
+
 Páginas estáticas, páginas com `revalidate` e funções em `cache()` são iguais para todos os visitantes. Nelas, as três causam um erro em vez de guardar os dados de uma pessoa para as outras. O visitante pode alterar o `User-Agent`: não o use para segurança.
 
 `permanentRedirect()` responde com 308. `redirect()` continua temporário. Em uma ação, `redirect('/projetos', 'replace')` tira o formulário do histórico: voltar não o abre de novo.
@@ -307,7 +309,7 @@ export const csp = { 'script-src': ['https://metricas.exemplo.com'] }
 <Script src="https://metricas.exemplo.com/m.js" async />
 ```
 
-O código escrito em `Script` funciona também em páginas estáticas, sem `'unsafe-inline'` e sem `nonce`: a política da resposta leva o hash dele. Só vale o que passou por `Script`. Um `<script>` que chegue no conteúdo de um visitante continua bloqueado.
+O código escrito em `Script` funciona também em páginas estáticas, sem `'unsafe-inline'` e sem `nonce`: a política da resposta leva o hash dele. Dentro de `Defer`, que chega depois do cabeçalho, o servidor usa um valor que muda a cada resposta. Só vale o que passou por `Script`. Um `<script>` que chegue no conteúdo de um visitante continua bloqueado.
 
 - O código é seu: não escreva nele textos de visitantes sem `JSON.stringify`.
 - No começo do layout, o código roda antes da primeira pintura. Serve para escolher o tema.
@@ -558,27 +560,38 @@ Quando a rede cai, a página aberta continua na tela. A navegação ou o formul�
 
 ### Aplicativo instalável
 
-`site.manifest` permite instalar o site. O service worker fica em `public/`:
-
-```js
-// public/sw.js
-const cache = 'paginas-1'
-addEventListener('install', (event) =>
-  event.waitUntil(caches.open(cache).then((store) => store.addAll(['/sem-rede', '/style.css']))),
-)
-addEventListener('fetch', (event) => {
-  if (event.request.mode === 'navigate')
-    event.respondWith(fetch(event.request).catch(() => caches.match('/sem-rede')))
-})
-```
+`site.manifest` permite instalar o site. O service worker fica em `src/pages/_service-worker.ts`:
 
 ```ts
-// src/pages/_instrumentation.client.ts
-navigator.serviceWorker?.register('/sw.js').catch(() => {})
+/// <reference lib="webworker" />
+declare const self: ServiceWorkerGlobalScope & { __SW_MANIFEST: { url: string; revision: string | null }[] }
+
+const arquivos = self.__SW_MANIFEST
+const nome = 'site-' + arquivos.at(-1)?.revision
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(nome).then((cache) => cache.addAll(arquivos.map(({ url }) => url))))
+})
+self.addEventListener('fetch', (event) => {
+  if (event.request.mode === 'navigate')
+    event.respondWith(fetch(event.request).catch(async () => (await caches.match('/sem-rede')) ?? Response.error()))
+})
 export {}
 ```
 
-`/sem-rede` é uma página sua com `prerender = true`. Troque o nome em `cache` quando ela mudar. Notificações usam `pushManager` do navegador e um handler que guarda a inscrição. O envio precisa de um pacote como `web-push`.
+```ts
+// src/pages/_routes.server.ts
+export const serviceWorker = { precache: ['/sem-rede'] }
+```
+
+- O build publica o arquivo em `/sw.js`, e o navegador o registra depois que a página carrega. Com `register: false`, o registro é seu.
+- O arquivo pode importar módulos do projeto e pacotes, como `serwist` e os do Workbox. `self.__WB_MANIFEST` é a mesma lista.
+- `self.__SW_MANIFEST` tem o código do navegador, o CSS, os arquivos de `public/` com até 2 MB e as páginas de `precache`. `revision` muda quando o conteúdo muda.
+- `/sem-rede` é uma página sua, igual para todos.
+- Em desenvolvimento ele é compilado, mas não é registrado: um arquivo guardado esconderia as suas edições.
+- Quem prefere um arquivo pronto pode deixá-lo em `public/sw.js` e registrá-lo em `_instrumentation.client.ts`.
+
+Notificações usam `pushManager` do navegador e um handler que guarda a inscrição. O envio precisa de um pacote como `web-push`.
 
 ## CSS Modules
 

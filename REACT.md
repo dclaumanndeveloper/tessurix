@@ -87,7 +87,7 @@ Só passam por ele os arquivos do projeto escritos para React. `{ "compilationMo
 
 | Import | Conteúdo |
 |---|---|
-| `@tessurix/react/navigation` | `useRouter`, `usePathname`, `useSearchParams`, `useParams`, `useOffline`, `useServerInsertedHTML` |
+| `@tessurix/react/navigation` | `useRouter`, `usePathname`, `useSearchParams`, `useParams`, `useOffline`, `useServerInsertedHTML`, `ServerInsertedHTMLContext` |
 | `@tessurix/react/link` | `Link`, com navegação sem recarregar, e `useLinkStatus` |
 | `@tessurix/react/form` | `Form` de busca, com navegação sem recarregar |
 | `@tessurix/react/dynamic` | `dynamic`, com `ssr` e `loading`, para código carregado depois |
@@ -232,6 +232,15 @@ O visitante vê o `fallback`, já pode usar o resto do componente e recebe o val
 - Se a promessa falha, o navegador recebe um erro genérico, que um limite de erro do React pode tratar. O erro original fica só no servidor.
 - Uma promessa em `children` é tratada como conteúdo. Nas outras propriedades ela é um dado e não pode trazer elementos: para isso, passe `<Componente />`.
 - Em uma ilha com sinais, use `lista.then()` dentro de um `effect`.
+
+### Consultas com `<Suspense>`
+
+Um componente também pode pedir os dados enquanto é desenhado, com `useSuspenseQuery()` do Apollo ou do TanStack Query, por exemplo. O servidor espera pela resposta, e o HTML já sai com ela. Se a biblioteca usa `useServerInsertedHTML()` para levar os dados ao navegador, como o `ApolloNextAppProvider`, ele não pede de novo.
+
+- Para a página não esperar, ponha a ilha dentro de `Defer`: o visitante vê o `fallback` e recebe o resto na mesma resposta.
+- O servidor espera até 10 segundos. Depois disso, ou se a consulta falhar, ele envia o `fallback` do `<Suspense>`, e o navegador tenta de novo.
+- Em uma navegação interna o conteúdo chega pronto, e o navegador busca os dados outra vez para a biblioteca.
+- Com `cacheComponents`, um `fetch` sem cache nesse componente fica fora da parte estática, como nos componentes do servidor.
 
 ## Limites
 

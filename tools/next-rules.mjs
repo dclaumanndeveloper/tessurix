@@ -1030,7 +1030,7 @@ export function serverRules({ file, edit, heads, report, kind, rich, done = new 
 }
 
 /** cookies() gives the text of each one here, and not { name, value }. */
-export function cookieRules({ file, edit, report }) {
+export function cookieRules({ file, edit, heads, runtime, report }) {
   const names = importedFrom(file, 'next/headers')
   const jars = new Set()
   const bare = (node) => (node && (ts.isAwaitExpression(node) || ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) ? bare(node.expression) : node)
@@ -1042,6 +1042,22 @@ export function cookieRules({ file, edit, report }) {
   walk(file.source, (node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && isJar(node.initializer)) jars.add(node.name.text)
   })
+  // A package that receives all of them, such as getIronSession(await cookies(), …), asks for { name, value }.
+  let handed = false
+  walk(file.source, (node) => {
+    if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && node.arguments?.some(isJar)) handed = true
+    if (ts.isShorthandPropertyAssignment(node) && jars.has(node.name.text)) handed = true
+    if ((ts.isReturnStatement(node) || ts.isPropertyAssignment(node)) && isJar(node.expression ?? node.initializer)) handed = true
+    if (ts.isArrowFunction(node) && !ts.isBlock(node.body) && isJar(node.body)) handed = true
+  })
+  if (handed) {
+    const own = [...names].filter(([, name]) => name === 'cookies').map(([name]) => name)
+    walk(file.source, (node) => {
+      if (ts.isIdentifier(node) && own.includes(node.text) && !ts.isImportSpecifier(node.parent) && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) && !(ts.isPropertyAssignment(node.parent) && node.parent.name === node)) edit.replace(node, 'cookieStore')
+    })
+    for (const name of own) for (const text of ['cookies', 'cookies as ' + name]) runtime.delete(text)
+    return void heads.push("import { cookieStore } from '@tessurix/runtime/server'")
+  }
   walk(file.source, (node) => {
     if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression) || !isJar(node.expression.expression)) return
     const method = node.expression.name.text

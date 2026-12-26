@@ -1,6 +1,7 @@
 import { readdir, readFile, writeFile, lstat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { extname } from 'node:path'
+import { canonicalPath } from './patterns.mjs'
 const types = {
   png: 'image/png',
   jpg: 'image/jpeg',
@@ -29,8 +30,30 @@ const types = {
   json: 'application/json',
   mjs: 'text/javascript',
   wasm: 'application/wasm',
+  html: 'text/html',
+  htm: 'text/html',
+  md: 'text/markdown',
+  yaml: 'text/yaml',
+  yml: 'text/yaml',
+  rss: 'application/rss+xml',
+  atom: 'application/atom+xml',
+  ics: 'text/calendar',
+  vcf: 'text/vcard',
+  bmp: 'image/bmp',
+  m4a: 'audio/mp4',
+  wav: 'audio/wav',
+  aac: 'audio/aac',
+  flac: 'audio/flac',
+  mov: 'video/quicktime',
+  ogv: 'video/ogg',
+  glb: 'model/gltf-binary',
+  gltf: 'model/gltf+json',
+  zip: 'application/zip',
+  gz: 'application/gzip',
 }
-export const typeOf = (path) => types[extname(path).slice(1).toLowerCase()] ?? 'application/octet-stream'
+// Files that a system asks for by a name without an extension.
+const typeOf = (path) => types[extname(path).slice(1).toLowerCase()] ?? (/\/apple-app-site-association$/.test(path) ? 'application/json' : 'application/octet-stream')
+export { typeOf }
 /** chosen: images.widths of _routes.server.ts, in order. false sends the files as they are. qualities: the ones of the project, each with its own files. */
 export async function buildAssets(chosen = [320, 640, 1280, 1920, 2560], qualities = []) {
   const files = {}
@@ -43,17 +66,19 @@ export async function buildAssets(chosen = [320, 640, 1280, 1920, 2560], qualiti
     if ((await lstat('public' + dir)).isSymbolicLink()) throw Error('Public symlink')
     for (const entry of await readdir('public' + dir, { withFileTypes: true })) {
       const path = dir + '/' + entry.name
+      const address = canonicalPath(path.replaceAll('%', '%25'))
       if (entry.isSymbolicLink()) throw Error('Public symlink')
-      if (!/^[\w-][\w.-]*$/.test(entry.name) || /^\/(?:_tessurix|api|_actions)(\/|$)/.test(path))
+      // Hidden files stay out, such as .DS_Store. The systems of others ask for the ones of /.well-known.
+      if ((entry.name.startsWith('.') && path !== '/.well-known') || /[\\\p{Cc}]/u.test(entry.name) || /^\/(?:_tessurix|api|_actions)(\/|$)/.test(path))
         continue
       if (entry.isDirectory()) {
         await scan(path)
         continue
       }
       const ext = extname(path).slice(1).toLowerCase()
-      if (!entry.isFile() || !Object.hasOwn(types, ext)) continue
+      if (!entry.isFile()) continue
       const data = await readFile('public' + path)
-      await put(path, types[ext], data)
+      await put(address, typeOf(path), data)
       if (chosen && ['png', 'jpeg', 'jpg', 'webp', 'avif'].includes(ext)) {
         const { default: sharp } = await import('sharp')
         const img = sharp(data, { limitInputPixels: 40000000 }).rotate()
@@ -64,13 +89,13 @@ export async function buildAssets(chosen = [320, 640, 1280, 1920, 2560], qualiti
         widths.push(Math.min(max, chosen.at(-1)))
         for (const w of widths) {
           const sized = img.clone().resize(w)
-          await put('/_tessurix/img/' + w + path + '.webp', 'image/webp', await sized.clone().webp({ quality: 80 }).toBuffer())
+          await put('/_tessurix/img/' + w + address + '.webp', 'image/webp', await sized.clone().webp({ quality: 80 }).toBuffer())
           for (const quality of qualities)
-            await put('/_tessurix/img/' + w + 'q' + quality + path + '.webp', 'image/webp', await sized.clone().webp({ quality }).toBuffer())
+            await put('/_tessurix/img/' + w + 'q' + quality + address + '.webp', 'image/webp', await sized.clone().webp({ quality }).toBuffer())
         }
         // Shown behind the image while it arrives.
-        await put('/_tessurix/img/blur' + path + '.webp', 'image/webp', await img.clone().resize(16).webp({ quality: 40 }).toBuffer())
-        files[path].widths = widths
+        await put('/_tessurix/img/blur' + address + '.webp', 'image/webp', await img.clone().resize(16).webp({ quality: 40 }).toBuffer())
+        files[address].widths = widths
       }
     }
   }

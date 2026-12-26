@@ -1,4 +1,4 @@
-import { pathname, localPath } from './patterns.mjs'
+import { canonicalPath, pathname, localPath } from './patterns.mjs'
 import { escape as e } from './renderer.mjs'
 import { pageUrl, withAssets, withBase, withVersion } from './base.mjs'
 import { originOf, shownPath, splitLocale, withoutLocale } from './i18n.mjs'
@@ -255,7 +255,7 @@ export function resources(config, pages, files) {
   if (site.manifest) {
     const body = manifestText(site.manifest)
     for (const { src } of site.manifest.icons ?? [])
-      if (typeof src === 'string' && src.startsWith('/') && !map.has(src)) throw Error('Missing icon in public: ' + src)
+      if (typeof src === 'string' && src.startsWith('/') && !map.has(canonicalPath(src))) throw Error('Missing icon in public: ' + src)
     map.set('/manifest.webmanifest', { type: 'application/manifest+json', body })
   }
   const denied = [

@@ -157,12 +157,12 @@ export async function frame(Layout, props, at, regions = [], marks, before) {
   const tree = await (at && globalThis[rendering] ? globalThis[rendering].run(at, view) : view())
   // The contexts of React in the layouts around this one.
   await before
-  const html = render(tree, at && { ...at, changes })
+  const html = await complete(render(tree, at && { ...at, changes }))
   for (const name of regions)
     if (html.split(regionMark(name)).length > 2) throw Error('Layout must render the region "' + name + '" only once')
   const pair = html.split('<!--outlet-->')
   if (pair.length !== 2) throw Error('Layout must render children exactly once')
-  return [...pair, changes]
+  return [...pair, await Promise.all(changes.map((pair) => Promise.all(pair.map(complete))))]
 }
 
 // The address being rendered. Rendering is synchronous, so one value for the process is enough.
@@ -174,11 +174,41 @@ function keepAround(name) {
   const at = globalThis[place]
   if (at?.contexts) at.contexts[name] = at.context
 }
-/** at: address and scope of the tree, for the libraries that draw their own part. */
+const waits = Symbol.for('tessurix.waits')
+/** Another library needs more time to draw its part. complete() puts it in the place of the mark. */
+function wait(job) {
+  const jobs = (globalThis[waits] ??= new Map())
+  const id = crypto.randomUUID()
+  jobs.set(id, job)
+  const forget = () => setTimeout(() => jobs.delete(id), 60_000).unref?.()
+  job.then(forget, forget)
+  return '<!--tx-wait:' + id + '-->'
+}
+/** The HTML of render(), with the parts that arrive later. */
+export async function complete(html) {
+  if (typeof html !== 'string' || !html.includes('<!--tx-wait:')) return html
+  const parts = html.split(/<!--tx-wait:([\w-]+)-->/)
+  return (await Promise.all(parts.map((part, i) => (i % 2 ? Promise.resolve(globalThis[waits]?.get(part)).then(complete) : part)))).join('')
+}
+async function lateChildren(html, slots) {
+  const at = globalThis[place]
+  const { context } = at
+  await complete(html)
+  const previous = globalThis[place]
+  const before = at.context
+  globalThis[place] = Object.assign(at, { context })
+  try {
+    return renderUnused(slots)
+  } finally {
+    at.context = before
+    globalThis[place] = previous
+  }
+}
+/** at: address and scope of the tree, for the libraries that draw their own part. The result goes through complete(). */
 export function render(node, at) {
   if (at) {
     const previous = globalThis[place]
-    globalThis[place] = { count: 0, context: at.contexts?.[at.under?.find((name) => name in at.contexts)], ...at }
+    globalThis[place] = { count: 0, wait, context: at.contexts?.[at.under?.find((name) => name in at.contexts)], ...at }
     try {
       return render(node)
     } finally {
@@ -207,6 +237,8 @@ export function render(node, at) {
     return '<!--tx-hole:' + key + '.' + i + '-->'
   }
   if (node.fragment) return renderItems(node.items)
+  // The page does not wait for the promises of its props.
+  if (node.waiting?.()) return waitingFor(undefined, () => render({ ...node, waiting: undefined }))
   const { tag, attrs, items } = node
   // It may add attributes, so it runs before them.
   const inside = node.html?.()
@@ -221,10 +253,13 @@ export function render(node, at) {
   html += '>'
   if (voids.has(tag)) return html
   html += inside ?? renderItems(items)
-  if (node.unused) html += renderUnused(node.unused)
+  const { unused = [] } = node
+  // Which children it shows is only known when it has everything that it asked for.
+  const late = unused.length && inside === undefined && html.includes('<!--tx-wait:') ? lateChildren(html, unused) : undefined
+  html += late ? wait(late) : renderUnused(unused)
   html += '</' + tag + '>'
   // An island that follows the address does not identify its layout. Its props and children do.
-  if (node.follows) globalThis[place]?.changes?.push([html, node.follows + (node.unused ?? []).map((slot) => slot.html).join('')])
+  if (node.follows) globalThis[place]?.changes?.push([html, node.follows + (late ? wait(late.then(() => unused.map((slot) => slot.html).join(''))) : unused.map((slot) => slot.html).join(''))])
   return html
 }
 
@@ -496,11 +531,23 @@ export function foreign({ html, attach, inner = [], element }) {
 /** Elements of Tessurix inside a foreign region. The same nodes follow the region when it changes. */
 export function embed(value) {
   const node = finish({ [marker]: true, fragment: true, items: normalize([value]) })
-  let holder, owner, html
+  let holder, owner, html, drawn
   let release = () => {}
   return {
     node,
-    html: () => (probing ? '' : (html ??= '<span class="contents">' + renderItems(node.items) + '</span>')),
+    // key: another one draws it again.
+    html(key) {
+      if (probing) return ''
+      if (html !== undefined && (!key || key === drawn)) return html
+      const before = again
+      again ||= html !== undefined
+      drawn = key
+      try {
+        return (html = '<span class="contents">' + renderItems(node.items) + '</span>')
+      } finally {
+        again = before
+      }
+    },
     adopt(el) {
       holder = el.firstElementChild
       release = hydrateItems(holder, { tree: node, effects: [] })
@@ -790,7 +837,7 @@ export async function answered(value, place) {
     const at = { scope: 'a' + crypto.randomUUID().slice(0, 8), text: placeOf(place) }
     const view = () => settle(h(Fragment, null, node))
     const tree = await (globalThis[rendering] ? globalThis[rendering].run(at, view) : view())
-    tag.v = render(tree, at)
+    tag.v = await complete(render(tree, at))
   }
   const packed = pack(value, undefined, (item) => {
     if (item.kept !== undefined && item[marker]) return { $: 'Kept', v: item.kept }
@@ -1055,17 +1102,28 @@ function wired(data, late) {
 }
 /** A promise in the props. shown is the one that the component receives while the server draws it. */
 function delayed(promise) {
-  const shown = new Promise(() => {})
+  let arrive, fail
+  const shown = new Promise((resolve, reject) => {
+    arrive = resolve
+    fail = reject
+  })
+  shown.catch(() => {})
   const job = { shown, done: false }
   job.text = Promise.resolve(promise).then((value) => {
     const [text] = wired(value)
     job.done = true
     // The same names that React uses, so use() has the value at once.
-    job.fulfil = () => Object.assign(shown, { status: 'fulfilled', value: unpack(JSON.parse(text), undefined, { Action: onlyBrowser }) })
+    job.fulfil = () => {
+      if (shown.status === 'fulfilled') return
+      const value = unpack(JSON.parse(text), undefined, { Action: onlyBrowser })
+      Object.assign(shown, { status: 'fulfilled', value })
+      // A library may have kept it, such as a cache of queries that another island reads.
+      arrive(value)
+    }
     return text
   })
   // The page may end without it.
-  job.text.catch(() => {})
+  job.text.catch(fail)
   return job
 }
 /** The value goes after the island, together with the page or in the same answer, later. */
@@ -1095,7 +1153,7 @@ function shows(view) {
   const before = probing
   probing = true
   try {
-    render(view, { ...globalThis[rendering]?.at?.() })
+    render(view, { ...globalThis[rendering]?.at?.(), wait: undefined })
     return true
   } catch {
     return false
@@ -1149,6 +1207,7 @@ export function island(View, id, mode, props, persist) {
   if (!jobs.length) return root
   root.pending = true
   root.late = showing(view, jobs)
+  root.waiting = () => jobs.some(({ shown }) => shown.status !== 'fulfilled')
   return h(Fragment, null, root, finish({ [marker]: true, tag: 'div', attrs: { hidden: true, 'data-tx-values': '' }, items: jobs.map(delivery) }))
 }
 function renderItems(items) {
@@ -1161,10 +1220,23 @@ function renderItems(items) {
   }
   return html
 }
+function waitingFor(next, draw) {
+  const at = globalThis[place]
+  if (!at) return draw()
+  const before = at.wait
+  at.wait = next
+  try {
+    return draw()
+  } finally {
+    at.wait = before
+  }
+}
+/** A library may draw its part again, with the same children. */
+let again = false
 function renderSlot(node) {
-  if (node.used) throw Error('Render the "' + node.slot + '" prop only once in a client component')
+  if (node.used && !again) throw Error('Render the "' + node.slot + '" prop only once in a client component')
   node.used = true
-  node.html = renderItems(node.items)
+  node.html = probing ? renderItems(node.items) : waitingFor(wait, () => renderItems(node.items))
   return '<!--tx:' + node.slot + '-->' + node.html + '<!--/tx-->'
 }
 // Children hidden in the first render still have to reach the browser.

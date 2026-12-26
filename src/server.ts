@@ -1,5 +1,5 @@
 // Requests and answers with cookies and a parsed address, for handlers and for the middleware.
-import { after, type CookieOptions, type MiddlewareContext, type RequestErrorHandler, type ServerCookies } from './runtime.js'
+import { after, cookies, type CookieOptions, type MiddlewareContext, type RequestErrorHandler, type ServerCookies } from './runtime.js'
 
 declare const __TX_SLASH__: boolean
 /** URL of the request, with a copy that may be changed: const url = request.address.clone(). */
@@ -27,6 +27,43 @@ export class Address extends URL {
 export interface Cookie extends CookieOptions {
   name: string
   value: string
+}
+export interface CookieStore {
+  readonly size: number
+  get(name: string | { name: string }): { name: string; value: string } | undefined
+  getAll(name?: string | { name: string }): { name: string; value: string }[]
+  has(name: string): boolean
+  /** Without httpOnly: true, the JavaScript of the page can read the cookie. */
+  set(name: string, value: string, options?: CookieOptions): this
+  set(cookie: CookieOptions & { name: string; value: string }): this
+  delete(name: string | (Pick<CookieOptions, 'path' | 'domain' | 'secure' | 'sameSite' | 'partitioned'> & { name: string })): this
+  toString(): string
+  [Symbol.iterator](): Generator<[string, { name: string; value: string }]>
+}
+/** cookies() with { name, value }, the form that packages such as iron-session ask for: getIronSession(cookieStore(), options). */
+export function cookieStore(): CookieStore {
+  const jar = cookies()
+  const named = (name: string | { name: string }) => (typeof name === 'string' ? name : name.name)
+  return {
+    get: (name) => jar.getAll(named(name))[0],
+    getAll: (name) => (name === undefined ? jar.getAll() : jar.getAll(named(name))),
+    has: (name) => jar.has(name),
+    set(name: string | (CookieOptions & { name: string; value: string }), value?: string, options?: CookieOptions) {
+      jar.set({ httpOnly: false, ...(typeof name === 'string' ? { ...options, name, value: value ?? '' } : name) })
+      return this
+    },
+    delete(name) {
+      jar.delete(typeof name === 'string' ? { name } : name)
+      return this
+    },
+    get size() {
+      return jar.getAll().length
+    },
+    toString: () => jar.toString(),
+    *[Symbol.iterator]() {
+      for (const cookie of jar.getAll()) yield [cookie.name, cookie]
+    },
+  }
 }
 const decode = (text: string) => {
   try {
