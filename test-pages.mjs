@@ -67,7 +67,7 @@ import Pages from './app.client.js'
 import Page from '../views/inicio.js'
 export const prerender = true
 export const revalidate = 60
-export default servePage({ page: '/', Pages, Page, getStaticProps: async () => ({ props: { feito: 'estatico' } }) })`)
+export default servePage({ page: '/', Pages, Page, getStaticProps: async ({ preview, previewData }) => ({ props: { feito: preview ? 'rascunho ' + JSON.stringify(previewData) : 'estatico' } }) })`)
 await put('src/pages/blog/[slug].server.tsx', `import { servePage } from '@tessurix/react/pages-server'
 import Pages from '../app.client.js'
 import Page from '../../views/blog.js'
@@ -87,6 +87,13 @@ export const { GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS } = nodeHandlers(asy
   if (req.query.renova) { await res.revalidate('/'); return res.json({ renovado: true }) }
   res.status(req.method === 'POST' ? 201 : 200).json({ metodo: req.method, query: req.query, corpo: req.body, cookies: req.cookies, url: req.url })
 }, { api: { bodyParser: { sizeLimit: '1kb' } } })`)
+await put('src/pages/api/previa.server.ts', `import { nodeHandlers } from '@tessurix/runtime/node'
+export const { GET } = nodeHandlers((req, res) => {
+  const { liga, desliga, tudo, prazo, path } = req.query
+  if (liga) res.setPreviewData(tudo ? { id: 'x'.repeat(3000) } : { id: liga }, { ...(prazo && { maxAge: Number(prazo) }), ...(path && { path: String(path) }) })
+  if (desliga) res.clearPreviewData({ ...(path && { path: String(path) }) })
+  res.json([req.preview ?? false, req.previewData ?? null])
+})`)
 await put('src/pages/api/cru.server.ts', `import { nodeHandlers } from '@tessurix/runtime/node'
 export const { POST } = nodeHandlers(async (req, res) => {
   let n = 0
@@ -137,6 +144,27 @@ try {
     assert.equal(await (await get('/api/tudo/x', { method: 'HEAD' })).text(), '')
     assert.deepEqual(await json('/api/tudo/x?renova=1'), [200, { renovado: true }])
     assert.equal(await (await get('/api/cru', send('application/octet-stream', 'x'.repeat(5000)))).text(), 'lidos 5000')
+
+    // Preview mode, with data that only the server reads.
+    const jar = (answer) => answer.headers.getSetCookie().map((line) => line.split(';')[0]).join('; ')
+    const on = await get('/api/previa?liga=7')
+    assert.deepEqual(await on.json(), [false, null])
+    const cookie = jar(on)
+    assert.doesNotMatch(cookie, /"id"|7%22/)
+    const drafted = async (path, cookie) => /<h1>(.*?)<\/h1>/.exec((await (await get(path, { headers: { cookie } })).text()).replace(/<!--.*?-->|&#34;|&quot;/g, ''))[1]
+    assert.equal(await drafted('/', cookie), 'Inicio rascunho {id:7}')
+    assert.equal(await drafted('/', ''), 'Inicio estatico')
+    assert.deepEqual(await json('/api/previa', { headers: { cookie } }), [200, [true, { id: '7' }]])
+    const [bypass, data] = cookie.split('; ')
+    assert.equal(await drafted('/', data), 'Inicio estatico')
+    for (const other of ['', '; ' + data.slice(0, -4) + 'AAAA', '; tessurixPreview=x']) assert.equal(await drafted('/', bypass + other), 'Inicio rascunho {}')
+    const some = await get('/api/previa?liga=1&prazo=1&path=/blog')
+    for (const line of some.headers.getSetCookie()) assert.match(line, /; Path=\/blog;.*Max-Age=1$/)
+    const off = await get('/api/previa?desliga=1', { headers: { cookie } })
+    assert.deepEqual(off.headers.getSetCookie().map((line) => /^(\w+)=;.*Max-Age=0$/.exec(line)?.[1]), ['tessurixDraft', 'tessurixPreview'])
+    assert.equal((await get('/api/previa?liga=1&tudo=1')).status, 500)
+    await new Promise((done) => setTimeout(done, 1100))
+    assert.deepEqual((await json('/api/previa', { headers: { cookie: jar(some) } }))[1], [true, {}])
 
     const page = await browser.newPage()
     const errors = []
@@ -196,7 +224,7 @@ try {
     assert.equal(await text('#conta'), '1')
     assert.equal(await page.evaluate(() => window.vivo), true)
     assert.deepEqual(errors, [])
-    assert.doesNotMatch(log(), /Error/)
+    assert.doesNotMatch(log().replace('Error: Preview data is limited to 2KB', ''), /Error/)
   })
   await serve('dev', async (base) => {
     const page = await browser.newPage()

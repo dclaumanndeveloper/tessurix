@@ -44,8 +44,8 @@ export async function installedApp(name, extra = {}) {
       encoding: 'utf8',
       windowsHide: true,
     })
-  async function serve(cmd, fn, env = {}) {
-    const child = spawn(process.execPath, [cli, cmd], {
+  async function serve(cmd, fn, env = {}, ...args) {
+    const child = spawn(process.execPath, [cli, cmd, ...args], {
       cwd: app,
       env: { ...process.env, PORT: '0', ...env },
       stdio: ['ignore', 'pipe', 'pipe'],

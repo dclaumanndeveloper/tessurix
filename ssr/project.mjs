@@ -35,8 +35,9 @@ export async function publicVariables() {
 /**
  * Private variables in browser code are refused. Packages see an empty environment.
  * A module of both sides may read one where only the server arrives: typeof window === 'undefined' ? process.env.NAME : undefined.
+ * given: the names that tessurix.compiler defines.
  */
-export async function checkEnvironment(path) {
+export async function checkEnvironment(path, given = {}) {
   const contents = await readFile(path, 'utf8')
   if (!contents.includes('process')) return
   const { code } = await transform(contents, {
@@ -45,7 +46,7 @@ export async function checkEnvironment(path) {
     minifySyntax: true,
   })
   for (const [, name] of code.matchAll(/\b__TX_ENV__\b(?:\??\.(\w+))?/g)) {
-    if (name === 'NODE_ENV' || name === 'NEXT_RUNTIME' || name?.startsWith('PUBLIC_')) continue
+    if (name === 'NODE_ENV' || name === 'NEXT_RUNTIME' || name?.startsWith('PUBLIC_') || Object.hasOwn(given, 'process.env.' + name)) continue
     throw Error(
       name
         ? name + ' is not available in the browser. Read it in a .server file, or rename it to PUBLIC_' + name

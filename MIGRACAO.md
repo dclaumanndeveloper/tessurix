@@ -25,6 +25,9 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | Next.js | Tessurix |
 |---|---|
 | `app/**/page.tsx`, `layout`, `loading`, `error`, `not-found` | `src/pages/**` com os nomes do Tessurix |
+| `forbidden`, `unauthorized`, `global-not-found` | `_forbidden`, `_unauthorized` e `_global-not-found`, na raiz |
+| `compiler`, `env`, decoradores do `tsconfig.json` | `tessurix.compiler` no `package.json` e as mesmas opções no `tsconfig.json`. Um valor calculado fica no relatório |
+| Arquivos `.d.ts` do projeto | Os mesmos, sem os tipos do Next.js |
 | `"use client"` | Componente React mantido, com uma ilha em `src/pages/react/` |
 | Componente de um pacote em um componente do servidor | Uma ilha quando o pacote o marca com `"use client"`, também em `<Tabs.Root>`. Os outros só geram HTML. Instale os pacotes do projeto Next.js antes de converter |
 | `asChild`, `<Dialog>` com suas partes, funções que devolvem elementos, em um componente do servidor | Um componente React em um arquivo ao lado, como `home-dialog.tsx`. Um componente que espera por dados é passado a ele já desenhado. Com um objeto inteiro nas propriedades, o relatório pede para passar só os campos usados |

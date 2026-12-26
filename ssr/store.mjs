@@ -41,11 +41,52 @@ return 1`
 const expire =
   "redis.call('DEL',KEYS[2]);redis.call('HSET',KEYS[1],'body',ARGV[1],'created',0);return redis.call('EXPIRE',KEYS[1],ARGV[2])"
 
+const joined = async (stream) => {
+  const parts = []
+  for await (const part of stream) parts.push(part)
+  return Buffer.concat(parts)
+}
+/**
+ * The cache handlers of a Next.js project: the class of cacheHandler, which here keeps every value as the answer of a fetch, and the
+ * object of cacheHandlers. Tessurix checks the ages and the tags, so they only store.
+ */
+function fromNext(handler) {
+  if (typeof handler === 'function') {
+    const Handler = handler
+    const own = new Handler({ dev: false, maxMemoryCacheSize: 0, revalidatedTags: [], _requestHeaders: {} })
+    return {
+      async get(key) {
+        // What it remembers during a request would hide the other processes.
+        own.resetRequestCache?.()
+        const found = await own.get(key, { kind: 'FETCH', tags: [], softTags: [] })
+        const body = (found?.value ?? found)?.data?.body
+        return typeof body === 'string' ? Buffer.from(body, 'base64') : undefined
+      },
+      set: (key, value, { ttl }) =>
+        own.set(
+          key,
+          { kind: 'FETCH', data: { headers: {}, body: Buffer.from(value).toString('base64'), status: 200, url: '' }, revalidate: ttl, tags: [] },
+          { fetchCache: true, cacheControl: { revalidate: ttl, expire: ttl }, revalidate: ttl, tags: [] },
+        ),
+    }
+  }
+  if (typeof handler?.updateTags !== 'function' && typeof handler?.getExpiration !== 'function') return handler
+  return {
+    async get(key) {
+      const found = await handler.get(key, [])
+      return found && joined(found.value)
+    },
+    set: (key, value, { ttl }) =>
+      handler.set(key, Promise.resolve({ value: new Blob([value]).stream(), tags: [], stale: ttl, timestamp: Date.now(), expire: ttl, revalidate: ttl })),
+  }
+}
+
 /**
  * cacheHandler of _routes.server.ts: get and set over any storage, with the commands of Redis that the caches use.
  * Without an atomic command, two processes may sometimes refresh the same content. The result is still right.
  */
-export function handlerStore(handler) {
+export function handlerStore(given) {
+  const handler = fromNext(given)
   if (typeof handler?.get !== 'function' || typeof handler.set !== 'function') throw Error('cacheHandler needs get(key) and set(key, value, { ttl })')
   const limit = async (run) => {
     let timer

@@ -249,7 +249,7 @@ async function output(route, props, regions, frame) {
   if (loading) body = '<div class="contents" data-tx-defer="' + later + '" aria-busy="true"><div role="status">' + body + '</div></div>'
   const whole = arrange([top, body, tail], await Promise.all(views.map(async (view, i) => [regional[i][0], view === undefined ? '' : await complete(route.render(view, at(props, 's' + i, undefined, 'region:' + regional[i][0])))])))
   liftHeads(whole)
-  return regions?.length || regions?.head ? [streamed(whole[0]), whole[1], whole[2]] : whole.join('')
+  return regions?.length || regions?.head ? streamed(whole) : whole.join('')
 }
 /** What Head of @tessurix/react received inside the page goes to the head of the document. */
 function liftHeads(parts) {
@@ -363,7 +363,7 @@ async function shellOf(route, params, path) {
   const [head, tail] = await documentParts(route, here, values.head ?? laterHead(here), undefined, frames)
   const views = slots(route, here).map(([name]) => [name, fill(parts['s-' + name])])
   const whole = arrange([head, fill(parts.p), tail], views)
-  if (holes.length) whole[0] = streamed(whole[0])
+  if (holes.length) whole.splice(0, whole.length, ...streamed(whole))
   // The regions need the contexts of the layouts, which are not in the text.
   const around = contexts?.page ? route.wrappers.map((_, i) => 'l' + i) : undefined
   return { text: JSON.stringify({ holes, around, shapes, data: pack(data), v8: process.versions.v8 }) + '\n' + whole.join(''), holes, tags: [...new Set([...read, ...tags])], life: read.life === undefined ? life : Math.min(read.life, life ?? Infinity) }
@@ -421,7 +421,19 @@ function resumed(route, props, here, { holes, around = [], shapes, data, v8, edi
 // The page becomes interactive before the last region arrives.
 const credentials = () => (crossOrigin() ? ' crossorigin="' + crossOrigin() + '"' : '')
 const boot = () => '<script type="module"' + credentials() + ' src="' + withVersion('/_tessurix/navigation.js') + '">'
-const streamed = (head) => head.replace(boot(), boot().replace(' src', ' async data-tx-stream src'))
+function streamed([head, ...rest]) {
+  const now = boot().replace(' src', ' async data-tx-stream src')
+  const before = / data-tx-before(?=[ >])[^>]*>[^<]*(?:<(?!\/script>)[^<]*)*<\/script>/g
+  const parts = [head, ...rest]
+  const last = parts.findLastIndex((part) => part.search(before) >= 0)
+  if (last < 0) return [head.replace(boot(), now), ...rest]
+  // The parser stops at a script with beforeInteractive, so it only finds the start of the page after them.
+  parts[0] = head.replace(boot() + '</script>', '')
+  const end = [...parts[last].matchAll(before)].at(-1)
+  const at = end.index + end[0].length
+  parts[last] = parts[last].slice(0, at) + now + '</script>' + parts[last].slice(at)
+  return parts
+}
 async function fallbackView(route, props, error) {
   if (control(error)?.txRedirect) return leave(route, error)
   const answer = route.boundaries[denied[error?.txDenied] ?? (error?.txNotFound ? 'not-found' : '')]
@@ -860,6 +872,8 @@ export async function loadRoutes(redis, waitUntil) {
       if (meta === 'sitemap') for (const path of [...assets.keys()]) if (/^\/sitemap(\/\d+)?\.xml$/.test(path)) assets.delete(path)
       assets.delete('/' + segments.join('/'))
     }
+  const unknown = routes.find((r) => r.kind === 'missing')
+  if (unknown) Object.assign(unknown, { site: config.site, nonce: usesNonce(config) })
   const missing = pages.filter((r) => r.missing).sort((a, b) => b.missing.length - a.missing.length)
   const apis = routes.filter((r) => r.kind === 'api')
   // Pages and handlers share the addresses. The most specific one answers.
@@ -1493,6 +1507,13 @@ export async function loadRoutes(redis, waitUntil) {
       }
     }
     if (!path.startsWith('/api/') && !path.startsWith('/_')) {
+      if (unknown) {
+        const props = { params: {}, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
+        await prepareIntl(unknown, props)
+        locate(at(props, 'p'))
+        const [head, tail] = await documentParts(unknown, props, await metadata(unknown, props))
+        return { status: 404, body: head + await complete(unknown.render(await unknown.settle(await unknown.page.default(props)), at(props, 'p'))) + tail }
+      }
       for (const route of missing) {
         const prefix =
           '/' +

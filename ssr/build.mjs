@@ -42,6 +42,7 @@ import { imageOf } from './images.mjs'
 import { prepareFonts } from './fonts.mjs'
 import { mdxComponents, mdxModule } from './mdx.mjs'
 import { imageSettings } from './images.mjs'
+import { compilerOptions, definitions } from './build-compiler.mjs'
 import { reactCompiler } from './react-compiler.mjs'
 import { setLives } from './data.mjs'
 import { publicVariables, checkEnvironment, cssModules, importedImages, importFinder, pictureFile } from './project.mjs'
@@ -56,6 +57,7 @@ const salt = (options.hashSalt ?? '') + (process.env.TESSURIX_HASH_SALT ?? '')
 // Part of the content of each file, so every name and version changes with it.
 const salted = salt ? '/*' + createHash('sha256').update(salt).digest('hex').slice(0, 16) + '*/' : ''
 const footer = salted && { footer: { js: salted } }
+const compiler = compilerOptions(options.compiler)
 const memoized = await reactCompiler(options.reactCompiler)
 const loaders = loaderRunner(options.loaders, { root: resolve(process.env.TESSURIX_ROOT ?? '.') })
 const tsconfig = options.typescript?.tsconfigPath && { tsconfig: options.typescript.tsconfigPath }
@@ -279,7 +281,7 @@ const adapter = (client, owner, notes) => ({
       const source = resolve('src', args.path.slice(resolve('dist').length + 1, -3))
       const typed = ['.tsx', '.ts'].map((end) => source + end).find((path) => existsSync(path))
       if (!typed && !existsSync(source + '.js')) throw Error('Missing source for ' + args.path)
-      if (client) await checkEnvironment(args.path)
+      if (client) await checkEnvironment(args.path, definitions(compiler, false))
       const loaded = typed && (await loaders?.run(typed, '', client, notes))
       const text = loaded && String(loaded.contents)
       const made = typed && ((await memoized?.(typed, text)) ?? (loaded && { contents: (await transform(text, { loader: loaded.loader, ...asCompiled })).code }))
@@ -468,6 +470,7 @@ const defines = (client, track) => ({
   'process.env.NEXT_RUNTIME': client ? '""' : '"nodejs"',
   'process.browser': String(client),
   ...environment,
+  ...definitions(compiler, client),
   ...(client && {
     // Packages may read process.env. In the browser it only has NODE_ENV.
     'process.env': '{}',
@@ -820,6 +823,9 @@ for (const [path, source] of sources) {
   const middleware = path === '_middleware.server.ts'
   const instrumentation = path === '_instrumentation.server.ts'
   const intl = path === '_intl.server.ts'
+  // The page of the addresses that no route answers. It has none of the layouts.
+  const missing = path === '_global-not-found.server.tsx'
+  if (!missing && leaf === '_global-not-found.server.tsx') throw Error(path + ': use _global-not-found.server.tsx só na raiz de src/pages')
   const address = path.split('/').filter((part) => !isGroup(part))
   // Outside api/ only route.server.ts answers requests, so helpers such as db.server.ts stay private.
   const meta = !inRegion(path) && metadataFile.exec(leaf)?.[1]
@@ -843,7 +849,7 @@ for (const [path, source] of sources) {
   const layouts = [],
     special = {},
     slots = {}
-  for (let i = 0; !api && !island && !config && !middleware && !instrumentation && !intl && i < parts.length; i++) {
+  for (let i = 0; !api && !island && !config && !middleware && !instrumentation && !intl && !missing && i < parts.length; i++) {
     const folder = parts.slice(0, i)
     const file = (name) => [...folder, name + '.server.tsx'].join('/')
     for (const name of ['_layout', '_template']) if (files.includes(file(name))) layouts.push(file(name))
@@ -860,10 +866,10 @@ for (const [path, source] of sources) {
       }
     for (const { from, name } of interceptors) if (name !== 'children' && from === folder.join('/')) slots[name] ??= { from }
   }
-  const kind = island ? 'island' : api ? 'api' : config ? 'config' : middleware ? 'middleware' : instrumentation ? 'instrumentation' : intl ? 'intl' : 'page'
+  const kind = island ? 'island' : api ? 'api' : config ? 'config' : middleware ? 'middleware' : instrumentation ? 'instrumentation' : intl ? 'intl' : missing ? 'missing' : 'page'
   if (kind === 'page' && parts.at(-1).includes('.') && !parts.at(-1).startsWith('['))
     throw Error('Invalid route ' + path + '. Use a folder with route.server.ts for names with a dot')
-  if (parts.at(-1) === 'index' || (api && parts.at(-1) === 'route')) parts.pop()
+  if (missing || parts.at(-1) === 'index' || (api && parts.at(-1) === 'route')) parts.pop()
   const segments = island ? [] : parseSegments(parts.filter((part) => !isGroup(part)))
   const shows = kind !== 'page' ? [] : interceptors
     .filter(({ from, name, before }) =>

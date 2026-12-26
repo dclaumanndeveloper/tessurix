@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { nodeContext, type NodeRequest, type QueryValues } from '../node.js'
+import { nodeContext, previewData, type NodeRequest, type QueryValues } from '../node.js'
 import { basePath, getLocales, h, localeAt, localeOf, notFound, permanentRedirect, redirect, withoutLocale, type ErrorProps, type ServerProps } from '../runtime.js'
 import { App as BaseApp, registry, type AppProps, type PageState } from './pages.js'
 import { match } from './address.js'
@@ -11,6 +11,7 @@ interface Common {
   params?: Any
   draftMode?: boolean
   preview?: boolean
+  previewData?: Any
   locale?: string
   locales?: string[]
   defaultLocale?: string
@@ -37,9 +38,8 @@ export interface InitialContext extends Common {
 export type Destination = { destination: string; basePath?: false } & ({ permanent: boolean } | { statusCode: 301 | 302 | 303 | 307 | 308 })
 export type PropsResult<P = Any> = { props: P | Promise<P> } | { redirect: Destination } | { notFound: true }
 export type StaticResult<P = Any> = PropsResult<P> & { revalidate?: number | boolean }
-// D: the data of the draft mode, which here has no data.
-export type GetStaticProps<P extends object = Any, Q extends QueryValues = Any, _D = unknown> = (context: StaticContext<Q>) => Promise<StaticResult<P>> | StaticResult<P>
-export type GetServerSideProps<P extends object = Any, Q extends QueryValues = Any, _D = unknown> = (context: ServerSideContext<Q>) => Promise<PropsResult<P>>
+export type GetStaticProps<P extends object = Any, Q extends QueryValues = Any, D = Any> = (context: StaticContext<Q> & { previewData?: D }) => Promise<StaticResult<P>> | StaticResult<P>
+export type GetServerSideProps<P extends object = Any, Q extends QueryValues = Any, D = Any> = (context: ServerSideContext<Q> & { previewData?: D }) => Promise<PropsResult<P>>
 export interface StaticPaths<Q extends QueryValues = Any> {
   paths: (string | { params: Q; locale?: string })[]
   fallback: boolean | 'blocking'
@@ -95,7 +95,7 @@ export function servePage({ page, Pages, Page, App, getStaticProps, getServerSid
     }
     const about: Common = {
       ...(page.includes('[') && { params }),
-      ...(given.draft && { draftMode: true, preview: true }),
+      ...(given.draft && { draftMode: true, preview: true, previewData: previewData() }),
       ...(locale !== undefined && { locale, locales, defaultLocale: localeOf('/') }),
     }
     const live = !!getServerSideProps || ((!!own || !!whole) && !getStaticProps)

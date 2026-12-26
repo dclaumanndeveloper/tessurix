@@ -11,6 +11,7 @@ import { placedIn, programsOf, veliteCommands, veliteRules } from './next-genera
 import { cacheImports, mainOf, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, oldImage, oldImages, periodOf, richServer, searchText, serverRules, useRules } from './next-rules.mjs'
 import { cspText, servicesOf } from './next-csp.mjs'
 import { writePrisma } from './next-prisma.mjs'
+import { compilerRule, jsxSource, projectTypes, relayFiles, typeOptions } from './next-compiler.mjs'
 import { drawnExports, loaderOf, readLoaders, webpackNote } from './next-loaders.mjs'
 import { pagesImports } from './next-pages.mjs'
 import { clientComponent, onlyEdge, packageFont, packageObject, placeOf, readProject, slash, ts, walk } from './next-source.mjs'
@@ -127,6 +128,7 @@ export function convertNext(root, target) {
   const scripts = new Set()
   const general = (file, kind, text) => review.push({ file, line: 0, kind, text })
   const loading = readLoaders(base)
+  const elements = jsxSource(base)
   for (const { file, text } of loading.notes) general(file, 'configuração', text)
   for (const path of loading.files) {
     if (path.startsWith('..') || !existsSync(join(base, path))) continue
@@ -1013,7 +1015,7 @@ export function convertNext(root, target) {
       } else heads.push('', ...extra)
     }
     const text = edit.result().replace(/^\s+/, '')
-    const pragmas = (!server || file.react) && file.tsx ? '/** @jsxRuntime automatic */\n/** @jsxImportSource react */\n' : ''
+    const pragmas = (!server || file.react) && file.tsx ? `/** @jsxRuntime automatic */\n/** @jsxImportSource ${elements && (elements !== '@emotion/react' || /\bcss\b/.test(file.text)) ? elements : 'react'} */\n` : ''
     return prune(pragmas + heads.map((line) => line + '\n').join('') + text, out).replace(/\n{3,}/g, '\n\n')
   }
   /** Some imports lose their use, such as the ones of the metadata of the root layout. */
@@ -1073,7 +1075,7 @@ export function convertNext(root, target) {
   function pageRules(route) {
     const { file, kind, parts } = route
     // The metadata of the first layout becomes site.metadata.
-    const own = kind === 'page' || (kind === 'layout' && parts.length > 0)
+    const own = kind === 'page' || kind === 'global-not-found' || (kind === 'layout' && parts.length > 0)
     const picture = /-image$|icon$/.test(kind)
     return ({ edit, report, runtime }) => {
       for (const s of file.source.statements) {
@@ -1084,6 +1086,7 @@ export function convertNext(root, target) {
           if (['maxDuration', 'preferredRegion'].includes(name) && ['page', 'layout', 'route'].includes(kind) && !/global/.test(value)) continue
           if (['prefetch', 'ensureStatic', 'instant'].includes(name) && ['page', 'layout'].includes(kind)) continue
           if (settings.has(name)) {
+            if (name === 'runtime' && /edge/.test(d.initializer?.getText() ?? '')) note(file, s, 'conferir', "runtime = 'edge': a rota roda no Node.js, que tem as mesmas funções da Web.")
             edit.remove(s)
             if (route.meta) continue
             if (name === 'dynamic' && /force-static|error/.test(value) && ['page', 'route'].includes(kind)) edit.add(s.getStart(), s.getStart(), 'export const prerender = true\n')
@@ -1163,7 +1166,21 @@ export function convertNext(root, target) {
           edit.replace(node, routeType(node, whole))
         }
         if (kind === 'layout' && ts.isJsxElement(node) && node.openingElement.tagName.getText() === 'html') documentOf(node)
+        if (kind === 'global-not-found' && ts.isJsxElement(node) && node.openingElement.tagName.getText() === 'html') ownDocument(node)
       })
+      /** The document is the one of the site, so only the classes of this one go with the page. */
+      function ownDocument(html) {
+        const child = (name) => html.children.find((c) => ts.isJsxElement(c) && c.openingElement.tagName.getText() === name)
+        const [head, body] = [child('head'), child('body')]
+        if (!body) return report(html, 'layout', 'global-not-found sem <body>. Converta à mão.')
+        if (head?.children.some((c) => !ts.isJsxText(c) || c.text.trim())) report(head, 'metadados', 'Leve o que está no <head> de global-not-found para metadata, no mesmo arquivo.')
+        const classOf = (el) => el.openingElement.attributes.properties.find((p) => p.name?.getText() === 'className')?.initializer?.getText()
+        const [outer, inner] = [classOf(html), classOf(body)]
+        edit.add(html.getStart(), body.getStart(), outer ? `<div class=${outer}>` : '')
+        edit.replace(body.openingElement, inner ? `<div class=${inner} style="display:flow-root;min-height:100vh">` : '<div>')
+        edit.replace(body.closingElement, '</div>')
+        edit.add(body.end, html.end, outer ? '</div>' : '')
+      }
       function documentOf(html) {
         const attr = (el, name) => el.openingElement.attributes.properties.find((p) => p.name?.getText() === name)
         const lang = attr(html, 'lang')?.initializer
@@ -1289,7 +1306,7 @@ export function convertNext(root, target) {
       }))
       continue
     }
-    const out = folder(parts) + '/' + (kind === 'page' ? 'index' : '_' + (kind === 'global-error' ? 'error' : kind) + (route.number ?? '')) + '.server.tsx'
+    const out = (kind === 'global-not-found' ? 'src/pages' : folder(parts)) + '/' + (kind === 'page' ? 'index' : '_' + (kind === 'global-error' ? 'error' : kind) + (route.number ?? '')) + '.server.tsx'
     if (!file.client) {
       output.set(out, transform(file, 'server', out, pageRules(route)))
       continue
@@ -1297,12 +1314,14 @@ export function convertNext(root, target) {
     if (kind === 'error' || kind === 'global-error') {
       const view = `src/pages/react/${kebab([...parts, 'error'].join('-'))}.client.tsx`
       output.set(view, `import { reactComponent } from '@tessurix/react'
+import { navigate } from '@tessurix/runtime'
 import { createElement } from 'react'
 import View from '${link(view, outOf(file, 'browser'))}'
 
 // A causa fica no registro do servidor e não chega ao navegador.
 export default reactComponent(({ errorId }: { errorId: string }) => {
-  const again = () => location.reload()
+  // Pede a página de novo e troca só o que falhou. Os layouts continuam como estão.
+  const again = () => navigate()
   const props = { error: Object.assign(new Error('Falha ao carregar a página'), { digest: errorId }), reset: again, retry: again }
   return createElement(View, props)
 })
@@ -1593,6 +1612,16 @@ export const POST = actionHandler(actions, {
   if (textTypes) output.set('src/intl-types.d.ts', textTypes)
   const typed = authTypes([...files.values(), ...project.declarations()], (name, source, node, text) => review.push({ file: name, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, kind: 'autenticação', text }))
   if (typed) output.set('src/auth-types.d.ts', typed)
+  for (const own of project.declarations()) {
+    const out = posix.join('src', own.name.replace(/^src\//, ''))
+    if (!own.name.endsWith('.d.ts') || output.has(out) || output.has(out.replace(/\.d\.ts$/, '.ts')) || output.has(out.replace(/\.d\.ts$/, '.tsx'))) continue
+    const text = projectTypes(own, (spec) => {
+      const path = project.find(own.path, spec)
+      const file = path && files.get(path)
+      return file ? link(out, outOf(file, 'server')) : path || /^\.|^@\/|^~/.test(spec) ? undefined : spec
+    })
+    if (text) output.set(out, text)
+  }
   if (clerkGuards.size) output.set(clerkFile, clerkText(clerkGuards))
   const i18nextFiles = pages && project.dependencies['next-i18next'] ? i18nextConfig(base, (text) => general('next-i18next.config', 'conferir', text)) : undefined
   if (i18nextFiles) {
@@ -1759,6 +1788,8 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
   for (const name of project.unused)
     if (/^(src\/)?(app|components|lib|pages|hooks|utils)\//.test(name) || /^(src\/)?(?!next-env|.*\.(config|setup|test|spec)\.)[^/]+$/.test(name)) general(name, 'não usado', 'Nenhuma rota importa este arquivo. Ele não foi copiado.')
   const options = { ...rules.options, ...(Object.keys(loading.rules).length && { loaders: loading.rules }) }
+  for (const [path, from] of relayFiles(base, options.compiler?.relay)) copies.set(path, from)
+  if (options.compiler?.relay) general('package.json', 'conferir', 'Os arquivos do Relay foram para ' + (options.compiler.relay.artifactDirectory ?? 'as pastas __generated__') + '. Leve relay.config para o destino, com src e artifactDirectory em src/.')
   if (extracted?.extract) {
     const { path = 'messages', sourceLocale, locales, format, outside } = extracted
     options.extract = { path: posix.join('src', path.replace(/^(\.\/)?(src\/)?/, '')), ...(sourceLocale && { sourceLocale }), ...(locales && { locales }) }
@@ -1884,8 +1915,8 @@ const manual = {
   httpAgentOptions: 'o fetch do servidor é o do Node. Troque o agente dele com setGlobalDispatcher(), do undici, em src/pages/_instrumentation.server.ts.',
   webpack: webpackNote,
   turbopack: 'as regras com loaders foram para "tessurix.loaders", no package.json. Escreva as outras opções no tsconfig.json, como paths.',
-  cacheHandler: 'exporte cacheHandler em _routes.server.ts. O contrato é próprio.',
-  cacheHandlers: 'exporte cacheHandler em _routes.server.ts. O contrato é próprio.',
+  cacheHandler: 'importe a mesma classe em _routes.server.ts e exporte-a com o nome cacheHandler.',
+  cacheHandlers: 'importe o objeto de default ou de remote em _routes.server.ts e exporte-o com o nome cacheHandler.',
 }
 function nextRules(base, general, seen) {
   const file = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
@@ -2020,6 +2051,7 @@ function nextRules(base, general, seen) {
       }
       return true
     }
+    if (top && compilerRule(name, initializer, options, (text) => general(file, 'configuração', text))) return true
     if (manual[name] && top) {
       if (!seen.has(name)) general(file, 'configuração', name + ': ' + manual[name])
       return true
@@ -2181,7 +2213,7 @@ export function writeMigration(root, target, { force = false } = {}) {
   // The options that Next.js projects do not use by default.
   const types = join(dest, 'tsconfig.json')
   const options = JSON.parse(readFileSync(types, 'utf8'))
-  Object.assign(options.compilerOptions, { noUncheckedIndexedAccess: false, exactOptionalPropertyTypes: false, noImplicitOverride: false, esModuleInterop: true, resolveJsonModule: true, skipLibCheck: true, noEmit: true, allowImportingTsExtensions: true })
+  Object.assign(options.compilerOptions, { noUncheckedIndexedAccess: false, exactOptionalPropertyTypes: false, noImplicitOverride: false, esModuleInterop: true, resolveJsonModule: true, skipLibCheck: true, noEmit: true, allowImportingTsExtensions: true, ...typeOptions(result.base) })
   writeFileSync(types, JSON.stringify(options, null, 2) + '\n')
   writeFileSync(join(dest, 'MIGRACAO-NEXT.md'), reportText(result))
   return result

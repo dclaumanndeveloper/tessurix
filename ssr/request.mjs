@@ -1,6 +1,6 @@
 // The request being answered, for after() and draftMode(), which any function of the server may call.
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto'
 
 const slot = Symbol.for('tessurix.request')
 const storage = new AsyncLocalStorage()
@@ -91,29 +91,75 @@ export function background(waitUntil) {
     },
   }
 }
-/** secret changes on each build, so old links stop working and nobody can guess the cookie. */
+/**
+ * secret changes on each build, so old links stop working and nobody can guess the cookie.
+ * open(data, { maxAge, path }) also keeps data, which only the server can read, as setPreviewData() of Next.js.
+ */
 export function draft(secret, { req, res, cookies, secure }) {
-  const name = secure ? '__Host-tessurixDraft' : 'tessurixDraft'
+  const names = secure ? ['__Host-tessurixDraft', '__Secure-tessurixDraft'] : ['tessurixDraft']
+  const given = secure ? '__Secure-tessurixPreview' : 'tessurixPreview'
   const token = () => createHmac('sha256', secret).update('draft').digest('hex')
-  let enabled = false
-  if (secret && req.headers.cookie?.includes(name + '=')) {
+  const key = () => Buffer.from(hkdfSync('sha256', secret, '', 'preview', 32))
+  const sent = (name) => {
     const value = Buffer.from(cookies().get(name) ?? '')
     const expected = Buffer.from(token())
-    enabled = value.length === expected.length && timingSafeEqual(value, expected)
+    return value.length === expected.length && timingSafeEqual(value, expected)
   }
-  const change = (on) => {
+  let enabled = !!secret && names.some((name) => req.headers.cookie?.includes(name + '=') && sent(name))
+  let data
+  function received() {
+    const value = enabled && cookies().get(given)
+    if (!value) return {}
+    try {
+      const bytes = Buffer.from(value, 'base64url')
+      const open = createDecipheriv('aes-256-gcm', key(), bytes.subarray(0, 12), { authTagLength: 16 }).setAuthTag(bytes.subarray(12, 28))
+      const { data, until } = JSON.parse(Buffer.concat([open.update(bytes.subarray(28)), open.final()]).toString())
+      return until && until < Date.now() ? {} : data
+    } catch {
+      return {}
+    }
+  }
+  const check = () => {
     if (!secret) throw Error('draftMode() needs the Tessurix build')
     if (res.headersSent) throw Error('draftMode() must change before the answer starts')
-    // An editor often shows the site inside its own page, in another domain.
-    if (on) cookies().set(name, token(), { sameSite: secure ? 'None' : 'Lax' })
-    else cookies().delete(name)
-    enabled = on
+  }
+  // An editor often shows the site inside its own page, in another domain.
+  const options = { sameSite: secure ? 'None' : 'Lax' }
+  /** A cookie __Host- is always of the whole site. */
+  const nameOf = (path) => names[path && path !== '/' ? names.length - 1 : 0]
+  const close = ({ path } = {}) => {
+    check()
+    cookies().delete(nameOf(path), { ...options, path })
+    if (path || cookies().has(given)) cookies().delete(given, { ...options, path })
+    enabled = false
+    data = undefined
   }
   return {
     get isEnabled() {
       return enabled
     },
-    enable: () => change(true),
-    disable: () => change(false),
+    get data() {
+      return enabled ? (data ??= received()) : undefined
+    },
+    enable() {
+      check()
+      cookies().set(names[0], token(), options)
+      enabled = true
+    },
+    disable: () => close(),
+    open(value, { maxAge, path } = {}) {
+      check()
+      const text = JSON.stringify({ data: value, ...(maxAge !== undefined && { until: Date.now() + maxAge * 1000 }) })
+      const start = randomBytes(12)
+      const lock = createCipheriv('aes-256-gcm', key(), start, { authTagLength: 16 })
+      const body = Buffer.concat([lock.update(text), lock.final()])
+      const packed = Buffer.concat([start, lock.getAuthTag(), body]).toString('base64url')
+      if (packed.length > 2048) throw Error('Preview data is limited to 2KB. Keep only the identifier of the draft in it')
+      cookies().set(nameOf(path), token(), { ...options, maxAge, path })
+      cookies().set(given, packed, { ...options, maxAge, path })
+      enabled = true
+      data = value
+    },
+    close,
   }
 }

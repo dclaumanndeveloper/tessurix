@@ -127,7 +127,7 @@ function owned(url, version) {
 }
 /** The copy is complete only when the whole answer arrived. */
 function keep(url, response, start = '') {
-  if (!lives) return response
+  if (!lives || !response.ok) return response
   const type = response.headers.get('content-type') ?? ''
   const fixed = !!response.headers.get('cache-control')?.includes('public') || /^(SSG|HIT|STALE)$/.test(response.headers.get('x-tessurix-cache'))
   response
@@ -1263,7 +1263,8 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
       // An answer without those regions is not complete.
       (have.size ? (_, response) => response : keep)(again ? shown : bare(url), await ask(again ? shown : url, { signal, redirect: 'error', headers }))
     const type = response.headers.get('content-type')?.split(';')[0]
-    if (!(response.ok || stale || (submitted && response.status === 422)) || (type !== 'text/html' && type !== streamType && (response.ok || !stale))) throw Error()
+    // An error page of the project comes with its document, so the shared parts stay. Any other error needs a full load.
+    if (type !== 'text/html' && type !== streamType && (response.ok || !stale)) throw Error()
     const blocks = asked ? follow(early, have, url, asked) : type === streamType ? fragments(response.body) : null
     const html = blocks ? (await blocks.next()).value : await response.text()
     const doc = new DOMParser().parseFromString(html, 'text/html')

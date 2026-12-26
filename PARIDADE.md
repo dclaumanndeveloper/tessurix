@@ -15,6 +15,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | --- | --- | --- |
 | `page`, `layout`, `loading`, `error`, `not-found` | `index` e demais páginas, `_layout`, `_loading`, `_error`, `_not-found` | Pronto |
 | `forbidden`, `unauthorized` | `_forbidden`, `_unauthorized` | Pronto |
+| `global-not-found` | `_global-not-found.server.tsx`, na raiz de `src/pages` | Pronto |
+| `retry()` e `reset()` da tela de erro | `navigate()` pede a parte que falhou outra vez, e os layouts ficam | Pronto |
 | `route` | `route.server.ts` ou `api/*.server.ts` | Pronto |
 | `route` com `force-static`, `revalidate` ou `generateStaticParams` | `prerender`, `revalidate` e `generateStaticParams` no handler | Pronto |
 | `middleware`, `proxy` | `_middleware.server.ts`. Muda os cabeçalhos da requisição e responde com outra página ou outro servidor. `matcher` com os mesmos padrões e condições | Pronto |
@@ -83,6 +85,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Pages Router: `_app`, `getServerSideProps`, `getStaticProps`, `getStaticPaths`, `getInitialProps` | `pagesApp()` e `servePage()`: [PAGES.md](PAGES.md) | Pronto. `migrate-next` converte. `getInitialProps` roda só no servidor |
 | `next/router`, `next/head`, `next/error` | `@tessurix/react/router`, `head` e `error` | Pronto |
 | Rotas de API com `(req, res)` | `nodeHandlers()` de `@tessurix/runtime/node` | Pronto |
+| `setPreviewData`, `clearPreviewData`, `context.previewData` | Os mesmos nomes | Pronto |
 | `shallow` e `history.pushState` com `useSearchParams` | `navigate(endereço, { shallow: true })` e `<Link shallow>` | Pronto |
 | Internacionalização: `app/[lang]` com middleware, ou `i18n` do Pages Router com `domains` e `locale` em `Link` | `i18n` em `_routes.server.ts`: [IDIOMAS.md](IDIOMAS.md) | Pronto. `migrate-next` converte o guia do App Router, com `app/[lang]`, `proxy` e dicionários em JSON |
 | Login com NextAuth (pacote à parte no Next.js) | `createAuth` em `@tessurix/runtime/auth`: [LOGIN.md](LOGIN.md) | Pronto: mais de 80 provedores, Apple, senha, link por e-mail e passkeys. Testado com provedores simulados. `oidc()` e `oauth()` aceitam os demais. `migrate-next` converte projetos com as versões 4 e 5 |
@@ -139,7 +142,12 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `images.path`, `disableStaticImages` | A CDN recebe o mesmo endereço do servidor | Não se aplica |
 | `compress` | `compress` | Pronto |
 | `experimental.inlineCss` | `inlineCss`, ligado por padrão | Pronto |
-| `env`, `NEXT_PUBLIC_` | `PUBLIC_` | Pronto |
+| `NEXT_PUBLIC_` | `PUBLIC_` | Pronto |
+| `env`, `compiler.define`, `compiler.defineServer` | `tessurix.compiler.define` e `defineServer` no `package.json` | Pronto |
+| `compiler.removeConsole`, `reactRemoveProperties`, `styledComponents`, `emotion`, `relay` | Os mesmos nomes em `tessurix.compiler` | Pronto, sem `minify` e `transpileTemplateLiterals` do `styledComponents`, que só diminuem o código |
+| `experimentalDecorators`, `emitDecoratorMetadata` | As mesmas opções do `tsconfig.json` | Pronto |
+| `compiler.runAfterProductionCompile` | Um script `postbuild` no `package.json` | Não se aplica |
+| `runtime = 'edge'` | Toda rota roda no Node.js, que tem as mesmas funções da Web | Não se aplica: o Next.js também está retirando esse ambiente |
 | `.env.local`, `.env.production` e os demais, com `$NOME` | Os mesmos arquivos, na mesma ordem | Pronto |
 | `loadEnvConfig` de `@next/env` | `loadEnvironment` de `@tessurix/cli/env` | Pronto |
 | Servidor próprio, `next({ dev })` | `application({ dev })` de `@tessurix/cli/server` | Pronto |
@@ -153,8 +161,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `typedRoutes` | `typedRoutes` | Pronto |
 | `sassOptions` | `tessurix.sass` no `package.json` | Pronto |
 | Tailwind e CSS Modules | Tailwind 4 e CSS Modules | Pronto |
-| `cacheHandlers` | Memória, Redis ou `cacheHandler` | Pronto |
-| `adapterPath` | `tessurix build --adapter`, com contrato próprio | Pronto |
+| `cacheHandler`, `cacheHandlers` | Memória, Redis ou `cacheHandler`, que também aceita a classe e o objeto escritos para o Next.js | Pronto |
+| `adapterPath` | `tessurix build --adapter`, que também entrega `outputs`, `routing` e `config` no formato do Next.js | Pronto: uma só função responde a todas as rotas, e o que `modifyConfig` muda só chega ao próprio adaptador |
 | `experimental.staleTimes` | `staleTimes` | Pronto: desligado por padrão |
 | `serverActions.allowedOrigins` | `allowedOrigins` | Pronto |
 | `serverActions.bodySizeLimit` | `maxBytes` em cada ação | Pronto |

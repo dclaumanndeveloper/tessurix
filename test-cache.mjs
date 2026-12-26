@@ -196,6 +196,55 @@ at(dataCache({ now }))
   assert.deepEqual((await Promise.resolve(b())).cache, 'STALE')
   await sleep(20)
   assert.deepEqual([(await a()).body, (await b()).body, pages], ['nova 1', 'nova 1', 1])
+  // The two contracts of Next.js.
+  const kept = new Map()
+  class Classe {
+    static made = 0
+    memory = new Map()
+    constructor(options) {
+      assert(options.revalidatedTags && ++Classe.made)
+    }
+    async get(key, { kind }) {
+      assert.equal(kind, 'FETCH')
+      return this.memory.get(key) ?? JSON.parse(kept.get(key) ?? 'null')
+    }
+    async set(key, value, { tags }) {
+      kept.set(key, JSON.stringify({ value, tags, lastModified: Date.now() }))
+      this.memory.set(key, { value })
+    }
+    async revalidateTag() {}
+    resetRequestCache() {
+      this.memory.clear()
+    }
+  }
+  const entries = new Map()
+  const objeto = {
+    async get(key, softTags) {
+      const entry = entries.get(key)
+      assert.deepEqual(softTags, [])
+      return entry && { ...entry, value: new Blob([entry.value]).stream() }
+    },
+    async set(key, pending) {
+      const entry = await pending
+      const parts = []
+      for await (const part of entry.value) parts.push(part)
+      assert(entry.expire >= 1 && entry.revalidate >= 1 && entry.timestamp <= Date.now())
+      entries.set(key, { ...entry, value: Buffer.concat(parts) })
+    },
+    async refreshTags() {},
+    getExpiration: async () => 0,
+    async updateTags() {},
+  }
+  for (const next of [Classe, objeto]) {
+    let drawn = 0
+    const [one, two] = [0, 1].map(() => sharedPage(handlerStore(next), '/p', 'início', Date.now(), 60, async () => 'ç ' + ++drawn, { localMs: 0 }))
+    assert.deepEqual([(await one()).cache, (await two()).body], ['HIT', 'início'])
+    await one.invalidate()
+    assert.equal((await two()).cache, 'STALE')
+    await sleep(20)
+    assert.deepEqual([(await one()).body, (await two()).body, drawn], ['ç 1', 'ç 1', 1])
+  }
+  assert.equal(Classe.made, 2)
   // A storage that fails does not stop the page.
   const broken = sharedPage(handlerStore({ get: () => Promise.reject(Error('fora')), set: () => {} }), '/p', 'própria', Date.now(), 60, async () => '', {})
   assert.deepEqual(await broken(), { body: 'própria', cache: 'BYPASS' })
