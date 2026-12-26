@@ -27,7 +27,7 @@ import { installFetch, locate, oneRender } from './fetch.mjs'
 import { installIntl, prepareIntl, textsOf } from './intl.mjs'
 import { withoutVisitor } from './request.mjs'
 import { escape } from './renderer.mjs'
-import { basePath, crossOrigin, fillVersions, setAssets, setCrossOrigin, setBase, setSlash, versions, withAssets, withVersion } from './base.mjs'
+import { basePath, crossOrigin, fillVersions, pageUrl, setAssets, setCrossOrigin, setBase, setSlash, versions, withAssets, withVersion } from './base.mjs'
 import { fonts, loadFonts } from './fonts.mjs'
 import { selected, withProps } from './slots.mjs'
 import { anonymous, digest, drawShell, fillHoles, holeMark, holeView, pack, withData, withFill } from './shell.mjs'
@@ -266,7 +266,7 @@ const lateHead = (route, props, job) =>
     })
     .then((html) => ({ name: 'head', html: '<div hidden data-tx-late>' + html + '</div><template data-tx-done></template>' }))
 /** A redirect after the answer started. It works without JavaScript too. */
-const leave = (route, error) => '<meta data-tx-head http-equiv="refresh" content="0;url=' + escape(destination(error.txRedirect, route.origins)) + '">'
+const leave = (route, error) => '<meta data-tx-head http-equiv="refresh" content="0;url=' + escape(pageUrl(destination(error.txRedirect, route.origins))) + '">'
 /** Puts each region where its layout asks for it. */
 function arrange([head, body, tail], views) {
   for (const [name, inside] of views) {

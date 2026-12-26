@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
 import { nodeContext, type NodeRequest, type QueryValues } from '../node.js'
-import { getLocales, h, localeAt, localeOf, notFound, permanentRedirect, redirect, withoutLocale, type ErrorProps, type ServerProps } from '../runtime.js'
+import { basePath, getLocales, h, localeAt, localeOf, notFound, permanentRedirect, redirect, withoutLocale, type ErrorProps, type ServerProps } from '../runtime.js'
 import { App as BaseApp, registry, type AppProps, type PageState } from './pages.js'
 import { match } from './address.js'
 import { routerOf, type PagesRouter, type Query } from './router.js'
@@ -124,6 +124,8 @@ export function servePage({ page, Pages, Page, App, getStaticProps, getServerSid
       const { destination, ...how } = result.redirect
       const permanent = 'statusCode' in how ? [301, 308].includes(how.statusCode) : how.permanent
       if (live) nodeContext().res.statusCode = 'statusCode' in how ? how.statusCode : permanent ? 308 : 307
+      // Another application of the same domain.
+      if (basePath && how.basePath === false && /^\/(?![\\/])/.test(destination)) throw Object.assign(Error('redirect'), { txRedirect: { outside: destination }, txPermanent: permanent })
       return permanent ? permanentRedirect(destination) : redirect(destination)
     }
     const pageProps = { ...('props' in result ? await result.props : {}), ...(status && !own && { statusCode: status }) }

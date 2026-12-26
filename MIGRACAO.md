@@ -110,7 +110,8 @@ Diferenças para conferir:
 - `getInitialProps` roda sempre no servidor. No Next.js, roda no navegador depois do primeiro acesso.
 - `router.isFallback` é sempre `false`.
 - `revalidate` é um só valor por página. O relatório avisa quando ele muda com o resultado.
-- `_document.getInitialProps`, AMP, `next/config` e textos MDX em `pages/` ficam no relatório ou para você.
+- Textos em MDX de `pages/` viram `src/views/<página>.react.mdx`, desenhados por React. `getStaticProps` exportado dentro de um texto fica no relatório.
+- `_document.getInitialProps`, AMP e `next/config` ficam no relatório ou para você.
 
 ### Idiomas
 

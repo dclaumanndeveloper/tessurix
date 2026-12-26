@@ -1,6 +1,6 @@
 // The Pages Router of Next.js: reads pages/ and separates what draws each page from what brings its data.
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { join, posix, relative, sep } from 'node:path'
+import { extname, join, posix, relative, sep } from 'node:path'
 import { numberOf } from './next-rules.mjs'
 import { ts, walk } from './next-source.mjs'
 
@@ -324,7 +324,14 @@ export function readPages(base, all, open) {
     const ending = endings.find((item) => inside.endsWith('.' + item))
     if (!ending) continue
     if (!/\.?(tsx?|jsx?)$/.test(ending)) {
-      result.review.push([name, 0, 'rota', 'Texto em pages/ não é convertido. Mova-o para src/pages/ com a mesma pasta, como index.mdx.'])
+      if (!/\.?mdx?$/.test(ending)) continue
+      const route = inside.slice(0, -ending.length - 1)
+      const parts = route.split('/')
+      if (parts.at(-1) === 'index') parts.pop()
+      if (/^export\s.*\bget(StaticProps|StaticPaths|ServerSideProps)\b/m.test(readFileSync(path, 'utf8'))) result.review.push([name, 0, 'rota', 'Um texto não busca dados. Mova a função para um módulo .server.ts e passe-a para servePage() no arquivo da página.'])
+      const page = { route, address: '/' + parts.join('/'), parts, name, path, names: new Set(), times: [], file: { place: posix.join(views, route), ending: extname(path) } }
+      if (['_error', '404', '500'].includes(route)) result.special[route] = page
+      else result.pages.push(page)
       continue
     }
     const route = inside.slice(0, -ending.length - 1)

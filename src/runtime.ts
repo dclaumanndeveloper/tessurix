@@ -1543,6 +1543,15 @@ function visitor(): string {
 }
 /** Languages of i18n, in _routes.server.ts. */
 export const getLocales = (): readonly string[] => languages()?.locales ?? []
+/** domains of i18n, with the languages of each one. */
+export function getDomains(): { domain: string; defaultLocale: string; locales?: string[]; http?: true }[] {
+  const { homes = {} } = languages() ?? {}
+  const origins = [...new Set(Object.values(homes).map(([origin]) => origin))]
+  return origins.map((origin) => {
+    const [first, ...locales] = Object.keys(homes).filter((locale) => homes[locale]![0] === origin)
+    return { domain: new URL(origin).host, defaultLocale: first!, ...(locales.length && { locales }), ...(origin.startsWith('http:') && { http: true as const }) }
+  })
+}
 /** Language of an address such as /en/about. Without one in it, the default language, or the one of this domain, or fallback. */
 export function localeOf(path: string, fallback?: string): string {
   const own = languages()

@@ -27,13 +27,14 @@ export interface PageState {
   live?: boolean
   preview?: boolean
 }
+// Each page of the server has its own copy of React, whose hooks work only in the components of that copy.
 export const registry: Map<string, AnyPage> = (() => {
   const slot = Symbol.for('tessurix.pages')
-  const found = Reflect.get(globalThis, slot) as Map<string, AnyPage> | undefined
-  if (found) return found
-  const created = new Map<string, AnyPage>()
-  Reflect.set(globalThis, slot, created)
-  return created
+  const all = (Reflect.get(globalThis, slot) as WeakMap<object, Map<string, AnyPage>> | undefined) ?? new WeakMap()
+  Reflect.set(globalThis, slot, all)
+  const found = all.get(createElement) ?? new Map<string, AnyPage>()
+  all.set(createElement, found)
+  return found
 })()
 const Plain = ({ Component, pageProps }: AppProps) => createElement(Component, pageProps)
 interface AppContextLike {

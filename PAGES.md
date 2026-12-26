@@ -28,6 +28,8 @@ export default reactComponent(app.Pages)
 
 `persist` e `prepare` servem para qualquer ilha. Com `persist`, a ilha passa para a próxima página que também a tenha. `prepare(props)` roda antes de ela começar e antes de receber novas props.
 
+Uma página pode ser um texto em MDX: `'/guia': () => import('../../views/guia.react.mdx')`.
+
 ## As páginas
 
 ```tsx
@@ -52,11 +54,11 @@ export default servePage({ page: '/blog/[slug]', Pages, Page, getStaticProps })
 | `getServerSideProps` | A cada visita, com `req`, `res`, `params`, `query`, `resolvedUrl` e o idioma |
 | `Page.getInitialProps`, `App.getInitialProps` | No servidor, também quando o visitante navega. `App` entra em `servePage({ App })` |
 
-As três aceitam `props`, `redirect` e `notFound`. Os tipos têm os mesmos nomes do Next.js, em `@tessurix/react/pages-server`.
+As três aceitam `props`, `redirect` e `notFound`. `basePath: false` em `redirect` leva a outra aplicação do mesmo domínio. Os tipos têm os mesmos nomes do Next.js, em `@tessurix/react/pages-server`.
 
 ## Roteador
 
-`@tessurix/react/router` tem `useRouter`, `withRouter` e `Router`, com `pathname`, `query`, `asPath`, `isReady`, `locale`, `push`, `replace`, `prefetch`, `back`, `reload`, `beforePopState` e `events`. `isFallback` é sempre `false`, porque o servidor espera a página ficar pronta.
+`@tessurix/react/router` tem `useRouter`, `withRouter` e `Router`, com `pathname`, `query`, `asPath`, `isReady`, `locale`, `push`, `replace`, `prefetch`, `back`, `reload`, `beforePopState` e `events`. Com domínios em `i18n`, `domainLocales` e `isLocaleDomain` também. `isFallback` é sempre `false`, porque o servidor espera a página ficar pronta.
 
 `shallow: true` muda só o endereço, sem pedir a página ao servidor. O mesmo existe fora deste modo, em `navigate('/lista?pagina=2', { shallow: true })` e em `<Link shallow>` de `@tessurix/react/link`. `useSearchParams()` e `usePathname()` acompanham.
 

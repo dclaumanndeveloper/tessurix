@@ -585,6 +585,7 @@ Texto **forte**.
 
 - Fora de `src/pages`, importe o texto como componente: `import Aviso from '../textos/aviso.mdx'`. Também funciona por nome: ``await import(`../../textos/${nome}.mdx`)``.
 - `src/mdx-components.tsx`, opcional, troca os elementos de todos os textos com `export function useMDXComponents()`. Em um só lugar, use `<Aviso components={{ h1: Titulo }} />`.
+- Dentro de um componente React, o arquivo se chama `aviso.react.mdx`. Ele aceita componentes React com estado, e `src/mdx-components.react.tsx` troca os elementos dele. Um `.react.mdx` nunca é uma página: a página o importa.
 - Plugins vão no `package.json`: `"tessurix": { "mdx": { "remarkPlugins": ["remark-gfm"], "rehypePlugins": [["rehype-slug", {}]] } }`.
 - Arquivos `.md` podem ser importados. Com `"mdx": { "md": true }`, também viram páginas.
 - Para ler dados da requisição, escreva `export const prerender = false`.

@@ -70,7 +70,7 @@ const analysis = analyzing ? new (await import('./build-analysis.mjs')).Analysis
 const compact = process.env.TESSURIX_NO_MANGLING ? { minifySyntax: true, minifyWhitespace: true } : { minify: true }
 let site = {}
 let settings = {}
-const mdx = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.mdx?.md === true ? /\.mdx?$/ : /\.mdx$/
+const mdx = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.mdx?.md === true ? /(?<!\.react)\.mdx?$/ : /(?<!\.react)\.mdx$/
 let remote = 'undefined'
 let transitions = false
 let activity = false
@@ -210,7 +210,7 @@ const adapter = (client, owner, notes) => ({
     b.onLoad({ filter: /\.mdx?$/ }, async (args) => {
       if (args.path.startsWith(resolve('dist') + sep)) return { contents: await mdxModule(args.path), resolveDir: dirname(args.path) }
     })
-    b.onResolve({ filter: /^tessurix:components$/ }, mdxComponents)
+    b.onResolve({ filter: /^tessurix:(react-)?components$/ }, mdxComponents)
     b.onLoad({ filter: /.*/, namespace: 'tx-mdx' }, () => ({ contents: 'export const useMDXComponents=()=>({})' }))
     b.onLoad({ filter: /\.(css|s[ac]ss)$/ }, (args) => {
       if (!modules.names[args.path])

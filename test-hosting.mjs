@@ -30,6 +30,7 @@ for (const [path, text] of Object.entries({
   'item/[id].server.tsx': rt('h,type ServerProps') + `export const interceptFrom='/nunca'\nexport default function I({params,path}:ServerProps<{id:string}>){return <main><h1>Item {params.id}</h1><i>{path}</i></main>}\n`,
   'tela.tsx': rt('h') + `export default function T({path}:{path:string}){return <main><h1>Tela</h1><i>{path}</i></main>}\n`,
   'fixa.server.tsx': rt('h') + `export const prerender=true\nexport default function F(){return <main><a href="/tela">Tela</a></main>}\n`,
+  'tarde.server.tsx': rt('h,Defer,connection,redirect') + `async function R(){await connection();redirect('/item/3');return <b/>}\nexport default function T(){return <main><Defer fallback={<i>.</i>}>{()=><R/>}</Defer></main>}\n`,
   // Images drawn for a folder, for each page and by a handler.
   'quadro/_opengraph-image.server.tsx': rt('h,ImageResponse') + `export const alt='Quadro'\nexport const size={width:60,height:30}\nexport const contentType='image/png'
     export default async function Q(){return new ImageResponse(<div style="display:flex;width:100%;height:100%;background:red"><div style="width:50%;background:blue"/></div>,{...size})}\n`,
@@ -66,6 +67,8 @@ const based = async (url, forms) => {
   const res = await get('/loja/velho')
   assert.deepEqual([res.status, res.headers.get('location')], [307, '/loja/item/9'])
   assert.equal((await get('/loja/item/1/')).headers.get('location'), '/loja/item/1')
+  // The page had started: the address goes in the HTML.
+  assert.match(await (await get('/loja/tarde')).text(), /http-equiv="refresh" content="0;url=\/loja\/item\/3"/)
   assert.match(await (await get('/loja/item/1')).text(), /<i>\/item\/1<\/i>/)
   assert.match(await (await get('/loja/fixa')).text(), /<a href="\/loja\/tela">/)
   assert.match(await (await get('/loja/sitemap.xml')).text(), /site\.example\/loja\/fixa</)

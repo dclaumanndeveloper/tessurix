@@ -2,6 +2,10 @@
 
 ## Não publicado
 
+- `.react.mdx`: textos em MDX como componentes de React, com `src/mdx-components.react.tsx`. `migrate-next` converte as páginas em MDX de `pages/` e os textos importados por componentes React.
+- `useRouter()` de `@tessurix/react/router` tem `domainLocales` e `isLocaleDomain`, e `getDomains()` traz os domínios de `i18n`. `redirect` de `getServerSideProps` aceita `basePath: false`.
+- Correção: hooks na página 404 ou 500 de `servePage()` podiam falhar no servidor, com o status 500.
+- Correção: `redirect()` depois do início da página não usava `basePath` nem `trailingSlash`.
 - `i18n.prefix: 'never'`: um endereço para todos os idiomas, com a escolha no cookie. `i18n.prefixes`: outro começo de endereço, como `/br` para `pt-BR`. `migrate-next` converte os dois de `next-intl`.
 - Correção: `sitemap.xml` repetia uma página quando `sitemap()` escrevia o endereço dela sem o prefixo do idioma padrão.
 - `searchValues(query)`: a consulta como objeto, com uma lista quando o nome se repete.
