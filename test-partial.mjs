@@ -474,7 +474,8 @@ try {
         }
         await page.click('#i-comum')
         await page.waitForFunction(() => document.getElementById('comum')?.textContent === 'Comum 2' && document.getElementById('quem'))
-        assert.equal(await page.locator('[aria-busy]').count(), 0)
+        // The mark leaves when the answer ends, right after its last part.
+        await page.waitForFunction(() => !document.querySelector('[aria-busy]'))
         for (const name of ['nunca', 'nenhum']) {
           gate = undefined
           await page.click('#i-' + name)

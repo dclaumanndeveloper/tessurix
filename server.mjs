@@ -1,6 +1,9 @@
 import { createApplication } from './application.mjs'
+import { keepAlive } from './ssr/alive.mjs'
 export const server = await createApplication()
 export function bindShutdown() {
+  // An error while it starts, as in a busy port, still ends the process.
+  server.once('listening', keepAlive)
   const shutdown = () =>
     server.drain().catch(() => {
       process.exitCode = 1

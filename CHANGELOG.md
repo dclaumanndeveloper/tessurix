@@ -2,6 +2,10 @@
 
 ## Não publicado
 
+- Correção: o primeiro clique em um `checkbox` de uma ilha era desfeito. Os cliques agora vão direto ao componente assim que ele inicia, sem repetição. O que chega antes do código continua guardado, também em campos do React.
+- Um erro fora de uma requisição, como uma promessa que ninguém espera, aparece no log e não fecha mais o servidor.
+- Pacotes com WebAssembly, como o PGlite, e outros que leem os próprios arquivos, como `pino` e `jsdom`, rodam a partir de `node_modules` sem configuração. Um pacote que usa outro desses recebe a mesma cópia.
+- Uma navegação para `/pagina?` mostra o endereço sem o `?`.
 - Pacotes que importam `next/headers`, `next/cache`, `next/server`, `next/web-vitals`, `next/constants` ou `next/package.json` recebem os equivalentes do Tessurix, também em CommonJS e no middleware.
 - `remember()`: uma leitura roda uma vez por página para os mesmos argumentos, como `cache` do React. `cache` do React, em arquivos do servidor e em pacotes, faz o mesmo. `migrate-next` converte.
 - `migrate-next` leva as fontes de pacotes como `geist/font/sans` para `site.fonts`, com as fontes de reserva escritas em `fallback`. O middleware que um pacote cria, como `export default guard({ … })`, passa a receber `address` e `cookies` sem mudança sua.

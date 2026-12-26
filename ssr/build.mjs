@@ -9,7 +9,7 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { cp, readFile } from 'node:fs/promises'
+import { cp, readFile, realpath } from 'node:fs/promises'
 // The browser already uses the version of a package written as modules. The server uses the same one.
 const mainFields = ['module', 'main']
 const chunks = {}
@@ -188,23 +188,37 @@ async function reactVendor() {
   )
   return { name, text, shims }
 }
-/** Packages with compiled code cannot be bundled. The server loads them from node_modules. */
+/** Packages with compiled code, or that read their own files, cannot be bundled. The server loads them from node_modules. */
 const externals = new Set()
+const machine = new Set()
+// These start another file of theirs, or change how Node loads modules.
+const loose = new Set(['pino', 'pino-pretty', 'pino-roll', 'thread-stream', 'jsdom', 'puppeteer', 'puppeteer-core', 'playwright', 'playwright-core', '@sparticuz/chromium', '@sparticuz/chromium-min', 'import-in-the-middle', 'require-in-the-middle', 'typescript', 'ts-morph', 'newrelic', 'dd-trace', '@appsignal/nodejs', '@highlight-run/node'])
 const natives = new Map()
 function native(path) {
   const name = path.split('/').slice(0, path[0] === '@' ? 2 : 1).join('/')
   if (!natives.has(name)) natives.set(name, inspect(name))
   return natives.get(name)
 }
+/** The folder of a package that must run outside the bundle. */
 async function inspect(name) {
   const own = JSON.parse(await readFile('package.json', 'utf8')).tessurix?.external ?? []
-  if (own.includes(name)) return true
   const folder = createRequire(resolve('package.json')).resolve.paths(name)
     ?.map((base) => resolve(base, name))
     .find((path) => existsSync(resolve(path, 'package.json')))
-  if (!folder) return false
+  if (!folder) return own.includes(name) && name
   const spec = JSON.parse(await readFile(resolve(folder, 'package.json'), 'utf8'))
-  return !!(spec.gypfile || spec.binary || spec.napi || existsSync(resolve(folder, 'binding.gyp')))
+  const code = own.includes(name) || spec.gypfile || spec.binary || spec.napi || existsSync(resolve(folder, 'binding.gyp'))
+  if (code) machine.add(name)
+  // A package for React uses the React of the page.
+  if (code || loose.has(name) || (!spec.peerDependencies?.react && (await holdsWasm(folder)))) return realpath(folder)
+}
+/** WebAssembly is read from beside the code of the package. */
+async function holdsWasm(folder, depth = 0) {
+  for (const item of await readdir(folder, { withFileTypes: true })) {
+    if (item.isFile() && item.name.endsWith('.wasm')) return true
+    if (item.isDirectory() && item.name !== 'node_modules' && depth < 3 && (await holdsWasm(resolve(folder, item.name), depth + 1))) return true
+  }
+  return false
 }
 // Packages in CommonJS still load the modules of Node.
 const banner = {
@@ -296,7 +310,13 @@ const adapter = (client, owner, notes) => ({
     })
     if (!client)
       b.onResolve({ filter: /^(@[\w.-]+\/)?[\w.-]+(\/.*)?$/ }, async (args) => {
-        if (!args.importer.startsWith(resolve('dist') + sep) || !(await native(args.path))) return
+        const folder = args.pluginData !== 'tx-own' && (await native(args.path))
+        if (!folder) return
+        // Inside another package, only the copy that the project itself finds.
+        if (!args.importer.startsWith(resolve('dist') + sep)) {
+          const found = await b.resolve(args.path, { importer: args.importer, kind: args.kind, resolveDir: args.resolveDir, namespace: args.namespace, pluginData: 'tx-own' })
+          if (!found.path?.startsWith(folder + sep)) return
+        }
         externals.add(args.path)
         return { path: args.path, external: true }
       })
@@ -891,8 +911,8 @@ if (!files.includes('_routes.server.ts'))
   await writeFile('.tessurix/images.json', JSON.stringify({ ...imageSettings(), maxBytes: undefined, maxAge: undefined }))
 await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promise.all(shared.values()))]))
 // They are copied to the function, and have to be the ones of its system.
-if (externals.size && process.env.TESSURIX_TARGET === 'vercel' && !(process.platform === 'linux' && process.arch === 'x64'))
-  throw Error('Pacotes com código nativo precisam do build em Linux x64, como o da Vercel: ' + [...externals].join(', '))
+if (machine.size && process.env.TESSURIX_TARGET === 'vercel' && !(process.platform === 'linux' && process.arch === 'x64'))
+  throw Error('Pacotes com código nativo precisam do build em Linux x64, como o da Vercel: ' + [...machine].join(', '))
 await writeFile('.tessurix/vercel.json', JSON.stringify({ options: vercel, functions }))
 await writeFile('.tessurix/externals.json', JSON.stringify([...externals]))
 await writeFile('.tessurix/base.json', JSON.stringify([basePath(), assetPrefix(), trailingSlash()]))

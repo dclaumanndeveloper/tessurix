@@ -226,7 +226,12 @@ function enter(el: HTMLElement, open: (room: Room) => void) {
   entering.set(el, (room) => {
     el.removeEventListener('click', hold, true)
     open(room)
-    for (const event of clicks) if (event.target instanceof Element && event.target.isConnected) event.target.dispatchEvent(new MouseEvent('click', event))
+    for (const event of clicks)
+      if (event.target instanceof Element && event.target.isConnected) {
+        // React only hears a change in a field that it already took over, and it takes over the place of an event like this one.
+        event.target.dispatchEvent(new Event('compositionend'))
+        event.target.dispatchEvent(new MouseEvent('click', event))
+      }
   })
   enterAll()
   if (!entering.size || watching) return
