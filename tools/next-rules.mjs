@@ -379,7 +379,7 @@ export function onlyForms(file, names) {
   let fine = true
   const visit = (name) =>
     walk(file.source, (node) => {
-      if (!ts.isIdentifier(node) || node.text !== name || ts.isImportSpecifier(node.parent) || ts.isImportClause(node.parent)) return
+      if (!ts.isIdentifier(node) || node.text !== name || ts.isImportSpecifier(node.parent) || ts.isImportClause(node.parent) || onlyName(node)) return
       if ((ts.isVariableDeclaration(node.parent) || isFunction(node.parent)) && node.parent.name === node) return
       const { up } = useOf(node)
       if (ts.isJsxExpression(up) && actionAttr(up.parent)) return
@@ -388,6 +388,34 @@ export function onlyForms(file, names) {
     })
   names.forEach(visit)
   return fine
+}
+/** The name of a property, of an attribute or of a type, which only looks like the variable. */
+const onlyName = (node) => {
+  const up = node.parent
+  return ((ts.isPropertyAccessExpression(up) || ts.isJsxAttribute(up) || ts.isPropertyAssignment(up) || ts.isPropertySignature(up) || ts.isMethodDeclaration(up)) && up.name === node) || ts.isTypeQueryNode(up) || (ts.isBindingElement(up) && up.propertyName === node)
+}
+/** Where the value of this expression goes: 'form', 'prop' of a component, the name of a const, or undefined. */
+function goesTo(node) {
+  let up = node.parent
+  while (ts.isParenthesizedExpression(up) || ts.isAsExpression(up) || ts.isConditionalExpression(up) || ts.isBinaryExpression(up) || ts.isObjectLiteralExpression(up) || ts.isArrayLiteralExpression(up) || ((ts.isPropertyAssignment(up) || ts.isShorthandPropertyAssignment(up)) && up.name !== node) || (ts.isShorthandPropertyAssignment(up) && up.name === node)) up = up.parent
+  if (ts.isJsxExpression(up) && ts.isJsxAttribute(up.parent)) return actionAttr(up.parent) ? 'form' : 'prop'
+  if (ts.isVariableDeclaration(up) && ts.isIdentifier(up.name)) return up
+}
+/** Names with actions that the file only gives to forms and to other components. some: at least one goes to a component. */
+export function onlyPassed(file, names) {
+  let fine = true
+  let some = false
+  const visit = (name) =>
+    walk(file.source, (node) => {
+      if (!ts.isIdentifier(node) || node.text !== name || ts.isImportSpecifier(node.parent) || ts.isImportClause(node.parent) || onlyName(node)) return
+      if ((ts.isVariableDeclaration(node.parent) || isFunction(node.parent)) && node.parent.name === node) return
+      const place = goesTo(useOf(node).bind ?? node)
+      if (place === 'prop') some = true
+      else if (place && place !== 'form' && place.name.text !== name) visit(place.name.text)
+      else if (place !== 'form') fine = false
+    })
+  names.forEach(visit)
+  return { fine, some }
 }
 /** Type written in the code for a name of the functions around, or undefined. */
 function typeOf(name, from) {
@@ -456,11 +484,12 @@ export function formRules({ file, edit, runtime, extra, report, place }) {
     top.add(text)
     return text
   }
-  const declare = (name, run) => {
-    extra.push(`const ${name} = formAction(${run}, {\n  key: ${quote(place + '#' + name)},\n${comment}  authorize: () => false,\n})`)
-    runtime.add('formAction')
+  const declare = (name, run, client) => {
+    const maker = client ? 'clientAction' : 'formAction'
+    extra.push(`const ${name} = ${maker}(${run}, {\n  key: ${quote(place + '#' + name)},\n${client ? comment.replace('Este formulário', 'Esta ação') : comment}  authorize: () => false,\n})`)
+    runtime.add(maker)
   }
-  const wall = (node) => report(node, 'autorização', 'O formulário está bloqueado até você escrever authorize em formAction().')
+  const wall = (node, client) => report(node, 'autorização', client ? 'A ação está bloqueada até você escrever authorize em clientAction().' : 'O formulário está bloqueado até você escrever authorize em formAction().')
   const isForm = (type) => /\bFormData\b/.test(type?.getText() ?? '')
 
   // Declared inside a component.
@@ -477,7 +506,9 @@ export function formRules({ file, edit, runtime, extra, report, place }) {
       report(fn, 'ação', functions.length ? 'A ação usa ' + functions.join(', ') + ', de dentro do componente. Mova essa função para fora e use formAction().' : 'Ação declarada dentro do componente. Use formAction() fora dele.')
       continue
     }
-    if (label && !onlyForms(file, [label])) {
+    // An island receives it in its props.
+    const client = label ? !onlyForms(file, [label]) : goesTo(fn) === 'prop'
+    if (label && client && !onlyPassed(file, [label]).some) {
       report(fn, 'ação', 'Ação declarada dentro do componente e enviada a outro. Mova-a para um arquivo "use server".')
       continue
     }
@@ -501,10 +532,10 @@ export function formRules({ file, edit, runtime, extra, report, place }) {
     if (loose.length) report(fn, 'conferir', 'Escreva o tipo de ' + loose.join(', ') + ' em formAction(). Ele vem do componente.')
     const params = [...values.values()].map(({ name, type }) => name + ': ' + (type ?? 'any'))
     params.push(...fn.parameters.map((param) => edit.result(param.getStart(), param.end)))
-    if (params.length && !isForm(fn.parameters.at(-1)?.type)) params.push((top.has('_form') ? fresh('_form') : '_form') + ': FormData')
-    const name = fresh((label ?? 'enviar') + 'Form')
-    declare(name, `async (${params.join(', ')}) => ${edit.result(fn.body.getStart(), fn.body.end)}`)
-    wall(fn)
+    if (!client && params.length && !isForm(fn.parameters.at(-1)?.type)) params.push((top.has('_form') ? fresh('_form') : '_form') + ': FormData')
+    const name = fresh((label ?? 'enviar') + (client ? 'Action' : 'Form'))
+    declare(name, `async (${params.join(', ')}) => ${edit.result(fn.body.getStart(), fn.body.end)}`, client)
+    wall(fn, client)
     const given = [...values.keys()]
     if (label) targets.set(label, { form: name, given })
     else edit.replace(fn, name + (given.length ? `.with(${given.join(', ')})` : ''))
@@ -519,7 +550,16 @@ export function formRules({ file, edit, runtime, extra, report, place }) {
     if (!list || !ts.isNamedImports(list)) continue
     for (const el of list.elements) {
       const name = el.name.text
-      if (el.isTypeOnly || item.file.exports.get((el.propertyName ?? el.name).text) !== 'value' || !onlyForms(file, [name])) continue
+      if (el.isTypeOnly || item.file.exports.get((el.propertyName ?? el.name).text) !== 'value') continue
+      const client = !onlyForms(file, [name])
+      if (client) {
+        if (!onlyPassed(file, [name]).some) continue
+        const action = fresh(name + 'Action')
+        declare(action, name, true)
+        wall(el, true)
+        targets.set(name, { form: action, given: [], client })
+        continue
+      }
       let params
       for (const node of item.file.source.statements) {
         if (ts.isFunctionDeclaration(node) && node.name?.text === (el.propertyName ?? el.name).text) params = node.parameters
@@ -539,11 +579,12 @@ export function formRules({ file, edit, runtime, extra, report, place }) {
   walk(file.source, (node) => {
     if (!ts.isIdentifier(node) || !targets.has(node.text)) return
     if (ts.isImportSpecifier(node.parent) || (ts.isVariableDeclaration(node.parent) && node.parent.name === node) || (isFunction(node.parent) && node.parent.name === node)) return
-    if (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) return
-    const { form, given } = targets.get(node.text)
+    if (onlyName(node)) return
+    const { form, given, client } = targets.get(node.text)
     const { bind, up } = useOf(node)
+    if (client && ts.isCallExpression(node.parent) && node.parent.expression === node) return
     const args = [...given, ...(bind ? bind.arguments.slice(1).map((arg) => edit.result(arg.getStart(), arg.end)) : [])]
-    edit.replace(bind ?? node, form + (args.length ? `.with(${args.join(', ')})` : ''))
+    edit.replace(bind ?? node, (ts.isShorthandPropertyAssignment(node.parent) ? node.text + ': ' : '') + form + (args.length ? `.with(${args.join(', ')})` : ''))
     if (ts.isJsxExpression(up)) done.add(up)
     else if (ts.isVariableDeclaration(up)) holders.add(up.name.text)
   })

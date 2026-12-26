@@ -2,6 +2,8 @@
 
 ## Não publicado
 
+- `clientAction()`: uma ação do servidor passada como propriedade a uma ilha, em React ou com sinais, com valores cifrados em `with()`. `migrate-next` converte as que antes ficavam para você.
+- Propriedades de ilhas, argumentos e respostas de ações aceitam `Date`, `Map`, `Set`, `BigInt` e bytes. **Mudou:** uma data em uma propriedade chegava como texto e agora chega como `Date`. `undefined` e `NaN` também se mantêm nas ações.
 - Login no estilo do NextAuth, sem pacote externo: `createAuth()` em `@tessurix/runtime/auth`, com Google, GitHub, Microsoft, GitLab, Discord, qualquer provedor OpenID Connect ou OAuth 2, senha e link por e-mail. `useSession`, `signIn` e `signOut` em `@tessurix/runtime/session` e `@tessurix/react/session`. Guia em `LOGIN.md`.
 - Login com Apple, passkeys e mais de 80 provedores prontos, e link por e-mail com Resend, SendGrid, Postmark, Mailgun, Forward Email e Loops. `migrate-next` converte todos eles e `next-auth/webauthn`.
 - `i18n` em `_routes.server.ts`: um endereço por idioma, escolha na primeira visita, `Link` e `redirect()` no idioma da página, domínios, `useLocale()` e `matchLocale()`. [IDIOMAS.md](IDIOMAS.md).

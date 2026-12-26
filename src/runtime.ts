@@ -399,7 +399,7 @@ export type Attrs = Partial<Record<SvgAttribute, Text>> & {
   allowfullscreen?: boolean
   sandbox?: string
   form?: string
-  formaction?: string | FormAction
+  formaction?: string | FormAction | ClientAction<[FormData], unknown>
   formenctype?: string
   formmethod?: string
   formnovalidate?: boolean
@@ -1117,6 +1117,19 @@ export interface FormActionOptions {
  */
 export function formAction<B extends unknown[] = []>(_run: (...args: [...B, FormData]) => unknown, _options: FormActionOptions): FormAction<B> {
   throw Error('formAction() only works in .server files')
+}
+/** An action that a server component passes to an island, which calls it as a function. It also works in forms. */
+export interface ClientAction<A extends unknown[], R> {
+  (...args: A): Promise<Awaited<R>>
+  /** Values that go first, such as an id. The visitor cannot read or change them. */
+  with: <B extends unknown[], C extends unknown[]>(this: (...args: [...B, ...C]) => Promise<Awaited<R>>, ...values: B) => ClientAction<C, R>
+}
+/**
+ * Declares an action that islands receive in their props: const apagar = clientAction(async (id: string) => {…}, { key, authorize }),
+ * then <Botao aoApagar={apagar} /> or <Botao aoApagar={apagar.with(id)} />.
+ */
+export function clientAction<A extends unknown[], R>(_run: (...args: A) => R, _options: FormActionOptions): ClientAction<A, R> {
+  throw Error('clientAction() only works in .server files')
 }
 /** onRequestError of src/pages/_instrumentation.server.ts. */
 export type RequestErrorHandler = (
@@ -1837,7 +1850,7 @@ export function makeLink(create: typeof h) {
 }
 type FormProps<A> = Omit<Attrs, 'action' | 'method' | 'enctype'> & {
   /** Name of an action exported by this page. A path, such as /busca, opens it with the fields in the query. '' is the current page. */
-  action: (keyof A & string) | `/${string}` | '' | FormAction
+  action: (keyof A & string) | `/${string}` | '' | FormAction | ClientAction<[FormData], unknown> | ClientAction<[], unknown>
   /** false sends the form with a full page load. */
   enhance?: boolean
   /** With a path: takes the place of the current page in the history. */
@@ -1861,7 +1874,7 @@ export function makeForm(create: typeof h) {
     children,
     ...rest
   }: FormProps<A>) {
-    const own = typeof action === 'object' ? String(action) : undefined
+    const own = typeof action === 'object' || typeof action === 'function' ? String(action) : undefined
     if (typeof action === 'string' && (action === '' || action.startsWith('/')))
       return create(
         'form',
@@ -2519,4 +2532,136 @@ export function googleFont(
   },
 ) {
   return { ...options, google: true as const }
+}
+// Values that go between the server and the browser, with the ones that JSON loses, such as dates. For the other packages of Tessurix.
+type Tag = { $: string; v?: unknown }
+// biome-ignore lint/suspicious/noExplicitAny: accepts any function of the server
+export type AnyAction = (...args: any[]) => unknown
+const bytes = /^(Uint8|Uint8Clamped|Int8|Uint16|Int16|Uint32|Int32|Float32|Float64|BigUint64|BigInt64)Array$/
+const actionMark = Symbol.for('tessurix.action')
+const kindOf = (value: object) => Object.prototype.toString.call(value).slice(8, -1)
+
+/** Whether pack() is needed: JSON would lose this value. */
+export const special = (value: unknown): boolean => {
+  if (typeof value === 'bigint') return true
+  if (typeof value === 'function') return actionMark in value
+  if (!value || typeof value !== 'object') return false
+  return value instanceof Date || value instanceof Map || value instanceof Set || value instanceof ArrayBuffer || ArrayBuffer.isView(value) || Object.hasOwn(value, '$')
+}
+/** The value as JSON. Files go to body, which only exists from the browser to the server. */
+export function pack(value: unknown, body?: FormData): unknown {
+  let count = 0
+  const tag = (name: string, v?: unknown): Tag => ({ $: name, v })
+  const part = (kind: string) => {
+    if (!body) throw Error(kind + ' só pode ir do navegador para o servidor')
+    return String(count++)
+  }
+  const walk = (value: unknown): unknown => {
+    if (value === undefined) return tag('undefined')
+    if (typeof value === 'bigint') return tag('BigInt', String(value))
+    if (typeof value === 'number') return Number.isFinite(value) && !Object.is(value, -0) ? value : tag('Number', Object.is(value, -0) ? '-0' : String(value))
+    if (typeof value === 'function' && actionMark in value) return tag('Action', String(value).replace('?_action=', ''))
+    if (typeof value === 'function' || typeof value === 'symbol') throw Error('Funções e símbolos não passam entre o servidor e o navegador')
+    if (value === null || typeof value !== 'object') return value
+    if (Array.isArray(value)) return Array.from(value, walk)
+    if (value instanceof Date) return tag('Date', value.getTime())
+    if (value instanceof Map) return tag('Map', Array.from(value, ([key, item]) => [walk(key), walk(item)]))
+    if (value instanceof Set) return tag('Set', Array.from(value, walk))
+    if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+      const view = value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+      let text = ''
+      for (let i = 0; i < view.length; i += 8192) text += String.fromCharCode(...view.subarray(i, i + 8192))
+      return tag(kindOf(value), btoa(text))
+    }
+    if (value instanceof FormData) {
+      const id = part('FormData')
+      for (const [key, item] of value) body!.append(id + '.' + key, item)
+      return tag('FormData', id)
+    }
+    if (value instanceof Blob) {
+      const id = part('Um arquivo')
+      body!.append(id + '.', value)
+      return tag('File', id)
+    }
+    if ('toJSON' in value && typeof value.toJSON === 'function') return walk(value.toJSON())
+    const entries = Object.entries(value).map(([key, item]) => [key, walk(item)] as const)
+    return Object.hasOwn(value, '$') ? tag('Object', entries) : Object.fromEntries(entries)
+  }
+  return walk(value)
+}
+/** What pack() received. Anything else is an error, because the text may come from a visitor. */
+export function unpack(value: unknown, body?: FormData, action?: (address: string) => unknown): unknown {
+  let parts: Map<string, [string, FormDataEntryValue][]> | undefined
+  // Each part is used once, so a short text cannot ask for many copies.
+  const take = (id: unknown) => {
+    if (!parts) {
+      parts = new Map()
+      for (const [name, item] of body ?? []) {
+        const [, id, key] = /^(\d+)\.(.*)$/s.exec(name) ?? []
+        if (id === undefined) continue
+        if (!parts.has(id)) parts.set(id, [])
+        parts.get(id)!.push([key!, item])
+      }
+    }
+    const found = parts.get(String(id)) ?? []
+    parts.delete(String(id))
+    return found
+  }
+  const walk = (value: unknown): unknown => {
+    if (!value || typeof value !== 'object') return value
+    if (Array.isArray(value)) return value.map(walk)
+    if (!Object.hasOwn(value, '$')) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, walk(item)]))
+    const { $: name, v } = value as Tag
+    const list = () => {
+      if (!Array.isArray(v)) throw Error('Invalid value')
+      return v as unknown[]
+    }
+    const pairs = () => (list() as [unknown, unknown][]).map(([key, item]) => [walk(key), walk(item)] as [string, unknown])
+    if (name === 'undefined') return undefined
+    if (name === 'Number') return Number(v)
+    if (name === 'Date') return new Date(typeof v === 'number' ? v : NaN)
+    // Reading a very long number takes a long time.
+    if (name === 'BigInt' && typeof v === 'string' && v.length <= 1000) return BigInt(v)
+    if (name === 'Map') return new Map(pairs())
+    if (name === 'Set') return new Set(list().map(walk))
+    if (name === 'Object') return Object.fromEntries(pairs())
+    if (name === 'Action' && action && typeof v === 'string') return action(v)
+    if (name === 'File' && body) {
+      const [file] = take(v)
+      if (file && typeof file[1] !== 'string') return file[1]
+    }
+    if (name === 'FormData' && body) {
+      const form = new FormData()
+      for (const [key, item] of take(v)) form.append(key, item)
+      return form
+    }
+    if ((name === 'ArrayBuffer' || bytes.test(name)) && typeof v === 'string') {
+      const { buffer } = Uint8Array.from(atob(v), (letter) => letter.charCodeAt(0))
+      return name === 'ArrayBuffer' ? buffer : new (Reflect.get(globalThis, name) as Uint8ArrayConstructor)(buffer)
+    }
+    throw Error('Invalid value')
+  }
+  return walk(value)
+}
+/** Sends the arguments to a function of the server, and does what its answer asks. */
+export async function callServer(address: () => string, name: string, args: unknown[]): Promise<unknown> {
+  const body = new FormData()
+  body.append('call', JSON.stringify({ name, args: pack(args, body) }))
+  const connection = Reflect.get(globalThis, Symbol.for('tessurix.connection')) as { offline: boolean; online(): Promise<void> } | undefined
+  // It waits before sending. After that nobody knows if the server received it, so it is not repeated.
+  if (connection && (connection.offline || navigator.onLine === false)) await connection.online()
+  const response = await fetch(address(), { method: 'POST', body, headers: { 'X-Tessurix-Action': '1', 'X-Tessurix-Call': '1' }, redirect: 'error' })
+  if (!response.ok) throw Error('A ação ' + name + ' falhou: ' + response.status)
+  // The pages that were already open may have changed.
+  document.dispatchEvent(new Event('tessurix:changed'))
+  const result = (await response.json()) as { redirect?: string; replace?: boolean; refresh?: boolean; value?: unknown }
+  const value = unpack(result.value)
+  if (result.redirect !== undefined || result.refresh) {
+    const arrived = new Promise((done) => document.addEventListener('tessurix:navigated', done, { once: true }))
+    navigate(result.redirect as never, { replace: result.replace === true })
+    await arrived
+    // useActionState passes the previous state before the form. Without an answer, the state stays.
+    if (value === undefined && args.length > 1) return args.at(-2)
+  }
+  return value
 }

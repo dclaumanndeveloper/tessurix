@@ -548,6 +548,7 @@ function keepIslands(next, waiting) {
   pair(inPage(old), inPage(fresh))
 }
 const updates = (el) => !!live.get(el)?.update
+const propsOf = ({ dataset }) => ('rich' in dataset ? globalThis[Symbol.for('tessurix.props')] : JSON.parse)(dataset.props)
 const keyOf = (el) => JSON.parse(el.dataset.props).key
 /** Pairs each new island with the one it repeats: the same component with the same props or, in React, with others. */
 function repeat(before, fresh) {
@@ -841,11 +842,14 @@ async function hydrateAll(islands, saved) {
     stops.push(claim(el))
   }
   try {
+    // How to read actions, dates and the like.
+    const reader = [...islands].some((el) => 'rich' in el.dataset) && import(assets + __TX_RICH__)
+    if (reader) await reader
     const parts = []
     const waits = []
     for (const el of islands) {
       if (moving.has(el)) {
-        waits.push(live.get(moving.get(el)).prepare?.(JSON.parse(el.dataset.props)))
+        waits.push(live.get(moving.get(el)).prepare?.(propsOf(el)))
         continue
       }
       const id = el.dataset.txIsland
@@ -856,7 +860,7 @@ async function hydrateAll(islands, saved) {
       let task
       const start = () =>
         (task ??= load().then(async (mod) => {
-          await mod.prepare?.(JSON.parse(el.dataset.props))
+          await mod.prepare?.(propsOf(el))
           if (!active) return
           const stop = __TX_DEV__ ? mountDev(mod, el, undefined, saved) : mod.start(el)
           if (mod.prepare) stop.prepare = mod.prepare

@@ -1,5 +1,5 @@
 // Reads a Next.js project: files, imports and where each file runs.
-import { onlyForms } from './next-rules.mjs'
+import { onlyForms, onlyPassed } from './next-rules.mjs'
 import { readPages } from './next-pages.mjs'
 import { requestFile } from './next-intl.mjs'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
@@ -160,7 +160,7 @@ export function readProject(root) {
     })
     // Forms work on the server, also without JavaScript.
     const names = file.imports.flatMap((item) => (item.file?.actions && !onlyTypes(item) ? (item.node.importClause?.namedBindings?.elements ?? []).map((el) => el.name.text) : []))
-    if (sends && !waits && !(names.length && onlyForms(file, names))) file.client = file.promoted = true
+    if (sends && !waits && !(names.length && (onlyForms(file, names) || onlyPassed(file, names).fine))) file.client = file.promoted = true
   }
   const sheets = all.filter((path) => /\.s[ac]ss$/.test(path))
   // Texts in MDX. Only their imports are read.

@@ -51,7 +51,7 @@ const read = async (path, expected = 200) => {
   const answer = await fetch(base + path, { redirect: 'manual' })
   if (answer.status !== expected) throw Error(path + ' respondeu ' + answer.status)
   const body = Buffer.from(await answer.arrayBuffer())
-  if (body.includes('action="?_action=tx-')) throw Error(path + ': formAction() precisa de um servidor')
+  if (body.includes('action="?_action=tx-') || body.includes('{&quot;$&quot;:&quot;Action&quot;')) throw Error(path + ': formAction() e clientAction() precisam de um servidor')
   return { body, policy: answer.headers.get('content-security-policy') }
 }
 if (await exists(target)) await rm(target, { recursive: true })
