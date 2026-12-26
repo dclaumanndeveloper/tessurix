@@ -1,6 +1,7 @@
 // <style jsx>: CSS that belongs to one component, written beside it. The browser receives only classes and one style sheet.
 import { createHash } from 'node:crypto'
-import { dirname, join } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { isAbsolute, join, relative } from 'node:path'
 import ts from 'typescript'
 
 const hash = (text) => createHash('sha256').update(text).digest('hex').slice(0, 10)
@@ -603,8 +604,13 @@ function helperText(used, react, later, name) {
 /** The file that an import of the project names. paths: the aliases of tsconfig.json. */
 export const loader = (options, root, read) => (spec, place) => {
   const { resolvedModule: found } = ts.resolveModuleName(spec, join(root, place), options, ts.sys)
-  if (!found || found.isExternalLibraryImport || !/\.[jt]sx?$/.test(found.resolvedFileName) || !dirname(found.resolvedFileName).startsWith(root)) return
-  const own = found.resolvedFileName.slice(root.length + 1).replaceAll('\\', '/')
+  if (!found || found.isExternalLibraryImport || !/\.[jt]sx?$/.test(found.resolvedFileName)) return
+  // On Windows TypeScript answers with "/", and one of the two may have the short name of a folder.
+  const outside = (path) => path.startsWith('..') || isAbsolute(path)
+  let own = relative(root, found.resolvedFileName)
+  if (outside(own)) own = relative(realpathSync.native(root), realpathSync.native(found.resolvedFileName))
+  if (outside(own)) return
+  own = own.replaceAll('\\', '/')
   return { place: own, text: read(found.resolvedFileName) }
 }
 export { scope as scopeCss }
