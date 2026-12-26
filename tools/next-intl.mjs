@@ -9,8 +9,8 @@ const renamed = {
   DateTimeFormatOptions: 'DateTimeOptions', NumberFormatOptions: 'NumberOptions', RelativeTimeFormatOptions: 'RelativeOptions',
   GetRequestConfigParams: 'IntlRequest', RequestConfig: 'IntlConfig',
 }
-const common = 'AppIntl DateTimeOptions Formats IntlConfig IntlError IntlErrorCode IntlProvider Locale Messages NumberOptions RelativeOptions Translator createFormatter createTranslator hasLocale useFormatter useLocale useMessages useNow useTimeZone useTranslations'.split(' ')
-const onServer = new Set([...common, ...'IntlRequest defineIntl getFormatter getLocale getMessages getNow getTimeZone getTranslations'.split(' ')])
+const common = 'AppIntl DateTimeOptions Formats IntlConfig IntlError IntlErrorCode IntlProvider Locale Messages NumberOptions RelativeOptions Translator createFormatter createTranslator hasLocale useExtracted useFormatter useLocale useMessages useNow useTimeZone useTranslations'.split(' ')
+const onServer = new Set([...common, ...'IntlRequest defineIntl getExtracted getFormatter getLocale getMessages getNow getTimeZone getTranslations'.split(' ')])
 const onBrowser = new Set(common)
 /** Types with no name of their own here. */
 const plain = { AbstractIntlMessages: 'Record<string, unknown>', Timezone: 'string', TranslationValues: 'Record<string, string | number | Date>' }
@@ -45,6 +45,59 @@ const literalObject = (node) => {
 }
 const propOf = (object, name) => object?.properties.find((prop) => prop.name?.getText() === name)
 const valueOf = (prop) => (prop && ts.isPropertyAssignment(prop) ? unwrap(prop.initializer) : prop && ts.isShorthandPropertyAssignment(prop) ? prop.name : undefined)
+
+/** Where useExtracted() writes: the options that createNextIntlPlugin() has in next.config. */
+export function extraction(base) {
+  const path = ['ts', 'mts', 'js', 'mjs'].map((ext) => join(base, 'next.config.' + ext)).find((file) => existsSync(file))
+  if (!path) return
+  const text = readFileSync(path, 'utf8')
+  if (!/next-intl\/plugin/.test(text)) return
+  let found
+  walk(ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true), (node) => {
+    const messages = ts.isPropertyAssignment(node) && node.name.getText() === 'messages' ? literalObject(node.initializer) : undefined
+    if (!messages || found) return
+    const written = (object, name) => {
+      const value = valueOf(propOf(object, name))
+      if (value && ts.isArrayLiteralExpression(value)) return value.elements.every(ts.isStringLiteralLike) ? value.elements.map((el) => el.text) : undefined
+      return value && ts.isStringLiteralLike(value) ? value.text : undefined
+    }
+    const old = literalObject(valueOf(propOf(node.parent, 'extract')))
+    const locales = written(messages, 'locales')
+    found = {
+      extract: !!propOf(node.parent, 'extract') && valueOf(propOf(node.parent, 'extract'))?.kind !== ts.SyntaxKind.FalseKeyword,
+      path: written(old, 'path') ?? [written(messages, 'path')].flat()[0],
+      sourceLocale: written(messages, 'sourceLocale') ?? written(old, 'sourceLocale'),
+      ...(Array.isArray(locales) && { locales }),
+      outside: [written(node.parent, 'srcPath') ?? []].flat().some((from) => /^\.\.|node_modules/.test(from)),
+      format: written(messages, 'format') ?? (propOf(messages, 'format') ? 'own' : 'json'),
+    }
+  })
+  return found
+}
+/** A file .po as the object of a file .json. source: it is the language of the code, whose texts may be only in msgid. */
+export function fromPo(text, source) {
+  const tree = {}
+  // The first layout of next-intl: the key in msgid and the namespace in msgctxt.
+  const old = /X-Crowdin-SourceKey: msgstr/.test(text)
+  for (const block of text.replace(/\r/g, '').split(/\n\s*\n/)) {
+    const entry = {}
+    let field
+    for (const line of block.split('\n')) {
+      const [, name, value] = /^(msgctxt|msgid|msgstr)?\s*(".*")\s*$/.exec(line) ?? []
+      if (value === undefined) continue
+      field = name ?? field
+      if (field) entry[field] = (entry[field] ?? '') + JSON.parse(value)
+    }
+    const key = old ? entry.msgid && (entry.msgctxt ? entry.msgctxt + '.' : '') + entry.msgid : (entry.msgctxt ?? entry.msgid)
+    if (!key) continue
+    const parts = key.split('.')
+    const last = parts.pop()
+    let at = tree
+    for (const part of parts) at = Object.hasOwn(at, part) && typeof at[part] === 'object' ? at[part] : (at[part] = {})
+    at[last] = entry.msgstr || (source && !old ? entry.msgid : '') || ''
+  }
+  return tree
+}
 
 /** Path of the module with getRequestConfig(), which no page imports. */
 export function requestFile(base) {

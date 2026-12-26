@@ -377,6 +377,32 @@ export interface Translator<N = undefined, Rich = Child> {
   raw(key: MessageKey<N> | (string & {})): any
   has(key: MessageKey<N> | (string & {})): boolean
 }
+export interface ExtractedMessage<V> {
+  /** A key of your own, when the same text needs two translations. */
+  id?: string
+  /** The text, in the language of tessurix.extract.sourceLocale. */
+  message: string
+  /** For who translates. */
+  description?: string
+  values?: V
+  formats?: Formats
+}
+type Extracts<V, R> = (message: string | ExtractedMessage<V>, values?: V, formats?: Formats) => R
+/** The t of useExtracted(): t('Hello, {name}!', { name }). The text needs to be written in the call. */
+export type Extractor<Rich = Child> = Extracts<Plain, string> & {
+  // biome-ignore lint/suspicious/noExplicitAny: each library has its own children
+  rich: Extracts<Record<string, Plain[string] | Rich | ((inside: any) => Rich)>, Rich>
+  markup: Extracts<Record<string, Plain[string] | ((inside: string) => string)>, string>
+}
+/** The build changes the texts to their keys. Without it, such as in a test, the texts of the code appear. */
+export function makeExtractor<Rich>(config: IntlConfig, keyed: Drawing['keyed']): Extractor<Rich> {
+  const draws = (kind?: 'rich' | 'markup') => (given: string | ExtractedMessage<Values>, values?: Values, formats?: Formats) => {
+    const { message, values: own = values, formats: styles = formats } = typeof given === 'string' ? { message: given } : given
+    const t = makeTranslator<undefined, Rich>({ ...config, messages: { text: message } }, undefined, keyed) as unknown as Record<string, Extracts<Values, unknown>> & Extracts<Values, unknown>
+    return kind ? t[kind]!('text', own, styles) : t('text', own, styles)
+  }
+  return Object.assign(draws(), { rich: draws('rich'), markup: draws('markup') }) as unknown as Extractor<Rich>
+}
 const reported = (config: IntlConfig, error: IntlError) => (config.onError ? config.onError(error) : console.error(error))
 const same = (value: unknown) => value
 /** For the libraries that need a key in each element. */
@@ -541,8 +567,12 @@ export function formatterOf(config: IntlConfig): Formatter {
 }
 const translate = <N>(config: IntlConfig, namespace?: string) => translatorOf(config, namespace, () => makeTranslator<N, Child>(config, namespace, same))
 
+const extractor = (config: IntlConfig) => translatorOf(config, 'extract:', () => makeExtractor<Child>(config, same))
+
 /** Texts of the page: const t = useTranslations('Cart'), and then t('title'). */
 export const useTranslations = <N extends Namespace | undefined = undefined>(namespace?: N): Translator<N> => translate<N>(intlNow(), namespace as string | undefined)
+/** Texts written in the component: const t = useExtracted(), and then t('Hello!'). The build puts them in the files of messages. */
+export const useExtracted = (_namespace?: string): Extractor => extractor(intlNow())
 export const useFormatter = (): Formatter => formatterOf(intlNow())
 export const useLocale = (): Locale => intlNow().locale as Locale
 export const useTimeZone = (): string => zoneOf(intlNow())
@@ -577,6 +607,8 @@ export async function getTranslations<N extends Namespace | undefined = undefine
   const { locale, namespace } = (typeof asked === 'object' ? asked : { namespace: asked }) as Asked<string>
   return translate<N>(await loaded(locale), namespace)
 }
+/** The same as useExtracted(), for async functions, metadata, actions and handlers. */
+export const getExtracted = async (asked?: string | Asked<string>): Promise<Extractor> => extractor(await loaded(typeof asked === 'object' ? asked.locale : undefined))
 export const getFormatter = async (asked?: Asked<never>): Promise<Formatter> => formatterOf(await loaded(asked?.locale))
 export const getMessages = async (asked?: Asked<never>): Promise<Messages> => ((await loaded(asked?.locale)).messages ?? {}) as Messages
 export const getTimeZone = async (asked?: Asked<never>): Promise<string> => zoneOf(await loaded(asked?.locale))

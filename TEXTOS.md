@@ -61,8 +61,8 @@ Os componentes do cliente usam os mesmos nomes. Em ilhas com sinais, importe de 
 
 | Onde | Funções |
 | --- | --- |
-| Componentes, no servidor e no navegador | `useTranslations`, `useFormatter`, `useLocale`, `useMessages`, `useNow`, `useTimeZone` |
-| `generateMetadata`, ações, handlers e funções `async` | `getTranslations`, `getFormatter`, `getLocale`, `getMessages`, `getNow`, `getTimeZone` |
+| Componentes, no servidor e no navegador | `useTranslations`, `useExtracted`, `useFormatter`, `useLocale`, `useMessages`, `useNow`, `useTimeZone` |
+| `generateMetadata`, ações, handlers e funções `async` | `getTranslations`, `getExtracted`, `getFormatter`, `getLocale`, `getMessages`, `getNow`, `getTimeZone` |
 | Sem página, como em um teste | `createTranslator`, `createFormatter` |
 
 - `t('chave', valores)` dá um texto, `t.rich` aceita elementos, `t.markup` devolve HTML em texto, `t.raw` devolve o valor sem ler e `t.has` diz se a chave existe.
@@ -72,6 +72,33 @@ Os componentes do cliente usam os mesmos nomes. Em ilhas com sinais, importe de 
 - `now` é o mesmo momento na página inteira, no servidor e no navegador.
 - Uma chave que falta mostra o próprio endereço e chama `onError`. `getMessageFallback` muda o que aparece.
 - Um texto com `<`, `{` ou `}` que não é sintaxe usa aspas simples: `'{nome}'`.
+
+## Textos escritos no componente
+
+Com `useExtracted`, o texto fica no código e você não escolhe chaves:
+
+```tsx
+import { useExtracted } from '@tessurix/runtime/intl'
+
+export default function Topo({ nome }: { nome: string }) {
+  const t = useExtracted()
+  return <h1>{t('Olá, {nome}!', { nome })}</h1>
+}
+```
+
+Diga no `package.json` o idioma dos textos do código:
+
+```json
+{ "tessurix": { "extract": { "path": "src/messages", "sourceLocale": "pt-BR", "locales": ["pt-BR", "en"] } } }
+```
+
+`tessurix dev` e `tessurix build` procuram os textos e atualizam os arquivos de cada idioma. As chaves são as mesmas do `next-intl`. Sem `locales`, valem os arquivos `.json` que já estão na pasta.
+
+- Um texto novo entra vazio nos outros idiomas. Até a tradução chegar, o visitante vê o texto do código, e o build diz quantos faltam.
+- Um texto que muda ganha outra chave. A chave antiga sai de todos os idiomas. O que você escreveu à mão, inclusive com `id`, fica.
+- `t({ id: 'carrossel.proximo', message: 'Direita', values, formats })` usa uma chave sua, para o mesmo texto com duas traduções. `description` é uma nota no código.
+- `t.rich`, `t.markup` e grupos, com `useExtracted('Topo')`, funcionam como em `useTranslations`. Em funções `async`, use `await getExtracted()`.
+- O texto precisa estar escrito na chamada, e `t` não pode ser passada a outra função. O build aponta a linha quando isso acontece.
 
 ## Chaves conferidas pelo TypeScript
 
@@ -110,4 +137,4 @@ router.replace({ pathname, params }, { locale: 'en' })
 ## Limites
 
 - Um texto lido com `t()` em uma ilha com sinais que continua na página não muda sozinho quando o idioma troca. Componentes React mudam.
-- `useExtracted`, que gera chaves a partir do código, não tem equivalente.
+- O build procura `useExtracted()` só em `src`. Textos de pacotes instalados ficam de fora.

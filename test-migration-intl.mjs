@@ -417,4 +417,74 @@ await convert('sem-prefixo', never, async ({ read, build, serve }) => {
     has(plain(await (await fetch(base + '/', { headers: { cookie: 'NEXT_LOCALE=en' } })).text()), '<html lang="en"', '<h1>Hello')
   })
 })
+// Texts written in the components.
+const inline = (format) => ({
+  ...never,
+  'next.config.ts': `import createNextIntlPlugin from 'next-intl/plugin'
+const withNextIntl = createNextIntlPlugin({ experimental: { srcPath: './', extract: true, messages: { path: './messages', format: '${format}', locales: 'infer', sourceLocale: 'pt' } } })
+export default withNextIntl({})
+`,
+  'i18n/request.ts': never['i18n/request.ts'].replace('.json', '.' + format),
+  'i18n/routing.ts': `import { defineRouting } from 'next-intl/routing'
+export const routing = defineRouting({ locales: ['pt', 'en'], defaultLocale: 'pt' })
+`,
+  'app/[locale]/page.tsx': `import { getExtracted } from 'next-intl/server'
+import { useExtracted } from 'next-intl'
+import Soma from '../../components/soma'
+export async function generateMetadata() { const t = await getExtracted('Pagina'); return { title: t('Loja') } }
+function Texto() {
+  const t = useExtracted()
+  return <p>{t.rich('Leia os <b>termos</b>', { b: (partes) => <b>{partes}</b> })}</p>
+}
+export default async function Page() {
+  const [t] = await Promise.all([getExtracted(), null])
+  return <main><h1>{t('Olá, {nome}!', { nome: 'Bia' })}</h1><Texto /><Soma /></main>
+}
+`,
+  'components/soma.tsx': `'use client'
+import { useExtracted } from 'next-intl'
+import { useMemo, useState } from 'react'
+export default function Soma() {
+  const t = useExtracted()
+  const [n, setN] = useState(1)
+  const nome = useMemo(() => t({ id: 'soma.nome', message: 'Mais', description: 'Botão' }), [t])
+  return <button type="button" onClick={() => setN(n + 1)}>{nome} {t({ message: '{n, plural, one {# item} other {# itens}}', values: { n } })}</button>
+}
+`,
+})
+const known = {}
+for (const format of ['json', 'po']) {
+  const project = inline(format)
+  for (const path of ['messages/pt.json', 'messages/en.json']) delete project[path]
+  const { keyOf } = await import('./tools/extract-messages.mjs')
+  assert.equal(keyOf('Look ma, no keys!'), 'VgH3tb')
+  known.pt = [[keyOf('Olá, {nome}!'), 'Olá, {nome}!'], [keyOf('Texto que saiu'), 'Texto que saiu'], ['soma.nome', 'Mais']]
+  known.en = [[keyOf('Olá, {nome}!'), 'Hello, {nome}!'], [keyOf('Texto que saiu'), 'Gone text'], ['soma.nome', 'Add']]
+  for (const [locale, list] of Object.entries(known))
+    project['messages/' + locale + '.' + format] = format === 'json'
+      ? texts(Object.fromEntries(list.map(([key, text]) => (key === 'soma.nome' ? ['soma', { nome: text }] : [key, text]))))
+      : 'msgid ""\nmsgstr ""\n"Language: ' + locale + '\\n"\n\n' + list.map(([key, text], i) => `#: app/page.tsx\nmsgctxt "${key}"\nmsgid "${known.pt[i][1]}"\nmsgstr ""\n"${text}"\n`).join('\n')
+  await convert('escritos-' + format, project, async ({ read, build, serve }) => {
+    const done = build()
+    assert.equal(done.status, 0, done.stdout + done.stderr)
+    has(done.stdout, '3 textos sem tradução em en')
+    const [pt, en] = [JSON.parse(await read('src/messages/pt.json')), JSON.parse(await read('src/messages/en.json'))]
+    const plural = '{n, plural, one {# item} other {# itens}}'
+    assert.deepEqual(pt, { [keyOf('Olá, {nome}!')]: 'Olá, {nome}!', soma: { nome: 'Mais' }, [keyOf(plural)]: plural, Pagina: { [keyOf('Loja')]: 'Loja' }, [keyOf('Leia os <b>termos</b>')]: 'Leia os <b>termos</b>' })
+    assert.deepEqual([en[keyOf('Olá, {nome}!')], en.soma.nome, en.Pagina[keyOf('Loja')], en[keyOf('Texto que saiu')]], ['Hello, {nome}!', 'Add', '', undefined])
+    await serve('start', async (base, log) => {
+      has(plain(await (await fetch(base + '/en')).text()) + log(), '<h1>Hello, Bia!</h1>', '<p>Leia os <b>termos</b></p>', 'Add 1 item', '<title>Loja</title>')
+      const browser = await launchBrowser()
+      try {
+        const page = await browser.newPage({ locale: 'pt-BR' })
+        await page.goto(base + '/pt')
+        await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+        await page.click('button')
+        await page.waitForFunction(() => document.querySelector('button').textContent === 'Mais 2 itens')
+      } finally {
+        await browser.close()
+      }
+    })
+  })
+}
 console.log('migrate-next with next-intl: texts, languages in the address, navigation, types and cookie')
