@@ -104,12 +104,25 @@ const isBare = (i18n, locale) => (i18n.homes ? i18n.homes[locale][1] : i18n.pref
 /** Paths of the configuration, such as protectedPaths, are the same in every language. */
 export const withoutLocale = (i18n, path) => (i18n ? splitLocale(i18n, path).rest : path)
 /** Parameters of the pages made in the build. What does not name a language is made in all of them. */
-export async function staticParams({ page, segments, site }) {
-  const list = await page.generateStaticParams?.()
+export async function staticParams({ page, heads = [], segments, site }) {
+  const makers = [...heads, page].filter((part) => part.generateStaticParams)
   const i18n = site?.i18n
-  if (!i18n || segments[0] !== ':' + i18n.param) return list
-  if (!list && segments.slice(1).some((part) => part.startsWith(':'))) return
-  return (list ?? [{}]).flatMap((params) => (params[i18n.param] === undefined ? i18n.locales.map((locale) => ({ ...params, [i18n.param]: locale })) : [params]))
+  const languages = i18n && segments[0] === ':' + i18n.param
+  const names = segments.filter((part) => part.startsWith(':')).map((part) => part.replace(/^:[?*]*/, ''))
+  const needed = names.filter((name) => !segments.some((part) => part.startsWith(':?') && part.endsWith(name)))
+  if (!makers.length && !languages) return
+  // Each layout receives the parameters of the ones around it, and the page the ones of its layouts.
+  let list = [{}]
+  for (const part of makers) {
+    const next = []
+    for (const params of list) for (const own of (await part.generateStaticParams({ params })) ?? []) next.push({ ...params, ...own })
+    list = next
+  }
+  if (languages) list = list.flatMap((params) => (params[i18n.param] === undefined ? i18n.locales.map((locale) => ({ ...params, [i18n.param]: locale })) : [params]))
+  // The layouts do not know the other parameters.
+  if (!page.generateStaticParams && list.some((params) => needed.some((name) => params[name] === undefined))) return
+  if (makers.length < 2) return list
+  return [...new Map(list.map((params) => [JSON.stringify(names.map((name) => params[name])), params])).values()]
 }
 /** Origin of the site in this language. */
 export const originOf = (site, locale) => site.i18n?.homes?.[locale]?.[0] ?? site.origin

@@ -58,7 +58,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `notFound`, `redirect`, `forbidden`, `unauthorized` | Os mesmos nomes | Pronto |
 | `redirect(endereço, 'replace')` | O mesmo, nas ações | Pronto |
 | `permanentRedirect` | `permanentRedirect` | Pronto |
-| `generateStaticParams` | `generateStaticParams` | Pronto |
+| `generateStaticParams`, em páginas e layouts | `generateStaticParams` | Pronto |
 | `use cache`, `unstable_cache` | `cache()` | Pronto. O conversor escreve `cache()` a partir dos dois |
 | `cache` do React | `remember()` | Pronto. `cache` importado de `react` no servidor também roda uma vez por página |
 | `cacheTag`, `revalidatePath`, `updateTag` | `tags` ou `cacheTag`, `revalidatePath` com `'page'` e `'layout'`, `updateTag` | Pronto |
@@ -86,6 +86,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `shallow` e `history.pushState` com `useSearchParams` | `navigate(endereço, { shallow: true })` e `<Link shallow>` | Pronto |
 | Internacionalização: `app/[lang]` com middleware, ou `i18n` do Pages Router com `domains` e `locale` em `Link` | `i18n` em `_routes.server.ts`: [IDIOMAS.md](IDIOMAS.md) | Pronto. `migrate-next` converte o guia do App Router, com `app/[lang]`, `proxy` e dicionários em JSON |
 | Login com NextAuth (pacote à parte no Next.js) | `createAuth` em `@tessurix/runtime/auth`: [LOGIN.md](LOGIN.md) | Pronto: mais de 80 provedores, Apple, senha, link por e-mail e passkeys. Testado com provedores simulados. `oidc()` e `oauth()` aceitam os demais. `migrate-next` converte projetos com as versões 4 e 5 |
+| Textos com `next-i18next` (pacote à parte no Next.js) | O mesmo pacote, nos dois roteadores | Pronto: conversão com `migrate-next` |
 | Textos com `next-intl` (pacote à parte no Next.js) | `defineIntl`, `useTranslations` e `useFormatter` em `@tessurix/runtime/intl`: [TEXTOS.md](TEXTOS.md) | Pronto: mensagens ICU, chaves conferidas, `pathnames`, `useExtracted` e conversão |
 | Ações do servidor | `defineAction` e `Form`, ou `@tessurix/react/actions` | Pronto |
 | Ação dentro de um componente do servidor, `bind` e `formAction` em botões | `formAction()` e `with()`, com valores cifrados | Pronto |

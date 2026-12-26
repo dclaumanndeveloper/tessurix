@@ -56,7 +56,7 @@ No servidor, `readFile(new URL('./modelo.txt', import.meta.url))` e o `fetch` do
 
 ## Módulos do servidor
 
-Um módulo `.server.ts` importado por páginas, handlers ou ações é carregado uma vez por processo. Um pool de banco criado nele é o mesmo em todas as rotas. Dois módulos que importam um ao outro ficam no mesmo arquivo e podem ter mais de uma cópia: não guarde estado neles.
+Um módulo `.server.ts` importado por páginas, handlers ou ações é carregado uma vez por processo. Um pool de banco criado nele é o mesmo em todas as rotas. Dois módulos que importam um ao outro ficam no mesmo arquivo e podem ter mais de uma cópia: não guarde estado neles. O mesmo vale para um `.server.tsx` que desenha ilhas ou componentes React: cada página leva a sua cópia dele.
 
 ## Rotas
 

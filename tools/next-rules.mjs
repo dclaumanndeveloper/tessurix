@@ -310,6 +310,17 @@ export function cacheRules({ file, edit, runtime, report, place, kind }) {
     if (run) edit.add(run.end, node.arguments.end, ', { ' + parts.join(', ') + ' }')
   }
 }
+const waiting = new WeakMap() // the edits of a file -> its functions that already changed
+/** The function of a component starts to wait for data. */
+export function makeAsync(file, edit, fn) {
+  if (!waiting.has(edit)) waiting.set(edit, new Set())
+  if (waiting.get(edit).has(fn) || fn.modifiers?.some((item) => item.kind === ts.SyntaxKind.AsyncKeyword)) return
+  waiting.get(edit).add(fn)
+  const start = ts.isFunctionDeclaration(fn) || ts.isFunctionExpression(fn) ? fn.getChildren().find((item) => item.kind === ts.SyntaxKind.FunctionKeyword).getStart() : fn.getStart()
+  edit.add(start, start, 'async ')
+  // TypeScript finds the type of the promise.
+  if (fn.type) edit.add(file.text.lastIndexOf(':', fn.type.getStart()), fn.type.end, '')
+}
 
 const fixed = (text) => ts.factory.createStringLiteral(text)
 /** layout, objectFit and objectPosition of next/legacy/image, which next/image also accepts. Returns the CSS that takes their place. */
@@ -366,7 +377,6 @@ export function useRules({ file, edit, report, entries }) {
     const named = spec === 'react' && node.importClause?.namedBindings
     if (named && ts.isNamedImports(named)) for (const el of named.elements) if ((el.propertyName ?? el.name).text === 'use') names.add(el.name.text)
   }
-  const waiting = new Set()
   walk(file.source, (node) => {
     if (!ts.isCallExpression(node) || !(names.has(node.expression.getText()) || node.expression.getText() === 'React.use') || !node.arguments[0]) return
     let fn = node.parent
@@ -380,12 +390,7 @@ export function useRules({ file, edit, report, entries }) {
     const single = ts.isIdentifier(value) || ts.isCallExpression(value) || ts.isPropertyAccessExpression(value)
     edit.add(node.getStart(), value.getStart(), (bare ? 'await ' : '(await ') + (single ? '' : '('))
     edit.add(value.end, node.end, (bare ? '' : ')') + (single ? '' : ')'))
-    if (waiting.has(fn) || fn.modifiers?.some((item) => item.kind === ts.SyntaxKind.AsyncKeyword)) return
-    waiting.add(fn)
-    const start = ts.isFunctionDeclaration(fn) || ts.isFunctionExpression(fn) ? fn.getChildren().find((item) => item.kind === ts.SyntaxKind.FunctionKeyword).getStart() : fn.getStart()
-    edit.add(start, start, 'async ')
-    // TypeScript finds the type of the promise.
-    if (fn.type) edit.add(file.text.lastIndexOf(':', fn.type.getStart()), fn.type.end, '')
+    makeAsync(file, edit, fn)
   })
 }
 

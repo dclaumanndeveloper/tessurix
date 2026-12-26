@@ -8,7 +8,7 @@ import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { cp, readFile, realpath } from 'node:fs/promises'
 // The browser already uses the version of a package written as modules. The server uses the same one.
 const mainFields = ['module', 'main']
@@ -433,6 +433,7 @@ const defines = (client, track) => ({
   'process.env.NODE_ENV': JSON.stringify(track || process.env.TESSURIX_DEV_ID ? 'development' : 'production'),
   // Packages for Next.js ask where they run.
   'process.env.NEXT_RUNTIME': client ? '""' : '"nodejs"',
+  'process.browser': String(client),
   ...environment,
   ...(client && {
     // Packages may read process.env. In the browser it only has NODE_ENV.
@@ -466,12 +467,33 @@ const serverOptions = (id, contents, notes) => ({
   ...inject,
   plugins: [adapter(false, undefined, notes)],
 })
+/**
+ * A .server.tsx that draws components of the browser stays in the file of each page: the place of the page and the contexts of React
+ * belong to one copy of the renderer and of the packages.
+ */
+const drawers = new Map()
+function draws(path) {
+  if (drawers.has(path)) return drawers.get(path)
+  drawers.set(path, false)
+  let code
+  try {
+    code = readFileSync(path, 'utf8')
+  } catch {
+    return false
+  }
+  const found = [...code.matchAll(/\b(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)].some(([, spec]) =>
+    spec.startsWith('.') ? spec.endsWith('.client.js') || (spec.endsWith('.js') && draws(resolve(dirname(path), spec))) : /^@tessurix\/react(\/|$)/.test(spec))
+  drawers.set(path, found)
+  return found
+}
+const drawer = (path) => existsSync(resolve('src', path.slice(resolve('dist').length + 1, -3) + '.tsx')) && draws(path)
 const unchanged = (owner) => async (notes) => {
   for (const [path, name, kind] of notes)
     if (kind === 'action' ? !(existsSync(path) && packageActions.keep(path, name)) : kind ? !(await neighbors.same([path, name, kind])) : !existsSync(path) || ((await sharedModule(resolve(path), owner)) ?? null) !== name) return false
   return true
 }
 function sharedModule(path, owner) {
+  if (drawer(path)) return
   if (owner) {
     // Modules that import each other stay in the same file.
     if (reaches(path, owner)) return

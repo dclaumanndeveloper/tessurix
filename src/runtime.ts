@@ -1932,21 +1932,21 @@ export function makeImage(create: typeof h) {
   }
 }
 // Addresses written as { pathname: '/blog/[slug]', query: { slug: 'a' } }.
-type AddressValue = string | number | boolean | null | undefined
+type AddressValue = string | number | bigint | boolean
 export interface Address {
   protocol?: string | null | undefined
   host?: string | null | undefined
   hostname?: string | null | undefined
   port?: string | number | null | undefined
   pathname?: string | null | undefined
-  query?: string | { [name: string]: AddressValue | readonly AddressValue[] } | null | undefined
+  query?: string | { [name: string]: AddressValue | readonly AddressValue[] | null | undefined } | null | undefined
   search?: string | null | undefined
   hash?: string | null | undefined
 }
 export type Url = string | Address
 /** A part of an address with a parameter: [id], [...path] or [[...path]]. */
 export const parameter = /^\[(\[?)(\.\.\.)?([^[\]]+)\]\]?$/
-const addressItems = (value: AddressValue | readonly AddressValue[]) => (Array.isArray(value) ? (value as readonly AddressValue[]) : [value as AddressValue]).filter((item) => item != null).map(String)
+const addressItems = (value: AddressValue | readonly AddressValue[] | null | undefined) => (Array.isArray(value) ? (value as readonly AddressValue[]) : [value as AddressValue | null | undefined]).filter((item) => item != null).map(String)
 /** Text of an address. The parameters of the page leave the query and enter the path. here: for an address without pathname. */
 export function addressOf(url: Url, here = ''): string {
   if (typeof url === 'string') {

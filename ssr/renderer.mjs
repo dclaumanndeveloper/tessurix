@@ -42,7 +42,7 @@ const tags = /* @__PURE__ */ words(
 const voids = /* @__PURE__ */ words('area br col hr img input source track wbr')
 // Shared by the copies of this file in the page bundles and in the server modules.
 const marker = Symbol.for('tessurix.element')
-const outlet = { [marker]: true }
+const outlet = { [marker]: true, outlet: true }
 /** Where a layout places a region. */
 export const regionMark = (name) => '<!--tx-region:' + name + '-->'
 const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
@@ -219,7 +219,7 @@ export function render(node, at) {
   }
   if (probing && (node?.slot || node?.hole)) return ''
   if (node?.kept !== undefined) throw Error('What an action drew before can only be returned as it came, outside other elements')
-  if (node === outlet) {
+  if (node?.outlet) {
     keepAround('page')
     return '<!--outlet-->'
   }
@@ -762,12 +762,12 @@ function visitor(name) {
   const request = current()
   if (request?.req) return request
   if (request?.region) postpone(name)
-  throw Error(
+  throw Object.assign(Error(
     name +
       (request?.place === 'cache'
         ? ' does not work inside cache(). Read it outside and pass the value as an argument.'
         : ' needs a request. A stored page is the same for everyone: remove prerender and revalidate, or move this part.'),
-  )
+  ), { txVisitor: request?.place !== 'cache' })
 }
 /** Headers of the request being answered. They cannot be changed. */
 export function headers() {

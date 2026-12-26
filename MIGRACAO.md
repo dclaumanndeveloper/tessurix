@@ -80,6 +80,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `fumadocs-mdx`, `contentlayer`, `nextra` | Não são convertidos. O relatório avisa |
 | `iron-session` e outros pacotes que recebem `cookies()` | `cookieStore()` |
 | `partialPrefetching`, `ensureStatic`, `instant`, `prefetch`, `navigation()` | Os mesmos nomes |
+| `next-i18next` | O mesmo pacote. No servidor, `useT()` vira `await readT()`, de `src/i18next.server.tsx`, e o provedor vira ilha. `next-i18next.config.js` e `public/locales` acompanham o servidor em `tessurix.files` |
 | `next/root-params` | `useParams()`. Em `generateStaticParams`, use o parâmetro que a função recebe |
 | `<Link prefetch>` | `prefetch="full"` |
 | `className`, `htmlFor`, `style` com objeto | Atributos HTML |

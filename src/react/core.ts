@@ -367,8 +367,8 @@ export function bridge({ toHtml, start }: Engine) {
         attach(el, first) {
           let server = el.dataset.at
           let shown = own
-          // It came in a navigation.
-          if ('waited' in el.dataset && !el.isConnected) el.dataset.waited = 'again'
+          // It came in a navigation. The data may be newer here, and so may the context, such as a language that the visitor chose.
+          if (('waited' in el.dataset || 'around' in el.dataset) && (!el.isConnected || el.closest('[data-tx-page][data-visit]'))) el.dataset.waited = 'again'
           const place: Place = {
             text: () => server ?? here(el),
             here: () => here(el),
