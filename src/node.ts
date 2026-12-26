@@ -7,8 +7,20 @@ import { draftMode, headers } from './runtime.js'
 interface Router {
   revalidatePath(path: string): Promise<unknown>
 }
+export interface PreviewOptions {
+  /** Seconds. Without it the preview ends with the browser. */
+  maxAge?: number
+  /** Only the addresses under it. */
+  path?: string
+}
+interface Draft {
+  isEnabled: boolean
+  data?: unknown
+  open(data: unknown, options?: PreviewOptions): void
+  close(options?: { path?: string }): void
+}
 const current = () =>
-  (Reflect.get(globalThis, Symbol.for('tessurix.request')) as { get(): { req: IncomingMessage; res: ServerResponse; router: Router; draft?: { isEnabled: boolean } } | undefined } | undefined)?.get()
+  (Reflect.get(globalThis, Symbol.for('tessurix.request')) as { get(): { req: IncomingMessage; res: ServerResponse; router: Router; draft?: Draft } | undefined } | undefined)?.get()
 
 export type Cookies = Partial<Record<string, string>>
 export type QueryValues = Partial<Record<string, string | string[]>>
@@ -24,6 +36,9 @@ export interface ApiRequest extends NodeRequest {
   /** The visitor is in draft mode. */
   draftMode?: boolean
   preview?: boolean
+  /** What setPreviewData() received. */
+  // biome-ignore lint/suspicious/noExplicitAny: it is what the project gave.
+  previewData?: any
 }
 type Send<T> = (body: T) => void
 export interface ApiResponse<T = unknown> extends ServerResponse {
@@ -35,6 +50,10 @@ export interface ApiResponse<T = unknown> extends ServerResponse {
   /** Draws a stored page again. */
   revalidate(path: string): Promise<void>
   setDraftMode(options: { enable: boolean }): ApiResponse<T>
+  /** Turns the draft mode on, with data for getStaticProps() and getServerSideProps(): up to 2 KB, that the visitor cannot read. */
+  setPreviewData(data: object | string, options?: PreviewOptions): ApiResponse<T>
+  /** path: the same one of setPreviewData(). */
+  clearPreviewData(options?: { path?: string }): ApiResponse<T>
 }
 export type ApiHandler<T = unknown> = (req: ApiRequest, res: ApiResponse<T>) => unknown
 export interface ApiConfig {
@@ -133,6 +152,9 @@ export function nodeContext(): { req: NodeRequest; res: ServerResponse } {
   return { req: req as NodeRequest, res }
 }
 
+/** What setPreviewData() received, or {} when only the draft mode is on. */
+export const previewData = (): unknown => current()?.draft?.data ?? {}
+
 const slot = Symbol.for('tessurix.node')
 type Raw = (req: IncomingMessage, res: ServerResponse, context: { params: QueryValues; query: string | undefined; address: string }) => Promise<void>
 type Handlers = Record<'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS', (request: Request) => Response>
@@ -148,7 +170,10 @@ export function nodeHandlers(run: ApiHandler<any>, { api = {} }: ApiConfig = {})
     req.url = address
     lazy(req, 'cookies', () => cookiesOf(req))
     lazy(req, 'query', () => ({ ...values(new URLSearchParams(query)), ...params }))
-    if (request?.draft?.isEnabled) req.draftMode = req.preview = true
+    if (request?.draft?.isEnabled) {
+      req.draftMode = req.preview = true
+      req.previewData = request.draft.data
+    }
     res.status = (code) => {
       res.statusCode = code
       return res
@@ -191,6 +216,18 @@ export function nodeHandlers(run: ApiHandler<any>, { api = {} }: ApiConfig = {})
     res.setDraftMode = ({ enable }) => {
       if (enable) draftMode().enable()
       else draftMode().disable()
+      return res
+    }
+    const drafts = () => {
+      if (!request?.draft) throw Error('setPreviewData() needs the Tessurix server')
+      return request.draft
+    }
+    res.setPreviewData = (data, options) => {
+      drafts().open(data, options)
+      return res
+    }
+    res.clearPreviewData = (options) => {
+      drafts().close(options)
       return res
     }
     try {

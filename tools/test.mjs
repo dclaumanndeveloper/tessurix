@@ -1,8 +1,8 @@
 // tessurix test: runs src/**/*.test.ts(x) with the test runner of Node.
 import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, realpath, rm } from 'node:fs/promises'
-import { join, sep } from 'node:path'
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises'
+import { join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -29,6 +29,9 @@ export async function runTests(root, base, args) {
   const own = (path) =>
     names.some(([before, after]) => (after === undefined ? path === before : path.startsWith(before) && path.endsWith(after))) ||
     (options.baseUrl !== undefined && existsSync(join(options.baseUrl, path.split('/')[0])))
+  const compiler = await import(pathToFileURL(join(root, 'node_modules/@tessurix/compiler/ssr/build-compiler.mjs')))
+  const changes = compiler.compilerOptions(JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.compiler)
+  const metadata = !!options.experimentalDecorators && !!options.emitDecoratorMetadata
   const server = join(await realpath(join(root, 'node_modules/@tessurix/server')), 'ssr')
   await mkdir(base, { recursive: true })
   const outdir = await mkdtemp(join(base, 'test-'))
@@ -48,10 +51,18 @@ export async function runTests(root, base, args) {
       jsxFragment: 'Fragment',
       sourcemap: 'inline',
       logLevel: 'error',
+      define: compiler.definitions(changes, false),
       plugins: [
         {
           name: 'tessurix-test',
           setup(b) {
+            b.onLoad({ filter: /\.tsx?$/ }, async ({ path }) => {
+              const place = relative(join(root, 'src'), path).split(sep).join('/')
+              if (/^\.\.|node_modules/.test(place)) return
+              const text = await readFile(path, 'utf8')
+              const contents = compiler.compileText(text, place, changes, { metadata: metadata && /^\s*@\w/m.test(text) })
+              return contents === undefined ? undefined : { contents, loader: path.endsWith('x') ? 'tsx' : 'ts' }
+            })
             b.onResolve({ filter: /^[^./]/ }, ({ path, kind }) => {
               if (kind === 'entry-point' || /^[a-z]:[\\/]/i.test(path)) return
               // Components run with the renderer of the server, as in a page.

@@ -82,6 +82,10 @@ export const { GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS } = nodeHandlers((re
 })
 ```
 
-`req` tem `query`, `cookies` e `body`. `res` tem `status`, `json`, `send`, `redirect`, `revalidate` e `setDraftMode`. O segundo argumento é o `config` do Next.js: `{ api: { bodyParser: { sizeLimit: '1mb' } } }`, ou `bodyParser: false` para ler o corpo como stream. Funciona com bibliotecas escritas para o `http` do Node.
+`req` tem `query`, `cookies` e `body`. `res` tem `status`, `json`, `send`, `redirect`, `revalidate`, `setDraftMode`, `setPreviewData` e `clearPreviewData`. O segundo argumento é o `config` do Next.js: `{ api: { bodyParser: { sizeLimit: '1mb' } } }`, ou `bodyParser: false` para ler o corpo como stream. Funciona com bibliotecas escritas para o `http` do Node.
 
 Uma requisição que muda dados e vem de outro site recebe 403. As que não têm `Origin`, como webhooks, passam.
+
+### Prévia
+
+`res.setPreviewData({ id }, { maxAge, path })` liga o modo de rascunho e guarda até 2 KB para a prévia, cifrados em um cookie. Enquanto ele durar, `getStaticProps` e `getServerSideProps` recebem `preview: true` e `previewData`, a página não usa o que está guardado, e `req` tem os mesmos dois campos. `clearPreviewData({ path })` encerra a prévia. Confira um segredo antes de ligar.

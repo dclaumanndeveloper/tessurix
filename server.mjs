@@ -1,6 +1,6 @@
 import { createApplication } from './application.mjs'
 import { keepAlive } from './ssr/alive.mjs'
-export const server = await createApplication()
+export const server = await createApplication({ waitUntil: globalThis[Symbol.for('tessurix.waitUntil')] })
 export function bindShutdown() {
   // An error while it starts, as in a busy port, still ends the process.
   server.once('listening', keepAlive)

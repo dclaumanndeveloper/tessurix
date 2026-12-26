@@ -22,7 +22,7 @@ function read(node) {
     }))
   throw Error('value')
 }
-const tried = (node) => {
+export const tried = (node) => {
   try {
     return read(node)
   } catch {

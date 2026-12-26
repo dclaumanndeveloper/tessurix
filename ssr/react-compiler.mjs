@@ -30,7 +30,7 @@ export async function reactCompiler(value) {
   async function compile(source, given) {
     const text = given ?? (await readFile(source, 'utf8'))
     // The components of Tessurix have no renders to save.
-    if (!/@jsxImportSource\s+react\b/.test(text) && !(/\.ts$/.test(source) && /from\s*['"]react['"]/.test(text))) return
+    if (!/@jsxImportSource\s+(react|@emotion\/react)\b/.test(text) && !(/\.ts$/.test(source) && /from\s*['"]react['"]/.test(text))) return
     const loader = source.endsWith('x') ? 'tsx' : 'ts'
     const { code } = await transformAsync(text, {
       filename: source,

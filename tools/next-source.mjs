@@ -165,7 +165,7 @@ export function readProject(root, places = []) {
   for (const path of all) {
     const inside = slash(relative(app, path))
     if (inside.startsWith('..')) continue
-    const match = /^(.*\/)?(page|layout|loading|error|not-found|route|template|default|global-error|icon(?=\d*\.)|apple-icon(?=\d*\.)|opengraph-image|twitter-image)(\d*)\.(tsx?|jsx?)$/.exec(inside)
+    const match = /^(.*\/)?(page|layout|loading|error|not-found|forbidden|unauthorized|route|template|default|global-error|global-not-found|icon(?=\d*\.)|apple-icon(?=\d*\.)|opengraph-image|twitter-image)(\d*)\.(tsx?|jsx?)$/.exec(inside)
     const parts = (match?.[1] ?? '').split('/').filter(Boolean)
     // The ones that are code. The others are copied.
     const meta = /^(?:(.*)\/)?(sitemap|robots|manifest)\.(tsx?|jsx?)$/.exec(inside)

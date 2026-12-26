@@ -630,6 +630,7 @@ export function Script({ src, children, strategy, ...attrs }) {
   if (strategy === 'afterInteractive' && src) attrs.async ??= true
   if (src) attrs.crossorigin ??= globalThis[Symbol.for('tessurix.crossorigin')]
   let html = lazy ? '<script type="tessurix/lazy"' + (src ? ' data-src="' + escape(withBase(src)) + '"' : ' data-tx-script') : '<script' + (data ? '' : ' data-tx-script')
+  if (strategy === 'beforeInteractive') html += ' data-tx-before'
   for (const [name, value] of Object.entries({ src: lazy ? undefined : src && withBase(src), ...attrs, type: lazy ? undefined : attrs.type })) {
     if (value == null || value === false) continue
     if (!/^(src|type|nonce|async|defer|id|crossorigin|integrity|data-[a-z0-9-]+)$/.test(name))

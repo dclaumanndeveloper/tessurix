@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import sharp from 'sharp'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
@@ -47,7 +48,7 @@ await put('src/destino.server.ts', "export const destination='/item/9'\n")
 await put('textos/a.txt', 'texto')
 const spec = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'))
 await writeFile(join(app, 'package.json'), JSON.stringify({ ...spec, tessurix: { files: ['textos'] } }))
-await put('adaptador.ts', `import { writeFileSync } from 'node:fs'\nimport { join } from 'node:path'\nexport default { name: 'teste', onBuildComplete(saida: { outputDir: string }) { writeFileSync(join(saida.outputDir, 'saida.json'), JSON.stringify(saida)) } }\n`)
+await put('adaptador.ts', `import { writeFileSync } from 'node:fs'\nimport { join } from 'node:path'\nexport default { name: 'teste', modifyConfig: (config: object, { phase }: { phase: string }) => ({ ...config, phase }), onBuildComplete(saida: { outputDir: string }) { writeFileSync(join(saida.outputDir, 'saida.json'), JSON.stringify(saida)) } }\n`)
 const result = build({}, '--standalone', 'servidor', '--adapter', './adaptador.ts')
 assert.equal(result.status, 0, result.stdout + result.stderr)
 const described = JSON.parse(await readFile(join(app, 'servidor/saida.json'), 'utf8'))
@@ -55,6 +56,39 @@ assert.equal(described.basePath, '/loja')
 assert.deepEqual(described.routes.find(({ path }) => path === '/item/[id]'), { kind: 'page', path: '/item/[id]', prerendered: [] })
 assert.deepEqual(described.routes.find(({ path }) => path === '/fixa').prerendered, ['/fixa'])
 assert(described.immutable.length && described.immutable.every((path) => /^\/_tessurix\/[\w-]+\.js$/.test(path)))
+// What an adapter for Next.js reads: the function, the files for a CDN and how to choose between them.
+{
+  const { outputs, routing, config, distDir } = described
+  assert.deepEqual([config.phase, config.basePath, distDir], ['phase-production-build', '/loja', join(app, 'servidor')])
+  const item = outputs.appPages.find(({ id }) => id === '/item/[id]')
+  assert.deepEqual([item.type, item.pathname, item.runtime], ['APP_PAGE', '/loja/item/[id]', 'nodejs'])
+  assert.equal(item.assets['servidor/handler.mjs'], item.filePath)
+  assert.equal(outputs.appRoutes.find(({ id }) => id === '/api/ola').type, 'APP_ROUTE')
+  const dynamic = routing.dynamicRoutes.find(({ destination }) => destination === '/loja/item/[id]')
+  assert.equal(new RegExp(dynamic.sourceRegex).exec('/loja/item/7').groups.nxtPid, '7')
+  const hosting = `import { createServer } from 'node:http'
+const { handler } = await import(process.argv[2])
+let waited = 0
+const server = createServer((req, res) => handler(req, res, { waitUntil: () => waited++ }).then(() => { process.stdout.write('fim ' + req.url + '\\n') }))
+server.listen(0, '127.0.0.1', () => console.log('porta ' + server.address().port))`
+  await writeFile(join(app, 'hospedagem.mjs'), hosting)
+  const child = spawn(process.execPath, [join(app, 'hospedagem.mjs'), pathToFileURL(item.filePath).href], { cwd: tmpdir(), env: { ...process.env, TESSURIX_ORIGIN: 'https://site.example' }, windowsHide: true })
+  let out = ''
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (text) => { out += text })
+  try {
+    for (let i = 0; i < 100 && !/porta/.test(out); i++) await new Promise((done) => setTimeout(done, 100))
+    const address = 'http://127.0.0.1:' + /porta (\d+)/.exec(out)?.[1]
+    const get = (path) => fetch(address + path, { redirect: 'manual' })
+    assert.match(await (await get('/loja/item/1')).text(), /<i>\/item\/1<\/i>/, out)
+    assert.equal((await get('/loja/velho')).headers.get('location'), '/loja/item/9')
+    assert.equal(await (await get('/loja/api/ola')).text(), 'olá texto')
+    assert(outputs.staticFiles.some(({ immutableHash }) => immutableHash) && outputs.staticFiles.some(({ pathname }) => pathname === '/loja/foto.jpg'))
+    for (const file of outputs.staticFiles) assert(Buffer.from(await (await get(file.pathname)).arrayBuffer()).equals(await readFile(file.filePath)), file.pathname)
+    assert.match(out, /fim \/item\/1/)
+  } finally {
+    child.kill()
+  }
+}
 const based = async (url, forms) => {
   const get = (path, options = {}) => fetch(url + path, { redirect: 'manual', ...options })
   for (const path of ['/', '/item/1', '/lojas', '/style.css']) assert.equal((await get(path)).status, 404, path)

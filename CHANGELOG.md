@@ -2,6 +2,13 @@
 
 ## Não publicado
 
+- `src/pages/_global-not-found.server.tsx`: a tela dos endereços que nenhuma rota atende, sem os layouts.
+- `tessurix.compiler` no `package.json`, com as opções de `compiler` do Next.js: `define`, `defineServer`, `removeConsole`, `reactRemoveProperties`, `styledComponents`, `emotion` e `relay`. `experimentalDecorators` e `emitDecoratorMetadata` também valem.
+- Uma navegação que termina na tela de erro ou de página não encontrada mantém os layouts e o estado deles, sem recarregar o documento.
+- `setPreviewData()`, `clearPreviewData()` e `previewData` em `nodeHandlers()`, `getStaticProps` e `getServerSideProps`. Os dados vão cifrados no cookie.
+- `cacheHandler` aceita a classe e o objeto escritos para o Next.js. `tessurix build --adapter` entrega também o formato dos adaptadores do Next.js.
+- `migrate-next` converte `forbidden`, `unauthorized`, `global-not-found`, `compiler`, `env`, decoradores e os arquivos `.d.ts` do projeto. `retry()` e `reset()` não recarregam mais a página.
+- Correção: em uma página com regiões que chegam depois, um `Script` com `beforeInteractive` podia rodar depois de a página ficar interativa.
 - `tessurix.loaders` no `package.json` usa loaders do webpack em arquivos do projeto, como YAML, GraphQL e Markdown, com as regras de `turbopack.rules`. `migrate-next` converte essas regras e as mais comuns de `webpack`.
 - `import Marca from './marca.svg?component'` traz um SVG como componente, sem pacote externo. `?react` faz o mesmo para React, no lugar do SVGR, e `&icon` usa o tamanho do texto. `migrate-next` converte projetos com `@svgr/webpack`.
 - `paths` e `baseUrl` do `tsconfig.json` valem em páginas, ilhas, estilos, imagens e testes. Projetos novos já trazem `@/`.

@@ -157,6 +157,12 @@ export default function Erro({ errorId }: ErrorProps) {
 }
 ```
 
+`<a href="">` abre a página outra vez. Em uma ilha, `navigate()` sem endereço busca só a parte que falhou, e os layouts continuam com o seu estado.
+
+### Endereço desconhecido
+
+`_not-found.server.tsx` aparece dentro dos layouts, quando nenhuma rota atende o endereço ou quando a página chama `notFound()`. Para mostrar outra tela, sem os layouts, nos endereços que nenhuma rota atende, crie `src/pages/_global-not-found.server.tsx`. Ela tem o seu próprio `metadata`, e `notFound()` continua em `_not-found`.
+
 ### Acesso negado
 
 `unauthorized()` responde com status 401 e a tela `_unauthorized.server.tsx` mais próxima. `forbidden()` responde com 403 e `_forbidden.server.tsx`. As duas funcionam em páginas, componentes, handlers, ações e no middleware. Dentro de `Defer` a tela aparece no lugar da região, mas o status já foi enviado.
@@ -185,7 +191,7 @@ export function GET(request: Request) {
 }
 ```
 
-`enable()` envia um cookie que ninguém consegue criar sem a chave do build. Com ele, páginas estáticas e `cache()` são lidos de novo a cada visita, sem alterar o que os outros visitantes recebem. Leia `draftMode().isEnabled` para escolher o conteúdo. `disable()` apaga o cookie, e um novo build encerra todos os rascunhos. Proteja o endereço, como no exemplo.
+`enable()` envia um cookie que ninguém consegue criar sem a chave do build. Com ele, páginas estáticas e `cache()` são lidos de novo a cada visita, sem alterar o que os outros visitantes recebem. Leia `draftMode().isEnabled` para escolher o conteúdo. `disable()` apaga o cookie, e um novo build encerra todos os rascunhos. Proteja o endereço, como no exemplo. Com `(req, res)`, `setPreviewData()` também guarda dados para a prévia: veja [Pages](PAGES.md).
 
 ## Formulários e ações
 
@@ -527,6 +533,33 @@ import foto from '@/imagens/foto.png'
 
 Vale em páginas, ilhas, estilos, imagens e testes. `baseUrl` também funciona.
 
+## Opções do compilador
+
+`tessurix.compiler`, no `package.json`, muda o código durante o build. As opções têm os nomes de `compiler` no Next.js:
+
+```json
+{
+  "tessurix": {
+    "compiler": {
+      "define": { "VERSAO": "1.2.3", "process.env.LOJA": { "env": "LOJA_DO_BUILD", "default": "Centro" } },
+      "removeConsole": { "exclude": ["error"] },
+      "styledComponents": true
+    }
+  }
+}
+```
+
+| Opção | Efeito |
+|---|---|
+| `define`, `defineServer` | Troca um nome por um valor. `defineServer` vale só no servidor. `{ "env", "default" }` lê uma variável durante o build |
+| `removeConsole` | Tira as chamadas de `console`. `exclude` mantém algumas, e `production: true` deixa todas em desenvolvimento |
+| `reactRemoveProperties` | Tira `data-test*` dos elementos, ou os nomes de `properties` |
+| `styledComponents` | Classes iguais no servidor e no navegador, com nomes legíveis em desenvolvimento, e a propriedade `css` |
+| `emotion` | Nomes legíveis e um componente usado como seletor de outro |
+| `relay` | `` graphql`…` `` usa os arquivos que o `relay-compiler` escreveu em `artifactDirectory` |
+
+O que está em `define` vai para o código do navegador: não ponha segredos. `experimentalDecorators` e `emitDecoratorMetadata` do `tsconfig.json` também valem.
+
 ## Imagens
 
 - `import foto from './foto.png'` traz `{ src, width, height }`, e `<Image src={foto} alt="…" />` dispensa as medidas. Com só `width` ou só `height`, a outra segue a proporção. Vale em páginas e em ilhas, para png, jpg, webp, avif, gif, svg, ico e bmp. O arquivo pode ficar em qualquer pasta de `src`, e o navegador o guarda por um ano, porque o endereço leva o hash do conteúdo. O tipo é `StaticImage`.
@@ -542,7 +575,7 @@ Vale em páginas, ilhas, estilos, imagens e testes. `baseUrl` também funciona.
 
 ## Scripts por etapa
 
-`<Script src="…" strategy="lazyOnload" />` carrega depois da página e das imagens, inclusive em navegações, sem recarregar o documento. `afterInteractive` não bloqueia a página, e `beforeInteractive` fica onde foi escrito. Em componentes do navegador, `await loadScript('https://…')` carrega o arquivo uma única vez e espera ele rodar. As origens precisam estar em `csp['script-src']`.
+`<Script src="…" strategy="lazyOnload" />` carrega depois da página e das imagens, inclusive em navegações, sem recarregar o documento. `afterInteractive` não bloqueia a página, e `beforeInteractive` fica onde foi escrito e sempre roda antes de a página ficar interativa. Em componentes do navegador, `await loadScript('https://…')` carrega o arquivo uma única vez e espera ele rodar. As origens precisam estar em `csp['script-src']`.
 
 ### Google e YouTube
 
@@ -1002,6 +1035,12 @@ export const cacheHandler: CacheHandler = {
 
 Os valores são `Uint8Array`, e `ttl` é em segundos. Páginas guardadas, `cache()`, `fetch` e as invalidações usam esse armazenamento, então vários servidores compartilham tudo. Prazos e tags são conferidos pelo Tessurix. Sem uma operação atômica, dois servidores podem às vezes renovar o mesmo conteúdo. Se `get` falhar ou passar de 1,5 segundo, o conteúdo é produzido de novo. As sessões continuam na memória ou no Redis.
 
+`cacheHandler` também aceita o que você escreveu para o Next.js, sem mudanças: a classe de `cacheHandler` ou um objeto de `cacheHandlers`. O Tessurix só pede que guardem e devolvam os valores, por isso `revalidateTag` e `updateTags` não são chamados:
+
+```ts
+export { default as cacheHandler } from '../cache-handler.js'
+```
+
 ## Adaptadores de hospedagem
 
 `tessurix build --adapter ./adaptador.ts` grava a pasta de `--standalone` e chama o seu módulo, para preparar o envio a um serviço:
@@ -1013,7 +1052,9 @@ export default {
 }
 ```
 
-`outputDir` roda com `node server.mjs`. `routes` traz `kind`, `path` e os endereços gerados no build em `prerendered`. `immutable` lista os scripts que uma CDN pode guardar para sempre. Também chegam `buildId`, `projectDir`, `assetPrefix` e `trailingSlash`. O formato é do Tessurix: adaptadores do Next.js não funcionam.
+`outputDir` roda com `node server.mjs`. `routes` traz `kind`, `path` e os endereços gerados no build em `prerendered`. `immutable` lista os scripts que uma CDN pode guardar para sempre. Também chegam `buildId`, `projectDir`, `assetPrefix` e `trailingSlash`. 
+
+Um adaptador escrito para o Next.js recebe no mesmo objeto `outputs`, `routing`, `config`, `repoRoot`, `distDir` e `nextVersion`, no formato da versão 16. Todas as rotas usam o mesmo arquivo, que exporta `handler(req, res, { waitUntil })`. Redirecionamentos, `rewrites` e o middleware rodam dentro dele, então as listas deles em `routing` ficam vazias e `fallback` leva o resto à mesma função. `prerenders` também fica vazio, porque a função guarda as páginas prontas. `modifyConfig` é chamado, mas o que ele muda não altera o build.
 
 ## Servidor em uma pasta
 
