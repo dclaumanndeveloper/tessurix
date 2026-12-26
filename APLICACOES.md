@@ -939,6 +939,6 @@ Exporte `maxDuration`, em segundos, e `preferredRegion`, como `'gru1'` ou uma li
 
 Vale o valor mais próximo da página. Cada combinação diferente cria uma função com os mesmos arquivos, e rotas com os mesmos valores dividem a mesma função. Funções separadas não dividem a memória: com `cache()` ou revalidação, use Redis. Em uma reescrita, vale o endereço pedido pelo visitante, e não o de destino.
 
-Pacotes com código nativo vão junto com a função quando o build roda em Linux x64. Se um pacote não funcionar dentro do pacote do servidor, liste-o no `package.json`: `"tessurix": { "external": ["nome-do-pacote"] }`. Isso vale também fora da Vercel.
+Pacotes com código nativo vão junto com a função quando o build roda em Linux x64. Pacotes com WebAssembly, e os que leem os próprios arquivos, como `pino`, também rodam a partir de `node_modules`, sem configuração. Se outro pacote não funcionar dentro do pacote do servidor, liste-o no `package.json`: `"tessurix": { "external": ["nome-do-pacote"] }`. Isso vale também fora da Vercel.
 
 As imagens remotas usam o serviço da plataforma, que tem cobrança própria. Imagens desenhadas sob demanda precisam que o build rode em Linux x64, como o da Vercel. Em outro sistema, o empacotamento lista as páginas que ficam sem imagem. O corpo de uma requisição é limitado pela plataforma, independentemente de `maxBytes`.

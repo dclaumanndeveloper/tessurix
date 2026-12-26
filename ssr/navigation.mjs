@@ -802,9 +802,13 @@ function holdClicks(el, wake, links) {
     if (settled || (!links && event.target.closest('a[href]'))) return
     event.preventDefault()
     event.stopImmediatePropagation()
-    await wake()
+    // The browser first undoes what the held click did, as in a checkbox.
+    await Promise.all([wake(), new Promise((done) => setTimeout(done))])
     settled = true
-    if (event.target.isConnected) event.target.dispatchEvent(new MouseEvent('click', event))
+    if (!event.target.isConnected) return
+    // React only hears a change in a field that it already took over, and it takes over the place of an event like this one.
+    event.target.dispatchEvent(new Event('compositionend'))
+    event.target.dispatchEvent(new MouseEvent('click', event))
   }
   el.addEventListener('click', click, true)
   return () => {
@@ -876,9 +880,12 @@ async function hydrateAll(islands, saved) {
           const stop = __TX_DEV__ ? mountDev(mod, el, undefined, saved) : mod.start(el)
           if (mod.prepare) stop.prepare = mod.prepare
           hold(el, stop)
+          // From here the clicks go straight to the component.
+          release()
         }))
       const wake = () => start().catch((err) => console.error('Hydration failed', err))
-      stops.push(holdClicks(el, wake, lazy))
+      const release = holdClicks(el, wake, lazy)
+      stops.push(release)
       // The files arrive together. The loop below still starts each island after the one around it.
       if (!lazy) load().catch(() => {})
       parts.push({ el, mode, lazy, start, wake })
@@ -1114,6 +1121,8 @@ function keepField() {
  * still: keeps the scroll and the focus.
  * submitted: the page is the answer to a form. It replaces the current one and keeps the scroll. */
 async function navigate(url, ...rest) {
+  // An empty query, as in `/clientes?`, is the same page without it.
+  if (!url.search && rest[0] !== true) url.search = ''
   const refresh = rest[2]
   if (refresh) return openPage(url, ...rest)
   if (running) tellRoute('error', running, { cancelled: true })

@@ -1,5 +1,6 @@
 // Packages written for Next.js, installed in a converted site: next/headers, next/cache, next/server, next/web-vitals,
 // next/constants and next/package.json receive the equivalents of Tessurix, and the fonts of geist become fonts of the site.
+// A package with WebAssembly runs from node_modules, and an error outside a request keeps the server open.
 // next-safe-action keeps its state inside the provider of a layout, and cache() of React runs once in each page.
 import assert from 'node:assert/strict'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -91,6 +92,29 @@ export function Nova() {
   )
 }`,
   'app/globals.css': `body { margin: 0 }`,
+  'app/maquina/page.tsx': `import { dobro, vezes } from "maquina"
+import { quatro } from "ponte"
+import { Marca } from "@/components/marca"
+export const dynamic = "force-dynamic"
+export default async function Maquina() {
+  const antes = vezes()
+  const contas = [await dobro(21), await quatro(3)]
+  return <main><p id="contas">{contas.join()} {vezes() - antes}</p><Marca /></main>
+}`,
+  'components/marca.tsx': `"use client"
+import { useState } from "react"
+import { useRouter } from "next/navigation"
+export function Marca() {
+  const [marcada, setMarcada] = useState(false)
+  const [confiavel, setConfiavel] = useState("")
+  const router = useRouter()
+  return <><input type="checkbox" checked={marcada} onChange={(e) => { setMarcada(e.target.checked); setConfiavel(String(e.nativeEvent.isTrusted)) }} /><p id="marca">{marcada ? "sim" : "não"} {confiavel}</p><button onClick={() => router.push("/maquina?")}>Limpar</button></>
+}`,
+  'app/api/solta/route.ts': `export function GET() {
+  void Promise.reject(new Error("promessa solta"))
+  setTimeout(() => { throw new Error("erro solto") })
+  return new Response("ok")
+}`,
 }
 // Both forms in which packages are published.
 const library = {
@@ -144,15 +168,30 @@ exports.guard = ({ closed }) => (request) => {
 }`,
   'middleware.d.ts': `export function guard(options: { closed: string }): (request: any) => Response`,
 }
+// It reads a file from beside its code, which only exists in node_modules. Another package uses the same copy.
+const machine = {
+  'maquina/package.json': JSON.stringify({ name: 'maquina', version: '1.0.0', type: 'module', exports: { types: './index.d.ts', default: './index.js' } }),
+  'maquina/index.js': `import { readFile } from 'node:fs/promises'
+let count = 0
+const ready = readFile(new URL('./dobro.wasm', import.meta.url)).then((bytes) => WebAssembly.instantiate(bytes))
+export const vezes = () => count
+export async function dobro(n) { count++; return (await ready).instance.exports.d(n) }`,
+  'maquina/index.d.ts': 'export function dobro(n: number): Promise<number>\nexport function vezes(): number',
+  'maquina/dobro.wasm': Buffer.from('0061736d0100000001060160017f017f03020100070501016400000a09010700200020006a0b', 'hex'),
+  'ponte/package.json': JSON.stringify({ name: 'ponte', version: '1.0.0', type: 'module', exports: { types: './index.d.ts', default: './index.js' } }),
+  'ponte/index.js': "import { dobro } from 'maquina'\nexport const quatro = async (n) => dobro(await dobro(n))",
+  'ponte/index.d.ts': 'export function quatro(n: number): Promise<number>',
+}
 const browser = await launchBrowser()
 try {
-  files['package.json'] = JSON.stringify({ name: 'pacotes', dependencies: { next: '16', react: '19', 'react-dom': '19', exemplo: '1', ...own } })
+  files['package.json'] = JSON.stringify({ name: 'pacotes', dependencies: { next: '16', react: '19', 'react-dom': '19', exemplo: '1', maquina: '1', ponte: '1', ...own } })
   files['tsconfig.json'] = JSON.stringify({ compilerOptions: { jsx: 'preserve', paths: { '@/*': ['./*'] } } })
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(next, path)), { recursive: true })
     await writeFile(join(next, path), text)
   }
   for (const [path, text] of Object.entries(library)) await put('node_modules/exemplo/' + path, text)
+  for (const [path, text] of Object.entries(machine)) await put('node_modules/' + path, text)
   await rm(join(app, 'src/pages/index.tsx'), { force: true })
   const done = spawnSync(process.execPath, [cli, 'migrate-next', next, '--write', '.', '--force'], { cwd: app, encoding: 'utf8' })
   assert.equal(done.status, 0, done.stdout + done.stderr)
@@ -226,6 +265,34 @@ try {
     await page.getByText('Nova de visitante').waitFor()
     assert.equal(await page.textContent('#r'), 'Nova')
     assert.equal(await page.inputValue('input'), '')
+
+    assert.equal((await page.goto(base + '/maquina')).status(), 200, log())
+    assert.equal(await page.textContent('#contas'), '42,12 3')
+    await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+    // The first click goes straight to the component.
+    await page.locator('input').check()
+    assert.equal(await page.textContent('#marca'), 'sim true')
+    await page.getByRole('button', { name: 'Limpar' }).click()
+    await page.waitForFunction(() => history.length > 3)
+    assert.equal(page.url(), base + '/maquina')
+    // One that comes before the code is repeated when the code arrives.
+    let open
+    const held = new Promise((done) => (open = done))
+    await page.route('**/_tessurix/*.js', (route) => (route.request().url().endsWith('/navigation.js') ? route.continue() : held.then(() => route.continue())))
+    await page.goto(base + '/maquina', { waitUntil: 'commit' })
+    await page.waitForRequest(/_tessurix\/(?!navigation)[^/]+\.js$/)
+    await page.waitForTimeout(500)
+    await page.locator('input').click()
+    assert.equal(await page.textContent('#marca'), 'não ')
+    await page.waitForTimeout(300)
+    open()
+    await page.waitForFunction(() => /^sim/.test(document.querySelector('#marca').textContent))
+    assert.equal(await page.locator('input').isChecked(), true)
+    // An error that nobody waits for does not close the server.
+    assert.equal(await (await fetch(base + '/api/solta')).text(), 'ok')
+    for (let n = 0; n < 50 && !log().includes('erro solto'); n++) await new Promise((done) => setTimeout(done, 50))
+    assert.match(log(), /unhandledRejection: Error: promessa solta[\s\S]*uncaughtException: Error: erro solto/)
+    assert.equal((await fetch(base + '/maquina')).status, 200)
     assert.deepEqual(errors, [], log())
   })
   // A package that calls next/font by itself is explained.
