@@ -13,6 +13,9 @@ function absolute(site, path) {
     throw Error('Invalid site.origin')
   return url.origin + local
 }
+let manifestFile = false
+/** src/pages has _manifest.server.ts, so every page links to it. */
+export const setManifest = (value) => (manifestFile = value)
 /** Name of the first metadata key that would be ignored. */
 export function unknownMetadata(meta = {}) {
   for (const [group, keys] of Object.entries(known)) {
@@ -194,7 +197,7 @@ export async function metadata(route, props) {
         '</script>',
     )
   if (m.manifest) tags.push('<link data-tx-head rel="manifest" href="' + e(address(null, m.manifest, path)) + '">')
-  else if (site.manifest) tags.push('<link data-tx-head rel="manifest" href="' + withBase('/manifest.webmanifest') + '">')
+  else if (site.manifest || manifestFile) tags.push('<link data-tx-head rel="manifest" href="' + withBase('/manifest.webmanifest') + '">')
   tags.push('<link data-tx-head rel="canonical"' + (main?.title ? ' title="' + e(main.title) + '"' : '') + ' href="' + e(canonical) + '">')
   // With prefix: 'never', one address has every language.
   if (!m.alternates?.languages && site.i18n?.prefix !== 'never' && segments.includes(':' + param))
@@ -230,6 +233,10 @@ function based(manifest) {
     if (Array.isArray(out[list])) out[list] = out[list].map((item) => ({ ...local(item, ['src', 'url']), ...(item.icons ? { icons: item.icons.map((icon) => local(icon, ['src'])) } : {}) }))
   return out
 }
+export function manifestText(manifest) {
+  if (!manifest || typeof manifest !== 'object' || !(manifest.name || manifest.short_name)) throw Error('The manifest needs name or short_name')
+  return JSON.stringify(based(manifest))
+}
 export function resources(config, pages, files) {
   const site = config.site ?? {}
   const map = new Map()
@@ -240,11 +247,10 @@ export function resources(config, pages, files) {
   const { css } = fonts()
   if (css) map.set('/_tessurix/fonts.css', { type: 'text/css', body: css })
   if (site.manifest) {
-    if (typeof site.manifest !== 'object' || !(site.manifest.name || site.manifest.short_name))
-      throw Error('site.manifest needs name or short_name')
+    const body = manifestText(site.manifest)
     for (const { src } of site.manifest.icons ?? [])
       if (typeof src === 'string' && src.startsWith('/') && !map.has(src)) throw Error('Missing icon in public: ' + src)
-    map.set('/manifest.webmanifest', { type: 'application/manifest+json', body: JSON.stringify(based(site.manifest)) })
+    map.set('/manifest.webmanifest', { type: 'application/manifest+json', body })
   }
   const denied = [
     ...new Set(
@@ -271,14 +277,15 @@ export function resources(config, pages, files) {
       (r.segments.some((x) => x.startsWith(':')) ? [] : [pathname(r.segments, {})]))
       if (!denied.some((p) => [path, withoutLocale(site.i18n, path)].some((own) => own === p || own.startsWith(p === '/' ? p : p + '/')))) paths.add(path)
   }
-  if (site.origin) {
+  // The files of public/ take the place of the generated ones.
+  if (site.origin && (config.sitemap || !map.has('/sitemap.xml'))) {
     const { xml, parts } = sitemapFiles(site, paths)
     map.set('/sitemap.xml', { type: 'application/xml', body: xml })
     parts.forEach((body, i) => map.set('/sitemap/' + (i + 1) + '.xml', { type: 'application/xml', body }))
   }
-  else if (config.sitemap) throw Error('sitemap requires site.origin')
+  else if (config.sitemap && !site.origin) throw Error('sitemap requires site.origin')
   map.paths = paths
-  map.set('/robots.txt', {
+  if (site.robots || !map.has('/robots.txt')) map.set('/robots.txt', {
     type: 'text/plain',
     body: robotsFile(site, [...denied, ...(site.i18n && site.i18n.prefix !== 'never' ? site.i18n.locales : []).flatMap((locale) => denied.filter((path) => !/^\/(api|_actions|login|conta)$/.test(path)).map((path) => (site.i18n.prefixes?.[locale] ?? '/' + locale) + path))].map(withBase)),
   })
@@ -286,7 +293,16 @@ export function resources(config, pages, files) {
 }
 /** robots.txt. site.robots adds rules for each robot, and the private paths are in the rules of all of them. */
 function robotsFile(site, denied) {
-  const { rules = [], sitemap = site.origin ? '/sitemap.xml' : [], host, ...rest } = site.robots ?? {}
+  const { rules = [], sitemap = site.origin ? '/sitemap.xml' : [], ...rest } = site.robots ?? {}
+  const groups = [rules].flat()
+  // A robot without rules of its own follows the ones of *.
+  if (!groups.some(({ userAgent = '*' }) => [userAgent].flat().includes('*'))) groups.unshift({})
+  return robotsLines(site, { ...rest, sitemap, rules: groups }, denied)
+}
+/** What _robots.server.ts returns, or site.robots with the paths that are always closed. */
+export function robotsLines(site, robots, denied = []) {
+  if (!robots || typeof robots !== 'object') throw Error('_robots.server.ts must return an object with rules')
+  const { rules = [], sitemap = [], host, ...rest } = robots
   if (Object.keys(rest).length) throw Error('site.robots accepts rules, sitemap and host, not ' + Object.keys(rest)[0])
   const line = (name, value) => {
     if (!/^[\w-]+$/.test(name) || /[\r\n]/.test(String(value))) throw Error('Invalid line in site.robots: ' + name)
@@ -294,8 +310,6 @@ function robotsFile(site, denied) {
   }
   const lines = (name, value) => [value ?? []].flat().map((item) => line(name, item)).join('')
   const groups = [rules].flat().flatMap(({ userAgent = '*', ...rule }) => [userAgent].flat().map((agent) => ({ agent, ...rule })))
-  // A robot without rules of its own follows the ones of *.
-  if (!groups.some(({ agent }) => agent === '*')) groups.unshift({ agent: '*' })
   return (
     groups
       .map(({ agent, allow, disallow, crawlDelay, other = {}, ...rest }) => {
@@ -315,7 +329,7 @@ function videoTag(site, video) {
   const extra = Object.keys(video).find((name) => !Object.hasOwn(videoTags, name))
   if (extra) throw Error('Unknown key in a video of the sitemap: ' + extra)
   const write = (name, value) => {
-    if (videoTags[name]) return '<video:' + name + '>' + e(absolute(site, String(value))) + '</video:' + name + '>'
+    if (videoTags[name]) return '<video:' + name + '>' + e(outer(String(value)) ?? shownAt({ origin: site.origin }, String(value))) + '</video:' + name + '>'
     if (value instanceof Date) value = value.toISOString()
     if (typeof value === 'boolean') value = value ? 'yes' : 'no'
     const { content, ...attributes } = Object(value) === value ? value : { content: value }
@@ -326,14 +340,21 @@ function videoTag(site, video) {
 const frequencies = new Set(['always', 'hourly', 'daily', 'weekly', 'monthly', 'yearly', 'never'])
 /** Address of a page in the domain of its language. */
 const visible = (site, path) => (site.i18n ? absolute({ ...site, origin: originOf(site, splitLocale(site.i18n, path).locale) }, shownPath(site.i18n, path)) : absolute(site, path))
+/** An address that is already whole, such as the ones of another site. */
+const outer = (value) => (/^https?:\/\//i.test(value) ? new URL(value).href : undefined)
+function shownAt(site, path) {
+  if (!site.origin) throw Error('A sitemap needs whole addresses, or site.origin: ' + path)
+  return visible(site, path)
+}
 /** Later entries replace earlier ones, so data can add a date to an automatic path. */
 function addresses(site, ...lists) {
   const urls = new Map()
   for (const list of lists)
     for (const entry of list) {
       const item = typeof entry === 'string' ? { path: entry } : entry
-      const { path, lastModified, changeFrequency, priority, images, videos, alternates } = item
-      const url = visible(site, path)
+      const { path, lastModified, changeFrequency, priority, images, videos } = item
+      const alternates = item.alternates?.languages && typeof item.alternates.languages === 'object' ? item.alternates.languages : item.alternates
+      const url = outer(item.url ?? path) ?? shownAt(site, item.url ?? path)
       let tags = '<loc>' + e(url) + '</loc>'
       if (lastModified != null) tags += '<lastmod>' + new Date(lastModified).toISOString() + '</lastmod>'
       if (changeFrequency != null) {
@@ -345,8 +366,8 @@ function addresses(site, ...lists) {
         tags += '<priority>' + priority + '</priority>'
       }
       for (const [language, address] of Object.entries(alternates ?? {}))
-        tags += '<xhtml:link rel="alternate" hreflang="' + e(language) + '" href="' + e(visible(site, address)) + '"/>'
-      for (const image of images ?? []) tags += '<image:image><image:loc>' + e(absolute(site, image)) + '</image:loc></image:image>'
+        tags += '<xhtml:link rel="alternate" hreflang="' + e(language) + '" href="' + e(outer(address) ?? shownAt(site, address)) + '"/>'
+      for (const image of images ?? []) tags += '<image:image><image:loc>' + e(outer(image) ?? shownAt({ origin: site.origin }, image)) + '</image:loc></image:image>'
       for (const video of videos ?? []) tags += videoTag(site, video)
       urls.set(url, '<url>' + tags + '</url>')
     }

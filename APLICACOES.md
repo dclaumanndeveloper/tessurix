@@ -315,6 +315,25 @@ O tipo `Metadata` aceita todas as chaves do Next.js, mais `canonical`, `dir`, `t
 - `export async function sitemap()` em `_routes.server.ts` acrescenta endereços vindos de dados. O resultado vale por uma hora ou até `revalidatePath('/sitemap.xml')`. Cada item aceita `images`, `alternates` por idioma e `videos`, com os nomes do formato do Google: `title`, `thumbnail_loc`, `description`, `duration` e os demais. Acima de 50 mil endereços, `/sitemap.xml` vira um índice de `/sitemap/1.xml` e seguintes.
 - `site.robots` em `_routes.server.ts` acrescenta regras por robô ao `/robots.txt`: `{ rules: [{ userAgent: 'Googlebot', allow: '/', disallow: '/busca', crawlDelay: 5, other: { 'Request-Rate': '10/1m' } }], sitemap, host }`. Os caminhos privados e `site.disallow` entram nas regras de todos os robôs.
 - `site.manifest` em `_routes.server.ts` cria `/manifest.webmanifest` e o endereço dele em todas as páginas.
+- `robots.txt` e `sitemap.xml` em `public/` tomam o lugar dos gerados.
+
+Para dizer você mesmo o conteúdo inteiro, use arquivos em `src/pages`, como no Next.js:
+
+```ts
+// src/pages/_sitemap.server.ts responde em /sitemap.xml
+import type { Sitemap } from '@tessurix/runtime'
+
+export const revalidate = 3600
+export default async function sitemap(): Promise<Sitemap> {
+  return [{ path: '/sobre' }, { url: 'https://blog.example.com/', priority: 0.5 }]
+}
+```
+
+- `_robots.server.ts` devolve `Robots` e `_manifest.server.ts` devolve `WebManifest`. Os dois só valem na raiz. `_sitemap.server.ts` vale em qualquer pasta: `src/pages/produtos/_sitemap.server.ts` responde em `/produtos/sitemap.xml`.
+- Só entra o que a função devolve. As páginas do site e os caminhos privados não são acrescentados.
+- `path` é um endereço do site e precisa de `site.origin`. `url` é um endereço completo.
+- `export const generateSitemaps = async () => [{ id: 0 }, { id: 1 }]` divide a lista. A função recebe `{ id }`, e os endereços são `/produtos/sitemap/0.xml` e `/produtos/sitemap/1.xml`. Cada um aceita 50 mil endereços.
+- A resposta fica pronta no build. `revalidate` a refaz depois de um tempo, e `prerender = false` a faz a cada acesso.
 
 ### Imagens e ícones
 

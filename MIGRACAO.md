@@ -41,6 +41,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `cacheComponents` | O mesmo nome em `_routes.server.ts`. Suas páginas precisam de `Defer` nos mesmos lugares de `Suspense` |
 | `"use cache"`, `"use cache: remote"`, `unstable_cache` | `cache()` com `key`, prazo e tags. Em uma função dentro de outra, os valores de fora entram na lista de argumentos |
 | `"use cache: private"` | `privateCache()` |
+| `sitemap.ts`, `robots.ts`, `manifest.ts` | `_sitemap.server.ts`, `_robots.server.ts`, `_manifest.server.ts`. Os arquivos `.xml`, `.txt` e `.json` vão para `public/` |
 | `use(promessa)` em um componente do servidor | `await` |
 | `next/legacy/image`, e `layout`, `objectFit` e `objectPosition` | `Image` com `fill` e `style` |
 | `cacheLife`, `cacheTag`, `revalidatePath`, `revalidateTag`, `updateTag`, `refresh` | Os mesmos nomes em `@tessurix/runtime`. `cacheLife` do `next.config` vai para `_routes.server.ts` |

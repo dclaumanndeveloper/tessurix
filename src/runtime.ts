@@ -1383,7 +1383,7 @@ export interface SitemapVideo {
   live?: boolean | 'yes' | 'no'
   tag?: string | readonly string[]
 }
-/** site.robots of _routes.server.ts. */
+/** site.robots of _routes.server.ts, and what _robots.server.ts returns. */
 export interface Robots {
   rules?: Many<{
     /** Default: '*'. */
@@ -1406,17 +1406,50 @@ export interface Matcher {
   has?: readonly RuleCondition[]
   missing?: readonly RuleCondition[]
 }
-export interface SitemapEntry {
-  path: string
+interface SitemapDetails {
   lastModified?: string | Date
   changeFrequency?: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never'
   priority?: number
-  /** Images of the page, in public/. */
+  /** Images of the page: a path of public/, or a whole address. */
   images?: readonly string[]
   /** Videos of the page, with the names of the format of Google. */
   videos?: readonly SitemapVideo[]
-  /** The same page in other languages: { 'pt-BR': '/pt-BR/sobre' }. */
-  alternates?: Record<string, string>
+  /** The same page in other languages: { 'pt-BR': '/pt-BR/sobre' }. Also inside languages. */
+  alternates?: Record<string, string> | { languages?: Record<string, string> }
+}
+/** path: a page of this site. url: a whole address. */
+export type SitemapEntry = SitemapDetails & ({ path: string; url?: undefined } | { url: string; path?: undefined })
+/** What _sitemap.server.ts returns. */
+export type Sitemap = SitemapEntry[]
+type ManifestImage = { src: string; type?: string; sizes?: string; label?: string; purpose?: 'any' | 'maskable' | 'monochrome' | 'badge' | (string & {}); form_factor?: 'narrow' | 'wide'; platform?: string }
+type ManifestAddress = { action: string; method?: 'GET' | 'POST'; enctype?: string; params?: Record<string, unknown> }
+type ManifestDisplay = 'fullscreen' | 'standalone' | 'minimal-ui' | 'browser' | 'window-controls-overlay'
+/** What _manifest.server.ts returns, and site.manifest of _routes.server.ts. */
+export interface WebManifest {
+  name?: string
+  short_name?: string
+  description?: string
+  id?: string
+  start_url?: string
+  scope?: string
+  lang?: string
+  dir?: 'ltr' | 'rtl' | 'auto'
+  display?: Exclude<ManifestDisplay, 'window-controls-overlay'>
+  display_override?: ManifestDisplay[]
+  orientation?: 'any' | 'natural' | 'landscape' | 'landscape-primary' | 'landscape-secondary' | 'portrait' | 'portrait-primary' | 'portrait-secondary'
+  theme_color?: string
+  background_color?: string
+  categories?: string[]
+  icons?: ManifestImage[]
+  screenshots?: ManifestImage[]
+  shortcuts?: { name: string; url: string; short_name?: string; description?: string; icons?: ManifestImage[] }[]
+  share_target?: ManifestAddress
+  protocol_handlers?: { protocol: string; url: string }[]
+  file_handlers?: { action: string; accept: Record<string, string | string[]> }[]
+  launch_handler?: { client_mode: 'auto' | 'focus-existing' | 'navigate-existing' | 'navigate-new' | string[] }
+  related_applications?: { platform: string; url: string; id?: string }[]
+  prefer_related_applications?: boolean
+  [other: string]: unknown
 }
 export interface ServerProps<P = RouteParams> {
   /** The visitor is in draft mode. */

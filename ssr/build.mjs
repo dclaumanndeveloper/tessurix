@@ -19,6 +19,8 @@ import { resolve, sep } from 'node:path'
 import { setActionKeys } from './form-actions.mjs'
 import { installIntl } from './intl.mjs'
 import { generateAnswers, generateStatic } from './routes.mjs'
+import { metadataFile, metadataPath } from './metadata-files.mjs'
+import { setManifest } from './seo.mjs'
 
 import { parseSegments, isGroup, canonicalPath } from './patterns.mjs'
 import { iconSize, imageList, unknownMetadata } from './seo.mjs'
@@ -93,6 +95,7 @@ const isProtected = (path) =>
   [path, withoutLocale(site.i18n, path)].some((own) => protectedPaths.some((p) => canonicalPath(own) === p || canonicalPath(own).startsWith(p + '/')))
 const closed = Object.assign((path) => isProtected(path) || guarded(path) || guarded(withoutLocale(site.i18n, path)), { protected: isProtected })
 /** A text page is made in the build, unless it says otherwise or needs a request. */
+const exportsName = (name) => new RegExp('\\bexport\\s+(?:(?:async\\s+)?(?:const|function)\\s+' + name + '\\b|\\{[^}]*\\b' + name + '\\b[^}]*\\})')
 function pageModule(page, text, segments) {
   if (!text) return `import * as page from '${page}'`
   const fixed = !segments.some((s) => s.startsWith(':')) && !closed('/' + segments.join('/'))
@@ -476,6 +479,7 @@ for (const { from, own, segments, path } of regionPages) {
   const inside = path.split('/').slice(from ? from.split('/').length + 1 : 1)
   sources.set((from ? from + '/' : '') + inside.join('/'), fallback)
 }
+setManifest(files.some((path) => metadataFile.exec(path.split('/').at(-1))?.[1] === 'manifest'))
 for (const [path, source] of sources) {
   const leaf = path.split('/').at(-1)
   const island = path.endsWith('.client.tsx')
@@ -486,8 +490,9 @@ for (const [path, source] of sources) {
   const intl = path === '_intl.server.ts'
   const address = path.split('/').filter((part) => !isGroup(part))
   // Outside api/ only route.server.ts answers requests, so helpers such as db.server.ts stay private.
+  const meta = !inRegion(path) && metadataFile.exec(leaf)?.[1]
   const api =
-    !config &&
+    !!meta || !config &&
     !middleware &&
     !instrumentation &&
     !intl &&
@@ -499,7 +504,10 @@ for (const [path, source] of sources) {
   )
     continue
   const serverOnly = config || api || middleware || instrumentation || intl || text || path.endsWith('.server.tsx')
-  const parts = path.replace(/(\.server|\.client)?\.(tsx?|mdx?)$/, '').split('/')
+  // A list that is known only when the code runs.
+  const parts = meta
+    ? metadataPath(path, exportsName('generateSitemaps').test(await readFile('./dist/pages/' + path.replace(/ts$/, 'js'), 'utf8')))
+    : path.replace(/(\.server|\.client)?\.(tsx?|mdx?)$/, '').split('/')
   const layouts = [],
     special = {},
     slots = {}
@@ -545,7 +553,7 @@ for (const [path, source] of sources) {
     throw Error('Duplicate route ' + path + ' and ' + seen.get(pattern))
   seen.set(pattern, path)
   const id = routes.length
-  const route = { kind, segments, id, serverOnly, layouts, file: path }
+  const route = { kind, segments, id, serverOnly, layouts, file: path, ...(meta && { meta }) }
   const pictures = []
   if (kind === 'page') {
     route.tree = treeOf(parts)
@@ -587,7 +595,7 @@ for (const [path, source] of sources) {
   )
   const showing = shows.map((item, i) => `{name:${JSON.stringify(item.name)},segments:${JSON.stringify(item.segments)},tree:${JSON.stringify(item.tree)},page:Shown${i},View:nested(Shown${i}.default,${levelsOf(item.path, regionFile)},{errorBoundary,Defer})}`)
   // What an island loads before it starts.
-  const ahead = island && /\bexport\s+(?:(?:async\s+)?(?:const|function)\s+prepare\b|\{[^}]*\bprepare\b[^}]*\})/.test(await readFile(page, 'utf8'))
+  const ahead = island && exportsName('prepare').test(await readFile(page, 'utf8'))
   for (const client of island ? [true] : serverOnly ? [false] : [true, false]) {
     const contents = island
       ? `import Component from '${page}'
@@ -724,7 +732,7 @@ for (const [path, source] of sources) {
     if (Object.keys(own).length) functions[id] = own
   }
   // Only these modules run in the build. The others may open a connection.
-  if (api && /\b(prerender|revalidate|generateStaticParams)\b/.test(await readFile(compiled(source), 'utf8'))) await generateAnswers(route, site, closed.protected, settings)
+  if (api && (meta || /\b(prerender|revalidate|generateStaticParams)\b/.test(await readFile(compiled(source), 'utf8')))) await generateAnswers(route, site, closed.protected, settings)
   if (kind === 'page') {
     await generateStatic(route, site, closed, settings)
     for (const hash of Object.values(route.og ?? {}).flatMap((images) => Object.values(images)))
