@@ -133,3 +133,53 @@ export async function updateSession(data?: unknown): Promise<Session | null> {
   if (turn === store().asked) put(session)
   return session
 }
+
+// ---- passkeys
+/** Whether this browser has passkeys. */
+export const hasPasskeys = (): boolean => typeof PublicKeyCredential !== 'undefined' && !!navigator.credentials
+const toBytes = (text: string) => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (sign) => sign.charCodeAt(0))
+const toText = (data: ArrayBuffer) => btoa(Array.from(new Uint8Array(data), (byte) => String.fromCharCode(byte)).join('')).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+async function withDevice(action: 'use' | 'create', values: object, { redirectTo, redirect = true, autofill = false, signal: stop }: PasskeyOptions): Promise<SignInResult> {
+  const refused = { ok: false, error: 'PasskeyError' } as const
+  if (!hasPasskeys()) return refused
+  const read = async (response: Response) => (await response.json().catch(() => ({ ok: false, error: 'Configuration' }))) as SignInResult & { options?: never }
+  const asked = await read(await send('passkey/passkey', { ...values, action }))
+  if (!asked.ok) return asked
+  // biome-ignore lint/suspicious/noExplicitAny: the JSON form of the options is not in the types of every version
+  const options = asked.options as any
+  const list = (items: { id: string }[]) => items.map((item) => ({ ...item, id: toBytes(item.id) }))
+  let credential: PublicKeyCredential | null
+  try {
+    const publicKey = { ...options, challenge: toBytes(options.challenge) }
+    credential = (await (action === 'use'
+      ? navigator.credentials.get({ publicKey: { ...publicKey, allowCredentials: list(options.allowCredentials) }, ...(autofill && { mediation: 'conditional' as const }), ...(stop && { signal: stop }) })
+      : navigator.credentials.create({ publicKey: { ...publicKey, user: { ...options.user, id: toBytes(options.user.id) }, excludeCredentials: list(options.excludeCredentials) }, ...(stop && { signal: stop }) }))) as PublicKeyCredential | null
+  } catch {
+    // The person gave up, or the device does not have a passkey of this site.
+    return refused
+  }
+  if (!credential) return refused
+  const { clientDataJSON, attestationObject, authenticatorData, signature, getTransports } = credential.response as AuthenticatorAttestationResponse & AuthenticatorAssertionResponse
+  const response =
+    action === 'use'
+      ? { clientDataJSON: toText(clientDataJSON), authenticatorData: toText(authenticatorData as ArrayBuffer), signature: toText(signature) }
+      : { clientDataJSON: toText(clientDataJSON), attestationObject: toText(attestationObject), transports: getTransports?.call(credential.response) }
+  const result = await read(await send('signin/passkey', { answer: JSON.stringify({ id: credential.id, response }), callbackUrl: redirectTo ?? location.href }))
+  if (!result.ok) return result
+  await changed()
+  if (redirect) navigate(result.url!)
+  return result
+}
+export interface PasskeyOptions {
+  redirectTo?: string
+  /** false returns the result instead of opening the next page. */
+  redirect?: boolean
+  /** Suggests the passkeys in a field with autocomplete="username webauthn", without a button. */
+  autofill?: boolean
+  signal?: AbortSignal
+}
+/** Enters with a passkey. Call it on a click, except with autofill. */
+export const signInWithPasskey = (options: PasskeyOptions = {}): Promise<SignInResult> => withDevice('use', {}, options)
+/** Creates a passkey: for the person who is inside or, with email, for a new account. */
+export const createPasskey = ({ email, name, ...options }: Omit<PasskeyOptions, 'autofill'> & { email?: string; name?: string } = {}): Promise<SignInResult> =>
+  withDevice('create', { ...(email !== undefined && { email }), ...(name !== undefined && { name }) }, options)

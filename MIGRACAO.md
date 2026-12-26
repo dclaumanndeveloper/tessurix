@@ -75,14 +75,16 @@ As versões 4 e 5 são convertidas para [`createAuth()`](LOGIN.md), sem pacote e
 | NextAuth | Projeto criado |
 |---|---|
 | `NextAuth()`, `authOptions`, `getServerSession` | `createAuth()` e `auth()` |
-| Google, GitHub, GitLab, Discord e Microsoft | Os mesmos provedores |
-| Auth0, Authentik, Cognito, Descope, FusionAuth, Keycloak, Logto, Okta, OneLogin e ZITADEL | `oidc()`, com `AUTH_<PROVEDOR>_ISSUER` |
+| `next-auth/providers/*` | A função de mesmo nome, como `apple()` e `keycloak()` |
+| Resend, SendGrid, Postmark, Mailgun, Forward Email e Loops | A função de mesmo nome. Com `sendVerificationRequest`, `emailLink({ send })` |
+| Nodemailer | `emailLink({ send })` com o pacote `nodemailer` |
+| `signIn('passkey')` de `next-auth/webauthn` | `signInWithPasskey()` e `createPasskey()` |
 | `Credentials` | `credentials()`. `fields` sai de `credentials` ou do que `authorize` lê |
 | `auth` como middleware, `callbacks.authorized` e `auth((request) => …)` | `_middleware.server.ts` com a mesma regra |
 | `next-auth/react` | `@tessurix/react/session` |
 | Tipos em `declare module 'next-auth'` | `src/auth-types.d.ts` |
 
-O relatório lista o que não tem par: os outros provedores, `withAuth`, `callbacks.redirect`, `pages.signOut`, `cookies` e `logger`. Um projeto que protege páginas com `next-auth/middleware` só compila depois que você escreve a regra. Adaptadores `@auth/*-adapter` são mantidos, mas não foram testados. Defina `AUTH_SECRET` e confira os endereços de retorno em cada provedor.
+O relatório lista o que não tem par: Azure DevOps, Bungie, Instagram, NetSuite, Osso e Passage, `withAuth`, `callbacks.redirect`, `pages.signOut`, `cookies` e `logger`. Um projeto que protege páginas com `next-auth/middleware` só compila depois que você escreve a regra. Adaptadores `@auth/*-adapter` são mantidos, mas não foram testados. Defina `AUTH_SECRET` e confira os endereços de retorno em cada provedor.
 
 ### Pages Router
 

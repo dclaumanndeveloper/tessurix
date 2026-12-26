@@ -44,8 +44,13 @@ export const authConfig = {
 import Credentials from 'next-auth/providers/credentials'
 import GitHub from 'next-auth/providers/github'
 import Keycloak from 'next-auth/providers/keycloak'
-import Resend from 'next-auth/providers/resend'
 import Google from 'next-auth/providers/google'
+import Apple from 'next-auth/providers/apple'
+import Mastodon from 'next-auth/providers/mastodon'
+import Okta from 'next-auth/providers/okta'
+import ClickUp from 'next-auth/providers/click-up'
+import WeChat from 'next-auth/providers/wechat'
+import Bungie from 'next-auth/providers/bungie'
 import { authConfig } from './auth.config'
 
 const contas = [{ id: '1', name: 'Bia', email: 'bia@exemplo.com', senha: '${right}', papel: 'chefe' }]
@@ -57,7 +62,12 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
     GitHub,
     Google({ authorization: { params: { prompt: 'consent', scope: 'openid email' } }, allowDangerousEmailAccountLinking: true }),
     Keycloak({ clientId: 'cliente' }),
-    Resend({ from: 'site@exemplo.com' }),
+    Apple,
+    Mastodon({ issuer: 'https://mastodon.example' }),
+    Okta({ id: 'okta-b', name: 'Filial', clientId: 'b' }),
+    ClickUp,
+    WeChat({ clientId: process.env.AUTH_WECHAT_ID, clientSecret: 'x', platformType: 'WebsiteApp' }),
+    Bungie,
     Credentials({
       async authorize(credentials) {
         const { email, password } = credentials
@@ -182,9 +192,9 @@ const plain = async (res) => (await res.text()).replaceAll(/<!--.*?-->/g, '')
 {
   const { app, build, serve, read, remove } = await convert('cinco', five, ['src/auth.config.ts', 'src/auth.server.ts', 'src/auth-types.d.ts', 'src/pages/_middleware.server.ts', 'src/pages/api/auth/[...nextauth]/route.server.ts', 'src/pages/api/eu/route.server.ts', 'src/lib/acoes.server.ts', 'src/pages/entrar/index.server.tsx', 'src/pages/painel/index.server.tsx', 'src/components/quem.tsx'])
   const report = await read('MIGRACAO-NEXT.md')
-  for (const text of ['pages.signOut não existe', 'callbacks.redirect não existe', 'emailLink({ send })', 'Defina AUTH_SECRET', 'Confira fields']) assert(report.includes(text), text)
+  for (const text of ['pages.signOut não existe', 'callbacks.redirect não existe', 'Provedor bungie', 'Defina AUTH_SECRET', 'Confira fields']) assert(report.includes(text), text)
   const auth = await read('src/auth.server.ts')
-  for (const text of ['github()', "google({ scope: 'openid email', params: { prompt: 'consent' }, linkByVerifiedEmail: true })", "oidc({ id: 'keycloak', name: 'Keycloak', issuer: process.env.AUTH_KEYCLOAK_ISSUER!, clientId: 'cliente' })", "fields: { email: { type: 'email' }, password: { type: 'password' } }", 'updateSession: unstable_update, middleware }']) assert(auth.includes(text), text + '\n' + auth)
+  for (const text of ['github()', "google({ scope: 'openid email', params: { prompt: 'consent' }, linkByVerifiedEmail: true })", "keycloak({ clientId: 'cliente' })", 'apple()', "mastodon({ issuer: 'https://mastodon.example' })", "{ ...okta({ clientId: 'b' }), id: 'okta-b', name: 'Filial' }", 'clickup()', "platform: 'website'", "fields: { email: { type: 'email' }, password: { type: 'password' } }", 'updateSession: unstable_update, middleware }']) assert(auth.includes(text), text + '\n' + auth)
   assert.match(await read('src/pages/_middleware.server.ts'), /^export \{ middleware as default \} from '\.\.\/auth\.server\.js'\nexport const matcher = /)
   for (const path of ['src/pages/entrar/index.server.tsx', 'src/pages/painel/index.server.tsx']) await writeFile(join(app, path), (await read(path)).replaceAll('() => false', '() => true'))
   const result = build(secret)
@@ -230,6 +240,89 @@ const plain = async (res) => (await res.text()).replaceAll(/<!--.*?-->/g, '')
   }, secret)
   await remove()
 }
+// Links by e-mail, passkeys and the calls of the browser.
+const third = {
+  'package.json': JSON.stringify({ name: 'correio', dependencies: { next: '16.0.0', react: '19.2.0', 'react-dom': '19.2.0', 'next-auth': '5.0.0-beta.30' } }),
+  'tsconfig.json': JSON.stringify({ compilerOptions: { paths: { '@/*': ['./*'] } } }),
+  'auth.ts': `import NextAuth from 'next-auth'
+import Passkey from 'next-auth/providers/passkey'
+import Resend from 'next-auth/providers/resend'
+import SendGrid from 'next-auth/providers/sendgrid'
+const pessoas = new Map<string, any>()
+const chaves = new Map<string, any>()
+const links = new Map<string, any>()
+const sessoes = new Map<string, any>()
+export const enviados: string[] = []
+const adapter: any = {
+  createUser: (user: any) => (pessoas.set(user.id, user), user),
+  getUser: (id: string) => pessoas.get(id),
+  getUserByEmail: (email: string) => [...pessoas.values()].find((user) => user.email === email),
+  updateUser: (user: any) => user,
+  linkAccount: () => {},
+  createSession: (item: any) => void sessoes.set(item.sessionToken, item),
+  getSessionAndUser: (token: string) => sessoes.has(token) ? { session: sessoes.get(token), user: pessoas.get(sessoes.get(token).userId) } : null,
+  updateSession: () => {},
+  deleteSession: (token: string) => void sessoes.delete(token),
+  createVerificationToken: (item: any) => void links.set(item.token, item),
+  useVerificationToken: ({ token }: any) => { const item = links.get(token); links.delete(token); return item },
+  getAuthenticator: (id: string) => chaves.get(id),
+  createAuthenticator: (item: any) => void chaves.set(item.credentialID, item),
+  listAuthenticatorsByUserId: () => [...chaves.values()],
+  updateAuthenticatorCounter: () => {},
+}
+export const { handlers, auth } = NextAuth({
+  adapter,
+  providers: [
+    Passkey,
+    SendGrid({ from: process.env.EMAIL_FROM, maxAge: 600 }),
+    Resend({
+      from: 'site@exemplo.com',
+      apiKey: process.env.RESEND_KEY,
+      async sendVerificationRequest({ identifier: email, url, provider }) {
+        const { host } = new URL(url)
+        enviados.push(email + ' ' + provider.from + ' ' + host)
+      },
+    }),
+  ],
+  experimental: { enableWebAuthn: true },
+})
+`,
+  'app/api/auth/[...nextauth]/route.ts': `import { handlers } from '@/auth'
+export const { GET, POST } = handlers
+`,
+  'app/api/enviados/route.ts': `import { enviados } from '@/auth'
+export const GET = () => Response.json(enviados)
+`,
+  'components/chave.tsx': `'use client'
+import { signIn } from 'next-auth/webauthn'
+export default function Chave({ dentro }: { dentro: boolean }) {
+  return <p>{dentro
+    ? <button onClick={() => signIn('passkey', { action: 'register', callbackUrl: '/conta' })}>Criar</button>
+    : <button onClick={() => signIn('passkey')}>Entrar</button>}
+    <button onClick={() => signIn('sendgrid', { email: 'a@b.co' })}>Link</button></p>
+}
+`,
+  'app/page.tsx': `import Chave from '@/components/chave'
+export default function Page() { return <main><Chave dentro={false} /></main> }
+`,
+}
+{
+  const { build, serve, remove, read } = await convert('correio', third, ['src/auth.server.ts', 'src/components/chave.tsx'])
+  const auth = await read('src/auth.server.ts')
+  for (const text of ['passkey()', 'sendgrid({ from: process.env.EMAIL_FROM, maxAge: 600 })', "id: 'resend'", 'async ({ to: email, url }) => {', "const provider = { apiKey: process.env.RESEND_KEY, from: 'site@exemplo.com' }"]) assert(auth.includes(text), text + '\n' + auth)
+  const view = await read('src/components/chave.tsx')
+  for (const text of ["import { createPasskey, signIn, signInWithPasskey } from '@tessurix/react/session'", "createPasskey({ redirectTo: '/conta' })", 'signInWithPasskey()', "signIn('sendgrid', { email: 'a@b.co' })"]) assert(view.includes(text), text + '\n' + view)
+  const result = build(secret)
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  await serve('start', async (base) => {
+    const page = await (await fetch(base + '/api/auth/signin')).text()
+    assert.match(page, /Entrar com Passkey/)
+    const sent = await fetch(base + '/api/auth/signin/resend', { method: 'POST', redirect: 'manual', headers: { origin: base }, body: new URLSearchParams({ email: 'Ana@Exemplo.com' }) })
+    assert.equal(sent.status, 303)
+    assert.deepEqual(await (await fetch(base + '/api/enviados')).json(), ['ana@exemplo.com site@exemplo.com ' + new URL(base).host])
+  }, secret)
+  await remove()
+}
 // The other ways of writing the middleware. Only their text.
 const { convertNext } = await import('./tools/migrate-next-write.mjs')
 const temporary = await mkdtemp(join(tmpdir(), 'tessurix-formas-'))
@@ -264,6 +357,18 @@ for (const text of ["import { auth } from '@/auth'\n\nexport default auth\n", "i
   assert.equal(bodyOf(named.text), 'export default middleware(async (req) => console.log((await auth())))')
   const old = await middlewareOf("export { default } from 'next-auth/middleware'\nexport const config = { matcher: ['/a'] }\n")
   assert(old.notes.some((text) => text.includes('callbacks.authorized')), old.notes.join())
+}
+{
+  const made = await middlewareOf('export default () => {}\n', {
+    'auth.ts': `import NextAuth from 'next-auth'
+import Nodemailer from 'next-auth/providers/nodemailer'
+import Postmark from 'next-auth/providers/postmark'
+import { enviar } from './enviar'
+export const { auth } = NextAuth({ providers: [Nodemailer({ server: process.env.EMAIL_SERVER, from: process.env.EMAIL_FROM }), Postmark({ from: 'a@b.co', sendVerificationRequest: enviar })] })
+`,
+    'enviar.ts': 'export const enviar = async (mail: { url: string }) => console.log(mail.url)\n',
+  })
+  for (const text of ["import { createTransport } from 'nodemailer'", "id: 'nodemailer'", 'createTransport(process.env.EMAIL_SERVER).sendMail({ to, from: process.env.EMAIL_FROM,', "' + host + ':\\n' + url", 'send: ({ to, url, expires }) => (enviar)({ identifier: to, url, expires, provider: { apiKey: process.env.AUTH_POSTMARK_KEY']) assert(made.auth.includes(text), text + '\n' + made.auth)
 }
 await rm(temporary, { recursive: true, force: true })
 console.log('OK migration of NextAuth: versions 4 and 5, middleware, forms, types and providers')

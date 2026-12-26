@@ -71,7 +71,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
       'node_modules/typescript/bin/tsc', '--declaration', '--emitDeclarationOnly', '--strict', '--exactOptionalPropertyTypes', '--verbatimModuleSyntax', '--target', 'ES2022',
       '--module', 'ESNext', '--moduleResolution', 'Bundler', '--rootDir', 'src', '--outDir', join(folder, 'types'), 'src/auth/index.ts',
     ])
-    for (const slug of ['index', 'crypto', 'oauth', 'pages', 'providers']) await put('dist/auth/' + slug + '.js', (await readFile('dist/auth/' + slug + '.js', 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../server.js', '@tessurix/runtime/server'))
+    for (const slug of ['index', 'crypto', 'mail', 'more', 'oauth', 'pages', 'providers', 'webauthn']) await put('dist/auth/' + slug + '.js', (await readFile('dist/auth/' + slug + '.js', 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../server.js', '@tessurix/runtime/server'))
     // The same classes that the project imports.
     await put('types/auth/index.d.ts', (await readFile(join(folder, 'types/auth/index.d.ts'), 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../server.js', '@tessurix/runtime/server'))
     for (const slug of ['runtime', 'server']) await rm(join(folder, 'types/' + slug + '.d.ts'))

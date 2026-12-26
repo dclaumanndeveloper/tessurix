@@ -18,9 +18,9 @@ export type ProviderUser = Omit<AuthUser, 'id'> & { id: string; emailVerified?: 
 
 export interface ProviderOptions {
   /** Default: the variable AUTH_<ID>_ID, such as AUTH_GOOGLE_ID. */
-  clientId?: string
+  clientId?: string | undefined
   /** Default: the variable AUTH_<ID>_SECRET. */
-  clientSecret?: string
+  clientSecret?: string | undefined
   scope?: string
   /** Other parameters of the authorization address, such as { prompt: 'select_account' }. */
   params?: Record<string, string>
@@ -48,7 +48,7 @@ export interface OidcOptions extends ProviderOptions {
   tokenAuth?: 'basic' | 'post' | 'none'
 }
 /** Asks the provider for JSON, with the access token. */
-export type Ask = (url: string) => Promise<Profile>
+export type Ask = (url: string, init?: { method?: 'POST'; body?: URLSearchParams; headers?: Record<string, string> }) => Promise<Profile>
 export interface RemoteProvider extends ProviderOptions {
   type: 'oauth' | 'oidc'
   id: string
@@ -57,11 +57,27 @@ export interface RemoteProvider extends ProviderOptions {
   authorization?: string
   token?: string
   userinfo?: string
-  issuer?: string
-  tokenAuth?: 'basic' | 'post' | 'none'
+  issuer?: string | undefined
+  /** 'query': in the address of a GET, as WeChat asks. */
+  tokenAuth?: 'basic' | 'post' | 'none' | 'query'
+  /** Address of the document of OpenID Connect, inside the issuer, when it is not in the usual place. */
+  discovery?: string
+  /** false: the provider refuses PKCE. The state still ties the answer to this browser. */
+  pkce?: boolean
+  /** false: the provider does not repeat the nonce in the ID token. */
+  nonce?: boolean
+  /** The provider sends the answer in a form of its own site. */
+  formPost?: boolean
+  /** The ID token is signed with the secret of the application. */
+  sharedKey?: boolean
+  /** Other names for client_id and client_secret. */
+  names?: { id?: string; secret?: string }
+  /** The secret is a token signed with this key, as Apple asks. */
+  signed?: { teamId?: string | undefined; keyId?: string | undefined; privateKey?: string | undefined }
   /** For issuers with a part that depends on the account. */
   issuerFor?: (claims: Profile) => string
-  load?: (ask: Ask) => Promise<Profile>
+  /** answer: all that came with the tokens, and clientId. */
+  load?: (ask: Ask, tokens: Tokens, answer: Profile) => Promise<Profile>
   profile: (profile: Profile, tokens: Tokens) => ProviderUser | Promise<ProviderUser>
 }
 export interface Field {
@@ -84,18 +100,24 @@ export interface EmailProvider {
   linkUnverified: boolean
   send: (message: { to: string; url: string; expires: Date }) => unknown
 }
-export type Provider = RemoteProvider | CredentialsProvider | EmailProvider
+export interface PasskeyProvider {
+  type: 'passkey'
+  id: string
+  name: string
+}
+export type Provider = RemoteProvider | CredentialsProvider | EmailProvider | PasskeyProvider
 
 const checkId = (id: string) => {
   if (!/^[a-z\d][a-z\d-]*$/.test(id)) throw Error('Invalid provider id: ' + id)
   return id
 }
-const standard = (profile: Profile): ProviderUser => ({
+export const standard = (profile: Profile): ProviderUser => ({
   id: String(profile.sub),
   name: profile.name ?? profile.preferred_username ?? null,
   email: profile.email ?? null,
   image: profile.picture ?? null,
-  emailVerified: profile.email_verified === true,
+  // Some write it as text.
+  emailVerified: profile.email_verified === true || profile.email_verified === 'true',
 })
 /** Any provider of OpenID Connect: Keycloak, Auth0, Okta, Cognito, Zitadel… */
 export const oidc = (options: OidcOptions): RemoteProvider => ({
@@ -216,3 +238,5 @@ export const emailLink = ({ id = 'email', name = 'E-mail', send, maxAge = 3600, 
   maxAge,
   linkUnverified,
 })
+/** Enters with the finger, the face or the PIN of the device. Needs an adapter with the methods of authenticators. */
+export const passkey = ({ name = 'Passkey' }: { name?: string } = {}): PasskeyProvider => ({ type: 'passkey', id: 'passkey', name })
