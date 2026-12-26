@@ -24,7 +24,7 @@ import { compileRules, pathMatcher } from './rules.mjs'
 import { development } from './logging.mjs'
 import { keepAnswers } from './hmr.mjs'
 import { senders } from './origins.mjs'
-import { installFetch, locate, oneRender } from './fetch.mjs'
+import { installFetch, locate, memoryOf, oneRender } from './fetch.mjs'
 import { installIntl, prepareIntl, textsOf } from './intl.mjs'
 import { withoutVisitor } from './request.mjs'
 import { escape, styleText } from './renderer.mjs'
@@ -62,19 +62,30 @@ function interception(source) {
 
 /** Address and scope of a tree. Libraries such as React use the scope in their identifiers.
  * below: the parts of the address under a layout, and the ones of its regions. */
-function at({ path = '/', query, params }, scope, below = [[], {}]) {
+function at({ path = '/', query, params }, scope, below = [[], {}], name = scope) {
   const search = String(query ?? '')
   // A modal may open above another page, so the identifiers of a page depend on its address.
   if (!scope.startsWith('l'))
     scope += createHash('sha256').update(path).digest('hex').slice(0, 6)
-  return { scope, text: JSON.stringify([path, search, params ?? {}, ...below]) }
+  // The contexts of React around this part: the ones of its own place, or of the children of the last layout.
+  const under = name === 'l0' ? [] : [name, 'page']
+  return { scope, text: JSON.stringify([path, search, params ?? {}, ...below]), contexts: memoryOf()?.contexts ?? {}, under }
 }
+/** Some component of the project created a context of React. */
+const hasContexts = () => !!globalThis[Symbol.for('tessurix.context')]
 const outletMark = '<!--outlet-->'
 /** The layouts of a page. draw() gives the HTML with the places of its Defer regions, and value: the parts that follow the address. */
 function layoutParts(route, props, here = props) {
   const regions = regionsOf(route, here)
   const parts = selected(route.tree ?? [], here.params ?? {})
-  return route.wrappers.map((Layout, i) => {
+  // Each layout is drawn after the one around it, when there are contexts of React to receive.
+  const turns = []
+  const frame = (i, ...rest) => {
+    const drawn = route.frame(route.wrappers[i], props, ...rest, hasContexts() ? turns[i - 1] : undefined)
+    turns[i] = drawn.then(() => {}, () => {})
+    return drawn
+  }
+  const list = route.wrappers.map((_, i) => {
     const folder = route.layouts[i].split('/').slice(0, -1).join('/')
     // What useSelectedLayoutSegments() reads in each layout.
     const below = [
@@ -86,23 +97,25 @@ function layoutParts(route, props, here = props) {
     const key = 'l' + i
     return {
       key,
-      whole: () => route.frame(Layout, props, scope, own),
+      whole: () => frame(i, scope, own, undefined),
       async draw() {
         const holes = []
-        const [before, after, value] = await route.frame(Layout, props, { ...scope, holes, key }, own, 'holes')
+        const [before, after, value] = await frame(i, { ...scope, holes, key }, own, 'holes')
         return { html: before + outletMark + after, value, holes: holesOf(route, props, key, holes, here) }
       },
     }
   })
+  return Object.assign(list, { drawn: () => hasContexts() && Promise.all(turns) })
 }
 const regionsOf = (route, props) => Object.fromEntries(slots(route, props).map(([name, { from, segments, missed }]) => [name, [from, segments, missed ? 1 : 0]]))
 const holesOf = (route, props, key, holes, here) =>
   holes.map(({ view, fallback }, i) => ({ key: key + '.' + i, view, fallback, draw: () => drawPart(route, props, key + '.' + i, view, 'r' + (key + '-' + i).replaceAll('.', '-'), here) }))
 /** A view as HTML, with the places of its Defer regions. */
-async function drawPart(route, props, key, view, scope, here = props) {
+async function drawPart(route, props, key, view, scope, here = props, layouts, name = scope) {
   const holes = []
-  const place = at(here, scope)
+  const place = at(here, scope, undefined, name)
   const tree = await globalThis[Symbol.for('tessurix.rendering')].run(place, async () => route.settle(await view(), 'holes'))
+  await layouts?.drawn()
   return { html: tree == null || tree === false ? '' : route.render(tree, { ...place, holes, key }), holes: holesOf(route, props, key, holes, here) }
 }
 /**
@@ -233,7 +246,7 @@ async function output(route, props, regions, frame) {
   const [top, tail] = frame ?? (await documentParts(route, props, await headFor(props, head, regions), regions, frames))
   let body = route.render(tree, at(props, loading ? 'w' : 'p'))
   if (loading) body = '<div class="contents" data-tx-defer="' + later + '" aria-busy="true"><div role="status">' + body + '</div></div>'
-  const whole = arrange([top, body, tail], views.map((view, i) => [regional[i][0], view === undefined ? '' : route.render(view, at(props, 's' + i))]))
+  const whole = arrange([top, body, tail], views.map((view, i) => [regional[i][0], view === undefined ? '' : route.render(view, at(props, 's' + i, undefined, 'region:' + regional[i][0]))]))
   liftHeads(whole)
   return regions?.length || regions?.head ? [streamed(whole[0]), whole[1], whole[2]] : whole.join('')
 }
@@ -295,6 +308,7 @@ function arrange([head, body, tail], views) {
 function pageParts(route, props, here) {
   const { page, boundaries } = route
   const loading = boundaries.loading
+  const layouts = layoutParts(route, props, here)
   return [
     {
       key: 'exists',
@@ -311,18 +325,18 @@ function pageParts(route, props, here) {
         return { html: JSON.stringify(value), value }
       },
     },
-    ...layoutParts(route, props, here),
+    ...layouts,
     {
       key: 'p',
       async draw() {
-        if (!loading) return drawPart(route, props, 'p', () => page.default(props), 'p', here)
-        const fallback = '<div role="status">' + (await drawPart(route, props, 'w', () => loading(props), 'w', here)).html + '</div>'
+        if (!loading) return drawPart(route, props, 'p', () => page.default(props), 'p', here, layouts)
+        const fallback = '<div role="status">' + (await drawPart(route, props, 'w', () => loading(props), 'w', here, layouts)).html + '</div>'
         return { html: holeMark('p.0'), holes: holesOf(route, props, 'p', [{ view: () => page.default(props), fallback }], here) }
       },
     },
     ...slots(route, here).map(([name, { View, params }], i) => ({
       key: 's-' + name,
-      draw: () => drawPart(route, props, 's-' + name, () => View(withProps(props, { params: { ...here.params, ...params } })), 's' + i, here),
+      draw: () => drawPart(route, props, 's-' + name, () => View(withProps(props, { params: { ...here.params, ...params } })), 's' + i, here, layouts, 'region:' + name),
     })),
   ]
 }
@@ -337,7 +351,11 @@ async function shellOf(route, params, path) {
   } catch (error) {
     return { text: 'null\n', why: error.txDynamic ?? String(error?.message ?? error), tags: [], life: error.txDynamic ? undefined : 60 }
   }
-  const { why, failed, values, parts, holes, shapes, data, fill, tags, life } = await drawShell(() => pageParts(route, anonymous(here, route.nonce), here), intl)
+  let contexts
+  const { why, failed, values, parts, holes, shapes, data, fill, tags, life } = await drawShell(() => {
+    contexts = memoryOf()?.contexts
+    return pageParts(route, anonymous(here, route.nonce), here)
+  }, intl)
   // A failure may pass, such as a database that was away.
   if (why) return { text: 'null\n', why, tags: [], life: failed ? 60 : undefined }
   const frames = route.wrappers.map((_, i) => [...parts['l' + i].split(outletMark), values['l' + i], fill])
@@ -345,10 +363,12 @@ async function shellOf(route, params, path) {
   const views = slots(route, here).map(([name]) => [name, fill(parts['s-' + name])])
   const whole = arrange([head, fill(parts.p), tail], views)
   if (holes.length) whole[0] = streamed(whole[0])
-  return { text: JSON.stringify({ holes, shapes, data: pack(data), v8: process.versions.v8 }) + '\n' + whole.join(''), holes, tags: [...new Set([...read, ...tags])], life: read.life === undefined ? life : Math.min(read.life, life ?? Infinity) }
+  // The regions need the contexts of the layouts, which are not in the text.
+  const around = contexts?.page ? route.wrappers.map((_, i) => 'l' + i) : undefined
+  return { text: JSON.stringify({ holes, around, shapes, data: pack(data), v8: process.versions.v8 }) + '\n' + whole.join(''), holes, tags: [...new Set([...read, ...tags])], life: read.life === undefined ? life : Math.min(read.life, life ?? Infinity) }
 }
 /** Sends the shared part at once, and then what each region shows to this visitor. */
-function resumed(route, props, here, { holes, shapes, data, v8, edition }, html, miss, have) {
+function resumed(route, props, here, { holes, around = [], shapes, data, v8, edition }, html, miss, have) {
   // The regions that the browser kept, while the shared part is still the one it knows.
   const known = have?.startsWith(edition + ':') ? have.slice(edition.length + 1).split(',') : []
   const kept = holes.filter((key) => known.includes(key))
@@ -377,8 +397,8 @@ function resumed(route, props, here, { holes, shapes, data, v8, edition }, html,
       }
       const jobs = new Map(
         pageParts(route, props, here)
-          .filter(({ key }) => waiting && Object.hasOwn(shapes, key))
-          .map((part) => [part.key, withData(stored, () => follow(part)).then(() => ({ name: part.key, html: '' }))]),
+          .filter(({ key }) => waiting && (Object.hasOwn(shapes, key) || around.includes(key)))
+          .map((part) => [part.key, withData(stored, () => (Object.hasOwn(shapes, part.key) ? follow(part) : part.draw())).then(() => ({ name: part.key, html: '' }))]),
       )
       for (const job of jobs.values()) job.catch(() => {})
       const parts = arrivals(route, props, jobs, regions)
@@ -1229,7 +1249,7 @@ export async function loadRoutes(redis, waitUntil) {
               jobs.set(
                 name,
                 task
-                  .then((tree) => (tree === undefined ? '' : route.render(tree, at(props, name === 'main' ? 'p' : 's-' + name))))
+                  .then((tree) => (tree === undefined ? '' : route.render(tree, at(props, name === 'main' ? 'p' : 's-' + name, undefined, name === 'main' ? 'p' : 'region:' + name))))
                   .catch((error) => fallbackView(route, props, error))
                   .then((html) => ({ name, html: '<div data-parallel="' + name + '">' + html + '</div>' })),
               )
@@ -1346,7 +1366,8 @@ export async function loadRoutes(redis, waitUntil) {
     try {
       const { title, locale } = await metadata({ site: route.site, page, segments }, props)
       const view = await route.settle(await View(props))
-      const inside = view == null || view === false ? '' : route.render(view, at(props, 'i' + i))
+      if (hasContexts()) await framesOf(route, props)
+      const inside = view == null || view === false ? '' : route.render(view, at(props, 'i' + i, undefined, 'region:' + name))
       return `<!doctype html><html lang="${escape(locale ?? 'pt-BR')}"><title>${escape(title ?? '')}</title><body><div class="contents" data-intercepted="${name}" data-params="${escape(JSON.stringify(params))}" data-segments="${escape(JSON.stringify(selected(tree, { ...match(route.segments, from), ...params })))}">${inside}</div>`
     } catch (error) {
       if (!error?.txRedirect && !error?.txNotFound && !error?.txDenied) throw error

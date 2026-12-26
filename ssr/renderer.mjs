@@ -149,12 +149,14 @@ export function h(tag, props, ...children) {
   return finish({ [marker]: true, tag, attrs, items })
 }
 /** changes: parts that follow the address by themselves, so they do not identify the layout. */
-export async function frame(Layout, props, at, regions = [], marks) {
+export async function frame(Layout, props, at, regions = [], marks, before) {
   const changes = []
   const places = Object.fromEntries(regions.filter((name) => !(name in props)).map((name) => [name, { [marker]: true, region: name }]))
   const more = { ...places, children: outlet }
   const view = () => settle(Layout(props[Symbol.for('tessurix.join')]?.(more) ?? { ...props, ...more }), marks)
   const tree = await (at && globalThis[rendering] ? globalThis[rendering].run(at, view) : view())
+  // The contexts of React in the layouts around this one.
+  await before
   const html = render(tree, at && { ...at, changes })
   for (const name of regions)
     if (html.split(regionMark(name)).length > 2) throw Error('Layout must render the region "' + name + '" only once')
@@ -167,11 +169,16 @@ export async function frame(Layout, props, at, regions = [], marks) {
 const place = Symbol.for('tessurix.location')
 // The same while the components still run, which may be asynchronous.
 const rendering = Symbol.for('tessurix.rendering')
+/** What is drawn later in this place has the contexts of the component of React around it. */
+function keepAround(name) {
+  const at = globalThis[place]
+  if (at?.contexts) at.contexts[name] = at.context
+}
 /** at: address and scope of the tree, for the libraries that draw their own part. */
 export function render(node, at) {
   if (at) {
     const previous = globalThis[place]
-    globalThis[place] = { count: 0, ...at }
+    globalThis[place] = { count: 0, context: at.contexts?.[at.under?.find((name) => name in at.contexts)], ...at }
     try {
       return render(node)
     } finally {
@@ -180,8 +187,14 @@ export function render(node, at) {
   }
   if (probing && (node?.slot || node?.hole)) return ''
   if (node?.kept !== undefined) throw Error('What an action drew before can only be returned as it came, outside other elements')
-  if (node === outlet) return '<!--outlet-->'
-  if (node?.region) return regionMark(node.region)
+  if (node === outlet) {
+    keepAround('page')
+    return '<!--outlet-->'
+  }
+  if (node?.region) {
+    keepAround('region:' + node.region)
+    return regionMark(node.region)
+  }
   if (thenable(node)) throw Error('Async components only work in .server.tsx pages and layouts')
   if (!node?.[marker]) throw Error('Expected a TSX element')
   if (node.slot) return renderSlot(node)
@@ -190,12 +203,14 @@ export function render(node, at) {
     const { holes, key } = globalThis[place]
     let i = holes.findIndex((hole) => hole.node === node)
     if (i < 0) i = holes.push({ node, view: node.hole, fallback: render({ ...node, hole: undefined, fragment: true }) }) - 1
+    keepAround('r' + (key + '-' + i).replaceAll('.', '-'))
     return '<!--tx-hole:' + key + '.' + i + '-->'
   }
   if (node.fragment) return renderItems(node.items)
   const { tag, attrs, items } = node
   // It may add attributes, so it runs before them.
   const inside = node.html?.()
+  if (attrs?.['data-tx-defer'] !== undefined) keepAround('r' + attrs['data-tx-defer'])
   if (!tag) return inside
   let html = '<' + tag
   if (attrs !== empty || tag === 'img')

@@ -10,7 +10,7 @@ function readable(path) {
 export class Analysis {
   files = {}
   servers = {}
-  browser(metafile, nameOf, contentOf) {
+  browser(metafile, nameOf, contentOf, final = (name) => name) {
     for (const [path, output] of Object.entries(metafile.outputs)) {
       if (path.endsWith('.map')) continue
       const name = nameOf(path)
@@ -18,7 +18,7 @@ export class Analysis {
       const modules = {}
       for (const [input, { bytesInOutput }] of Object.entries(output.inputs))
         if (bytesInOutput) modules[readable(input)] = (modules[readable(input)] ?? 0) + bytesInOutput
-      const reach = (dynamic) => [...new Set(output.imports.filter(({ kind }) => (kind === 'dynamic-import') === dynamic).map(({ path }) => path.split('/').at(-1)).filter((name) => /^chunk-/.test(name)))]
+      const reach = (dynamic) => [...new Set(output.imports.filter(({ kind }) => (kind === 'dynamic-import') === dynamic).map(({ path }) => final(path.split('/').at(-1))).filter((name) => /^chunk-/.test(name)))]
       this.files[name] = { bytes: Buffer.byteLength(data), gzip: gzipSync(data).length, modules, imports: reach(false), later: reach(true) }
     }
   }

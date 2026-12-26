@@ -2,6 +2,8 @@
 
 ## Não publicado
 
+- Contextos React passam de uma ilha para as que estão nos filhos dela: um provedor no layout chega às páginas, às regiões e ao que é enviado depois, no servidor e no navegador, sem perder o estado na navegação.
+- Módulos com estado, como stores e pacotes, têm uma única cópia no navegador, também com `import()` e com `_instrumentation.client.ts`. Antes, cada ilha tinha a sua. O código que duas ilhas usam chega uma vez só.
 - `style` aceita um objeto e `href` de `Link` aceita `{ pathname, query, hash }`, também com sinais e em `Image`.
 - `import foto from './foto.png'` em páginas e ilhas, com largura e altura prontas.
 - `Script` com código funciona em qualquer página, inclusive estática, por hash na CSP. Antes exigia `nonce`.
