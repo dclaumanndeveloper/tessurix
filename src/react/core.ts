@@ -180,7 +180,7 @@ export function bridge({ toHtml, start }: Engine) {
           const place: Place = {
             text: () => server ?? here(el),
             here: () => here(el),
-            visit: () => el.closest<HTMLElement>('[data-page]')?.dataset.visit ?? '0',
+            visit: () => el.closest<HTMLElement>('[data-tx-page]')?.dataset.visit ?? '0',
             index: (part) => shown.parts.indexOf(part),
             ready: () => el.isConnected,
           }

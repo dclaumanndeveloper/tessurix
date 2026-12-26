@@ -663,4 +663,4 @@
   }
 }
 
-[data-page]:has([data-parallel="main"]) > [data-tx-loading] {display:none}
+[data-tx-page]:has([data-parallel="main"]) > [data-tx-loading] {display:none}

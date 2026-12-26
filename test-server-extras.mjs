@@ -143,7 +143,7 @@ test('ambiente', () => assert.deepEqual([process.env.PUBLIC_B, process.env.PUBLI
     await tab.waitForFunction(() => document.querySelector('#o').textContent === '6')
     assert.deepEqual(errors, [])
     // A changed script does not run.
-    const own = /data-page="([^"]+)"/.exec(html)[1]
+    const own = /data-tx-page="([^"]+)"/.exec(html)[1]
     await tab.route('**' + own, async (route) => {
       const answer = await route.fetch()
       await route.fulfill({ response: answer, body: (await answer.text()) + '\n;globalThis.trocado=1' })

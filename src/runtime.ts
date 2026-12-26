@@ -1586,9 +1586,9 @@ export const pagePath = (path: string, locale?: string | false) => (locale === f
 /** Address, parameters and segments of the page that is in the document, for a component inside el. */
 export function here(el?: Element) {
   const { params = '{}', segments = '[]', regions = '{}' } =
-    document.querySelector<HTMLElement>('#tessurix [data-page]')?.dataset ?? {}
+    document.querySelector<HTMLElement>('#tessurix [data-tx-page]')?.dataset ?? {}
   // Only a component of a layout has parts of the address below it.
-  const layout = el?.closest<HTMLElement>('[data-layout],[data-region],[data-page],dialog')?.dataset.layout
+  const layout = el?.closest<HTMLElement>('[data-tx-layout],[data-tx-region],[data-tx-page],dialog')?.dataset.txLayout
   const folders = layout?.split('/').slice(0, -1)
   const own = Object.entries(JSON.parse(regions) as Record<string, [string, string[]]>).filter(([, [from]]) => from === folders?.join('/'))
   return JSON.stringify([

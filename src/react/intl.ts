@@ -5,7 +5,7 @@ import { usePathname as useAddress, useRouter as usePageRouter } from './navigat
 import { cloneElement, createContext, createElement, isValidElement, type ReactNode, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { type Formats, type Formatter, formatterOf, type IntlConfig, intlNow, type Locale, makeTranslator, type Messages, type Namespace, type Translator as BaseTranslator, translatorOf, zoneOf } from '../intl.js'
 
-export { addressIn, type AppIntl, createFormatter, type Formats, type Formatter, getPathname, hasLocale, IntlError, type IntlAddress, type IntlHref, type IntlErrorCode, type Locale, type MessageKey, type Messages, type Namespace } from '../intl.js'
+export { addressIn, type AppIntl, createFormatter, type Formats, type Formatter, getPathname, hasLocale, IntlError, type IntlAddress, type IntlHref, IntlErrorCode, type IntlConfig, type DateTimeOptions, type NumberOptions, type RelativeOptions, type Locale, type MessageKey, type Messages, type Namespace } from '../intl.js'
 export type Translator<N = undefined> = BaseTranslator<N, ReactNode>
 
 const Own = createContext<IntlConfig | undefined>(undefined)

@@ -1,6 +1,7 @@
 // Reads a Next.js project: files, imports and where each file runs.
 import { onlyForms } from './next-rules.mjs'
 import { readPages } from './next-pages.mjs'
+import { requestFile } from './next-intl.mjs'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, extname, join, posix, relative, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
@@ -143,6 +144,10 @@ export function readProject(root) {
       other.push({ path, name: slash(relative(base, path)), inside })
   }
   const pages = readPages(base, all, open)
+  // next-intl: the texts of each request, which no file imports.
+  const texted = requestFile(base)
+  const request = texted && open(texted)
+  if (request) Object.assign(request, { place: 'src/pages/_intl', request: true })
   const servers = pages ? [...pages.api.map(({ file }) => file), ...[...pages.pages, ...Object.values(pages.special)].flatMap(({ data }) => data ?? [])] : []
   for (const route of pages?.api ?? []) routes.push({ kind: 'route', ...route, pages: true })
   // A component that sends an action, and awaits nothing, works the same as a client component.
@@ -191,6 +196,7 @@ export function readProject(root) {
   const first = ['middleware', 'proxy'].flatMap((name) => ['', 'src/'].flatMap((folder) => ['ts', 'js', 'mts', 'mjs'].map((ext) => join(base, folder + name + '.' + ext)))).find((path) => existsSync(path))
   const middleware = first && open(first)
   if (middleware) mark(middleware, 'server')
+  if (request) mark(request, 'server')
   for (const { file } of routes) if (!file.client) mark(file, 'server')
   for (const file of servers) mark(file, 'server')
   if (components) mark(open(components), 'server')
@@ -206,7 +212,7 @@ export function readProject(root) {
   const pkg = JSON.parse(readFileSync(join(base, 'package.json'), 'utf8'))
   const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
   /** Files with types only, which no import names. */
-  const declarations = () => all.filter((path) => path.endsWith('.d.ts') && !/^next-env/.test(slash(relative(base, path)))).map((path) => ({ name: slash(relative(base, path)), source: ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true) }))
+  const declarations = () => all.filter((path) => (path.endsWith('.d.ts') || /(^|\/)global\.ts$/.test(slash(path))) && !/^next-env/.test(slash(relative(base, path)))).map((path) => ({ name: slash(relative(base, path)), path, source: ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true) }))
   return { declarations, base, app, pages, mixed: !!own && !!pages, pkg, dependencies, files, routes, middleware, other, texts, sheets, unused, find, locate }
 }
 

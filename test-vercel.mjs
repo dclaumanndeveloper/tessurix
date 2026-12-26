@@ -76,7 +76,7 @@ try {
   assert.match(frames[1], /<output>verde<\/output>/)
   assert.equal(frames[2], null)
   const interactive = await (await get('/phase')).text()
-  await get('/_tessurix/' + interactive.match(/data-island="([a-f0-9]{24})"/)[1] + '.js')
+  await get('/_tessurix/' + interactive.match(/data-tx-island="([a-f0-9]{24})"/)[1] + '.js')
   await get('/api/phase/one', 201, { method: 'PUT', body: 'sample' })
   await get('/pedidos/1')
   await get('/api/pedidos')

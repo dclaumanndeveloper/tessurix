@@ -28,6 +28,7 @@ export interface Formats {
   displayName?: Record<string, Intl.DisplayNamesOptions>
 }
 export type IntlErrorCode = 'MISSING_MESSAGE' | 'MISSING_FORMAT' | 'INSUFFICIENT_PATH' | 'INVALID_MESSAGE' | 'FORMATTING_ERROR'
+export const IntlErrorCode = { MISSING_MESSAGE: 'MISSING_MESSAGE', MISSING_FORMAT: 'MISSING_FORMAT', INSUFFICIENT_PATH: 'INSUFFICIENT_PATH', INVALID_MESSAGE: 'INVALID_MESSAGE', FORMATTING_ERROR: 'FORMATTING_ERROR' } as const
 export class IntlError extends Error {
   readonly code: IntlErrorCode
   constructor(code: IntlErrorCode, message: string) {
@@ -451,10 +452,10 @@ export function createFormatter(config: IntlConfig): Formatter {
   }
   const zoned = (options: DateTimeOptions) => dates(locale, { ...(timeZone && { timeZone }), ...options })
   const own: Formatter = {
-    dateTime: (value, format, changes) => using(formats?.dateTime, format as string, changes, (options: DateTimeOptions) => zoned(options).format(value), () => String(value)),
+    dateTime: (value, format, changes) => using(formats?.dateTime, format as never, changes, (options: DateTimeOptions) => zoned(options).format(value), () => String(value)),
     dateTimeRange: (start, end, format, changes) =>
-      using(formats?.dateTime, format as string, changes, (options: DateTimeOptions) => zoned(options).formatRange(start, end), () => own.dateTime(start) + ' – ' + own.dateTime(end)),
-    number: (value, format, changes) => using(formats?.number, format as string, changes, (options: NumberOptions) => numbers(locale, options).format(value), () => String(value)),
+      using(formats?.dateTime, format as never, changes, (options: DateTimeOptions) => zoned(options).formatRange(start, end), () => own.dateTime(start) + ' – ' + own.dateTime(end)),
+    number: (value, format, changes) => using(formats?.number, format as never, changes, (options: NumberOptions) => numbers(locale, options).format(value), () => String(value)),
     relativeTime(value, given) {
       const options: RelativeOptions = given instanceof Date || typeof given === 'number' ? { now: given } : (given ?? {})
       return using(undefined, options, undefined, ({ now, unit, style, numberingSystem }) => {
@@ -468,13 +469,13 @@ export function createFormatter(config: IntlConfig): Formatter {
       const all = [...items]
       const elements = all.some((item) => item !== null && typeof item === 'object')
       const texts = all.map((item, i) => (elements ? String(i) : String(item)))
-      return using(formats?.list, format as string, changes, (options: Intl.ListFormatOptions) => {
+      return using(formats?.list, format as never, changes, (options: Intl.ListFormatOptions) => {
         const lists = kept('l', locale, options, () => new Intl.ListFormat(locale, options))
         return elements ? lists.formatToParts(texts).map((part) => (part.type === 'element' ? all[Number(part.value)]! : part.value)) : lists.format(texts)
       }, () => (elements ? (all as unknown[]) : texts.join(', '))) as never
     },
     displayName: (code, format, changes) =>
-      using(formats?.displayName, format as string, changes, (options: Intl.DisplayNamesOptions) => kept('c', locale, options, () => new Intl.DisplayNames(locale, options)).of(code), () => code),
+      using(formats?.displayName, format as never, changes, (options: Intl.DisplayNamesOptions) => kept('c', locale, options, () => new Intl.DisplayNames(locale, options)).of(code), () => code),
   }
   return own
 }

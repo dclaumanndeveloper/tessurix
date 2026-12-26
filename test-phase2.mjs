@@ -152,7 +152,7 @@ try {
   }
   assert(early && raw.includes('Visão geral') && raw.includes('Carregando painéis'))
   const html = await text('/phase')
-  const ids = Array.from(html.matchAll(/data-island="([a-f0-9]{24})"/g), (m) => m[1])
+  const ids = Array.from(html.matchAll(/data-tx-island="([a-f0-9]{24})"/g), (m) => m[1])
   assert.equal(ids.length, 2)
   assert(!(await text('/_tessurix/' + ids[0] + '.js')).includes('Renderizado no servidor'))
   console.log('OK · dynamic SSG/ISR, path/tag invalidation, parallel streaming and client boundary')

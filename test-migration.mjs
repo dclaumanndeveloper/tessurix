@@ -394,7 +394,7 @@ await serve('start', async (base) => {
   assert.match(guide, /<title>Guia[\s\S]*<h1 class="guia">Guia<\/h1>[\s\S]*<strong>forte<\/strong>/)
   assert.match(await (await fetch(base + '/_tessurix/region?name=equipe&path=/recados&from=/quadro')).text(), /<section><h2>Recados aqui/)
   assert.match(await (await fetch(base + '/quadro')).text(), /<i id="aba">nada<\/i>[\s\S]*Quadro<\/h1>/)
-  assert.match(await (await fetch(base + '/quadro/pessoa/7')).text(), /<i id="aba">pessoa<\/i>[\s\S]*<aside><div class="contents" data-region="equipe"><section><h2>Pessoa (<!--sep-->)?7[\s\S]*<\/aside>[\s\S]*Quadro padrão<\/h1>/)
+  assert.match(await (await fetch(base + '/quadro/pessoa/7')).text(), /<i id="aba">pessoa<\/i>[\s\S]*<aside><div class="contents" data-tx-region="equipe"><section><h2>Pessoa (<!--sep-->)?7[\s\S]*<\/aside>[\s\S]*Quadro padrão<\/h1>/)
   const tela = await (await fetch(base + '/tela')).text()
   assert.match(tela, /name="viewport" content="width=900,initial-scale=1,user-scalable=no"/)
   assert.match(tela, /name="theme-color" content="navy"><meta data-tx-head name="color-scheme" content="dark">/)

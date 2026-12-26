@@ -966,7 +966,7 @@ export function island(View, id, mode, props, persist) {
       throw Error('Client props must be JSON or elements passed directly as a prop: ' + key)
     return value
   })
-  const attrs = { 'data-island': id, 'data-hydrate': mode ?? 'eager', 'data-props': json }
+  const attrs = { 'data-tx-island': id, 'data-hydrate': mode ?? 'eager', 'data-props': json }
   // The next page that has the same island receives it, with its state.
   if (persist === true) attrs['data-persist'] = ''
   if (slots.length) attrs['data-slots'] = slots.map((s) => s.slot).join(' ')

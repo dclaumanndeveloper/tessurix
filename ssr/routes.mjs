@@ -148,7 +148,7 @@ async function documentParts(route, props, meta = {}, regions, frames) {
       // A template starts again on each address.
       .update(/(^|\/)_template\./.test(layouts[i]) ? '\0' + props.path : '')
       .digest('base64url')
-    head += `<div data-layout="${escape(layouts[i])}" data-key="${key.slice(0, 16)}">` + fill(before) + '<div data-outlet>'
+    head += `<div data-tx-layout="${escape(layouts[i])}" data-key="${key.slice(0, 16)}">` + fill(before) + '<div data-tx-outlet>'
     tail = '</div>' + fill(after) + '</div>' + tail
   })
   const identity = page.identity
@@ -162,7 +162,7 @@ async function documentParts(route, props, meta = {}, regions, frames) {
     interception(page.interceptFrom) +
     ' data-locale="' +
     escape(meta.locale ?? 'pt-BR') +
-    '" data-page="' +
+    '" data-tx-page="' +
     script +
     (route.intercepts?.length ? '" data-intercepts="' + escape(JSON.stringify(route.intercepts.map(({ name, segments }) => [name, segments]))) : '') +
     '" data-params="' +
@@ -270,7 +270,7 @@ const leave = (route, error) => '<meta data-tx-head http-equiv="refresh" content
 /** Puts each region where its layout asks for it. */
 function arrange([head, body, tail], views) {
   for (const [name, inside] of views) {
-    const placed = '<div class="contents" data-region="' + name + '">' + inside + '</div>'
+    const placed = '<div class="contents" data-tx-region="' + name + '">' + inside + '</div>'
     // Only the HTML of the layouts has these marks. A region that no layout places goes after the page.
     if (head.includes(regionMark(name))) head = head.replace(regionMark(name), () => placed)
     else if (tail.includes(regionMark(name))) tail = tail.replace(regionMark(name), () => placed)

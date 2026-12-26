@@ -54,7 +54,7 @@ try {
       p.on('request', (req) => requests.push(req.url()))
       p.on('pageerror', (e) => console.error(e.message))
       await p.goto(base + '/seo/pt-BR')
-      const id = await p.locator('[data-island]').getAttribute('data-island')
+      const id = await p.locator('[data-tx-island]').getAttribute('data-tx-island')
       assert(!requests.some((url) => url.includes(id)))
       await p.locator('button').click()
       await p.waitForFunction(() => document.querySelector('button').textContent.includes('1'))

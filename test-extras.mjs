@@ -186,7 +186,7 @@ try {
     assert.deepEqual([await send(base), await send('https://proxy.example'), await send('https://outro.example')], [303, 303, 403])
     assert.deepEqual([await send('https://proxy.example', '/api/busca'), await send('https://outro.example', '/api/busca')], [200, 403])
     // Source maps of the browser.
-    const island = '/_tessurix/' + /data-island="([a-f0-9]{24})"/.exec(await text('/react'))[1] + '.js'
+    const island = '/_tessurix/' + /data-tx-island="([a-f0-9]{24})"/.exec(await text('/react'))[1] + '.js'
     const map = /sourceMappingURL=(\S+)/.exec(await text(island))[1]
     const answer = await get('/_tessurix/' + map)
     assert.match(answer.headers.get('content-type'), /application\/json/)
