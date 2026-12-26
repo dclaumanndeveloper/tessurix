@@ -22,27 +22,33 @@ async function start() {
     throw Error('Arquivos .mdx e .md precisam do pacote @mdx-js/mdx. Execute: pnpm add -D @mdx-js/mdx')
   }
   const [remarkPlugins, rehypePlugins] = await Promise.all([plugins(options.remarkPlugins), plugins(options.rehypePlugins)])
-  return (value, format) =>
-    compile(value, { format, jsx: true, elementAttributeNameCase: 'html', remarkPlugins, rehypePlugins, providerImportSource: 'tessurix:components' })
+  return (value, format, react) =>
+    compile(value, { format, remarkPlugins, rehypePlugins, ...(react ? { providerImportSource: 'tessurix:react-components' } : { jsx: true, elementAttributeNameCase: 'html', providerImportSource: 'tessurix:components' }) })
 }
+/** The name says who draws it, as in .client.tsx: texto.react.mdx is a component of React. */
+const reactText = /\.react\.mdx?$/
 export async function mdxModule(path) {
+  const react = reactText.test(path)
   compiler ??= start()
   const compile = await compiler
   const value = await readFile(path, 'utf8')
   const source = 'src/' + path.slice(resolve('dist').length + 1).replaceAll('\\', '/')
   let code
   try {
-    code = String(await compile({ value, path: source }, path.endsWith('.md') ? 'md' : 'mdx'))
+    code = String(await compile({ value, path: source }, path.endsWith('.md') ? 'md' : 'mdx', react))
   } catch (error) {
     const text = error.reason ?? error.message
     const start = error.place?.start ?? error.place ?? error
     const place = start.line ? start.line + ':' + start.column : /\((\d+:\d+)/.exec(text)?.[1]
     throw Error(source + (place ? ':' + place : '') + ' ' + text)
   }
+  if (react) return code
   // The first comments ask for the JSX of React.
   code = code.replace(/^(\/\*@jsx[^*]*\*\/\s*)+/, '')
   const result = await transform(code, { loader: 'jsx', jsxFactory: '__mdx', jsxFragment: '__mdx.Fragment', sourcefile: source })
   return 'import {mdxElement as __mdx} from ' + JSON.stringify(resolve('ssr/mdx-element.mjs')) + '\n' + result.code
 }
-export const mdxComponents = () =>
-  existsSync('dist/mdx-components.js') ? { path: resolve('dist/mdx-components.js') } : { path: 'none', namespace: 'tx-mdx' }
+export function mdxComponents({ path }) {
+  const file = 'dist/mdx-components' + (path === 'tessurix:react-components' ? '.react' : '') + '.js'
+  return existsSync(file) ? { path: resolve(file) } : { path: 'none', namespace: 'tx-mdx' }
+}

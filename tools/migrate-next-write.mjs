@@ -78,6 +78,10 @@ export function convertNext(root) {
     file.imports.some((item) => !item.target && !item.node.importClause?.isTypeOnly && !/^next(-intl)?(\/|$)/.test(item.spec))
   const outOf = (file, where) => {
     const place = placeOf(file)
+    // A page of pages/ written in MDX.
+    if (file.ending) return place + '.react' + file.ending
+    // The names that the build looks for.
+    if (file.elements) return place + (where === 'browser' ? '.react' : '') + (file.tsx ? '.tsx' : '.ts')
     if (file.request) return place + '.server.ts' + (file.tsx ? 'x' : '')
     if (file.actions) return where === 'browser' ? place + '.ts' : place + '.server.ts' + (file.tsx ? 'x' : '')
     if (!file.tsx) return needsServer(file) ? place + '.server.ts' : place + '.ts'
@@ -101,7 +105,11 @@ export function convertNext(root) {
     return islands.get(key)
   }
 
-  const placeOfText = (path) => posix.join('src', slash(relative(base, path)).replace(/^src\//, ''))
+  const placeOfText = (path, where) => {
+    const own = texts.find((item) => item.path === path)?.place
+    const place = own ? own + extname(path) : posix.join('src', slash(relative(base, path)).replace(/^src\//, ''))
+    return where === 'browser' ? place.replace(/(\.mdx?)$/, '.react$1') : place
+  }
   /** The options of next/font become a call in site.fonts. Only written values are copied. */
   function webfont(file, node, family, options) {
     const text = (name) => isProp(options, name)?.initializer?.getText()
@@ -254,8 +262,8 @@ export function convertNext(root) {
           return [lines[0] + " with { type: 'json' }"]
         }
         if (/\.mdx?$/.test(target)) {
-          both(link(out, placeOfText(target)))
-          if (target.endsWith('.md')) copies.set(placeOfText(target), target)
+          both(link(out, placeOfText(target, where)))
+          if (target.endsWith('.md') && !texts.some((item) => item.path === target)) copies.set(placeOfText(target, where), target)
           return lines
         }
         const path = 'public/' + basename(target)
@@ -462,8 +470,13 @@ export function convertNext(root) {
       // import(`@/texts/${name}.mdx`)
       if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isTemplateExpression(node.arguments[0])) {
         const { head, templateSpans } = node.arguments[0]
-        const folder = /\.mdx$/.test(templateSpans.at(-1).literal.text) && project.locate(file.path, head.text)
+        const end = templateSpans.at(-1).literal
+        const folder = /\.mdx$/.test(end.text) && project.locate(file.path, head.text)
         if (folder) edit.replace(head, '`' + link(out, placeOfText(folder)) + (head.text.endsWith('/') ? '/' : '') + '${')
+        if (folder && !server) edit.replace(end, '}' + end.text.replace(/\.mdx$/, '.react.mdx') + '`')
+      } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0]) && /\.mdx?$/.test(node.arguments[0].text)) {
+        const path = project.find(file.path, node.arguments[0].text)
+        if (path) edit.replace(node.arguments[0], quote(link(out, placeOfText(path, where))))
       }
       if (ts.isPropertyAccessExpression(node) && /^process\.env\.NEXT_PUBLIC_\w+$/.test(node.getText())) edit.replace(node.name, node.name.text.replace('NEXT_', ''))
       if (ts.isVariableDeclaration(node) && node.initializer && isFont(node.initializer)) font(node)
@@ -896,6 +909,16 @@ export default reactComponent(({ errorId }: { errorId: string }) => {
     if (kind === 'page' && /\bparams\b|searchParams/.test(file.text)) note(file, undefined, 'rota', 'Página do cliente que lê params ou searchParams das propriedades. Use useParams() e useSearchParams().')
   }
 
+  /** An import of Next.js in a text of React. */
+  function reactLine(line, spec) {
+    const [node] = ts.createSourceFile('texto.ts', line, ts.ScriptTarget.Latest, true).statements
+    const clause = node?.importClause
+    const named = clause?.namedBindings?.elements ?? []
+    const own = { 'next/link': ['Link', 'link'], 'next/image': ['Image', 'image'], 'next/legacy/image': ['Image', 'image'], 'next/form': ['Form', 'form'], 'next/script': ['Script', 'script'], 'next/dynamic': ['dynamic', 'dynamic'] }[spec]
+    if (own && clause?.name) return `import { ${clause.name.text === own[0] ? own[0] : own[0] + ' as ' + clause.name.text} } from '@tessurix/react/${own[1]}'`
+    if (spec === 'next/navigation') return line.replace(/(['"])next\/navigation\1/, "'@tessurix/react/navigation'")
+    return clause && pagesImports(spec, clause, named)?.lines.join('\n')
+  }
   function writePages() {
     const { special, languages, document: around, views } = pages
     for (const [file, line, kind, text] of pages.review) review.push({ file, line, kind, text })
@@ -1009,12 +1032,16 @@ export default reactComponent(app.Pages)
     }
   }
 
-  for (const { path, name, text, imports, parts } of texts) {
-    const out = parts ? folder(parts) + '/index' + extname(path) : placeOfText(path)
+  for (const { path, name, text, imports, parts, where } of texts.flatMap((text) => ['server', 'browser'].filter((where) => text[where]).map((where) => ({ ...text, where })))) {
+    const react = where === 'browser'
+    const page = parts && !react
+    const out = page ? folder(parts) + '/index' + extname(path) : placeOfText(path, where)
     let code = text
     for (const { start, end, line, spec, target, file } of imports.toReversed()) {
       let next = line
-      if (['next/link', 'next/image', 'next/form'].includes(spec)) {
+      if (react && /^(next|@next)\//.test(spec)) next = reactLine(line, spec) ?? line
+      else if (react && (file || target)) next = line.replace(/(['"])[^'"]+\1(?=;?$)/, () => quote(link(out, file ? outOf(file, 'browser') : placeOfText(target, 'browser'))))
+      else if (['next/link', 'next/image', 'next/form'].includes(spec)) {
         const id = { 'next/link': 'Link', 'next/image': 'Image', 'next/form': 'Form' }[spec]
         const as = /^import\s+(\w+)/.exec(line)?.[1] ?? id
         next = `import { ${as === id ? id : id + ' as ' + as} } from '@tessurix/runtime'`
@@ -1025,9 +1052,9 @@ export default reactComponent(app.Pages)
       } else if (file || target) next = line.replace(/(['"])[^'"]+\1(?=;?$)/, () => quote(link(out, file ? outOf(file, 'server') : placeOfText(target))))
       code = code.slice(0, start) + next + code.slice(end)
     }
-    if (parts && path.endsWith('.md')) markdown = true
+    if (page && path.endsWith('.md')) markdown = true
     output.set(out, code)
-    general(name, 'conferir', 'Confira os componentes usados no texto. Plugins de remark e rehype vão em "tessurix.mdx", no package.json.')
+    if (!(react && texts.some((item) => item.path === path && item.server))) general(name, 'conferir', 'Confira os componentes usados no texto. Plugins de remark e rehype vão em "tessurix.mdx", no package.json.')
   }
 
   if (pages) writePages()

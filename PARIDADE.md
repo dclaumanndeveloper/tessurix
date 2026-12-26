@@ -27,7 +27,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `global-error` | `_error` na raiz, mostrado sem o layout que falhou | Pronto |
 | `instrumentation` | `_instrumentation.server.ts` | Pronto |
 | `instrumentation-client` | `_instrumentation.client.ts` | Pronto |
-| `mdx-components` e MDX | `.mdx` em `src/pages`, `src/mdx-components.tsx` | Pronto |
+| `mdx-components` e MDX | `.mdx` em `src/pages`, `src/mdx-components.tsx`. Em componentes React, `.react.mdx` e `src/mdx-components.react.tsx` | Pronto |
 | `public` | `public` | Pronto |
 | `src` | `src` | Pronto |
 

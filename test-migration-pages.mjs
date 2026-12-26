@@ -342,6 +342,99 @@ export default async (req: NextApiRequest, res: NextApiResponse) => { await res.
     await page.close()
   })
 
+  // Texts in MDX as pages, a base path and one domain for each language.
+  await migrate('migracao-paginas-texto', {
+    'package.json': pkg({ '@next/mdx': '^16', '@mdx-js/react': '^3' }),
+    'tsconfig.json': tsconfig,
+    'next.config.mjs': `import createMDX from '@next/mdx'
+const withMDX = createMDX({ extension: /\\.mdx?$/ })
+export default withMDX({
+  basePath: '/loja',
+  pageExtensions: ['ts', 'tsx', 'md', 'mdx'],
+  i18n: { locales: ['en', 'pt', 'es'], defaultLocale: 'en', domains: [{ domain: 'site.example', defaultLocale: 'en' }, { domain: 'site.com.br', defaultLocale: 'pt', locales: ['es'] }] },
+})
+`,
+    'mdx-components.tsx': `import type { MDXComponents } from 'mdx/types'
+import { useState, type ReactNode } from 'react'
+function Titulo({ children }: { children?: ReactNode }) {
+  const [n, setN] = useState(0)
+  return <h1 className="titulo" onClick={() => setN(n + 1)}>{children} {n}</h1>
+}
+const components: MDXComponents = { h1: Titulo }
+export function useMDXComponents(): MDXComponents { return components }
+`,
+    'components/conta.tsx': `import { useState } from 'react'
+export default function Conta({ passo }: { passo: number }) {
+  const [n, setN] = useState(0)
+  return <button type="button" id="soma" onClick={() => setN(n + passo)}>{n}</button>
+}
+`,
+    'pages/_app.tsx': `import type { AppProps } from 'next/app'
+export default function App({ Component, pageProps }: AppProps) { return <div id="app"><Component {...pageProps} /></div> }
+`,
+    'pages/index.tsx': `import Link from 'next/link'
+import { useRouter } from 'next/router'
+import Aviso, { metadata } from '../textos/aviso.mdx'
+export default function Inicio() {
+  const { domainLocales, isLocaleDomain } = useRouter()
+  return <main><Aviso components={{ strong: 'b' }} /><i>{String(metadata?.title)}</i><output>{JSON.stringify([domainLocales, isLocaleDomain])}</output><Link href="/guia/um">guia</Link></main>
+}
+`,
+    'pages/guia/um.mdx': `import Link from 'next/link'
+import Head from 'next/head'
+import Conta from '../../components/conta'
+import Aviso from '../../textos/aviso.mdx'
+
+export const metadata = { title: 'Um' }
+
+<Head><title>{metadata.title}</title></Head>
+
+# Guia *um*
+
+<div className="caixa" style={{ marginTop: 4 }}><Link href="/nota">nota</Link></div>
+
+<Conta passo={2} />
+
+<Aviso />
+`,
+    'pages/nota.md': '# Nota\n\nSem `componentes`.\n',
+    'pages/404.mdx': '# Nada aqui\n',
+    'pages/fora.tsx': `import type { GetServerSideProps } from 'next'
+export const getServerSideProps: GetServerSideProps = async ({ query }) => ({ redirect: { destination: '/outra?a=1', permanent: false, ...(query.dentro ? {} : { basePath: false as const }) } })
+export default function Fora() { return null }
+`,
+    'textos/aviso.mdx': "export const metadata = { title: 'Aviso' }\n\nTexto **importante**.\n",
+  }, async ({ base, log, report, read }) => {
+    const text = async (path) => (await (await get(base + path)).text()).replaceAll('<!-- -->', '')
+    const home = await text('/loja')
+    assert.match(home, /<div id="app"><main><p>Texto <b>importante<\/b>\.<\/p><i>Aviso<\/i>/, log())
+    const guide = await text('/loja/guia/um')
+    assert.match(guide, /<title>Um<\/title>/)
+    assert.match(guide, /<h1 class="titulo">Guia <em>um<\/em> 0<\/h1>/)
+    assert.match(guide, /<div class="caixa" style="margin-top:4px"><a[^>]* href="\/loja\/nota"/)
+    assert.match(await text('/loja/pt/nota'), /<h1 class="titulo">Nota 0<\/h1>\s*<p>Sem <code>componentes<\/code>/)
+    const lost = await get(base + '/loja/nada')
+    assert.equal(lost.status, 404, log())
+    assert.match((await lost.text()).replaceAll('<!-- -->', ''), /<h1 class="titulo">Nada aqui 0<\/h1>/)
+    for (const [path, to] of [['/loja/fora', '/outra?a=1'], ['/loja/fora?dentro=1', '/loja/outra?a=1']]) assert.equal((await get(base + path)).headers.get('location'), to)
+    assert.doesNotMatch(report, /não é convertido/)
+    assert.match(await read('src/views/guia/um.react.mdx'), /from '@tessurix\/react\/head'/)
+    const { page, errors, until, open } = await visit(base)
+    await open('/loja')
+    await until('output', '[[{"domain":"site.example","defaultLocale":"en"},{"domain":"site.com.br","defaultLocale":"pt","locales":["es"]}],false]')
+    await page.click('text=guia')
+    await until('h1', 'Guia um 0')
+    assert.equal(await page.title(), 'Um')
+    await page.click('#soma')
+    await until('#soma', '2')
+    await page.click('h1')
+    await until('h1', 'Guia um 1')
+    await page.click('text=nota')
+    await until('h1', 'Nota 0')
+    assert.deepEqual(errors, [])
+    await page.close()
+  })
+
   // pages/ and app/ in the same project, and NextAuth 4.
   await migrate('migracao-paginas-junto', {
     'package.json': pkg({ 'next-auth': '^4' }),

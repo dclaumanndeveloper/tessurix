@@ -124,7 +124,7 @@ domains: [
 ]
 ```
 
-Todo idioma precisa de um domínio. Um idioma pedido no domínio errado leva ao certo. Links para um idioma de outro domínio são endereços completos. `http: true` serve para testar com domínios locais. Em um endereço fora da lista, como o de uma prévia, os idiomas usam prefixo.
+`getDomains()` traz esta lista. Todo idioma precisa de um domínio. Um idioma pedido no domínio errado leva ao certo. Links para um idioma de outro domínio são endereços completos. `http: true` serve para testar com domínios locais. Em um endereço fora da lista, como o de uma prévia, os idiomas usam prefixo.
 
 ## Só o idioma do documento
 

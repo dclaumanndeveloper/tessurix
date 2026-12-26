@@ -1,5 +1,5 @@
 import { createContext, createElement, useContext, type ComponentType } from 'react'
-import { basePath, getLocales, localeAt, localeOf, navigate, pageUrl, prefetch, withoutLocale, type PrefetchOptions } from '../runtime.js'
+import { basePath, getDomains, getLocales, localeAt, localeOf, navigate, pageUrl, prefetch, withoutLocale, type PrefetchOptions } from '../runtime.js'
 import { addressOf, match, type Query, type Url } from './address.js'
 
 export type { Address, Query, Url } from './address.js'
@@ -126,6 +126,10 @@ export interface PagesRouter {
   locale?: string
   locales?: readonly string[]
   defaultLocale?: string
+  /** domains of i18n. */
+  domainLocales?: ReturnType<typeof getDomains>
+  /** The browser is in one of these domains. */
+  isLocaleDomain: boolean
   /** Always false: the server waits for the page. */
   isFallback: boolean
   /** false while the query of a stored page is not known. */
@@ -162,6 +166,7 @@ export function routerOf({ page, path, search, hash, params, ready, preview }: S
     query[name] = values.length > 1 ? values : values[0]
   }
   const locales = getLocales()
+  const domainLocales = getDomains()
   const router: PagesRouter = {
     ...methods,
     pathname: page,
@@ -173,6 +178,8 @@ export function routerOf({ page, path, search, hash, params, ready, preview }: S
     isFallback: false,
     isReady: ready,
     isPreview: preview,
+    isLocaleDomain: ready && typeof location !== 'undefined' && domainLocales.some(({ domain }) => domain === location.host),
+    ...(domainLocales.length && { domainLocales }),
     ...(locales.length && { locale: localeAt([path, search, params]), locales, defaultLocale: localeOf('/') }),
   }
   if (typeof document !== 'undefined') latest = router

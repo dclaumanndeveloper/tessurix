@@ -98,6 +98,8 @@ export function redirectOrigins(list = []) {
 }
 /** Local path with optional query and hash, or a URL in an allowed origin. */
 export function destination(value, origins = new Set()) {
+  // Outside of basePath: pageUrl() removes this start, which no written address keeps.
+  if (value?.outside) return '/..' + destination(value.outside)
   const text = String(value)
   const split = text.search(/[?#]/)
   const path = split < 0 ? text : text.slice(0, split)

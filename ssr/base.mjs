@@ -45,6 +45,7 @@ export const fillVersions = (html) =>
 export const withBase = (url) => (base && /^\/(?![\\/])/.test(url) ? base + url.replace(/^\/(?=[?#]|$)/, '') : url)
 /** The same for an address that opens a page, which may end with a slash. */
 export function pageUrl(url) {
+  if (url.startsWith('/../')) return url.slice(3)
   const full = withBase(url)
   if (!slash || !/^\/(?![\\/])/.test(url)) return full
   const [path, rest] = full.split(/(?=[?#])(.*)/s)

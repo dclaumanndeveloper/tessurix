@@ -165,10 +165,12 @@ export function readProject(root) {
   const sheets = all.filter((path) => /\.s[ac]ss$/.test(path))
   // Texts in MDX. Only their imports are read.
   const texts = []
+  const ofText = (path) => texts.find((item) => item.path === path)
   for (const path of all) {
     const inside = slash(relative(app, path))
     const page = /^(.*\/)?page\.mdx?$/.exec(inside)
-    if (!path.endsWith('.mdx') && !page) continue
+    const drawn = pages && [...pages.pages, ...Object.values(pages.special)].find((item) => item.path === path)
+    if (!path.endsWith('.mdx') && !page && !drawn) continue
     const text = readFileSync(path, 'utf8')
     const imports = []
     let fence = false
@@ -183,7 +185,21 @@ export function readProject(root) {
       }
       at += line.length + 1
     }
-    texts.push({ path, name: slash(relative(base, path)), text, imports, parts: page && !inside.startsWith('..') ? (page[1] ?? '').split('/').filter(Boolean) : undefined })
+    texts.push({ path, name: slash(relative(base, path)), text, imports, place: drawn?.file.place, server: !drawn, browser: !!drawn, parts: page && !inside.startsWith('..') ? (page[1] ?? '').split('/').filter(Boolean) : undefined })
+  }
+  /** Texts that a file imports, also by a name that only the visit knows. */
+  function textsOf(file) {
+    const found = file.imports.filter((item) => ofText(item.target)).map((item) => item.target)
+    walk(file.source, (node) => {
+      if (!ts.isCallExpression(node) || node.expression.kind !== ts.SyntaxKind.ImportKeyword || !node.arguments[0]) return
+      const [from] = node.arguments
+      if (ts.isStringLiteralLike(from)) found.push(...[find(file.path, from.text)].filter(ofText))
+      else if (ts.isTemplateExpression(from) && /\.mdx$/.test(from.templateSpans.at(-1).literal.text)) {
+        const folder = locate(file.path, from.head.text)
+        if (folder) found.push(...texts.map((text) => text.path).filter((path) => !relative(folder, path).startsWith('..')))
+      }
+    })
+    return found
   }
   const components = ['', 'src/'].flatMap((folder) => ['tsx', 'jsx', 'ts', 'js'].map((ext) => join(base, folder + 'mdx-components.' + ext))).find((path) => existsSync(path))
   const mark = (file, where) => {
@@ -199,9 +215,25 @@ export function readProject(root) {
   if (request) mark(request, 'server')
   for (const { file } of routes) if (!file.client) mark(file, 'server')
   for (const file of servers) mark(file, 'server')
-  if (components) mark(open(components), 'server')
-  for (const { imports } of texts) for (const { file } of imports) if (file && !file.client) mark(file, 'server')
+  if (components) open(components).elements = true
   for (const file of files.values()) if (file.client) mark(file, 'browser')
+  // A text that a component of React shows is a component of React too.
+  for (let size = -1; size !== texts.filter((text) => text.browser).length; ) {
+    size = texts.filter((text) => text.browser).length
+    for (const file of files.values()) if (file.browser) for (const path of textsOf(file)) ofText(path).browser = true
+    for (const text of texts)
+      if (text.browser)
+        for (const { file, target } of text.imports) {
+          if (file) mark(file, 'browser')
+          else if (ofText(target)) ofText(target).browser = true
+        }
+  }
+  // The other ones, also without an import, such as a list of articles.
+  const asked = new Set([...files.values()].filter((file) => file.server).flatMap(textsOf))
+  for (const text of texts) if (text.browser && !text.parts && !asked.has(text.path)) text.server = false
+  for (const text of texts) if (text.server) for (const { target } of text.imports) if (ofText(target)) ofText(target).server = true
+  for (const { imports, server } of texts) if (server) for (const { file } of imports) if (file && !file.client) mark(file, 'server')
+  if (components) for (const where of ['server', 'browser']) if (where === 'server' ? !texts.some((text) => text.browser) || texts.some((text) => text.server) : texts.some((text) => text.browser)) mark(open(components), where)
   for (const file of files.values()) if (file.actions) for (const item of file.imports) if (item.file && !onlyTypes(item)) mark(item.file, 'server')
   // Files that no page uses are listed, not converted.
   const used = new Set(files.keys())
