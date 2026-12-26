@@ -1,5 +1,6 @@
 // cacheComponents: finds the part of a page that is the same for every visitor.
 // A view belongs to it when it ends in one turn of the event loop, with only the cached data ready.
+import { control } from './control.mjs'
 import { createHash } from 'node:crypto'
 import { recordTags } from './data.mjs'
 import { oneRender } from './fetch.mjs'
@@ -90,7 +91,7 @@ export async function attempt(draw) {
   try {
     return await asked
   } catch (error) {
-    return error?.txDynamic || error?.txRedirect || error?.txNotFound || error?.txDenied ? { name: error.message } : { error }
+    return control(error)?.txDynamic || error?.txRedirect || error?.txNotFound || error?.txDenied ? { name: error.message } : { error }
   } finally {
     clearTimeout(timer)
   }

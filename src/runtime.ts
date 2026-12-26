@@ -1551,13 +1551,13 @@ function valuesIn(pattern: string, path: string) {
   let known = patterns.get(pattern)
   if (!known) {
     let n = 0
-    const text = pattern.replace(/\/\[\[\.\.\.\w+\]\]|\[\.\.\.\w+\]|\[\w+\]|[.*+?^${}()|\\]/g, (part) => (part.startsWith('/') ? '(?<v' + n++ + '>/.+)?' : part.startsWith('[') ? '(?<v' + n++ + '>' + (part[1] === '.' ? '.+' : '[^/]+') + ')' : '\\' + part))
+    const text = pattern.replace(/\/\[\[\.\.\.[\w-]+\]\]|\[\.\.\.[\w-]+\]|\[[\w-]+\]|[.*+?^${}()|\\]/g, (part) => (part.startsWith('/') ? '(?<v' + n++ + '>/.+)?' : part.startsWith('[') ? '(?<v' + n++ + '>' + (part[1] === '.' ? '.+' : '[^/]+') + ')' : '\\' + part))
     patterns.set(pattern, (known = new RegExp('^' + text + '$')))
   }
   const found = known.exec(path)
   if (!found) return
   const values: Record<string, string> = {}
-  ;[...pattern.matchAll(/\[+(?:\.\.\.)?(\w+)\]+/g)].forEach(([, name], i) => {
+  ;[...pattern.matchAll(/\[+(?:\.\.\.)?([\w-]+)\]+/g)].forEach(([, name], i) => {
     values[name!] = found.groups?.['v' + i]?.replace(/^\//, '') ?? ''
   })
   return values
@@ -1567,7 +1567,7 @@ export function translatePath(list: Pathnames | undefined, path: string, locale:
   for (const [inner, outer] of list ?? []) {
     const other = outer[locale] ?? inner
     const values = valuesIn(back ? other : inner, path)
-    if (values) return (back ? inner : other).replace(/\[+(?:\.\.\.)?(\w+)\]+/g, (_, name: string) => values[name] ?? '').replace(/(.)\/$/, '$1')
+    if (values) return (back ? inner : other).replace(/\[+(?:\.\.\.)?([\w-]+)\]+/g, (_, name: string) => values[name] ?? '').replace(/(.)\/$/, '$1')
   }
 }
 /** The same, with a query and a hash that stay. */

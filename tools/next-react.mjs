@@ -160,6 +160,8 @@ export function keepReact({ files, routes, open, folders, onlyTypes }) {
         // theme={theme} of a "use client" file, and component={Link}: the browser has them, and no text of the page could take them.
         if (value && namesIn(value).some((item) => !isTag(item) && fromBrowser(names.get(item.text)))) return true
       }
+      // <SignInButton><button /></SignInButton> gives onClick to the element inside it.
+      if (sourceOf(tag).item.spec === '@clerk/nextjs' && /Button$/.test(sourceOf(tag).original) && childrenOf(node).some(isElement)) return true
       // <Alert.Root> of import { Alert }.
       if (tag.includes('.') && sourceOf(tag).original !== '*') return true
       // <Dialog><DialogTrigger /></Dialog>

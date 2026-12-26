@@ -18,7 +18,7 @@ const problems = []
 const pages = new Map()
 const files = new Map([['/style.css', 'style.css']])
 for (const route of manifest) {
-  const address = '/' + route.segments.join('/').replace(/:[?*]*(\w+)/g, '[$1]')
+  const address = '/' + route.segments.join('/').replace(/:[?*]*([\w-]+)/g, '[$1]')
   if (route.kind === 'middleware') problems.push('_middleware.server.ts precisa de um servidor')
   if (!['page', 'api', 'config'].includes(route.kind)) continue
   const { page } = await import('../.tessurix/' + route.id + '.mjs')

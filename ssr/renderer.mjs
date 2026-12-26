@@ -1,4 +1,6 @@
 import { parseAgent } from './agent.mjs'
+import { headersOf } from './origins.mjs'
+import { control, denial, departure } from './control.mjs'
 import { makeImage, makeLink, makeForm, makeGoogleMaps, makeYouTube, googleTag } from '../dist/runtime.js'
 export const GoogleMapsEmbed = /* @__PURE__ */ makeGoogleMaps(h)
 export const YouTubeEmbed = /* @__PURE__ */ makeYouTube(h)
@@ -479,13 +481,13 @@ export function dynamic(load, { ssr = true, loading } = {}) {
   }
 }
 /** A redirect or notFound() is an answer, not a failure. */
-const control = (error) => error?.txDynamic || error?.txRedirect || error?.txNotFound || error?.txDenied
+const stops = (error) => control(error)?.txDynamic || error?.txRedirect || error?.txNotFound || error?.txDenied
 export function errorBoundary(view, fallback) {
   const build = keepContext(view)
   const recover = keepContext(fallback)
   let initial, failed
   const onServer = (error) => {
-    if (control(error)) throw error
+    if (stops(error)) throw error
     console.error(error)
     return recover(error, () => {})
   }
@@ -649,7 +651,7 @@ export const GoogleAnalytics = /* @__PURE__ */ google('ga')
 export const GoogleTagManager = /* @__PURE__ */ google('gtm')
 /** Ends the page with the closest _not-found. Works in any component or function of the server. */
 export function notFound() {
-  throw Object.assign(Error('not found'), { txNotFound: true })
+  throw Object.assign(Error('not found'), { txNotFound: true, digest: denial(404) })
 }
 /** An address with another language, such as /en/about, goes at once to the one that visitors see. */
 function opened(path) {
@@ -660,24 +662,26 @@ function opened(path) {
 }
 /** Local path, or an absolute URL whose origin is in redirectOrigins. type: 'replace' keeps the form out of the history. */
 export function redirect(path, type) {
-  throw Object.assign(Error('redirect'), { txRedirect: opened(String(path)), txReplace: type === 'replace' })
+  const to = opened(String(path))
+  throw Object.assign(Error('redirect'), { txRedirect: to, txReplace: type === 'replace', digest: departure(to, type, 307) })
 }
 /** 308, which browsers and search engines remember. */
 export function permanentRedirect(path) {
-  throw Object.assign(Error('redirect'), { txRedirect: opened(String(path)), txPermanent: true })
+  const to = opened(String(path))
+  throw Object.assign(Error('redirect'), { txRedirect: to, txPermanent: true, digest: departure(to, 'replace', 308) })
 }
 
 /** 403 with the closest _forbidden: the visitor is known, but may not see this page. */
 export function forbidden() {
-  throw Object.assign(Error('forbidden'), { txDenied: 403 })
+  throw Object.assign(Error('forbidden'), { txDenied: 403, digest: denial(403) })
 }
 /** 401 with the closest _unauthorized: the visitor has to sign in. */
 export function unauthorized() {
-  throw Object.assign(Error('unauthorized'), { txDenied: 401 })
+  throw Object.assign(Error('unauthorized'), { txDenied: 401, digest: denial(401) })
 }
 /** The answers of redirect() and notFound() are thrown, so a catch would hide them. */
 export function unstable_rethrow(error) {
-  if (control(error)) throw error
+  if (stops(error)) throw error
   if (error instanceof Error && error.cause) unstable_rethrow(error.cause)
 }
 // Shared by the bundles of the process. Nothing here keeps an object or its value in memory.
@@ -768,11 +772,7 @@ function visitor(name) {
 /** Headers of the request being answered. They cannot be changed. */
 export function headers() {
   const request = visitor('headers()')
-  return (request.headers ??= new Headers(
-    Object.entries(request.req.headers).flatMap(([key, value]) =>
-      key.startsWith(':') ? [] : [[key, Array.isArray(value) ? value.join(', ') : value]],
-    ),
-  ))
+  return (request.headers ??= headersOf(request.req))
 }
 /** The same cookies that pages receive in their props, for any function of the server. */
 export const cookies = () => visitor('cookies()').cookies()

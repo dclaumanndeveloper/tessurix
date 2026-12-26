@@ -8,6 +8,16 @@
 - Correção: arquivos de `public/` com espaços, acentos, `@` ou extensões desconhecidas, e a pasta `.well-known`, eram ignorados sem aviso.
 - Correção: `Script` com código dentro de `Defer` era bloqueado pela CSP.
 - Correção: uma promessa que uma ilha guarda em um contexto, como as consultas pendentes de `HydrationBoundary` do TanStack Query, nunca chegava à ilha que a lia.
+- `migrate-next` converte projetos com `@clerk/nextjs`: `ClerkProvider`, `<Show>`, `clerkMiddleware()`, `auth()`, os botões com o seu próprio elemento e a `csp` da instância.
+- Pacotes escritos para o Next.js: arquivos `"use server"` do pacote respondem ao navegador em `/api/_tessurix`, os erros de `redirect()` e `notFound()` do Next.js valem no servidor, os cabeçalhos `x-middleware-*` de `NextResponse` são lidos e os tipos de `next/server` existem.
+- Nomes de parâmetros com hífen, como `[[...sign-in]]`. As portas em `csp` aceitam `:*`.
+- Correção: `headers()` chamado no middleware escondia da página os cabeçalhos que ele mudava depois.
+- Correção: em desenvolvimento, `request.url` no middleware e nas rotas usava `127.0.0.1` mesmo com a página aberta em `localhost`.
+- Correção: um componente React que pede um script ou um `preload` desmontava o HTML do servidor com `cacheComponents` ou com `<Activity>`.
+- Correção: ilhas que chegavam em uma atualização da página começavam com o contexto da primeira visita.
+- `tessurix.generate` no `package.json`: comandos que escrevem arquivos antes de cada build, como `velite` e `graphql-codegen`. `watch` acompanha o `tessurix dev`.
+- `@tessurix/runtime/jsx-runtime`, para MDX já compilado por outro programa. `migrate-next` converte projetos com `velite`.
+- Arquivos `.js` em `src/` podem ser importados pelas páginas. Antes só `.ts` e `.tsx` entravam no build.
 - Rotas podem começar com `~`, como `/~offline`.
 - `migrate-next` converte `serwist`, `next-pwa`, `next-sitemap`, `iron-session` e o Apollo com `registerApolloClient`.
 - `migrate-next` converte projetos com MUI, Mantine, Ant Design, Chakra UI e HeroUI: partes como `<Card.Content>` e `<Alert.Root>` em páginas do servidor, o tema que vem de um arquivo `"use client"`, `{...mantineHtmlProps}` em `<html>` e componentes no `<head>`, como `<ColorSchemeScript>`.

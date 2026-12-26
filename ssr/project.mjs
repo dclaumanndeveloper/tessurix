@@ -24,6 +24,11 @@ export async function publicVariables() {
     if (value === undefined) console.warn('[tessurix] ' + name + ' não está definida neste build')
     define['process.env.' + name] = value === undefined ? 'undefined' : JSON.stringify(value)
   }
+  // Packages for Next.js read NEXT_PUBLIC_NAME. The project may have it, or only PUBLIC_NAME.
+  for (const [key, value] of Object.entries(process.env)) {
+    const [, name] = /^(?:NEXT_)?PUBLIC_(\w+)$/.exec(key) ?? []
+    if (name) define['process.env.NEXT_PUBLIC_' + name] = JSON.stringify(process.env['NEXT_PUBLIC_' + name] ?? value)
+  }
   return define
 }
 /**

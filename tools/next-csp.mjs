@@ -16,6 +16,8 @@ const vector = [['worker-src', ['blob:']], ['img-src', ['blob:', 'data:']]]
 /** Package -> what its code asks for in the browser. */
 const services = [
   [/^@uploadthing\/react$|^uploadthing\/client$/, [['connect-src', ['https://*.ingest.uploadthing.com']], ['img-src', ['https://*.ufs.sh', 'https://utfs.io']]]],
+  // https://clerk.com/docs/guides/secure/best-practices/csp-headers. The host of the instance comes from the key.
+  [/^@clerk\/(nextjs|clerk-react|react)(\/|$)/, [...every(['script-src', 'frame-src'], ['https://challenges.cloudflare.com', 'https://*.protect.clerk.com']), ['connect-src', ['https://*.protect.clerk.com:*', 'https://clerk-telemetry.com', 'https://*.clerk-telemetry.com']], ['img-src', ['https://img.clerk.com']], ['worker-src', ['blob:']]]],
   // Only next dev and tessurix dev ask for it.
   [/^@vercel\/(analytics|speed-insights)(\/|$)/, [['script-src', ['https://va.vercel-scripts.com']]]],
   [/^@vercel\/blob\/client$/, [['connect-src', ['https://vercel.com', 'https://*.blob.vercel-storage.com', 'https://blob.vercel-storage.com']], ['img-src', ['https://*.public.blob.vercel-storage.com']]]],
@@ -58,6 +60,8 @@ export function servicesOf(files) {
   let dynamic
   for (const file of files) {
     if (file.react) continue
+    // The small copy of a picture, also in the texts of velite.
+    if (/\bblurDataURL\b|\bs\.image\(/.test(file.text)) allow('img-src', ['data:'])
     // An address that a call of the browser receives, or that an option such as baseURL has.
     if (file.browser || file.client) {
       const asked = file.imports.filter((item) => !item.node.importClause?.isTypeOnly).map((item) => item.spec)
@@ -114,12 +118,13 @@ function calledWith(node) {
   return senders.test(name) || ts.isObjectLiteralExpression(at) ? name : undefined
 }
 /** The lines of _routes.server.ts. */
-export function cspText(csp, variables, quote) {
+export function cspText(csp, variables, quote, clerk) {
   const names = new Set(Object.keys(csp))
   if (variables.length) names.add('connect-src').add('img-src')
   if (!names.size) return ''
   const own = (name) => (variables.length && /^(connect|img)-src$/.test(name) ? [`...originsOf(${name === 'connect-src' ? 'true' : 'false'})`] : [])
-  const lines = [...names].map((name) => `'${name}': [${[...(csp[name] ?? []).map(quote), ...own(name)].join(', ')}]`)
+  const instance = (name) => (clerk && /^(script|connect)-src$/.test(name) ? ['...clerk'] : [])
+  const lines = [...names].map((name) => `'${name}': [${[...(csp[name] ?? []).map(quote), ...instance(name), ...own(name)].join(', ')}]`)
   const head = !variables.length
     ? ''
     : `/** The services whose address is in a variable. */
@@ -130,5 +135,8 @@ const originsOf = (sockets: boolean) =>
     return /^https?:/.test(origin) ? [origin, ...(sockets ? [origin.replace(/^http/, 'ws')] : [])] : []
   })
 `
-  return head + 'export const csp = { ' + lines.join(', ') + ' }\n'
+  const host = clerk ? `/** The key of Clerk has the address of its instance. */
+const clerk = (process.env.PUBLIC_CLERK_PUBLISHABLE_KEY ?? '').split('_').slice(2).map((text) => 'https://' + atob(text).replace(/\\$$/, ''))
+` : ''
+  return head + host + 'export const csp = { ' + lines.join(', ') + ' }\n'
 }

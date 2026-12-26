@@ -79,6 +79,8 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
       await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime').replaceAll('./auth/index.js', '@tessurix/runtime/auth'))
     for (const path of ['src/server.ts', 'dist/server.js', 'src/node.ts', 'dist/node.js']) await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
     await put('src/mdx.d.ts', (await readFile('src/mdx.d.ts', 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
+    await put('src/next.d.ts', (await readFile('src/next.d.ts', 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime').replaceAll('./server.js', '@tessurix/runtime/server'))
+    await put('src/jsx-runtime.d.ts', (await readFile('src/jsx-runtime.d.ts', 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
     spec.exports = {
       '.': { types: './src/runtime.ts', default: './dist/runtime.js' },
       './auth': { types: './types/auth/index.d.ts', default: './dist/auth/index.js' },
@@ -88,6 +90,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
       './intl': { types: './src/intl.ts', default: './dist/intl.js' },
       // The build puts the code in its place.
       './mdx': { types: './src/mdx.d.ts' },
+      './jsx-runtime': { types: './src/jsx-runtime.d.ts' },
       './testing': { types: './src/testing.ts', default: './dist/testing.js' },
       './playwright': { types: './src/playwright.ts', default: './dist/playwright.js' },
     }
@@ -139,6 +142,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     await copy('ssr/build-shared.mjs')
     await copy('ssr/build-code.mjs')
     await copy('ssr/build-beside.mjs')
+    await copy('ssr/build-actions.mjs')
     await copy('ssr/build-worker.mjs')
     await copy('ssr/build-nested.mjs')
     await copy('ssr/next-names.mjs')
@@ -180,8 +184,8 @@ export async function createApplication({origin,waitUntil}={}){
   if (name === 'cli') {
     await copy('tools/project.mjs')
     await copy('tools/test.mjs')
-    for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze', 'extract-messages']) await copy('tools/' + file + '.mjs')
-    for (const file of ['migrate-next', 'migrate-next-write', 'next-auth', 'next-csp', 'next-extras', 'next-intl', 'next-pages', 'next-prisma', 'next-react', 'next-rules', 'next-source']) await copy('tools/' + file + '.mjs')
+    for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze', 'extract-messages', 'generate']) await copy('tools/' + file + '.mjs')
+    for (const file of ['migrate-next', 'migrate-next-write', 'next-auth', 'next-clerk', 'next-csp', 'next-extras', 'next-generate', 'next-intl', 'next-pages', 'next-prisma', 'next-react', 'next-rules', 'next-source']) await copy('tools/' + file + '.mjs')
     for (const file of ['environment', 'embed']) await copy('tools/' + file + '.d.ts')
     spec.bin = { tessurix: 'tools/project.mjs' }
     spec.exports = {
