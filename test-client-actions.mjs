@@ -12,11 +12,14 @@ import { pack, unpack } from './dist/runtime.js'
     return unpack(JSON.parse(text), body)
   }
   const value = {
-    texto: '$', nada: null, falta: undefined, data: new Date(5), ruim: new Date(NaN), mapa: new Map([[{ a: 1 }, new Set([1n, 'x'])]]),
+    texto: '$', nada: null, falta: undefined, data: new Date(5), mapa: new Map([[{ a: 1 }, new Set([1n, 'x'])]]),
     numeros: [NaN, Infinity, -Infinity, -0, 1.5], bytes: new Uint8Array([0, 255, 7]), reais: new Float64Array([1.5, 2]), cru: new Uint8Array([1, 2]).buffer,
     $: 'Date', v: 3, lista: [undefined, [{ $: 'Map' }]],
   }
   assert.deepStrictEqual(through(value), value)
+  // assert of Node 22 says that two invalid dates are different.
+  const bad = through(new Date(NaN))
+  assert(bad instanceof Date && Number.isNaN(bad.getTime()))
   // A part of a larger buffer goes alone.
   assert.deepStrictEqual(through(Buffer.from('oi').subarray(1)), new Uint8Array([105]))
   assert.deepEqual(through({ toJSON: () => ({ ok: new Date(1) }) }), { ok: new Date(1) })
