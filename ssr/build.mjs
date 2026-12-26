@@ -29,6 +29,7 @@ import { siteOf, withoutLocale } from './i18n.mjs'
 import { compileRules, pathMatcher } from './rules.mjs'
 import { scriptHashes } from './inline.mjs'
 import { markBrowser, markServer, withCode } from './build-code.mjs'
+import { besideFiles } from './build-beside.mjs'
 import { nextNames } from './next-names.mjs'
 import { assetPrefix, basePath, setAssets, setBase, setCrossOrigin, setSlash, trailingSlash } from './base.mjs'
 import { bySegments, intercepted, markPart, shape, slotPart } from './slots.mjs'
@@ -226,6 +227,29 @@ async function holdsWasm(folder, depth = 0) {
 const banner = {
   js: "import{createRequire as __txRequire}from'node:module';const require=__txRequire(import.meta.url);",
 }
+const ownFiles = new Set()
+const neighbors = besideFiles({
+  drawings,
+  files: ownFiles,
+  publish: (name, code) => (chunks[name] = code),
+  async worker(path, { browser, esm }) {
+    const { outputFiles } = await build({
+      entryPoints: [path],
+      bundle: true,
+      define: defines(browser, false),
+      ...tsconfig,
+      format: esm ? 'esm' : 'iife',
+      ...compact,
+      write: false,
+      outfile: '.tessurix/worker.js',
+      platform: browser ? 'browser' : 'node',
+      ...(browser ? footer : { banner, mainFields }),
+      // It has no page around it, so it brings all that it uses.
+      plugins: [adapter(browser && 'worker')],
+    })
+    return outputFiles[0].text
+  },
+})
 const adapter = (client, owner, notes) => ({
   name: 'tsx-adapter',
   setup(b) {
@@ -235,7 +259,18 @@ const adapter = (client, owner, notes) => ({
       if (!existsSync(source + '.ts') && !existsSync(source + '.tsx'))
         throw Error('Missing source for ' + args.path)
       if (client) await checkEnvironment(args.path)
-      return memoized?.(existsSync(source + '.tsx') ? source + '.tsx' : source + '.ts')
+      const made = await memoized?.(existsSync(source + '.tsx') ? source + '.tsx' : source + '.ts')
+      const contents = await neighbors.beside(made?.contents ?? (await readFile(args.path, 'utf8')), args.path, client, notes, installed(args.path))
+      return contents === undefined ? made : { ...made, contents }
+    })
+    const installed = (importer) => async (path) => {
+      const found = await b.resolve(path, { importer, kind: 'import-statement', resolveDir: dirname(importer) })
+      return found.errors.length || found.external ? undefined : found.path
+    }
+    b.onLoad({ filter: /[\\/]node_modules[\\/].*\.[cm]?js$/ }, async ({ path, namespace }) => {
+      if (namespace !== 'file') return
+      const contents = await neighbors.beside(await readFile(path, 'utf8'), path, client, notes, installed(path))
+      return contents === undefined ? undefined : { contents }
     })
     b.onLoad({ filter: /\.mdx?$/ }, async (args) => {
       if (args.path.startsWith(resolve('dist') + sep)) return { contents: await mdxModule(args.path), resolveDir: dirname(args.path) }
@@ -295,7 +330,7 @@ const adapter = (client, owner, notes) => ({
       return { path, namespace: 'tx-mark' }
     })
     b.onLoad({ filter: /.*/, namespace: 'tx-mark' }, () => ({ contents: '' }))
-    if (client && vendor)
+    if (client === true && vendor)
       b.onResolve({ filter: /^react(-dom)?(\/(client|jsx-runtime|compiler-runtime))?$/ }, ({ path }) =>
         vendor.shims[path] === undefined ? undefined : { path, namespace: 'tx-vendor' },
       )
@@ -377,6 +412,8 @@ const defines = (client, track) => ({
   // The classes of a Sass file may come from another file, which the bundles do not read.
   ...(sassClasses && { __TX_SASS__: sassClasses }),
   'process.env.NODE_ENV': JSON.stringify(track || process.env.TESSURIX_DEV_ID ? 'development' : 'production'),
+  // Packages for Next.js ask where they run.
+  'process.env.NEXT_RUNTIME': client ? '""' : '"nodejs"',
   ...environment,
   ...(client && {
     // Packages may read process.env. In the browser it only has NODE_ENV.
@@ -393,8 +430,8 @@ const shared = new Map()
 const waits = new Map()
 const reaches = (from, to) => from === to || [...(waits.get(from) ?? [])].some((next) => reaches(next, to))
 const unchanged = (owner) => async (notes) => {
-  for (const [path, name] of notes)
-    if (!existsSync(path) || ((await sharedModule(resolve(path), owner)) ?? null) !== name) return false
+  for (const [path, name, kind] of notes)
+    if (kind ? !(await neighbors.same([path, name, kind])) : !existsSync(path) || ((await sharedModule(resolve(path), owner)) ?? null) !== name) return false
   return true
 }
 function sharedModule(path, owner) {
@@ -632,7 +669,7 @@ async function buildBrowser() {
       splitting: true,
       outdir: 'assets',
       // The package already said it.
-      logOverride: { 'ignored-bare-import': 'silent' },
+      logOverride: { 'ignored-bare-import': 'silent', 'import-is-undefined': 'silent' },
       chunkNames: 'chunk-[hash]',
       bundle: true,
       define: defines(true, track),
@@ -927,6 +964,7 @@ if (machine.size && process.env.TESSURIX_TARGET === 'vercel' && !(process.platfo
   throw Error('Pacotes com código nativo precisam do build em Linux x64, como o da Vercel: ' + [...machine].join(', '))
 await writeFile('.tessurix/vercel.json', JSON.stringify({ options: vercel, functions }))
 await writeFile('.tessurix/externals.json', JSON.stringify([...externals]))
+await writeFile('.tessurix/files.json', JSON.stringify([...ownFiles]))
 await writeFile('.tessurix/base.json', JSON.stringify([basePath(), assetPrefix(), trailingSlash()]))
 await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
 await writeFile('.tessurix/maps.json', JSON.stringify(sourceMaps))

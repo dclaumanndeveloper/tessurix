@@ -5,8 +5,9 @@ import { extraction, fromPo, intlImports, intlRules, intlTypes, readIntl, routin
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
 import { cacheImports, mainOf, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, oldImage, oldImages, periodOf, richServer, searchText, serverRules, useRules } from './next-rules.mjs'
+import { cspText, servicesOf } from './next-csp.mjs'
 import { pagesImports } from './next-pages.mjs'
-import { clientComponent, packageFont, placeOf, readProject, slash, ts, walk } from './next-source.mjs'
+import { clientComponent, onlyEdge, packageFont, placeOf, readProject, slash, ts, walk } from './next-source.mjs'
 
 const K = ts.SyntaxKind
 const svgNames = new Set(
@@ -158,7 +159,7 @@ export function convertNext(root, target) {
     if (file.request) return place + '.server.ts' + (file.tsx ? 'x' : '')
     if (file.actions) return where === 'browser' ? place + '.ts' : place + '.server.ts' + (file.tsx ? 'x' : '')
     if (!file.tsx) return needsServer(file) ? place + '.server.ts' : place + '.ts'
-    if (file.client || !file.server || !file.browser) return place + '.tsx'
+    if (file.react || file.client || !file.server || !file.browser) return place + '.tsx'
     return where === 'browser' ? place + '.react.tsx' : place + '.tsx'
   }
   const link = (from, to) => {
@@ -265,7 +266,7 @@ export function convertNext(root, target) {
 
   function transform(file, where, out, title) {
     const server = where === 'server'
-    const views = server && file.tsx // drawn by Tessurix
+    const views = server && file.tsx && !file.react // drawn by Tessurix
     const edit = editor(file)
     const runtime = new Set()
     const extra = [] // lines after the imports
@@ -315,7 +316,7 @@ export function convertNext(root, target) {
       }
       if (other) {
         if (other.actions && !server) usesActions = true
-        if (server && other.client && other.still) {
+        if ((server && other.client && other.still) || (views && other.react)) {
           const from = link(out, outOf(other, 'browser'))
           const shown = (name) => /^[A-Z]/.test(name)
           const parts = [clause.name && [clause.name.text, 'default'], ...values.map((el) => [el.name.text, (el.propertyName ?? el.name).text])].filter(Boolean)
@@ -403,7 +404,7 @@ export function convertNext(root, target) {
           walk(file.source, (inner) => { if (ts.isTypeReferenceNode(inner) && inner.typeName.getText() === name.text) edit.replace(inner.typeName, own) })
         }
         lines.push(...older.lines)
-        if (older.rest.some((el) => !same.has((el.propertyName ?? el.name).text))) report(node, 'tipo', 'Tipos de "next" sem equivalente direto.')
+        if (older.rest.some((el) => !same.has((el.propertyName ?? el.name).text) && !(el.name.text === 'Instrumentation' && !/<\s*Instrumentation\b/.test(file.text)))) report(node, 'tipo', 'Tipos de "next" sem equivalente direto.')
         return lines
       }
       if (['next/link', 'next/image', 'next/legacy/image', 'next/form'].includes(spec)) {
@@ -641,6 +642,12 @@ export function convertNext(root, target) {
       else edit.replace(node.arguments[0], `'${link(out, outOf(other, where))}'`)
     }
 
+    for (const { node, target, file: other } of file.beside) {
+      const path = other ? outOf(other, where) : posix.join('src', slash(relative(base, target)).replace(/^src\//, ''))
+      if (!other) copies.set(path, target)
+      edit.replace(node, `'${other ? link(out, path).replace(/\.js$/, extname(path)) : link(out, path)}'`)
+    }
+
     // ---- values common to both sides
     walk(file.source, (node) => {
       // import('./texts/pt.json') and import(`./texts/${locale}.json`)
@@ -680,6 +687,9 @@ export function convertNext(root, target) {
         const path = project.find(file.path, node.arguments[0].text)
         if (path) edit.replace(node.arguments[0], quote(link(out, placeOfText(path, where))))
       }
+      // A module of both sides, such as the env.ts that lists every variable. The browser never had the private ones.
+      if (ts.isPropertyAccessExpression(node) && !server && !file.client && /^process\.env\.(?!NEXT_PUBLIC_|NODE_ENV$|NEXT_RUNTIME$)\w+$/.test(node.getText()) && !(ts.isBinaryExpression(node.parent) && node.parent.operatorToken.kind === K.EqualsToken && node.parent.left === node) && !ts.isDeleteExpression(node.parent))
+        edit.replace(node, `(typeof window === 'undefined' ? ${node.getText()} : undefined)`)
       if (ts.isPropertyAccessExpression(node) && /^process\.env\.NEXT_PUBLIC_\w+$/.test(node.getText())) edit.replace(node.name, node.name.text.replace('NEXT_', ''))
       if (ts.isVariableDeclaration(node) && node.initializer && isFont(node.initializer)) edit.replace(node.initializer, fontText(file, node))
       if (ts.isCallExpression(node) && /(^|\.)(join|resolve)$/.test(node.expression.getText()) && node.arguments[0]?.getText() === 'process.cwd()') {
@@ -711,7 +721,7 @@ export function convertNext(root, target) {
         if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText() === 'script')
           report(node, 'script', 'Script embutido é bloqueado pela CSP em páginas estáticas. Mova o conteúdo para public/ e use Script com src.')
       })
-    } else {
+    } else if (!file.react) {
       serverCode()
     }
     function serverCode() {
@@ -883,6 +893,7 @@ export function convertNext(root, target) {
       }
     }
     // ---- pages, layouts and handlers
+    walk(file.source, (node) => { if (onlyEdge(node)) edit.remove(node) })
     if (title) title({ edit, runtime, heads, extra, report, where })
     const wanted = new Set()
     if (intl.used) intlRules({ file, edit, heads, runtime, intl, needs: wanted, report })
@@ -915,7 +926,7 @@ export function convertNext(root, target) {
       } else heads.push('', ...extra)
     }
     const text = edit.result().replace(/^\s+/, '')
-    const pragmas = !server && file.tsx ? '/** @jsxRuntime automatic */\n/** @jsxImportSource react */\n' : ''
+    const pragmas = (!server || file.react) && file.tsx ? '/** @jsxRuntime automatic */\n/** @jsxImportSource react */\n' : ''
     return prune(pragmas + heads.map((line) => line + '\n').join('') + text, out).replace(/\n{3,}/g, '\n\n')
   }
   /** Some imports lose their use, such as the ones of the metadata of the root layout. */
@@ -1145,8 +1156,16 @@ export function convertNext(root, target) {
       continue
     }
     if (kind === 'global-error') {
-      note(file, undefined, 'rota', 'global-error não é convertido. Use _error na raiz no lugar dele.')
-      continue
+      // The error page of the root also appears when the root layout fails.
+      if (routes.some((other) => other.kind === 'error' && !other.parts.length)) {
+        note(file, undefined, 'conferir', 'global-error não foi copiado, porque app/error já vira o _error da raiz, que também aparece quando o layout falha.')
+        separated.add(file)
+        continue
+      }
+      if (!file.client) {
+        note(file, undefined, 'rota', 'global-error precisa de "use client" para virar o _error da raiz.')
+        continue
+      }
     }
     if (kind === 'default' && region < 0 && !parallel.has(parts.join('/'))) continue
     if (kind === 'layout' && file.client && parallel.has(parts.join('/')))
@@ -1167,12 +1186,12 @@ export function convertNext(root, target) {
       }))
       continue
     }
-    const out = folder(parts) + '/' + (kind === 'page' ? 'index' : '_' + kind + (route.number ?? '')) + '.server.tsx'
+    const out = folder(parts) + '/' + (kind === 'page' ? 'index' : '_' + (kind === 'global-error' ? 'error' : kind) + (route.number ?? '')) + '.server.tsx'
     if (!file.client) {
       output.set(out, transform(file, 'server', out, pageRules(route)))
       continue
     }
-    if (kind === 'error') {
+    if (kind === 'error' || kind === 'global-error') {
       const view = `src/pages/react/${kebab([...parts, 'error'].join('-'))}.client.tsx`
       output.set(view, `import { reactComponent } from '@tessurix/react'
 import { createElement } from 'react'
@@ -1319,12 +1338,63 @@ export default reactComponent(app.Pages)
   }
 
   if (pages) writePages()
+  /** onRequestError receives three values in Next.js. */
+  const errorsOf = (file) => ({ edit, heads }) => {
+    const wrap = () => heads.push(`import { requestErrors } from '@tessurix/runtime/server'`)
+    for (const s of file.source.statements) {
+      if (ts.isVariableStatement(s)) {
+        for (const d of s.declarationList.declarations)
+          if (d.name.getText() === 'onRequestError' && d.initializer) {
+            wrap()
+            if (d.type) edit.add(d.name.end, d.type.end, '')
+            edit.add(d.initializer.getStart(), d.initializer.getStart(), 'requestErrors(')
+            edit.add(d.initializer.end, d.initializer.end, ')')
+          }
+      } else if (ts.isFunctionDeclaration(s) && s.name?.text === 'onRequestError') {
+        wrap()
+        const own = s.modifiers.find((item) => item.kind === K.ExportKeyword)
+        edit.replace(own, 'export const onRequestError = requestErrors(')
+        edit.add(s.end, s.end, ')')
+      } else if (ts.isExportDeclaration(s) && s.moduleSpecifier && s.exportClause && ts.isNamedExports(s.exportClause)) {
+        const found = s.exportClause.elements.find((el) => el.name.text === 'onRequestError')
+        if (!found) continue
+        wrap()
+        heads.push(`import { ${(found.propertyName ?? found.name).text} as sendError } from ${quote(s.moduleSpecifier.text)}`)
+        const rest = s.exportClause.elements.filter((el) => el !== found).map((el) => el.getText())
+        edit.replace(s, (rest.length ? `export { ${rest.join(', ')} } from ${quote(s.moduleSpecifier.text)}\n` : '') + 'export const onRequestError = requestErrors(sendError)')
+      }
+    }
+  }
+  /** global-error draws the whole document. Here the page of the error goes inside it. */
+  const withoutDocument = (file) => ({ edit }) => walk(file.source, (node) => {
+    if (!ts.isJsxElement(node)) return
+    const tag = node.openingElement.tagName.getText()
+    const inside = ts.isJsxElement(node.parent) && node.parent.openingElement.tagName.getText() === 'html'
+    if (tag === 'head') edit.replace(node, '')
+    else if (tag === 'html' || tag === 'body') {
+      const props = tag === 'body' ? node.openingElement.attributes.getText() : ''
+      edit.replace(node.openingElement, props ? '<div ' + props + '>' : inside ? '' : '<>')
+      edit.replace(node.closingElement, props ? '</div>' : inside ? '' : '</>')
+    }
+  })
+  const navigationsOf = (file) => ({ edit }) => {
+    for (const s of file.source.statements) {
+      const names = ts.isVariableStatement(s) ? s.declarationList.declarations.map((d) => d.name) : ts.isFunctionDeclaration(s) ? [s.name] : ts.isExportDeclaration(s) && s.exportClause && ts.isNamedExports(s.exportClause) ? s.exportClause.elements.map((el) => el.name) : []
+      for (const name of names) if (name?.getText() === 'onRouterTransitionStart') edit.replace(name, 'onNavigationStart')
+    }
+  }
   // ---------------------------------------------------------------- other files
   for (const file of files.values()) {
     if (routes.some((r) => r.file === file) && !file.client) continue
     if (separated.has(file)) continue
     usedFiles.add(file)
     if (intl.dropped.has(file)) continue
+    if (file === project.instrumentation.server || file === project.instrumentation.browser) {
+      const where = file === project.instrumentation.server ? 'server' : 'browser'
+      const target = `src/pages/_instrumentation.${where === 'server' ? 'server' : 'client'}.ts`
+      output.set(target, transform(file, where, target, where === 'server' ? errorsOf(file) : navigationsOf(file)))
+      continue
+    }
     if (file === project.middleware) {
       const target = 'src/pages/_middleware.server.ts'
       output.set(target, transform(file, 'server', target))
@@ -1356,11 +1426,12 @@ export const POST = actionHandler(actions, {
       note(file, undefined, 'autorização', `Todas as ações estão bloqueadas até você escrever authorize em ${route}.`)
       continue
     }
-    const sides = file.tsx && file.server && file.browser && !file.client ? ['server', 'browser'] : [file.browser || (file.client && !file.server) ? 'browser' : 'server']
+    const sides = file.tsx && file.server && file.browser && !file.client && !file.react ? ['server', 'browser'] : [file.browser || (file.client && !file.server) ? 'browser' : 'server']
     for (const where of sides) {
       const out = outOf(file, where)
       const from = borrowed.get(file)
-      output.set(out, transform(file, where, out, from && ((tools) => {
+      const whole = routes.some((route) => route.file === file && route.kind === 'global-error')
+      output.set(out, transform(file, where, out, whole ? withoutDocument(file) : from && ((tools) => {
         const names = ['getStaticProps', 'getServerSideProps'].filter((name) => file.text.includes('typeof ' + name))
         tools.heads.push(`import type { ${names.join(', ')} } from '${link(out, from)}'`)
       })))
@@ -1444,8 +1515,13 @@ export const POST = actionHandler(actions, {
   const csp = googleSources(google)
   for (const [name, list] of Object.entries(sourcesOf(scripts, [...(pages?.document?.scripts ?? []), ...sheets]))) csp[name] = [...new Set([...(csp[name] ?? []), ...list])]
   const embedded = !!(project.dependencies['@tailwindcss/forms'] || [...styles].some((path) => /url\(\s*['"]?data:image/.test(readFileSync(path, 'utf8'))))
+  const services = servicesOf([...usedFiles])
+  for (const [name, list] of Object.entries(services.csp)) csp[name] = [...new Set([...(csp[name] ?? []), ...list])]
+  if (services.packages.length) general('csp', 'conferir', 'O Tessurix só deixa o navegador acessar as origens de csp, em src/pages/_routes.server.ts. Confira as que estes pacotes usam: ' + services.packages.join(', ') + '.')
+  if (/\bwithSentryConfig\(/.test(nextText(base))) general('next.config', 'conferir', 'withSentryConfig não é usado. O SDK funciona sem ele. Para enviar os source maps, use sentry-cli depois do build. tunnelRoute precisa de um handler seu, que repasse os eventos.')
+  if (services.dynamic) note(services.dynamic.file, services.dynamic.node, 'conferir', '<img> com um endereço que só o código sabe. Se ele for de outro site, escreva a origem em csp["img-src"], em src/pages/_routes.server.ts.')
   if (evaluates) (csp['script-src'] ??= []).push("'unsafe-eval'")
-  if (embedded) (csp['img-src'] ??= []).push('data:')
+  if (embedded && !csp['img-src']?.includes('data:')) (csp['img-src'] ??= []).push('data:')
   const icon = project.other.find((o) => /^favicon\.ico$/.test(o.inside))
   for (const { path, name, inside } of project.other) {
     const written = /^(?:(.*)\/)?((?:robots\.txt|sitemap\.xml)|manifest\.(?:json|webmanifest))$/.exec(inside)
@@ -1494,7 +1570,7 @@ export const POST = actionHandler(actions, {
 ${webfonts.length ? '  fonts: [\n' + [...new Set(webfonts)].map((line) => '    ' + line + ',\n').join('') + '  ],\n' : ''}}
 ${languages}// The site has its own login, so /login, /conta, /auth and /api/me are common addresses.
 export const accounts = false
-${app && !/\bcacheComponents:\s*true/.test(nextText(base)) ? "// Each page is made in the build when it reads nothing of the visitor.\nexport const prerender = 'auto'\n" : ''}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${Object.keys(csp).length ? 'export const csp = { ' + Object.entries(csp).map(([name, list]) => `'${name}': [${list.map(quote).join(', ')}]`).join(', ') + ' }\n' : ''}${rules.text}`)
+${app && !/\bcacheComponents:\s*true/.test(nextText(base)) ? "// Each page is made in the build when it reads nothing of the visitor.\nexport const prerender = 'auto'\n" : ''}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${cspText(csp, services.variables, quote)}${rules.text}`)
 
   const { pkg, dependencies: deps } = project
   const old = /^\D*3/.test(deps.tailwindcss ?? '')
@@ -1542,7 +1618,7 @@ ${app && !/\bcacheComponents:\s*true/.test(nextText(base)) ? "// Each page is ma
   const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => (!dropped.test(name) || kept(name)) && !(fontPackages.has(name) && [...project.files.values()].every((file) => file.imports.every((item) => item.fonts || (item.spec !== name && !item.spec.startsWith(name + '/')))))))
   const devDependencies = Object.fromEntries(Object.entries(pkg.devDependencies ?? {}).filter(([name]) => !dropped.test(name)))
   for (const name of project.unused)
-    if (/^(src\/)?(app|components|lib|pages|hooks|utils)\//.test(name)) general(name, 'não usado', 'Nenhuma rota importa este arquivo. Ele não foi copiado.')
+    if (/^(src\/)?(app|components|lib|pages|hooks|utils)\//.test(name) || /^(src\/)?(?!next-env|.*\.(config|setup|test|spec)\.)[^/]+$/.test(name)) general(name, 'não usado', 'Nenhuma rota importa este arquivo. Ele não foi copiado.')
   const options = { ...rules.options }
   if (extracted?.extract) {
     const { path = 'messages', sourceLocale, locales, format, outside } = extracted

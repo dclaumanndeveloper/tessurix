@@ -43,6 +43,17 @@ const Mapa = dynamic(() => import('../components/mapa.js'), {
 
 O código de cada página já é separado. Use `dynamic()` para o que pesa e poucos abrem, como um editor. Chame-o fora dos componentes. O servidor envia o HTML do componente, e o navegador baixa o código quando ele aparece, sem trocar os elementos que já estão na tela. Com `ssr: false`, o servidor envia só `loading`, para bibliotecas que usam `window` ao carregar. Sem `loading`, uma falha no download vai para o `errorBoundary` mais próximo. Em React, use `@tessurix/react/dynamic`.
 
+## Workers e arquivos ao lado do código
+
+```tsx
+const worker = new Worker(new URL('../lib/soma.worker.ts', import.meta.url), { type: 'module' })
+const texto = await fetch(new URL('./dados.txt', import.meta.url)).then((r) => r.text())
+```
+
+O build faz um arquivo para cada worker, com tudo que ele importa, e publica os outros arquivos com o hash do conteúdo no endereço. Escreva o caminho por extenso, sem variáveis. Crie o worker em um efeito ou evento.
+
+No servidor, `readFile(new URL('./modelo.txt', import.meta.url))` e o `fetch` do mesmo endereço leem o arquivo, que acompanha o servidor também na Vercel e em `--standalone`. `new Worker(…)` de `node:worker_threads` funciona do mesmo jeito. Pacotes que leem os próprios arquivos assim, como o `@react-pdf/renderer`, não precisam de configuração.
+
 ## Módulos do servidor
 
 Um módulo `.server.ts` importado por páginas, handlers ou ações é carregado uma vez por processo. Um pool de banco criado nele é o mesmo em todas as rotas. Dois módulos que importam um ao outro ficam no mesmo arquivo e podem ter mais de uma cópia: não guarde estado neles.
@@ -278,6 +289,12 @@ loadEnvironment()
 ```
 
 No código do navegador só existem nomes com o prefixo `PUBLIC_`, escritos por extenso como `process.env.PUBLIC_NOME`, com o valor do momento do build. Qualquer outro nome interrompe o build. `tessurix dev` percebe quando esses arquivos mudam.
+
+Um módulo usado nos dois lados pode ler um nome privado onde só o servidor chega. O navegador recebe `undefined`:
+
+```ts
+export const chave = typeof window === 'undefined' ? process.env.CHAVE : undefined
+```
 
 ## Scripts e CSP
 

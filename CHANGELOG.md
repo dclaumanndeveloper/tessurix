@@ -2,6 +2,11 @@
 
 ## Não publicado
 
+- `new Worker(new URL('./tarefa.ts', import.meta.url))` e `new URL('./arquivo', import.meta.url)`, no navegador e no servidor. Pacotes que leem os próprios arquivos assim, como `@react-pdf/renderer`, funcionam sem configuração.
+- `migrate-next` converte `instrumentation.ts`, `instrumentation-client.ts` e `global-error.tsx`. `requestErrors()` adapta funções como `Sentry.captureRequestError`.
+- `migrate-next` mantém em React os componentes que vão para um e-mail ou um PDF.
+- `migrate-next` escreve em `csp` as origens dos serviços que o navegador chama. `worker-src` também aceita origens e `blob:`.
+- Um módulo dos dois lados pode ler uma variável privada com `typeof window === 'undefined' ? process.env.NOME : undefined`. `migrate-next` escreve assim em arquivos como o `env.ts` do `@t3-oss/env-nextjs`.
 - `prerender = 'auto'`: o build faz a página e só a deixa dinâmica se ela ler algo da requisição, como no Next.js. `migrate-next` já escreve.
 - `accounts = false` libera `/login`, `/conta`, `/auth/*` e `/api/me` para o projeto. `migrate-next` já escreve. Correção: páginas e handlers em `/auth/` respondiam 404 mesmo sem SSO.
 - `@tessurix/runtime/mdx`, com `compileMDX` e `MDXRemote`, para textos em MDX que vêm de um banco ou de outro site. `migrate-next` converte `next-mdx-remote/rsc`.

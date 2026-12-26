@@ -27,7 +27,10 @@ const types = {
   mp4: 'video/mp4',
   webmanifest: 'application/manifest+json',
   json: 'application/json',
+  mjs: 'text/javascript',
+  wasm: 'application/wasm',
 }
+export const typeOf = (path) => types[extname(path).slice(1).toLowerCase()] ?? 'application/octet-stream'
 /** chosen: images.widths of _routes.server.ts, in order. false sends the files as they are. qualities: the ones of the project, each with its own files. */
 export async function buildAssets(chosen = [320, 640, 1280, 1920, 2560], qualities = []) {
   const files = {}

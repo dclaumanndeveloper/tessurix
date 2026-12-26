@@ -100,6 +100,15 @@ export const onRequestError: RequestErrorHandler = async (error, { id, method, r
 
 O erro pode conter dados da aplicação: remova o que for privado antes de enviar. Uma falha nessa função não altera a resposta. `id` é o mesmo do cabeçalho `X-Request-Id`.
 
+Uma função que recebe os três valores do Next.js, como a do Sentry, funciona com `requestErrors`:
+
+```ts
+import * as Sentry from '@sentry/nextjs'
+import { requestErrors } from '@tessurix/runtime/server'
+
+export const onRequestError = requestErrors(Sentry.captureRequestError)
+```
+
 ### Navegador
 
 `src/pages/_instrumentation.client.ts` roda antes de a página ficar interativa:

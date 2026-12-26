@@ -54,7 +54,7 @@ export function keepReact({ files, routes, open, folders, onlyTypes }) {
     for (const item of file.imports) if (!onlyTypes(item)) reach(item.file)
   }
   for (const { file } of routes) reach(file)
-  const views = () => [...reached].filter((file) => file.tsx && !file.client && !file.elements)
+  const views = () => [...reached].filter((file) => file.tsx && !file.client && !file.elements && !file.react)
 
   /** Name in the file -> where it comes from. */
   const importsOf = (file) => {

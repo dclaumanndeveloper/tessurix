@@ -28,6 +28,10 @@ export async function serverFiles(project = true) {
       if (!/^shared-[a-f0-9]{24}\.mjs$/.test(name)) throw Error('Invalid shared module')
       return '.tessurix/' + name
     }),
+    ...(await json('files')).map((name) => {
+      if (!/^file-[a-f0-9]{24}(\.\w+)?$/.test(name)) throw Error('Invalid file of a module')
+      return '.tessurix/' + name
+    }),
     '.tessurix/routes.json',
     '.tessurix/navigation.js',
     ...(project ? ['runtime.js', 'style.css'] : ['runtime.js', 'style.css', 'index.html', 'main.js', 'ui.js', 'pages/index.js']).map(

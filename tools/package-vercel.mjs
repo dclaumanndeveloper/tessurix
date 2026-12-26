@@ -32,7 +32,7 @@ for (const entry of await readdir(fn, { recursive: true, withFileTypes: true }))
     const path = relative(fn, join(entry.parentPath, entry.name)).replaceAll('\\', '/')
     if (
       !allowed.has(path) &&
-      (/^\.tessurix\/[a-f0-9]{64}\.asset$/.test(path) ||
+      (/^\.tessurix\/([a-f0-9]{64}\.asset|file-[a-f0-9]{24}(\.\w+)?)$/.test(path) ||
         /^\.tessurix\/(?:shared-[a-f0-9]{24}|\d+(?:-\d+)?)\.(m?js|html)$/.test(path))
     ) {
       const old = resolve(fn, path)

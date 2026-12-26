@@ -102,6 +102,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `getImageProps` | `getImageProps` | Pronto |
 | `Form` | `Form`, com ação ou caminho | Pronto. `prefetch` prepara a página com `cacheComponents` |
 | `Script` | `Script`, com `src` ou código, e `loadScript()` no lugar de `onLoad` | Pronto. O código embutido usa hash na CSP, sem `'unsafe-inline'` |
+| `new Worker(new URL('./tarefa.ts', import.meta.url))` | O mesmo código, no navegador e no servidor | Pronto |
+| `new URL('./arquivo', import.meta.url)` | O mesmo código, também em pacotes | Pronto. Durante o desenho de um componente no servidor, o endereço é o do arquivo no disco |
 | `next/font/local` | `localFont`, com vários arquivos, `fallback` e `declarations` | Pronto |
 | `next/font/google` | `googleFont` | Pronto |
 | `usePathname`, `useSearchParams`, `useParams`, `useRouter` | Os mesmos nomes, como sinais, e `navigate()`. Em React, `@tessurix/react/navigation` | Pronto |

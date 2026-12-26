@@ -64,6 +64,7 @@ if (report.at(-1).status === 'passed') {
     node('test-server-extras.mjs')
     node('test-auto-static.mjs')
     node('test-migration-static.mjs')
+    node('test-migration-services.mjs')
     node('test-guides.mjs')
     node('test-parity.mjs')
     node('test-drawing.mjs')

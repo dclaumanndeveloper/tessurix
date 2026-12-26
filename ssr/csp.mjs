@@ -16,7 +16,7 @@ const base = {
   'form-action': ["'self'"],
 }
 const extensible = new Set(
-  'script-src style-src connect-src img-src media-src font-src frame-src frame-ancestors form-action'.split(' '),
+  'script-src style-src connect-src img-src media-src font-src frame-src worker-src frame-ancestors form-action'.split(' '),
 )
 const source = /^(?:https?|wss?):\/\/(?:\*\.)?[a-z0-9.-]+(?::\d+)?$/i
 /**
@@ -42,11 +42,11 @@ export function contentSecurityPolicy(extra = {}, origins = [], styles = [], ass
       if (name === 'script-src' && ["'nonce'", "'unsafe-eval'", "'wasm-unsafe-eval'"].includes(value)) continue
       if (
         typeof value !== 'string' ||
-        !(source.test(value) || (/^(data|blob):$/.test(value) && /^(img|media|font)-src$/.test(name)))
+        !(source.test(value) || (/^(data|blob):$/.test(value) && /^(img|media|font|worker)-src$/.test(name)))
       )
         throw Error('Invalid CSP source in ' + name + ': ' + value)
     }
-    policy[name] = [...policy[name].filter((v) => v !== "'none'"), ...values]
+    policy[name] = [...(policy[name] ?? ["'self'"]).filter((v) => v !== "'none'"), ...values]
   }
   const nonce = policy['script-src'].includes("'nonce'")
   const text = Object.entries(policy)
