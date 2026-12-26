@@ -18,6 +18,8 @@ const guides = [
   ['PARIDADE.md', 'Paridade com o Next.js'],
   ['ESTADO.md', 'Estado'],
   ['CONSULTAS.md', 'Consultas'],
+  ['FORMULARIOS.md', 'Formulários'],
+  ['NAVEGADOR.md', 'Utilitários do navegador'],
   ['BIBLIOTECAS.md', 'Bibliotecas'],
   ['FASE-4.md', 'Operação'],
   ['FASE-5.md', 'Identidade e referência'],
