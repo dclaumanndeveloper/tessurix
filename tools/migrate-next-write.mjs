@@ -4,7 +4,7 @@ import { authClient, authImports, authRules, authTypes, optionsImport, readAuth 
 import { extraction, fromPo, intlImports, intlRules, intlTypes, readIntl, routingText } from './next-intl.mjs'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
-import { cacheImports, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, oldImage, oldImages, periodOf, richServer, searchText, serverRules, useRules } from './next-rules.mjs'
+import { cacheImports, mainOf, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, oldImage, oldImages, periodOf, richServer, searchText, serverRules, useRules } from './next-rules.mjs'
 import { pagesImports } from './next-pages.mjs'
 import { placeOf, readProject, slash, ts, walk } from './next-source.mjs'
 
@@ -283,10 +283,17 @@ export function convertNext(root) {
         return []
       }
       if (spec === 'next') {
-        const same = new Set(['Metadata', 'ResolvingMetadata'])
-        for (const { name } of older.rest) if (same.has(name.text)) runtime.add('type ' + name.text)
+        const same = new Set(['Metadata', 'ResolvingMetadata', 'MetadataRoute'])
+        const routed = named.find((el) => (el.propertyName ?? el.name).text === 'MetadataRoute')?.name.text
+        if (routed) walk(file.source, (inner) => {
+          if (!ts.isQualifiedName(inner) || inner.left.getText() !== routed) return
+          const type = { Sitemap: 'Sitemap', Robots: 'Robots', Manifest: 'WebManifest' }[inner.right.text]
+          runtime.add('type ' + type)
+          edit.replace(inner, type)
+        })
+        for (const { name } of older.rest) if (same.has(name.text) && name.text !== 'MetadataRoute') runtime.add('type ' + name.text)
         lines.push(...older.lines)
-        if (older.rest.some((el) => !same.has(el.name.text))) report(node, 'tipo', 'Tipos de "next" sem equivalente direto.')
+        if (older.rest.some((el) => !same.has((el.propertyName ?? el.name).text))) report(node, 'tipo', 'Tipos de "next" sem equivalente direto.')
         return lines
       }
       if (['next/link', 'next/image', 'next/legacy/image', 'next/form'].includes(spec)) {
@@ -752,6 +759,7 @@ export function convertNext(root) {
           if (['prefetch', 'ensureStatic', 'instant'].includes(name) && ['page', 'layout'].includes(kind)) continue
           if (settings.has(name)) {
             edit.remove(s)
+            if (route.meta) continue
             if (name === 'dynamic' && /force-static|error/.test(value) && ['page', 'route'].includes(kind)) edit.add(s.getStart(), s.getStart(), 'export const prerender = true\n')
           } else if (name === 'viewport') {
             const object = objectOf(d.initializer)
@@ -763,12 +771,21 @@ export function convertNext(root) {
               edit.remove(s)
               if (!object) report(s, 'metadados', 'Mova viewport para metadata nas páginas ou para site.metadata.')
             }
-          } else if (name === 'revalidate' && !ts.isNumericLiteral(d.initializer)) {
+          } else if (route.meta && name === 'revalidate' && /^(0|false)$/.test(value)) edit.remove(s)
+          else if (name === 'revalidate' && !ts.isNumericLiteral(d.initializer)) {
             edit.remove(s)
             report(s, 'cache', 'revalidate aceita só um número de segundos.')
           }
         }
         if (ts.isFunctionDeclaration(s) && s.name?.text === 'generateViewport') report(s, 'metadados', 'Devolva themeColor, colorScheme e viewport em generateMetadata no lugar de generateViewport.')
+      }
+      if (route.meta) {
+        // In the build, unless the file reads the visitor or asks for a new answer each time.
+        const fresh = /\bdynamic\s*(:[^=]*)?=\s*['"]force-dynamic|\brevalidate\s*(:[^=]*)?=\s*0\b|\brevalidate:\s*0\b|['"]no-store['"]|\b(connection|unstable_noStore)\(|from\s+['"]next\/headers['"]/.test(file.text)
+        if (fresh && !/\bdynamic\s*(:[^=]*)?=\s*['"](force-static|error)/.test(file.text)) edit.add(file.text.trimEnd().length, file.text.length, '\n\nexport const prerender = false\n')
+        const [props] = mainOf(file)?.parameters ?? []
+        // The id is a value, and not a promise.
+        if (props?.type) walk(props.type, (node) => { if (ts.isPropertySignature(node) && node.name.getText() === 'id' && node.type && ts.isTypeReferenceNode(node.type) && node.type.typeName.getText() === 'Promise' && node.type.typeArguments?.[0]) edit.replace(node.type, node.type.typeArguments[0].getText()) })
       }
       const meta = metadataOf(file)
       if (meta && own) edit.replace(meta.object, metadata(file, meta.object, exported(file, 'viewport')))
@@ -879,6 +896,11 @@ export function convertNext(root) {
     if (kind === 'layout' && file.client && parallel.has(parts.join('/')))
       note(file, undefined, 'layout', 'Um layout com "use client" não recebe as regiões, que aparecem depois da página. Coloque-as em um layout do servidor.')
     usedFiles.add(file)
+    if (route.meta) {
+      const out = folder(parts) + '/_' + kind + '.server.ts'
+      output.set(out, transform({ ...file, tsx: false }, 'server', out, pageRules(route)))
+      continue
+    }
     if (kind === 'route') {
       const out = (route.pages ? 'src/pages/' + parts.join('/') : folder(parts)) + '/route.server.ts' + (file.tsx ? 'x' : '')
       const rules = pageRules(route)
@@ -1153,9 +1175,16 @@ export const POST = actionHandler(actions, {
   if (embedded) (csp['img-src'] ??= []).push('data:')
   const icon = project.other.find((o) => /^favicon\.ico$/.test(o.inside))
   for (const { path, name, inside } of project.other) {
+    const written = /^(?:(.*)\/)?((?:robots\.txt|sitemap\.xml)|manifest\.(?:json|webmanifest))$/.exec(inside)
+    if (written) {
+      const to = [...(written[1] ?? '').split('/').filter((part) => part && !/^\(.*\)$/.test(part)), written[2]].join('/')
+      copies.set('public/' + to, path)
+      if (/^manifest/.test(to) && !(meta && isProp(meta.object, 'manifest'))) site.manifest = '/' + to
+      continue
+    }
     if (/^((opengraph-image|twitter-image|apple-icon|icon)\d*\.(ico|png|jpe?g|gif|svg)|(opengraph|twitter)-image\d*\.alt\.txt)$/.test(basename(path))) copies.set(folder(inside.split('/').slice(0, -1)) + '/_' + basename(path), path)
     else if (/\.(ico|png|jpe?g|svg|webp)$/.test(name) && !inside.includes('/')) copies.set('public/' + basename(path), path)
-    else general(name, 'metadados', /robots|sitemap/.test(name) ? 'robots.txt e sitemap.xml são gerados. Use site.robots, com o mesmo formato, e sitemap() em _routes.server.ts.' : /\d\.[jt]sx?$/.test(name) ? 'Junte os arquivos numerados em um só, com generateImageMetadata.' : 'Arquivo de metadados sem conversão.')
+    else general(name, 'metadados', /\d\.[jt]sx?$/.test(name) ? 'Junte os arquivos numerados em um só, com generateImageMetadata.' : 'Arquivo de metadados sem conversão.')
   }
   if (icon) site.icons.icon ??= '/' + icon.inside
   const extras = []
@@ -1163,6 +1192,7 @@ export const POST = actionHandler(actions, {
   const screen = rootLayout && exported(rootLayout, 'viewport')
   if (screen) extras.push(...viewportLines(rootLayout, screen).map((line) => `  ${line},`))
   if (site.themeColor && !(screen && isProp(screen, 'themeColor'))) extras.push(`  themeColor: ${quote(site.themeColor)},`)
+  if (site.manifest) extras.push(`  manifest: ${quote(site.manifest)},`)
   if (site.other) extras.push(`  other: ${JSON.stringify(site.other)},`)
   const metaBlock = metaText.slice(0, -1) + extras.map((line) => line + '\n').join('') + '}'
   const rules = nextRules(base, general)

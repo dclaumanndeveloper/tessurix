@@ -391,22 +391,29 @@ export function useRules({ file, edit, report, entries }) {
 
 /** The functions of a page or layout that Next.js calls: the default one and generateMetadata. */
 export function entriesOf(file) {
+  const main = mainOf(file)
+  const meta = main && namedOf(file).get('generateMetadata')
+  return main ? [main, meta].filter(Boolean) : []
+}
+function namedOf(file) {
   const named = new Map()
-  let main
   for (const node of file.source.statements) {
-    if (ts.isFunctionDeclaration(node)) {
-      if (node.name) named.set(node.name.text, node)
-      if (exportedNode(node) && defaultNode(node)) main = node
-    }
+    if (ts.isFunctionDeclaration(node) && node.name) named.set(node.name.text, node)
     if (ts.isVariableStatement(node)) for (const item of node.declarationList.declarations) if (item.initializer && isFunction(item.initializer)) named.set(item.name.getText(), item.initializer)
   }
+  return named
+}
+/** The function that a file exports as the default one. */
+export function mainOf(file) {
+  const named = namedOf(file)
+  let main = file.source.statements.find((node) => ts.isFunctionDeclaration(node) && exportedNode(node) && defaultNode(node))
   for (const node of file.source.statements)
     if (ts.isExportAssignment(node)) main = ts.isIdentifier(node.expression) ? named.get(node.expression.text) : isFunction(node.expression) ? node.expression : undefined
     else if (ts.isExportDeclaration(node) && !node.moduleSpecifier && node.exportClause && ts.isNamedExports(node.exportClause)) {
       const el = node.exportClause.elements.find((item) => item.name.text === 'default')
       if (el) main = named.get((el.propertyName ?? el.name).text)
     }
-  return main ? [main, named.get('generateMetadata')].filter(Boolean) : []
+  return main
 }
 /** query as the object that searchParams was, with the type that the page gave it. */
 export function searchText(file, param, query = 'query') {

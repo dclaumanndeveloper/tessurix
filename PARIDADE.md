@@ -38,9 +38,9 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `metadata`, `generateMetadata` | O mesmo nome, em páginas e layouts | Pronto: `site.origin` no lugar de `metadataBase` |
 | Metadados enviados depois da página, `htmlLimitedBots` | O mesmo comportamento e o mesmo nome | Pronto |
 | `viewport`, `generateViewport` | `viewport`, `themeColor` e `colorScheme` em `metadata` e `generateMetadata` | Pronto |
-| `manifest` | `site.manifest` | Pronto |
-| `robots`, `sitemap` | Gerados, com `site.robots`, `site.disallow` e `sitemap()`, inclusive imagens, vídeos e idiomas | Pronto |
-| `generateSitemaps` | Divisão automática acima de 50 mil endereços | Pronto |
+| `manifest` | `_manifest.server.ts` ou `site.manifest` | Pronto |
+| `robots`, `sitemap` | `_robots.server.ts` e `_sitemap.server.ts`, em qualquer pasta. Sem eles, gerados, com `site.robots`, `site.disallow` e `sitemap()`, inclusive imagens, vídeos e idiomas | Pronto |
+| `generateSitemaps` | `generateSitemaps`. No sitemap gerado, divisão automática acima de 50 mil endereços | Pronto |
 | `opengraph-image`, `twitter-image`, `ImageResponse` | `_opengraph-image.server.tsx`, `_twitter-image.server.tsx`, `ImageResponse`, ou `openGraphImage` na página. Imagens prontas: `_opengraph-image.png` e `.alt.txt` | Pronto: HTML com CSS em `style` e emojis. O atributo experimental `tw` não existe |
 | `generateImageMetadata` | O mesmo nome, na página ou no ícone | Pronto |
 | `icon`, `apple-icon` | `icons` em `metadata`, `_icon.server.tsx`, `_apple-icon.server.tsx`, `_icon.svg`, `_apple-icon.png` | Pronto: HTML ou SVG, no build ou por página |

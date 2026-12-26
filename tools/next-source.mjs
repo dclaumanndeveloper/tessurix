@@ -139,7 +139,10 @@ export function readProject(root) {
     if (inside.startsWith('..')) continue
     const match = /^(.*\/)?(page|layout|loading|error|not-found|route|template|default|global-error|icon|apple-icon|opengraph-image|twitter-image)\.(tsx?|jsx?)$/.exec(inside)
     const parts = (match?.[1] ?? '').split('/').filter(Boolean)
-    if (match && !parts.some((part) => part.startsWith('_'))) routes.push({ kind: match[2], parts, file: open(path) })
+    // The ones that are code. The others are copied.
+    const meta = /^(?:(.*)\/)?(sitemap|robots|manifest)\.(tsx?|jsx?)$/.exec(inside)
+    if (meta && !(meta[2] !== 'sitemap' && meta[1] && !/^\([^/]*\)$/.test(meta[1]))) routes.push({ kind: meta[2], parts: (meta[1] ?? '').split('/').filter(Boolean), file: open(path), meta: true })
+    else if (match && !parts.some((part) => part.startsWith('_'))) routes.push({ kind: match[2], parts, file: open(path) })
     else if (/^(favicon\.ico|(icon|apple-icon|opengraph-image|twitter-image)[\w-]*(\.alt)?\.\w+|robots\.\w+|sitemap\.\w+|manifest\.\w+)$/.test(inside.split('/').at(-1)))
       other.push({ path, name: slash(relative(base, path)), inside })
   }

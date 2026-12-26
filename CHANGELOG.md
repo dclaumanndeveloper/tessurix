@@ -2,6 +2,8 @@
 
 ## Não publicado
 
+- `_sitemap.server.ts`, com `generateSitemaps`, `_robots.server.ts` e `_manifest.server.ts` em `src/pages`. `migrate-next` converte `sitemap.ts`, `robots.ts` e `manifest.ts`, que antes ficavam para você.
+- Correção: `robots.txt` e `sitemap.xml` de `public/` eram ignorados. Agora tomam o lugar dos gerados.
 - `useExtracted()` e `getExtracted()`: o texto fica no componente, e o build o leva para os arquivos de cada idioma, com as mesmas chaves do `next-intl`. Configuração em `tessurix.extract`. `migrate-next` converte, também com catálogos em PO.
 - `migrate-next` converte `"use cache"` em `generateMetadata` com `parent` e em páginas e layouts que repassam todas as propriedades, em funções internas que desenham `children` e em arquivos que exportam por nome.
 - `.react.mdx`: textos em MDX como componentes de React, com `src/mdx-components.react.tsx`. `migrate-next` converte as páginas em MDX de `pages/` e os textos importados por componentes React.

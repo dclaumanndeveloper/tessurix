@@ -1,5 +1,5 @@
 import { openedAction, setActionKeys } from './form-actions.mjs'
-import { metadata, laterHead, viewportText, imageList, picturesOf, pictureKey, iconSize, resources, language, unknownMetadata, sitemapFiles } from './seo.mjs'
+import { metadata, laterHead, setManifest, viewportText, imageList, picturesOf, pictureKey, iconSize, resources, language, unknownMetadata, sitemapFiles } from './seo.mjs'
 import {
   match,
   pathname,
@@ -15,6 +15,7 @@ import { imageCache, imageSettings, remoteImages, imageOf } from './images.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { renderScheduler } from './scheduler.mjs'
 import { handlerStore, sharedPage } from './store.mjs'
+import { metadataHandler } from './metadata-files.mjs'
 import { dataCache, installCache, pulseKey, recordTags, setLives, softEnd, softToken, staleWindow, tagKey } from './data.mjs'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { storedAnswer } from './http.mjs'
@@ -40,7 +41,10 @@ process.setSourceMapsEnabled(true)
 async function load(route) {
   if (route.kind === 'island') return route
   const mod = await import(new URL('../.tessurix/' + route.id + '.mjs', import.meta.url).href)
-  return { ...route, ...mod }
+  const loaded = { ...route, ...mod }
+  // The answer needs site, which arrives later in the same object.
+  if (route.meta) loaded.page = metadataHandler(loaded)
+  return loaded
 }
 
 function interception(source) {
@@ -768,6 +772,15 @@ export async function loadRoutes(redis, waitUntil) {
     }
   }
   const assets = resources(config, pages, JSON.parse(await readFile('.tessurix/assets.json', 'utf8')))
+  setManifest(routes.some((r) => r.meta === 'manifest'))
+  for (const { meta, segments, file } of routes)
+    if (meta) {
+      const name = { sitemap: 'sitemap', robots: 'site.robots', manifest: 'site.manifest' }[meta]
+      if (segments.length === 1 && (meta === 'sitemap' ? config.sitemap : config.site?.[meta])) throw Error('Use ' + file + ' or ' + name + ' of _routes.server.ts, and not both')
+      // The file says all the addresses, so the generated one leaves.
+      if (meta === 'sitemap') for (const path of [...assets.keys()]) if (/^\/sitemap(\/\d+)?\.xml$/.test(path)) assets.delete(path)
+      assets.delete('/' + segments.join('/'))
+    }
   const missing = pages.filter((r) => r.missing).sort((a, b) => b.missing.length - a.missing.length)
   const apis = routes.filter((r) => r.kind === 'api')
   // Pages and handlers share the addresses. The most specific one answers.
