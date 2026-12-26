@@ -109,7 +109,6 @@ export function readIntl(project) {
 export function routingText({ file, object }, folder, report) {
   if (!object) return void report(file, undefined, 'idioma', 'Escreva i18n em _routes.server.ts com locales e defaultLocale.')
   const lines = []
-  let possible = !!folder
   const add = (name, prop) => lines.push(ts.isShorthandPropertyAssignment(prop) && prop.name.text === name ? name : name + ': ' + (ts.isShorthandPropertyAssignment(prop) ? prop.name.text : prop.initializer.getText()))
   for (const prop of object.properties) {
     const name = prop.name?.getText()
@@ -123,11 +122,10 @@ export function routingText({ file, object }, folder, report) {
   }
   const prefix = valueOf(propOf(object, 'localePrefix'))
   const mode = prefix && ts.isObjectLiteralExpression(prefix) ? valueOf(propOf(prefix, 'mode')) : prefix
-  if (prefix && ts.isObjectLiteralExpression(prefix) && propOf(prefix, 'prefixes')) report(file, prefix, 'idioma', 'O início do endereço é o nome do idioma. Troque os nomes de locales pelos de prefixes, ou crie redirects.')
-  if (mode && ts.isStringLiteralLike(mode) && mode.text === 'never') {
-    possible = false
-    report(file, prefix, 'idioma', "localePrefix: 'never' não existe em i18n. Tire a pasta [" + (folder ?? 'locale') + '] e escolha o idioma pelo cookie em _intl.server.ts.')
-  } else lines.push('prefix: ' + (mode ? mode.getText() : "'always'"))
+  const others = prefix && ts.isObjectLiteralExpression(prefix) ? propOf(prefix, 'prefixes') : undefined
+  if (others) add('prefixes', others)
+  if (!folder && mode && ts.isStringLiteralLike(mode) && mode.text === 'never') report(file, prefix, 'idioma', "localePrefix: 'never' sem a pasta [locale]: confira em _intl.server.ts se o idioma vem do cookie.")
+  lines.push('prefix: ' + (mode ? mode.getText() : "'always'"))
   const cookie = valueOf(propOf(object, 'localeCookie'))
   if (cookie?.kind === ts.SyntaxKind.FalseKeyword) lines.push('cookie: false')
   else {
@@ -136,7 +134,7 @@ export function routingText({ file, object }, folder, report) {
     if (cookie && ts.isObjectLiteralExpression(cookie) && cookie.properties.some((prop) => prop.name?.getText() !== 'name')) report(file, cookie, 'conferir', 'O cookie do idioma dura um ano, com Path do site e SameSite=Lax.')
   }
   if (folder && folder !== 'locale') lines.push("param: '" + folder + "'")
-  return { text: '{\n' + lines.map((line) => '  ' + line + ',\n').join('') + '}', possible }
+  return { text: '{\n' + lines.map((line) => '  ' + line + ',\n').join('') + '}', possible: !!folder }
 }
 
 /** Lines of an import of next-intl, or of the module of the navigation. undefined: it is another module. */

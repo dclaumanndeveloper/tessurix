@@ -888,7 +888,9 @@ export async function loadRoutes(redis, waitUntil) {
   async function invalidate(type, value, window = 0) {
     if (type === 'path') {
       if (typeof value !== 'string' || /[?#\\\s]/.test(value)) throw Error('Expected canonical local path')
-      value = localPath(canonicalPath(languages?.find(value) ?? value))
+      const [first, ...others] = languages?.every(value) ?? [value]
+      for (const path of others) await invalidate(type, path, window)
+      value = localPath(canonicalPath(first))
     }
     if (typeof value !== 'string' || !value || value.length > 2048)
       throw Error('Invalid revalidation target')

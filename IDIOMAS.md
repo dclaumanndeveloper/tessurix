@@ -27,7 +27,8 @@ export default function Sobre({ locale }: ServerProps) {
 | Opção | Efeito |
 | --- | --- |
 | `locales`, `defaultLocale` | Idiomas do site. Também valem para `site.locales` e `site.defaultLocale` |
-| `prefix` | `'as-needed'` (padrão): o idioma padrão não tem prefixo. `'always'`: todos têm |
+| `prefix` | `'as-needed'` (padrão): o idioma padrão não tem prefixo. `'always'`: todos têm. `'never'`: nenhum tem |
+| `prefixes` | Outro começo de endereço para um idioma: `{ 'pt-BR': '/br', 'de-AT': '/eu/at' }` |
 | `param` | Nome da pasta. Com `param: 'lang'`, as páginas ficam em `src/pages/[lang]/` |
 | `detect` | `false` não escolhe o idioma da primeira visita |
 | `cookie` | Nome do cookie com o idioma escolhido, ou `false`. Padrão: `'locale'` |
@@ -51,6 +52,21 @@ pathnames: {
 ```
 
 A chave é a pasta da página, e é ela que você escreve em `Link`, `redirect()`, `navigate()`, `redirects` e no `matcher`. O visitante vê o endereço do idioma dele: `/en/about`. O endereço antigo, como `/en/sobre`, leva ao certo. Os dois lados precisam dos mesmos parâmetros. Um idioma que falta usa a pasta.
+
+## Prefixos com outro nome
+
+Com `prefixes: { 'pt-BR': '/br' }`, o visitante vê `/br/sobre`, e a página continua a receber `pt-BR` em `locale`. `/pt-BR/sobre` leva ao endereço certo.
+
+## Um endereço para todos os idiomas
+
+Com `prefix: 'never'`, `/sobre` abre no idioma do cookie, ou no do navegador na primeira visita. As páginas continuam em `src/pages/[locale]/`.
+
+- Um link para outro idioma, como `<Link href="/sobre" locale="en">`, leva a `/en/sobre`. O servidor grava o cookie e volta para `/sobre`, em um documento novo.
+- `revalidatePath('/sobre')` vale para todos os idiomas.
+- Uma página fora de `[locale]` usa o idioma padrão.
+- Um cache compartilhado, como o de uma CDN, não guarda essas páginas, porque o endereço não diz o idioma. O cache do servidor continua, com uma cópia para cada idioma.
+- Os buscadores só veem um idioma por endereço, e não há `hreflang`. Para aparecer em vários idiomas na busca, use outro `prefix`.
+- Precisa de um servidor: `--export` recusa. Com `detect: false` ou `cookie: false`, a escolha do visitante não é guardada.
 
 ## Primeira visita
 
@@ -77,7 +93,7 @@ O mesmo vale para `Link`, `Form` e `useRouter()` de `@tessurix/react`. Um `<a>` 
 | `getLocales()` | Lista de idiomas |
 | `localePath('/sobre', 'en')` | `/en/sobre`. Sem o segundo argumento, usa o idioma atual |
 | `pageOf('/en/news/oi')` | `/blog/[slug]`, com `pathnames`. Sem eles, o endereço sem o idioma |
-| `localeOf('/en/sobre')`, `withoutLocale('/en/sobre')` | `en` e `/sobre` |
+| `localeOf('/en/sobre')`, `withoutLocale('/en/sobre')` | `en` e `/sobre`. `localeOf('/sobre', '')` devolve `''` quando o endereço não diz o idioma |
 | `matchLocale(acceptLanguage, locales, padrao)` | O melhor idioma para um cabeçalho, só no servidor |
 
 O resultado de `cache()` é o mesmo para todos os visitantes. Um `Link` dentro dele precisa receber o idioma por argumento, em `locale`. Sem isso, há um erro em vez de um link para o idioma errado.

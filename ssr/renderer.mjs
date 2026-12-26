@@ -6,7 +6,7 @@ export const Form = /* @__PURE__ */ makeForm(h)
 export const Image = /* @__PURE__ */ makeImage(h)
 export const Link = /* @__PURE__ */ makeLink(h)
 import { h as dom, mount as domMount, focusSnapshot } from '../dist/runtime.js'
-import { getLocales, localeAt, localeOf, localePath as inLanguage, withoutLocale } from '../dist/runtime.js'
+import { localeAt, localeOf, localePath as inLanguage, withoutLocale } from '../dist/runtime.js'
 import { eachAttribute, activateAttributes, svgTags, withBase } from '../dist/runtime.js'
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
 import { effect as domEffect, superviseView, keepContext, living, read } from '../dist/runtime.js'
@@ -588,8 +588,7 @@ export function notFound() {
 }
 /** An address with another language, such as /en/about, goes at once to the one that visitors see. */
 function opened(path) {
-  const first = /^\/([^/?#]+)/.exec(path)?.[1].toLowerCase()
-  if (!getLocales().some((locale) => locale.toLowerCase() === first) || withoutLocale(path).replace(/[?#].*$/s, '') === '/') return inLanguage(path)
+  if (!localeOf(path, '') || withoutLocale(path).replace(/[?#].*$/s, '') === '/') return inLanguage(path)
   const address = inLanguage(withoutLocale(path), localeOf(path))
   // Another domain opens by the server, which knows it.
   return address.startsWith('/') ? address : path

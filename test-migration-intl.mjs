@@ -375,4 +375,46 @@ await convert('biscoito', cookie, async ({ read, report, build, serve }) => {
     has(plain(await (await fetch(base + '/', { headers: { cookie: 'idioma=en' } })).text()), '<html lang="en"', '<h1>Hello</h1>')
   })
 })
+// One address for all the languages, with the folder [locale].
+const never = {
+  ...cookie,
+  'i18n/request.ts': `import { getRequestConfig } from 'next-intl/server'
+import { hasLocale } from 'next-intl'
+import { routing } from './routing'
+export default getRequestConfig(async ({ requestLocale }) => {
+  const asked = await requestLocale
+  const locale = hasLocale(routing.locales, asked) ? asked : routing.defaultLocale
+  return { locale, messages: (await import(\`../messages/\${locale}.json\`)).default }
+})
+`,
+  'i18n/routing.ts': `import { defineRouting } from 'next-intl/routing'
+export const routing = defineRouting({ locales: ['pt', 'en'], defaultLocale: 'pt', localePrefix: { mode: 'never', prefixes: { en: '/ingles' } } })
+`,
+  'i18n/navigation.ts': `import { createNavigation } from 'next-intl/navigation'
+import { routing } from './routing'
+export const { Link, redirect, usePathname, useRouter, getPathname } = createNavigation(routing)
+`,
+  'proxy.ts': `import createMiddleware from 'next-intl/middleware'
+import { routing } from './i18n/routing'
+export default createMiddleware(routing)
+export const config = { matcher: ['/((?!api|_next|.*\\\\..*).*)'] }
+`,
+  'app/[locale]/layout.tsx': cookie['app/layout.tsx'],
+  'app/[locale]/page.tsx': `import { useTranslations } from 'next-intl'
+import { Link } from '../../i18n/navigation'
+export default function Page() { return <h1>{useTranslations('Home')('title')} <Link href="/" locale="en">English</Link></h1> }
+`,
+}
+for (const path of ['app/layout.tsx', 'app/page.tsx']) delete never[path]
+await convert('sem-prefixo', never, async ({ read, build, serve }) => {
+  has(await read('src/i18n/routing.ts'), "prefix: 'never'", "prefixes: { en: '/ingles' }")
+  const done = build()
+  assert.equal(done.status, 0, done.stdout + done.stderr)
+  await serve('start', async (base, log) => {
+    has(plain(await (await fetch(base + '/')).text()) + log(), '<html lang="pt"', '<h1>Olá', 'href="/ingles"')
+    const chosen = await fetch(base + '/ingles', { redirect: 'manual' })
+    assert.deepEqual([chosen.headers.get('location'), /^[^;]*/.exec(chosen.headers.get('set-cookie'))[0]], ['/', 'NEXT_LOCALE=en'])
+    has(plain(await (await fetch(base + '/', { headers: { cookie: 'NEXT_LOCALE=en' } })).text()), '<html lang="en"', '<h1>Hello')
+  })
+})
 console.log('migrate-next with next-intl: texts, languages in the address, navigation, types and cookie')

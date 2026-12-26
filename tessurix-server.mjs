@@ -230,6 +230,8 @@ export function createApp({
       work: [],
       // For getLocale() outside of a page, such as in an action.
       locale: languages && (place?.locale ?? languages.of(req)),
+      // The language of the address, or of the visitor when no address has one.
+      said: place?.locale,
       fresh: () => router?.since?.(ctx.path),
       cookies: () => ctx.cookies,
       after: later.collector(res, trace.background),
@@ -277,7 +279,7 @@ export function createApp({
           !Object.hasOwn(api, path) &&
           !router?.api?.(path) &&
           !router?.middleware?.matches(path)
-        if (age) res.setHeader('Vary', 'Cookie, Authorization')
+        if (age) res.setHeader('Vary', 'Cookie, Authorization' + (place?.varies ? ', Accept-Language' : ''))
         // What a link shows before the click: the shared part, or also the data of this visitor that the browser may keep.
         const early = ['shell', 'full', 'navigation'].includes(req.headers['x-tessurix-prefetch']) && req.method === 'GET' ? req.headers['x-tessurix-prefetch'] : undefined
         const nothing = () => res.writeHead(204, { 'Cache-Control': 'no-store' }).end()
