@@ -79,6 +79,20 @@ export async function GET(_: Request, { params }: RouteContext) {
 - `Request` chega sem cabeçalhos e sem consulta. Usar `cookies` interrompe o build, porque a resposta é a mesma para todos.
 - `POST` e os demais métodos continuam respondendo a cada requisição.
 
+## Páginas prontas no build
+
+Uma página `.server.tsx` responde a cada visita, a não ser que ela tenha `prerender = true`. Para o build decidir, escreva em `_routes.server.ts`, ou em uma só página:
+
+```ts
+export const prerender = 'auto'
+```
+
+- O build faz cada página de endereço fixo e espera por arquivos, bancos e outros sites. Ela fica pronta se não ler nada do visitante: `query`, `cookies()`, `headers()`, `user`, `nonce`, `connection()` ou `fetch` com `cache: 'no-store'`.
+- Um dado de `cache()` ou de `fetch` com prazo refaz a página no mesmo prazo. `revalidatePath` e `revalidateTag` também a refazem.
+- `prerender = false` deixa a página dinâmica. Em um layout, vale para as páginas abaixo dele. Use quando um banco muda sem passar por `cache()`.
+- Se a página falha no build, ele avisa e a deixa dinâmica. Em `tessurix dev`, toda página é feita a cada visita. Com `cacheComponents`, vale a regra dele.
+- O build mostra `○` para as páginas prontas e `ƒ` para as dinâmicas.
+
 ## Site estático
 
 `tessurix build --export pasta` grava o site em arquivos, para qualquer hospedagem estática. A pasta padrão é `out`. `/a/b` vira `a/b.html`, e `_not-found` vira `404.html`. Páginas dinâmicas precisam de `generateStaticParams`, e páginas `.server.tsx`, de `prerender = true`. Um handler `GET` com `prerender = true` ou `generateStaticParams` também vira arquivo. O comando lista o que precisa de um servidor, como ações e middleware, e não substitui uma pasta que ele não criou. A CSP vai no HTML, sem `frame-ancestors`, que só funciona em cabeçalho.

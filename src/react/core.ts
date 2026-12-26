@@ -132,6 +132,10 @@ function inside(values: Values, draw: () => string) {
     at.context = before
   }
 }
+export interface ComponentOptions {
+  /** 'list': the component receives each child of the page apart, for Children.map(), Children.count() and children.map(). */
+  children?: 'list'
+}
 /** Children of Tessurix stay in the HTML, and their nodes move with this element. */
 function Part({ part }: { part: Embedded }) {
   const place = useContext(PlaceContext)
@@ -245,12 +249,15 @@ export function bridge({ toHtml, start }: Engine) {
   /** Makes a component of React work as a component of Tessurix. */
   function reactComponent<K extends keyof ReactJSX.IntrinsicElements>(
     View: K,
+    options?: ComponentOptions,
   ): (props: ReactProps<ReactJSX.IntrinsicElements[K]> & Around) => HTMLElement
   function reactComponent<P extends object>(
     View: ComponentType<P>,
+    options?: ComponentOptions,
   ): (props: ReactProps<P> & Around) => HTMLElement
-  function reactComponent<P extends object>(View: ComponentType<P> | string) {
-    return function ReactRegion(props: ReactProps<P> & Around): HTMLElement {
+  function reactComponent<P extends object>(View: ComponentType<P> | string, { children }: ComponentOptions = {}) {
+    return Object.assign(ReactRegion, children === 'list' && { eachChild: true })
+    function ReactRegion(props: ReactProps<P> & Around): HTMLElement {
       const parts: Embedded[] = []
       const signals: Binding[] = []
       const { children, ...rest } = props as Record<string, unknown>

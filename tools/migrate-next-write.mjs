@@ -90,6 +90,8 @@ export function convertNext(root, target) {
   const copies = new Map() // path -> source file
   const review = [...project.kept]
   const styles = new Set()
+  /** Style sheets that the files import from packages. */
+  const packageStyles = new Set()
   const sass = new Set()
   const fonts = new Map()
   const fontPackages = new Set()
@@ -98,6 +100,9 @@ export function convertNext(root, target) {
   const islands = new Map()
   let usesActions = false
   let markdown = false
+  let remoteText = false
+  let frontmatter = false
+  let evaluates = false
   const note = (file, node, kind, text) => {
     const row = node ? file.source.getLineAndCharacterOfPosition(node.getStart(file.source)).line : 0
     // A part that left its file is reported where it was.
@@ -167,6 +172,8 @@ export function convertNext(root, target) {
     if (found === undefined) missing.add(spec.split('/').slice(0, spec[0] === '@' ? 2 : 1).join('/'))
     return found
   }
+  /** The component counts its children or draws each one apart. */
+  const eachChild = (file) => /\bChildren\.(map|forEach|toArray|count|only)\b|\bchildren\b[!?]?(\.(map|length|filter|slice|at)\b|\[)/.test(file.text)
   /** file: a file of the project, or the name of a package. */
   function island(file, name, called = name) {
     const own = typeof file !== 'string'
@@ -177,7 +184,7 @@ export function convertNext(root, target) {
       for (let n = 2; output.has(path); n++) path = 'src/pages/react/' + label + '-' + n + '.client.tsx'
       islands.set(key, path)
       const view = own ? link(path, outOf(file, 'browser')) : file
-      output.set(path, `import { reactComponent } from '@tessurix/react'\nimport ${name === 'default' ? 'View' : `{ ${name} as View }`} from '${view}'\n\nexport default reactComponent(View)\n`)
+      output.set(path, `import { reactComponent } from '@tessurix/react'\nimport ${name === 'default' ? 'View' : `{ ${name} as View }`} from '${view}'\n\nexport default reactComponent(View${own && eachChild(file) ? ", { children: 'list' }" : ''})\n`)
     }
     return islands.get(key)
   }
@@ -296,7 +303,7 @@ export function convertNext(root, target) {
           return []
         }
         if (/\.css$/.test(spec)) {
-          report(node, 'estilo', 'Importe ' + spec + ' em src/style.css com @import.')
+          packageStyles.add(spec)
           return []
         }
         return [`import '${other ? link(out, outOf(other, where)) : spec}'`]
@@ -536,6 +543,17 @@ export function convertNext(root, target) {
             report(node, 'react', el.name.text + ' do React em um componente do servidor.')
         }
         return []
+      }
+      // Drawn without React, so the components of the text are the ones of the page.
+      if (spec === 'next-mdx-remote/rsc' && (server || clause.isTypeOnly)) {
+        both('@tessurix/runtime/mdx')
+        remoteText = true
+        if (/\bparseFrontmatter\b/.test(file.text)) frontmatter = true
+        return lines
+      }
+      if (spec === 'next-mdx-remote' && !clause.isTypeOnly && !views && !evaluates) {
+        evaluates = true
+        report(node, 'conferir', 'next-mdx-remote executa o texto no navegador, e a CSP passou a aceitar unsafe-eval. MDXRemote de @tessurix/runtime/mdx, em uma página do servidor, não precisa disso.')
       }
       if (!views || clause.isTypeOnly || spec.startsWith('node:')) {
         both(spec)
@@ -971,6 +989,7 @@ export function convertNext(root, target) {
             edit.remove(s)
             if (route.meta) continue
             if (name === 'dynamic' && /force-static|error/.test(value) && ['page', 'route'].includes(kind)) edit.add(s.getStart(), s.getStart(), 'export const prerender = true\n')
+            if (['page', 'layout'].includes(kind) && ((name === 'dynamic' && /force-dynamic/.test(value)) || (name === 'fetchCache' && /no-store/.test(value))) && !/\brevalidate\s*(:[^=]*)?=\s*0\b/.test(file.text)) edit.add(s.getStart(), s.getStart(), 'export const prerender = false\n')
           } else if (name === 'viewport') {
             const object = objectOf(d.initializer)
             // With metadata, the fields go into it. The ones of the first layout go to site.metadata.
@@ -982,6 +1001,7 @@ export function convertNext(root, target) {
               if (!object) report(s, 'metadados', 'Mova viewport para metadata nas páginas ou para site.metadata.')
             }
           } else if (route.meta && name === 'revalidate' && /^(0|false)$/.test(value)) edit.remove(s)
+          else if (name === 'revalidate' && ['page', 'layout'].includes(kind) && /^(0|false)$/.test(value)) value === '0' ? edit.replace(s, 'export const prerender = false') : edit.remove(s)
           else if (name === 'revalidate' && !ts.isNumericLiteral(d.initializer)) {
             edit.remove(s)
             report(s, 'cache', 'revalidate aceita só um número de segundos.')
@@ -1298,31 +1318,6 @@ export default reactComponent(app.Pages)
     }
   }
 
-  for (const { path, name, text, imports, parts, where } of texts.flatMap((text) => ['server', 'browser'].filter((where) => text[where]).map((where) => ({ ...text, where })))) {
-    const react = where === 'browser'
-    const page = parts && !react
-    const out = page ? folder(parts) + '/index' + extname(path) : placeOfText(path, where)
-    let code = text
-    for (const { start, end, line, spec, target, file } of imports.toReversed()) {
-      let next = line
-      if (react && /^(next|@next)\//.test(spec)) next = reactLine(line, spec) ?? line
-      else if (react && (file || target)) next = line.replace(/(['"])[^'"]+\1(?=;?$)/, () => quote(link(out, file ? outOf(file, 'browser') : placeOfText(target, 'browser'))))
-      else if (['next/link', 'next/image', 'next/form'].includes(spec)) {
-        const id = { 'next/link': 'Link', 'next/image': 'Image', 'next/form': 'Form' }[spec]
-        const as = /^import\s+(\w+)/.exec(line)?.[1] ?? id
-        next = `import { ${as === id ? id : id + ' as ' + as} } from '@tessurix/runtime'`
-      } else if (file?.client) {
-        const [, first, list = ''] = /^import\s+(\w+)?\s*,?\s*(?:\{([^}]*)\})?/.exec(line)
-        const items = list.split(',').map((item) => item.trim().split(/\s+as\s+/)).filter(([item]) => item)
-        next = [...(first ? [['default', first]] : []), ...items].map(([item, as = item]) => `import ${as} from '${link(out, island(file, item))}'`).join('\n')
-      } else if (file || target) next = line.replace(/(['"])[^'"]+\1(?=;?$)/, () => quote(link(out, file ? outOf(file, 'server') : placeOfText(target))))
-      code = code.slice(0, start) + next + code.slice(end)
-    }
-    if (page && path.endsWith('.md')) markdown = true
-    output.set(out, code)
-    if (!(react && texts.some((item) => item.path === path && item.server))) general(name, 'conferir', 'Confira os componentes usados no texto. Plugins de remark e rehype vão em "tessurix.mdx", no package.json.')
-  }
-
   if (pages) writePages()
   // ---------------------------------------------------------------- other files
   for (const file of files.values()) {
@@ -1371,6 +1366,33 @@ export const POST = actionHandler(actions, {
       })))
     }
     if (file.promoted) note(file, undefined, 'conferir', 'Convertido em componente do cliente, porque envia uma ação do servidor.')
+  }
+
+  // Texts that the project reads from the disk stay where they are, as data.
+  const imported = texts.filter((item) => item.asked || !data.has(item.name.split('/')[0]))
+  for (const { path, name, text, imports, parts, where } of imported.flatMap((text) => ['server', 'browser'].filter((where) => text[where]).map((where) => ({ ...text, where })))) {
+    const react = where === 'browser'
+    const page = parts && !react
+    const out = page ? folder(parts) + '/index' + extname(path) : placeOfText(path, where)
+    let code = text
+    for (const { start, end, line, spec, target, file } of imports.toReversed()) {
+      let next = line
+      if (react && /^(next|@next)\//.test(spec)) next = reactLine(line, spec) ?? line
+      else if (react && (file || target)) next = line.replace(/(['"])[^'"]+\1(?=;?$)/, () => quote(link(out, file ? outOf(file, 'browser') : placeOfText(target, 'browser'))))
+      else if (['next/link', 'next/image', 'next/form'].includes(spec)) {
+        const id = { 'next/link': 'Link', 'next/image': 'Image', 'next/form': 'Form' }[spec]
+        const as = /^import\s+(\w+)/.exec(line)?.[1] ?? id
+        next = `import { ${as === id ? id : id + ' as ' + as} } from '@tessurix/runtime'`
+      } else if (file?.client) {
+        const [, first, list = ''] = /^import\s+(\w+)?\s*,?\s*(?:\{([^}]*)\})?/.exec(line)
+        const items = list.split(',').map((item) => item.trim().split(/\s+as\s+/)).filter(([item]) => item)
+        next = [...(first ? [['default', first]] : []), ...items].map(([item, as = item]) => `import ${as} from '${link(out, island(file, item))}'`).join('\n')
+      } else if (file || target) next = line.replace(/(['"])[^'"]+\1(?=;?$)/, () => quote(link(out, file ? outOf(file, 'server') : placeOfText(target))))
+      code = code.slice(0, start) + next + code.slice(end)
+    }
+    if (page && path.endsWith('.md')) markdown = true
+    output.set(out, code)
+    if (!(react && texts.some((item) => item.path === path && item.server))) general(name, 'conferir', 'Confira os componentes usados no texto. Plugins de remark e rehype vão em "tessurix.mdx", no package.json.')
   }
 
   const textTypes = intlTypes([...files.values(), ...project.declarations()], {
@@ -1422,6 +1444,7 @@ export const POST = actionHandler(actions, {
   const csp = googleSources(google)
   for (const [name, list] of Object.entries(sourcesOf(scripts, [...(pages?.document?.scripts ?? []), ...sheets]))) csp[name] = [...new Set([...(csp[name] ?? []), ...list])]
   const embedded = !!(project.dependencies['@tailwindcss/forms'] || [...styles].some((path) => /url\(\s*['"]?data:image/.test(readFileSync(path, 'utf8'))))
+  if (evaluates) (csp['script-src'] ??= []).push("'unsafe-eval'")
   if (embedded) (csp['img-src'] ??= []).push('data:')
   const icon = project.other.find((o) => /^favicon\.ico$/.test(o.inside))
   for (const { path, name, inside } of project.other) {
@@ -1469,7 +1492,9 @@ export const POST = actionHandler(actions, {
   ${originCode ? `origin: ${originCode.replaceAll('process.env.NEXT_PUBLIC_', 'process.env.PUBLIC_')},\n  ` : ''}defaultLocale: '${site.lang ?? pages?.languages?.first ?? pages?.document?.lang ?? 'en'}',${site.html ? `\n  html: { ${Object.entries(site.html).map(([name, value]) => `${/^\w+$/.test(name) ? name : quote(name)}: ${quote(value)}`).join(', ')} },` : ''}${site.param ? `\n  // The language of <html> comes from this folder.\n  localeParam: '${site.param}',` : ''}
   metadata: ${metaBlock.replaceAll('process.env.NEXT_PUBLIC_', 'process.env.PUBLIC_').replaceAll('\n', '\n  ')},
 ${webfonts.length ? '  fonts: [\n' + [...new Set(webfonts)].map((line) => '    ' + line + ',\n').join('') + '  ],\n' : ''}}
-${languages}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${Object.keys(csp).length ? 'export const csp = { ' + Object.entries(csp).map(([name, list]) => `'${name}': [${list.map((item) => `'${item}'`).join(', ')}]`).join(', ') + ' }\n' : ''}${rules.text}`)
+${languages}// The site has its own login, so /login, /conta, /auth and /api/me are common addresses.
+export const accounts = false
+${app && !/\bcacheComponents:\s*true/.test(nextText(base)) ? "// Each page is made in the build when it reads nothing of the visitor.\nexport const prerender = 'auto'\n" : ''}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typedRoutes = true\n' : ''}${Object.keys(csp).length ? 'export const csp = { ' + Object.entries(csp).map(([name, list]) => `'${name}': [${list.map(quote).join(', ')}]`).join(', ') + ' }\n' : ''}${rules.text}`)
 
   const { pkg, dependencies: deps } = project
   const old = /^\D*3/.test(deps.tailwindcss ?? '')
@@ -1479,6 +1504,7 @@ ${languages}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typed
     if (/node_modules/.test(path)) continue
     css += readFileSync(path, 'utf8').trim() + '\n'
   }
+  if (packageStyles.size) css = [...packageStyles].filter((spec) => !css.includes(spec)).map((spec) => `@import '${spec}';\n`).join('') + css
   const tailwind = /@tailwind\s|@import\s+['"]tailwindcss/.test(css)
   if (tailwind) {
     css = css.replace(/@tailwind\s+\w+;?[ \t]*\n?/g, '').replace(/@import\s+['"]tailwindcss['"][^;]*;\n?/g, '').replace(/@config\s[^;]*;\n?/g, '').replace(/@source\s[^;]*;\n?/g, '').trim()
@@ -1511,7 +1537,9 @@ ${languages}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typed
     if (output) general(next, 'configuração', 'output: use tessurix build --' + output + '.')
   }
   const dropped = /^(next|next-intl|use-intl|next-auth|@auth\/core|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*)$/
-  const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => !dropped.test(name) && !(fontPackages.has(name) && [...project.files.values()].every((file) => file.imports.every((item) => item.fonts || (item.spec !== name && !item.spec.startsWith(name + '/')))))))
+  // The packages of MDX stay when the converted code still imports them.
+  const kept = (name) => /mdx/.test(name) && !name.startsWith('@types/') && [...output.values()].some((text) => new RegExp(`from '${name}[/']`).test(text))
+  const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => (!dropped.test(name) || kept(name)) && !(fontPackages.has(name) && [...project.files.values()].every((file) => file.imports.every((item) => item.fonts || (item.spec !== name && !item.spec.startsWith(name + '/')))))))
   const devDependencies = Object.fromEntries(Object.entries(pkg.devDependencies ?? {}).filter(([name]) => !dropped.test(name)))
   for (const name of project.unused)
     if (/^(src\/)?(app|components|lib|pages|hooks|utils)\//.test(name)) general(name, 'não usado', 'Nenhuma rota importa este arquivo. Ele não foi copiado.')
@@ -1528,7 +1556,7 @@ ${languages}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typed
   const code = [...output].filter(([path]) => !/\.(css|json)$/.test(path))
   const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
   return {
-    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options, mdx: texts.length > 0, markdown, data: [...data], dependencies, devDependencies,
+    output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options, mdx: imported.length > 0 || remoteText, yaml: frontmatter, markdown, data: [...data], dependencies, devDependencies,
     review: review.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
     react: usesActions || code.some(([, text]) => text.includes('@tessurix/react')),
     counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
@@ -1919,6 +1947,7 @@ export function writeMigration(root, target, { force = false } = {}) {
   }
   if (result.options.reactCompiler) Object.assign(pkg.devDependencies, { 'babel-plugin-react-compiler': '^1.0.0', '@babel/core': '^7.29.0' })
   if (result.mdx) pkg.devDependencies['@mdx-js/mdx'] = '^3.1.1'
+  if (result.yaml) pkg.devDependencies.yaml ??= '^2.8.0'
   if (result.devHosts) pkg.tessurix = { ...pkg.tessurix, devHosts: result.devHosts }
   if (result.distDir) pkg.tessurix = { ...pkg.tessurix, distDir: result.distDir }
   if (Object.keys(result.options).length) pkg.tessurix = { ...pkg.tessurix, ...result.options }

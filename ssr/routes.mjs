@@ -31,7 +31,7 @@ import { escape, styleText } from './renderer.mjs'
 import { basePath, crossOrigin, fillVersions, pageUrl, setAssets, setCrossOrigin, setBase, setSlash, versions, withAssets, withVersion } from './base.mjs'
 import { fonts, loadFonts } from './fonts.mjs'
 import { selected, withProps } from './slots.mjs'
-import { anonymous, digest, drawShell, fillHoles, holeMark, holeView, pack, withData, withFill } from './shell.mjs'
+import { anonymous, attempt, digest, drawShell, fillHoles, holeMark, holeView, pack, unread, withData, withFill } from './shell.mjs'
 
 // Used by the build. loadRoutes() installs the store of the server.
 installCache(dataCache())
@@ -63,7 +63,7 @@ function interception(source) {
 /** Address and scope of a tree. Libraries such as React use the scope in their identifiers.
  * below: the parts of the address under a layout, and the ones of its regions. */
 function at({ path = '/', query, params }, scope, below = [[], {}], name = scope) {
-  const search = String(query ?? '')
+  const search = query?.[unread] ? '' : String(query ?? '')
   // A modal may open above another page, so the identifiers of a page depend on its address.
   if (!scope.startsWith('l'))
     scope += createHash('sha256').update(path).digest('hex').slice(0, 6)
@@ -520,7 +520,7 @@ function instantOf(route) {
 }
 /** cacheComponents: pages that say nothing about how they are stored. */
 const canShare = ({ page, serverOnly }) =>
-  serverOnly && !page.stream && !page.identity && page.staticShell === undefined && !page.prerender && page.revalidate === undefined && page.cdn === undefined
+  serverOnly && !page.stream && !page.identity && page.staticShell === undefined && page.prerender !== true && page.revalidate === undefined && page.cdn === undefined
 /** The nonce of the policy is different on each request. */
 const usesNonce = (config) => !!config.csp?.['script-src']?.includes("'nonce'")
 /** A handler whose GET says that its answer is the same for everyone. */
@@ -546,6 +546,15 @@ export async function generateAnswers(route, site, closed = () => false, config 
     route.entries.push({ file, path, ...(tags.size && { tags: [...tags] }), ...(tags.life && { life: tags.life }) })
   }
 }
+/** The shortest revalidate of the layouts, for the pages that say nothing. */
+const around = ({ heads = [] }) => Math.min(...heads.map(({ revalidate }) => (revalidate > 0 ? revalidate : Infinity)))
+/** prerender = 'auto', in the page or in _routes.server.ts: made in the build when it reads nothing of the visitor. A layout with prerender = false covers the pages below it. */
+function decides({ page, heads = [], serverOnly }, config) {
+  const value = page.prerender ?? (heads.some((layout) => layout.prerender === false) ? false : config.prerender)
+  return value === 'auto' && serverOnly && !process.env.TESSURIX_DEV_ID && !config.cacheComponents &&
+    ['stream', 'identity', 'exists', 'actions', 'generateStaticParams'].every((name) => !page[name]) &&
+    ['staticShell', 'revalidate', 'cdn'].every((name) => page[name] === undefined)
+}
 /** config: what _routes.server.ts exports. */
 export async function generateStatic(route, site, closed = () => false, config = {}) {
   const mod = await load(route)
@@ -559,10 +568,15 @@ export async function generateStatic(route, site, closed = () => false, config =
   }
   checkActions(page.actions, route.serverOnly)
   mod.open = (path) => !closed.protected?.(path)
+  const many = route.segments.some((s) => s.startsWith(':'))
+  const own = many ? undefined : pathname(route.segments, {})
+  const found = !many && decides(mod, config) && !closed.protected?.(own) ? await attempt(() => output(mod, anonymous(publicProps({}, own), mod.nonce))) : undefined
+  if (found?.error) console.warn('[tessurix] ' + own + ' não foi feita no build, e responde a cada visita: ' + (found.error.message ?? found.error))
+  const made = page.prerender === true || found?.html !== undefined
   // Pages that change get a fresh image on request. Vercel can draw it when the build runs on the same system.
   const fixed = page.revalidate === undefined || (process.env.TESSURIX_TARGET === 'vercel' && !vercelDraws)
   const pictures = picturesOf(mod)
-  if (pictures.length && (page.revalidate === undefined ? !(page.prerender || page.generateStaticParams) : !fixed)) route.drawsLater = true
+  if (pictures.length && (page.revalidate === undefined ? !(made || page.generateStaticParams) : !fixed)) route.drawsLater = true
   async function drawn(path, params) {
     if (!pictures.length || !fixed || closed(path)) return
     const hashes = {}
@@ -583,7 +597,7 @@ export async function generateStatic(route, site, closed = () => false, config =
   if (page.staticShell !== undefined) {
     if (!route.serverOnly || typeof page.staticShell !== 'function')
       throw Error('staticShell must be a function exported by a .server.tsx page')
-    if (page.prerender || page.generateStaticParams || page.revalidate !== undefined || page.cdn !== undefined)
+    if (made || page.generateStaticParams || page.revalidate !== undefined || page.cdn !== undefined)
       throw Error('staticShell cannot be combined with full-page caching or static generation')
     // Only this fragment is public. Request data and metadata stay out of the manifest.
     route.shell = mod.render(await mod.settle(await page.staticShell()))
@@ -595,10 +609,9 @@ export async function generateStatic(route, site, closed = () => false, config =
   const instant = instantOf(mod)
   if (level !== 'auto' && !config.cacheComponents) throw Error('ensureStatic needs cacheComponents in _routes.server.ts')
   const whole = level === 'navigation'
-  if (whole && !canShare(mod) && !page.prerender && !page.generateStaticParams && page.revalidate === undefined)
+  if (whole && !canShare(mod) && !made && !page.generateStaticParams && page.revalidate === undefined)
     throw Error("ensureStatic = 'navigation' needs a page without stream, identity or staticShell")
   if (config.cacheComponents && canShare(mod)) {
-    const many = route.segments.some((s) => s.startsWith(':'))
     const list = many ? ((await staticParams(mod)) ?? []) : [{}]
     if (whole && !list.length) throw Error("ensureStatic = 'navigation' needs generateStaticParams() with at least one address")
     const shells = []
@@ -624,12 +637,12 @@ export async function generateStatic(route, site, closed = () => false, config =
       return
     }
   }
-  if (!complete && !page.prerender && page.revalidate === undefined && !page.generateStaticParams) return
+  if (!complete && !made && page.revalidate === undefined && !page.generateStaticParams) return
   if (!route.serverOnly || page.stream || page.identity || page.exists)
     throw Error('Static pages must be public and server-only')
   if (page.revalidate !== undefined && (!Number.isSafeInteger(page.revalidate) || page.revalidate < 1))
     throw Error('Invalid revalidate interval')
-  if (route.segments.some((s) => s.startsWith(':'))) {
+  if (many) {
     route.dynamic = true
     route.entries = []
     const unique = new Set()
@@ -653,11 +666,16 @@ export async function generateStatic(route, site, closed = () => false, config =
     if (!route.entries.length && !page.revalidate) throw Error('Missing static params')
   } else {
     route.static = true
-    await drawn(pathname(route.segments, {}), {})
-    const tags = new Set()
-    await writeFile('.tessurix/' + route.id + '.html', await recordTags(tags, () => oneRender(() => output(mod, publicProps({}, pathname(route.segments, {}))))))
+    await drawn(own, {})
+    // The images of the page enter its head.
+    const ready = found && !pictures.length ? found : undefined
+    const tags = ready?.tags ?? new Set()
+    // revalidate in a layout counts for the pages that say nothing.
+    const time = found ? around(mod) : Infinity
+    const html = ready?.html ?? await recordTags(tags, () => oneRender(() => output(mod, publicProps({}, own))))
+    await writeFile('.tessurix/' + route.id + '.html', html)
     if (tags.size) route.tags = [...tags]
-    if (tags.life) route.life = tags.life
+    if (tags.life || time < Infinity) route.life = Math.min(tags.life ?? Infinity, time)
   }
 }
 
@@ -1054,7 +1072,7 @@ export async function loadRoutes(redis, waitUntil) {
     const body = disk ? fillVersions(await readFile(disk, 'utf8')) : await produce()
     const stamp = disk ? (await stat(disk)).mtimeMs : Date.now()
     // Data with a shorter interval also shortens the one of the page.
-    const shortest = Math.min(route.page.revalidate ?? Infinity, seen.life ?? Infinity)
+    const shortest = Math.min(route.page.revalidate ?? around(route), seen.life ?? Infinity)
     const ttl = shortest < Infinity ? shortest : undefined
     const identity = JSON.stringify([namespace, route.digest, path, epoch, file && !epoch ? body : null])
     const get =

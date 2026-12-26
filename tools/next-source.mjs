@@ -238,6 +238,8 @@ export function readProject(root, places = []) {
   // The other ones, also without an import, such as a list of articles.
   const asked = new Set([...files.values()].filter((file) => file.server).flatMap(textsOf))
   for (const text of texts) if (text.browser && !text.parts && !asked.has(text.path)) text.server = false
+  for (const text of texts) text.asked = !!text.parts || text.browser || asked.has(text.path)
+  for (const text of texts) if (text.asked) for (const { target } of text.imports) if (ofText(target)) ofText(target).asked = true
   for (const text of texts) if (text.server) for (const { target } of text.imports) if (ofText(target)) ofText(target).server = true
   for (const { imports, server } of texts) if (server) for (const { file } of imports) if (file && !file.client) mark(file, 'server')
   if (components) for (const where of ['server', 'browser']) if (where === 'server' ? !texts.some((text) => text.browser) || texts.some((text) => text.server) : texts.some((text) => text.browser)) mark(open(components), where)

@@ -694,14 +694,15 @@ export function io() {
   const region = request?.region
   if (request?.fill && request.place !== 'private') request.fill.live = true
   if (request?.early && request.place !== 'cache') waitForClick('io()')
-  if (!region) return arrived()
+  if (!region || region.whole) return arrived()
   region.dynamic ??= 'io()'
   return new Promise(() => {})
 }
 /** The same as io(), but only while a request is answered. */
 export function connection() {
   serverOnly('connection()')
-  if (current()?.region) return io()
+  const region = current()?.region
+  if (region) return region.whole ? postpone('connection()') : io()
   if (visitor('connection()').place === 'private') throw Error('connection() does not work inside privateCache()')
   return io()
 }
@@ -823,7 +824,7 @@ export const userAgent = (source = headers()) => parseAgent((source.headers ?? s
 export function after(task) {
   serverOnly('after()')
   const request = current()
-  if (request?.region) postpone('after()')
+  if (request?.region && !request.region.whole) postpone('after()')
   if (request?.after) return request.after(task)
   if (typeof task !== 'function') throw Error('after() needs a function')
   setImmediate(async () => {
@@ -1102,13 +1103,20 @@ function shows(view) {
     probing = before
   }
 }
+/** children:0, children:1… are the items of a component that asked for each child. */
+function slotProps(slots) {
+  const each = slots.filter(([name]) => name.startsWith('children:')).map(([, node]) => node)
+  return Object.assign(Object.fromEntries(slots.filter(([name]) => !name.startsWith('children:'))), each.length && { children: each })
+}
 export function island(View, id, mode, props, persist) {
   if (inline) return View(props)
   const data = {},
     slots = [],
     jobs = []
   for (const [name, value] of Object.entries(props)) {
-    if (drawnLater(name, value)) {
+    if (name === 'children' && View.eachChild && typeof value !== 'function') {
+      for (const item of [value].flat(Infinity)) if (item != null && typeof item !== 'boolean') slots.push(slotNode('children:' + slots.length, normalize([item])))
+    } else if (drawnLater(name, value)) {
       if (!/^[a-zA-Z]\w*$/.test(name)) throw Error('Invalid element prop: ' + name)
       slots.push(slotNode(name, normalize([value])))
     } else data[name] = value
@@ -1124,7 +1132,7 @@ export function island(View, id, mode, props, persist) {
   asked = undefined
   const view = hydrated(() => {
     const values = JSON.parse(json)
-    const tree = View({ ...(rich ? unpack(values, undefined, { Action: onlyBrowser, Promise: (i) => jobs[i].shown }) : values), ...Object.fromEntries(slots.map((s) => [s.slot, s])) })
+    const tree = View({ ...(rich ? unpack(values, undefined, { Action: onlyBrowser, Promise: (i) => jobs[i].shown }) : values), ...slotProps(slots.map((s) => [s.slot, s])) })
     if (thenable(tree)) throw Error('Async components only work in .server.tsx pages and layouts')
     return rooted(tree)
   })
@@ -1204,7 +1212,7 @@ const viewOf = (root, View, place = root) => {
     node.template = [...root.children].find((el) => el.localName === 'template' && el.dataset.slot === name)
     return [name, node]
   })
-  return starting(root, () => collect(() => rooted(View({ ...propsOf(root, place), ...Object.fromEntries(slots) }))))
+  return starting(root, () => collect(() => rooted(View({ ...propsOf(root, place), ...slotProps(slots) }))))
 }
 export function hydrateIsland(root, View) {
   return living((life) => {

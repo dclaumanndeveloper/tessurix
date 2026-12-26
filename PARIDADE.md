@@ -28,6 +28,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `instrumentation` | `_instrumentation.server.ts` | Pronto |
 | `instrumentation-client` | `_instrumentation.client.ts` | Pronto |
 | `mdx-components` e MDX | `.mdx` em `src/pages`, `src/mdx-components.tsx`. Em componentes React, `.react.mdx` e `src/mdx-components.react.tsx` | Pronto |
+| `next-mdx-remote` | `compileMDX` e `MDXRemote` de `@tessurix/runtime/mdx`, no servidor. No navegador, o próprio pacote | Pronto |
 | `public` | `public` | Pronto |
 | `src` | `src` | Pronto |
 
@@ -62,6 +63,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `revalidateTag` com perfil | `revalidateTag` | Pronto: `'max'`, os nomes de `life` ou `{ expire }` |
 | `cacheLife` | `life`, `cacheLife`, ou `revalidate` e `stale` em segundos | Pronto: perfis próprios em `cacheLife` |
 | `refresh` | O mesmo nome | Pronto |
+| Página estática quando não lê a requisição | `prerender = 'auto'` em `_routes.server.ts` | Pronto. O conversor já escreve |
 | `connection`, `unstable_noStore` | `connection` e `io` | Pronto |
 | `userAgent` | `userAgent` | Pronto |
 | `fetch` com opções de cache | As mesmas opções: `cache`, `next.revalidate` e `next.tags` | Pronto |

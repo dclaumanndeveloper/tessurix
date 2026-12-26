@@ -49,6 +49,7 @@ export async function runTests(root, base, args) {
               if (kind === 'entry-point' || /^[a-z]:[\\/]/i.test(path)) return
               // Components run with the renderer of the server, as in a page.
               if (path === '@tessurix/runtime') return { path: join(server, 'renderer.mjs') }
+              if (path === '@tessurix/runtime/mdx') return { path: join(server, 'mdx-remote.mjs') }
               if (path === '@tessurix/runtime/testing') return { path: join(server, 'testing.mjs') }
               if (/^@tessurix\/(ui|react)(\/|$)/.test(path)) return
               return { path, external: true }
