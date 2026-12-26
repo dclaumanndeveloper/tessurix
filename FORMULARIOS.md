@@ -92,4 +92,4 @@ Diferenças do pacote original:
 
 ## Vindo do Next.js
 
-`tessurix migrate-next` troca `react-hook-form`, `@hookform/resolvers` e `@hookform/error-message` por esses módulos. Os três pacotes continuam no projeto quando outra biblioteca precisa do React Hook Form, quando o resolvedor é de uma biblioteca sem equivalente, como Ajv ou Effect, ou com `import * as` e `require()`.
+`tessurix migrate-next` troca `react-hook-form`, `@hookform/resolvers` e `@hookform/error-message` por esses módulos. Os três pacotes continuam no projeto quando outra biblioteca precisa do React Hook Form, quando o resolvedor é de uma biblioteca sem equivalente, como Ajv ou Effect, ou com `require()`.

@@ -20,7 +20,9 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | Recharts, Chart.js | Sim | `chart` | Pronto |
 | D3, Leaflet, three, react-three-fiber | Sim | Não | Não. São motores de desenho |
 | lucide, Heroicons, Phosphor, Font Awesome | Sim | `import Icone from './icone.svg?component'` | Não. O valor é o desenho dos ícones |
-| Motion, react-spring, GSAP, auto-animate, lottie-react | Sim | Transições entre páginas | Médio: entrada, saída e mudança de lugar. GSAP e Lottie continuam externos |
+| Motion, auto-animate | Convertidos | [Animações](ANIMACOES.md) | Pronto |
+| react-spring | Sim | [Animações](ANIMACOES.md) | Pronto, com outros nomes |
+| GSAP, lottie-react | Sim | [Animações](ANIMACOES.md) e transições entre páginas | Não. Continuam externos |
 | dnd-kit | Sim | Não | Médio: listas e quadros, com teclado |
 | Tiptap, Lexical | Sim | Não | Não. Um editor é um produto à parte |
 | Monaco | Convertido, não aberto: o editor vem de uma CDN que o ambiente do teste bloqueia | Não | Não |

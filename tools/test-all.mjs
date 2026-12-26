@@ -82,6 +82,7 @@ if (report.at(-1).status === 'passed') {
     node('test-own-queries.mjs')
     node('test-own-fields.mjs')
     node('test-own-helpers.mjs')
+    node('test-own-motion.mjs')
     node('test-guides.mjs')
     node('test-parity.mjs')
     node('test-drawing.mjs')
