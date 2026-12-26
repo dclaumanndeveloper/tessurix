@@ -193,7 +193,9 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `goRoutes`, `route.go`, `proxy.go` | Experimento em outra linguagem. `rewrites` leva a um servidor em Go | Não se aplica |
 | `next/experimental/image-optimizer-transform` | Peça para quem hospeda o Next.js. Aqui, use `sharp` direto | Não se aplica |
 | `reactCompiler` | `tessurix.reactCompiler` no `package.json`, para as ilhas React. Componentes Tessurix não têm nova renderização para evitar | Pronto |
-| `webpack`, `turbopack*` |  | Não se aplica |
+| `turbopack.rules`, `webpack` com loaders, SVGR | `tessurix.loaders` no `package.json`, e `?component` ou `?react` em SVG. Um loader não produz CSS nem emite arquivos | Pronto |
+| `turbopack.resolveAlias`, `paths` e `baseUrl` | `paths` e `baseUrl` no `tsconfig.json` | Pronto |
+| Plugins de `webpack` e as demais opções de `turbopack*` |  | Não se aplica |
 
 ## Linha de comando e agentes
 

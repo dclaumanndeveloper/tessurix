@@ -22,6 +22,13 @@ export async function runTests(root, base, args) {
   }
   const local = createRequire(join(root, 'package.json'))
   const { build } = await import(pathToFileURL(local.resolve('esbuild')))
+  // The names of paths and of baseUrl in tsconfig.json are files of the project. esbuild finds them.
+  const { default: ts } = await import(pathToFileURL(local.resolve('typescript')))
+  const { options } = ts.parseJsonConfigFileContent(ts.readConfigFile(join(root, 'tsconfig.json'), ts.sys.readFile).config ?? {}, { ...ts.sys, readDirectory: () => [] }, root)
+  const names = Object.keys(options.paths ?? {}).map((name) => name.split('*'))
+  const own = (path) =>
+    names.some(([before, after]) => (after === undefined ? path === before : path.startsWith(before) && path.endsWith(after))) ||
+    (options.baseUrl !== undefined && existsSync(join(options.baseUrl, path.split('/')[0])))
   const server = join(await realpath(join(root, 'node_modules/@tessurix/server')), 'ssr')
   await mkdir(base, { recursive: true })
   const outdir = await mkdtemp(join(base, 'test-'))
@@ -53,6 +60,7 @@ export async function runTests(root, base, args) {
               if (path === '@tessurix/runtime/jsx-runtime') return { path: join(server, 'jsx-runtime.mjs') }
               if (path === '@tessurix/runtime/testing') return { path: join(server, 'testing.mjs') }
               if (/^@tessurix\/(ui|react)(\/|$)/.test(path)) return
+              if (own(path)) return
               return { path, external: true }
             })
           },

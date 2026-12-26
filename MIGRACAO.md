@@ -99,6 +99,8 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `@next/third-parties/google` | Os mesmos nomes, com as origens em `csp` |
 | `crossOrigin`, `generateEtags`, `reactStrictMode`, `compress` | Os mesmos nomes em `_routes.server.ts` |
 | `outputHashSalt`, `serverExternalPackages`, `typescript.ignoreBuildErrors`, `agentRules`, `reactCompiler` | `tessurix.hashSalt`, `external`, `typescript`, `agentRules` e `reactCompiler` no `package.json` |
+| `turbopack.rules` e as regras simples de `webpack` | `tessurix.loaders` no `package.json`. O resto de `webpack` aparece no relatório |
+| `@svgr/webpack` | `import Marca from './marca.svg?component'` nas páginas e `?react` nos componentes React |
 | `distDir`, `devIndicators` | `tessurix.distDir` no `package.json` e `devIndicators` |
 | `allowedDevOrigins` | `tessurix.devHosts` no `package.json` |
 | Arquivos lidos de `process.cwd()` | `tessurix.files` no `package.json` |

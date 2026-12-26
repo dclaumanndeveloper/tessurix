@@ -11,6 +11,7 @@ import { placedIn, programsOf, veliteCommands, veliteRules } from './next-genera
 import { cacheImports, mainOf, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, oldImage, oldImages, periodOf, richServer, searchText, serverRules, useRules } from './next-rules.mjs'
 import { cspText, servicesOf } from './next-csp.mjs'
 import { writePrisma } from './next-prisma.mjs'
+import { drawnExports, loaderOf, readLoaders, webpackNote } from './next-loaders.mjs'
 import { pagesImports } from './next-pages.mjs'
 import { clientComponent, onlyEdge, packageFont, packageObject, placeOf, readProject, slash, ts, walk } from './next-source.mjs'
 
@@ -21,6 +22,7 @@ const svgNames = new Set(
 const lower = new Set(
   'tabIndex readOnly maxLength minLength autoComplete autoFocus colSpan rowSpan dateTime srcSet crossOrigin noValidate encType inputMode spellCheck contentEditable hrefLang referrerPolicy allowFullScreen playsInline autoPlay fetchPriority formAction formMethod formNoValidate popoverTarget popoverTargetAction itemProp itemScope itemType itemID srcLang useMap enterKeyHint autoCapitalize accessKey'.split(' '),
 )
+const pictures = /\.(png|jpe?g|webp|avif|gif|svg|ico|bmp)$/i
 const renamed = { className: 'class', htmlFor: 'for', defaultValue: 'value', defaultChecked: 'checked' }
 function attribute(name) {
   if (renamed[name]) return renamed[name]
@@ -124,6 +126,14 @@ export function convertNext(root, target) {
   /** Origins of the scripts of other sites. */
   const scripts = new Set()
   const general = (file, kind, text) => review.push({ file, line: 0, kind, text })
+  const loading = readLoaders(base)
+  for (const { file, text } of loading.notes) general(file, 'configuração', text)
+  for (const path of loading.files) {
+    if (path.startsWith('..') || !existsSync(join(base, path))) continue
+    copies.set(posix.normalize(path), join(base, path))
+    if (/(require\(|from\s*)['"]\.\.?\//.test(readFileSync(join(base, path), 'utf8'))) general(path, 'configuração', 'Este loader usa outros arquivos do projeto. Copie-os para o destino.')
+  }
+  const isDrawing = (path) => !!loaderOf(loading, base, path)?.drawing
 
   /** Parts of pages/ that only bring data. */
   const separated = new Set()
@@ -285,6 +295,17 @@ export function convertNext(root, target) {
     const images = new Map() // name -> it is next/legacy/image
     const local = { link: undefined, suspense: undefined, fragment: undefined, form: undefined }
     const packages = new Set() // names of components that came from packages
+    const drawings = new Set() // names of components made from SVG files
+    /** The address of a file that a loader reads, or of an SVG that is a component here. */
+    const loaded = (target, spec) => {
+      const found = loaderOf(loading, base, target)
+      const [query] = /\?.*$/.exec(spec) ?? ['']
+      const own = slash(relative(base, target))
+      const path = own.startsWith('public/') ? own : posix.join('src', own.replace(/^src\//, ''))
+      copies.set(path, target)
+      if (!found?.drawing) return link(out, path) + (found ? query : '')
+      return link(out, path) + (query ? '' : (where === 'browser' || file.react || file.client ? '?react' : '?component') + (found.icon ? '&icon' : ''))
+    }
     const report = (node, kind, text) => note(file, node, kind, text)
 
     function importLines(item) {
@@ -327,6 +348,19 @@ export function convertNext(root, target) {
         if (texts.rest?.length) texts.lines.push(`import ${clause.isTypeOnly ? 'type ' : ''}{ ${texts.rest.map(text).join(', ')} } from '${link(out, outOf(other, where))}'`)
         return texts.lines
       }
+      const drawn = other && named.length ? drawnExports(other, isDrawing) : new Map()
+      if (named.some((el) => drawn.has((el.propertyName ?? el.name).text))) {
+        // Straight from the drawing, because a page and an island need different components.
+        for (const el of named) {
+          const target = drawn.get((el.propertyName ?? el.name).text)
+          if (!target) continue
+          drawings.add(el.name.text)
+          lines.push(`import ${el.name.text} from '${loaded(target, '')}'`)
+        }
+        const rest = named.filter((el) => !drawn.has((el.propertyName ?? el.name).text)).map(text)
+        if (rest.length) lines.push(`import { ${rest.join(', ')} } from '${link(out, outOf(other, where))}'`)
+        return lines
+      }
       if (other) {
         if (other.actions && !server) usesActions = true
         if ((server && other.client && other.still) || (views && other.react)) {
@@ -359,6 +393,16 @@ export function convertNext(root, target) {
         both(link(out, outOf(other, where)))
         return lines
       }
+      if (target && loaderOf(loading, base, target)) {
+        // The other form of SVGR: import { ReactComponent as Logo } from './logo.svg'.
+        const first = clause.name?.text ?? (isDrawing(target) ? named.find((el) => el.propertyName?.text === 'ReactComponent' || el.name.text === 'ReactComponent')?.name.text : undefined)
+        if (!first || !isDrawing(target)) both(loaded(target, spec))
+        else {
+          if (!spec.includes('?')) drawings.add(first)
+          lines.push(`import ${first} from '${loaded(target, spec)}'`)
+        }
+        return lines
+      }
       if (target) {
         if (/\.module\.(css|s[ac]ss)$/.test(target)) {
           const path = posix.join('src', slash(relative(base, target)).replace(/^src\//, ''))
@@ -377,7 +421,7 @@ export function convertNext(root, target) {
           if (target.endsWith('.md') && !texts.some((item) => item.path === target)) copies.set(placeOfText(target, where), target)
           return lines
         }
-        if (/\.(png|jpe?g|webp|avif|gif|svg|ico|bmp)$/i.test(target)) {
+        if (pictures.test(target)) {
           const own = slash(relative(base, target))
           const path = own.startsWith('public/') ? own : posix.join('src', own.replace(/^src\//, ''))
           copies.set(path, target)
@@ -637,6 +681,7 @@ export function convertNext(root, target) {
     const importOf = file.imports.map((item) => {
       if (ts.isExportDeclaration(item.node)) {
         if (item.file) edit.replace(item.node.moduleSpecifier, `'${link(out, outOf(item.file, where))}'`)
+        else if (item.target && (pictures.test(item.target) || loaderOf(loading, base, item.target))) edit.replace(item.node.moduleSpecifier, `'${loaded(item.target, item.spec)}'`)
         if (server && item.file?.client) report(item.node, 'componente', 'Reexportação de um componente do cliente. Importe-o direto na página.')
         return undefined
       }
@@ -849,7 +894,7 @@ export function convertNext(root, target) {
             if (tag === local.link && name === 'onNavigate') report(prop, 'evento', 'onNavigate em um componente do servidor não funciona. Mova-o para um componente do cliente.')
             continue
           }
-          if (!intrinsic) continue
+          if (!intrinsic && !drawings.has(tag)) continue
           if (name === 'style') style(prop)
           else if (/^on[A-Z]/.test(name)) report(prop, 'evento', name + ' em um componente do servidor não funciona. Mova-o para um componente do cliente.')
           else if (attribute(name) !== name) edit.replace(prop.name, attribute(name))
@@ -1635,7 +1680,7 @@ export const POST = actionHandler(actions, {
   if (site.manifest) extras.push(`  manifest: ${quote(site.manifest)},`)
   if (site.other) extras.push(`  other: ${JSON.stringify(site.other)},`)
   const metaBlock = metaText.slice(0, -1) + extras.map((line) => line + '\n').join('') + '}'
-  const rules = nextRules(base, general)
+  const rules = nextRules(base, general, loading.seen)
   let languages = pages?.languages?.text ?? ''
   if (intl.routing) {
     const { file, name, exported: shared } = intl.routing
@@ -1706,14 +1751,14 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
     const output = /\boutput:\s*['"](export|standalone)['"]/.exec(text)?.[1]
     if (output) general(next, 'configuração', 'output: use tessurix build --' + output + '.')
   }
-  const dropped = /^(next|next-sitemap|next-pwa|@ducanh2912\/next-pwa|next-intl|use-intl|next-auth|@auth\/core|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*)$/
+  const dropped = /^(next|next-sitemap|next-pwa|@ducanh2912\/next-pwa|next-intl|use-intl|next-auth|@auth\/core|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*|@svgr\/webpack)$/
   // The packages of MDX stay when the converted code still imports them.
   const kept = (name) => /mdx/.test(name) && !name.startsWith('@types/') && [...output.values()].some((text) => new RegExp(`from '${name}[/']`).test(text))
   const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => (!dropped.test(name) || kept(name)) && !(fontPackages.has(name) && [...project.files.values()].every((file) => file.imports.every((item) => item.fonts || (item.spec !== name && !item.spec.startsWith(name + '/')))))))
   const devDependencies = Object.fromEntries(Object.entries(pkg.devDependencies ?? {}).filter(([name]) => !dropped.test(name)))
   for (const name of project.unused)
     if (/^(src\/)?(app|components|lib|pages|hooks|utils)\//.test(name) || /^(src\/)?(?!next-env|.*\.(config|setup|test|spec)\.)[^/]+$/.test(name)) general(name, 'não usado', 'Nenhuma rota importa este arquivo. Ele não foi copiado.')
-  const options = { ...rules.options }
+  const options = { ...rules.options, ...(Object.keys(loading.rules).length && { loaders: loading.rules }) }
   if (extracted?.extract) {
     const { path = 'messages', sourceLocale, locales, format, outside } = extracted
     options.extract = { path: posix.join('src', path.replace(/^(\.\/)?(src\/)?/, '')), ...(sourceLocale && { sourceLocale }), ...(locales && { locales }) }
@@ -1837,12 +1882,12 @@ const manual = {
   instrumentationInject: 'importe os módulos no começo de src/pages/_instrumentation.server.ts.',
   instrumentationClientInject: 'importe os módulos no começo de src/pages/_instrumentation.client.ts.',
   httpAgentOptions: 'o fetch do servidor é o do Node. Troque o agente dele com setGlobalDispatcher(), do undici, em src/pages/_instrumentation.server.ts.',
-  webpack: 'o build usa esbuild e não lê estas regras.',
-  turbopack: 'o build usa esbuild e não lê estas regras.',
+  webpack: webpackNote,
+  turbopack: 'as regras com loaders foram para "tessurix.loaders", no package.json. Escreva as outras opções no tsconfig.json, como paths.',
   cacheHandler: 'exporte cacheHandler em _routes.server.ts. O contrato é próprio.',
   cacheHandlers: 'exporte cacheHandler em _routes.server.ts. O contrato é próprio.',
 }
-function nextRules(base, general) {
+function nextRules(base, general, seen) {
   const file = ['ts', 'js', 'mjs'].map((ext) => 'next.config.' + ext).find((name) => existsSync(join(base, name)))
   if (!file) return { text: '' }
   const source = ts.createSourceFile(file, readFileSync(join(base, file), 'utf8'), ts.ScriptTarget.Latest, true)
@@ -1976,7 +2021,7 @@ function nextRules(base, general) {
       return true
     }
     if (manual[name] && top) {
-      general(file, 'configuração', name + ': ' + manual[name])
+      if (!seen.has(name)) general(file, 'configuração', name + ': ' + manual[name])
       return true
     }
     if (name === 'viewTransition') return initializer.kind === K.TrueKeyword ? add('viewTransitions', true) : true

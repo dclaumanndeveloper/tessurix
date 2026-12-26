@@ -80,8 +80,9 @@ export function readProject(root, places = []) {
   })(base)
 
   /** Path that an import names, with the aliases of tsconfig. */
-  function locate(from, name) {
+  function locate(from, whole) {
     let target
+    const name = whole.replace(/\?.*$/, '')
     if (/^\.\.?(\/|$)/.test(name)) target = resolve(dirname(from), name)
     else
       for (const [pattern, to] of aliases) {

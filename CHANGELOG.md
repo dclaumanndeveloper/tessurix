@@ -2,6 +2,11 @@
 
 ## Não publicado
 
+- `tessurix.loaders` no `package.json` usa loaders do webpack em arquivos do projeto, como YAML, GraphQL e Markdown, com as regras de `turbopack.rules`. `migrate-next` converte essas regras e as mais comuns de `webpack`.
+- `import Marca from './marca.svg?component'` traz um SVG como componente, sem pacote externo. `?react` faz o mesmo para React, no lugar do SVGR, e `&icon` usa o tamanho do texto. `migrate-next` converte projetos com `@svgr/webpack`.
+- `paths` e `baseUrl` do `tsconfig.json` valem em páginas, ilhas, estilos, imagens e testes. Projetos novos já trazem `@/`.
+- Correção: uma ilha importada sem a extensão, como `./ilha.client`, aparecia na página e nunca respondia, sem aviso.
+- `<animate>` e os outros elementos de animação e de filtro do SVG.
 - `migrate-next` converte projetos com `next-i18next`, do App Router e do Pages Router: `useT()` e `<I18nProvider>` no servidor, `Trans`, `getT()`, `createProxy()`, `appWithTranslation` e `serverSideTranslations`.
 - `generateStaticParams` em layouts, com os parâmetros dos layouts de fora. Com `prerender = 'auto'`, páginas com parâmetros são feitas no build, e os endereços fora da lista, na primeira visita. `dynamicParams = false` também vale em um layout.
 - Correção: um arquivo `.server.tsx` importado por um layout, com um provedor React em volta dos filhos, fazia a página falhar ou perder o contexto.

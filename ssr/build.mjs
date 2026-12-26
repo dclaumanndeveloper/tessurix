@@ -14,9 +14,9 @@ import { cp, readFile, realpath } from 'node:fs/promises'
 const mainFields = ['module', 'main']
 const chunks = {}
 const sourceMaps = {}
-import { build } from 'esbuild'
+import { build, transform } from 'esbuild'
 import { readdir, mkdir, writeFile, appendFile } from 'node:fs/promises'
-import { isAbsolute, resolve, sep } from 'node:path'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { setActionKeys } from './form-actions.mjs'
 import { installIntl } from './intl.mjs'
 import { generateAnswers, generateStatic } from './routes.mjs'
@@ -32,6 +32,7 @@ import { markBrowser, markServer, withCode } from './build-code.mjs'
 import { buildWorker, workerOptions } from './build-worker.mjs'
 import { besideFiles } from './build-beside.mjs'
 import { nestedPackages } from './build-nested.mjs'
+import { drawingFile, drawingModule, loaderRunner, sourceOf, stamp } from './build-loaders.mjs'
 import { nextNames } from './next-names.mjs'
 import { actionsPath, PackageActions } from './build-actions.mjs'
 import { assetPrefix, basePath, setAssets, setBase, setCrossOrigin, setSlash, trailingSlash } from './base.mjs'
@@ -43,7 +44,7 @@ import { mdxComponents, mdxModule } from './mdx.mjs'
 import { imageSettings } from './images.mjs'
 import { reactCompiler } from './react-compiler.mjs'
 import { setLives } from './data.mjs'
-import { publicVariables, checkEnvironment, cssModules, importedImages, pictureFile } from './project.mjs'
+import { publicVariables, checkEnvironment, cssModules, importedImages, importFinder, pictureFile } from './project.mjs'
 
 // Signs the cookie of draftMode() and closes the values of formAction(). A new build ends the drafts that were open.
 const secret = randomBytes(32).toString('hex')
@@ -56,6 +57,7 @@ const salt = (options.hashSalt ?? '') + (process.env.TESSURIX_HASH_SALT ?? '')
 const salted = salt ? '/*' + createHash('sha256').update(salt).digest('hex').slice(0, 16) + '*/' : ''
 const footer = salted && { footer: { js: salted } }
 const memoized = await reactCompiler(options.reactCompiler)
+const loaders = loaderRunner(options.loaders, { root: resolve(process.env.TESSURIX_ROOT ?? '.') })
 const tsconfig = options.typescript?.tsconfigPath && { tsconfig: options.typescript.tsconfigPath }
 const islands = new Map()
 const routes = []
@@ -139,7 +141,8 @@ files.sort((a, b) => Number(b.endsWith('.client.tsx')) - Number(a.endsWith('.cli
 // The configuration and the middleware decide how the pages are built.
 const first = ['_intl.server.ts', '_middleware.server.ts', '_routes.server.ts']
 files.sort((a, b) => first.indexOf(b) - first.indexOf(a))
-const pictures = await importedImages()
+const finder = importFinder(options.typescript?.tsconfigPath)
+const pictures = await importedImages(finder)
 // images.widths is known only after _routes.server.ts, which is built first.
 let images = files.includes('_routes.server.ts') ? {} : await buildAssets()
 /**
@@ -257,19 +260,29 @@ const neighbors = besideFiles({
     return outputFiles[0].text
   },
 })
+/** How the TypeScript of the project becomes JavaScript, as in tools/build-vercel.mjs. */
+const asCompiled = { jsxFactory: 'h', jsxFragment: 'Fragment', format: 'esm', target: 'es2022', sourcemap: 'inline' }
+const drawn = (kind) => async ({ path }) => ({ contents: await drawingModule(path, kind), resolveDir: process.cwd() })
 const adapter = (client, owner, notes) => ({
   name: 'tsx-adapter',
   setup(b) {
-    // import './file.ts' names the source, as TypeScript allows.
-    b.onResolve({ filter: /^\.{1,2}\/.*\.tsx?$/ }, ({ path, importer, kind, resolveDir, namespace }) =>
-      importer.startsWith(resolve('dist') + sep) ? b.resolve(path.replace(/\.tsx?$/, '.js'), { importer, kind, resolveDir, namespace }) : undefined)
+    // The other rules know the compiled file by its whole address, whatever way TypeScript allows to write it.
+    b.onResolve({ filter: /^[^/]/ }, ({ path, importer, kind, resolveDir, namespace, pluginData }) => {
+      if (pluginData === 'tx-found' || kind === 'entry-point' || !importer.startsWith(resolve('dist') + sep)) return
+      const found = finder(path, resolveDir)
+      if (!found || found === resolve(resolveDir, path)) return
+      const near = relative(resolveDir, found).split(sep).join('/')
+      return b.resolve((near.startsWith('../') ? near : './' + near) + (/\?.*$/.exec(path)?.[0] ?? ''), { importer, kind, resolveDir, namespace, pluginData: 'tx-found' })
+    })
     b.onLoad({ filter: /\.js$/ }, async (args) => {
       if (!args.path.startsWith(resolve('dist') + sep)) return
       const source = resolve('src', args.path.slice(resolve('dist').length + 1, -3))
       const typed = ['.tsx', '.ts'].map((end) => source + end).find((path) => existsSync(path))
       if (!typed && !existsSync(source + '.js')) throw Error('Missing source for ' + args.path)
       if (client) await checkEnvironment(args.path)
-      const made = typed && (await memoized?.(typed))
+      const loaded = typed && (await loaders?.run(typed, '', client, notes))
+      const text = loaded && String(loaded.contents)
+      const made = typed && ((await memoized?.(typed, text)) ?? (loaded && { contents: (await transform(text, { loader: loaded.loader, ...asCompiled })).code }))
       const contents = await neighbors.beside(made?.contents ?? (await readFile(args.path, 'utf8')), args.path, client, notes, installed(args.path))
       return contents === undefined ? made : { ...made, contents }
     })
@@ -295,6 +308,26 @@ const adapter = (client, owner, notes) => ({
         throw Error('Import global styles in src/style.css, or rename the file to .module.css')
       return { contents: 'export default ' + JSON.stringify(modules.names[args.path]) }
     })
+    b.onResolve({ filter: drawingFile }, ({ path, importer, resolveDir }) => {
+      const [file, kind] = path.split('?')
+      const real = /^\.{1,2}\//.test(file) ? sourceOf(resolve(resolveDir, file)) : undefined
+      if (!real) return { errors: [{ text: 'Drawing not found: ' + path + '. Write its address from ' + importer.slice(process.cwd().length + 1) }] }
+      return { path: real, namespace: 'tx-draw-' + kind.toLowerCase().replace('&', '-') }
+    })
+    b.onLoad({ filter: /.*/, namespace: 'tx-draw-component' }, drawn('component'))
+    b.onLoad({ filter: /.*/, namespace: 'tx-draw-react' }, drawn('react'))
+    b.onLoad({ filter: /.*/, namespace: 'tx-draw-component-icon' }, drawn('component&icon'))
+    b.onLoad({ filter: /.*/, namespace: 'tx-draw-react-icon' }, drawn('react&icon'))
+    if (loaders) {
+      b.onResolve({ filter: /^\.{1,2}\// }, (args) => {
+        const [file, query] = args.path.split(/(?=\?)/)
+        const path = resolve(args.resolveDir, file)
+        const real = args.kind === 'entry-point' || existsSync(path) ? undefined : sourceOf(path)
+        return real && loaders.covers(real) ? { path: real, suffix: query } : undefined
+      })
+      b.onLoad({ filter: /.*/, namespace: 'file' }, ({ path, suffix }) =>
+        path.startsWith(resolve('dist') + sep) || path.startsWith(resolve('ssr') + sep) ? undefined : loaders.run(path, suffix, client, notes))
+    }
     b.onResolve({ filter: pictureFile }, (args) => {
       if (!args.kind.includes('import') || !args.importer.startsWith(resolve('dist') + sep)) return
       const path = resolve(args.resolveDir, args.path)
@@ -482,14 +515,17 @@ function draws(path) {
     return false
   }
   const found = [...code.matchAll(/\b(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)].some(([, spec]) =>
-    spec.startsWith('.') ? spec.endsWith('.client.js') || (spec.endsWith('.js') && draws(resolve(dirname(path), spec))) : /^@tessurix\/react(\/|$)/.test(spec))
+    {
+      const file = finder(spec, dirname(path))
+      return file ? file.endsWith('.client.js') || (file.endsWith('.js') && draws(file)) : /^@tessurix\/react(\/|$)/.test(spec)
+    })
   drawers.set(path, found)
   return found
 }
 const drawer = (path) => existsSync(resolve('src', path.slice(resolve('dist').length + 1, -3) + '.tsx')) && draws(path)
 const unchanged = (owner) => async (notes) => {
   for (const [path, name, kind] of notes)
-    if (kind === 'action' ? !(existsSync(path) && packageActions.keep(path, name)) : kind ? !(await neighbors.same([path, name, kind])) : !existsSync(path) || ((await sharedModule(resolve(path), owner)) ?? null) !== name) return false
+    if (kind === 'loader' ? (await stamp(path)) !== name : kind === 'action' ? !(existsSync(path) && packageActions.keep(path, name)) : kind ? !(await neighbors.same([path, name, kind])) : !existsSync(path) || ((await sharedModule(resolve(path), owner)) ?? null) !== name) return false
   return true
 }
 function sharedModule(path, owner) {

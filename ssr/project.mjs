@@ -1,8 +1,9 @@
 import { build, transform } from 'esbuild'
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, resolve, sep } from 'node:path'
+import { basename, dirname, extname, join, resolve, sep } from 'node:path'
+import ts from 'typescript'
 import { compileSass, sassFile } from './sass.mjs'
 
 // Build-time checks and transformations of the project files.
@@ -52,18 +53,54 @@ export async function checkEnvironment(path) {
     )
   }
 }
+const isFile = (path) => existsSync(path) && statSync(path).isFile()
+/**
+ * The file that an import of the project names: dist/ has the compiled one, with the same path as in src/. It knows the paths and the
+ * baseUrl of tsconfig.json, and the imports without the extension. Returns nothing for a package.
+ */
+export function importFinder(config = 'tsconfig.json') {
+  const [src, dist] = [resolve('src'), resolve('dist')]
+  const { options } = ts.parseJsonConfigFileContent(ts.readConfigFile(config, ts.sys.readFile).config ?? {}, { ...ts.sys, readDirectory: () => [] }, process.cwd())
+  const base = resolve(options.baseUrl ?? options.pathsBasePath ?? '.')
+  const paths = Object.entries(options.paths ?? {}).map(([name, targets]) => [name.split('*'), targets])
+  // The most exact name wins, as in TypeScript.
+  paths.sort(([a], [b]) => a.length - b.length || b[0].length - a[0].length)
+  const places = (spec) => {
+    for (const [[before, after], targets] of paths) {
+      if (after === undefined ? spec !== before : !(spec.length >= before.length + after.length && spec.startsWith(before) && spec.endsWith(after))) continue
+      const part = after === undefined ? '' : spec.slice(before.length, spec.length - after.length)
+      return targets.map((target) => resolve(base, target.replace('*', () => part)))
+    }
+    return options.baseUrl === undefined ? [] : [resolve(base, spec)]
+  }
+  const find = (place) => {
+    const path = place === src || place.startsWith(src + sep) ? dist + place.slice(src.length) : place
+    const bare = path.replace(/\.[cm]?[jt]sx?$/, '')
+    return [...(bare === path ? [] : [bare + '.js']), path, path + '.js', join(path, 'index.js')].find(isFile) ??
+      (path === place ? undefined : isFile(place) ? path : undefined)
+  }
+  return (spec, folder) => {
+    if (/^\.{0,2}\/|^\.{1,2}$/.test(spec)) return spec[0] === '/' ? undefined : find(resolve(folder, spec))
+    for (const place of places(spec.replace(/\?.*$/, ''))) {
+      const found = find(place)
+      if (found) return found
+    }
+  }
+}
 export const pictureFile = /\.(png|jpe?g|webp|avif|gif|svg|ico|bmp)$/i
 /**
  * Images that the code imports: path in the disk -> { src, width, height }.
  * One of src/ goes to public/_media with the hash of its content in the name. One of public/ keeps its address.
  */
-export async function importedImages() {
+export async function importedImages(finder) {
   const found = new Map()
   for (const file of await source(/(?<!\.d)\.(tsx?|mdx?)$/)) {
     const text = await readFile('src/' + file, 'utf8')
-    for (const [, spec] of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"\n]+)['"]/g)) {
-      const path = resolve('src', dirname(file), spec)
-      if (!pictureFile.test(spec) || found.has(path)) continue
+    for (const [, spec] of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]([^'"\n]+)['"]/g)) {
+      if (!pictureFile.test(spec)) continue
+      const place = /^\.{1,2}\//.test(spec) ? resolve('src', dirname(file), spec) : finder(spec)
+      const path = place?.startsWith(resolve('dist') + sep) ? resolve('src', place.slice(resolve('dist').length + 1)) : place
+      if (!path || found.has(path)) continue
       // An import inside a comment or a text does not stop the build. The real one fails in the bundle.
       if (!existsSync(path)) continue
       const data = await readFile(path)
