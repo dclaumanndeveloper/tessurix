@@ -47,6 +47,11 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `Suspense` | `Defer` |
 | Página estática ou dinâmica, escolhida pelo build | `prerender = 'auto'` em `_routes.server.ts`. `force-dynamic` e `revalidate = 0` viram `prerender = false` |
 | `next-mdx-remote/rsc` | `@tessurix/runtime/mdx`. No navegador, `next-mdx-remote` continua e pede `'unsafe-eval'` na CSP: confira o relatório |
+| `instrumentation.ts` e `instrumentation-client.ts`, como os do Sentry | `_instrumentation.server.ts`, com `requestErrors()`, e `_instrumentation.client.ts`, com `onNavigationStart` |
+| `global-error.tsx` | `_error` na raiz, se não houver `app/error.tsx` |
+| Componentes de `@react-pdf/renderer`, `@react-email/*` e `react-dom/server` | Continuam em React, porque o pacote recebe os elementos |
+| Serviços que o navegador chama | `csp` em `_routes.server.ts`, com as origens dos pacotes conhecidos, dos endereços escritos no código e das variáveis `PUBLIC_*_URL`, `_HOST` e `_DSN` |
+| `process.env.SEGREDO` em um arquivo dos dois lados, como o `env.ts` do `@t3-oss/env-nextjs` | A leitura só acontece no servidor. `NEXT_PUBLIC_` vira `PUBLIC_` |
 | `import 'pacote/style.css'` | `@import` em `src/style.css` |
 | Componente do cliente que usa `Children` | Ilha com `{ children: 'list' }` |
 | `cacheComponents` | O mesmo nome em `_routes.server.ts`. Suas páginas precisam de `Defer` nos mesmos lugares de `Suspense` |

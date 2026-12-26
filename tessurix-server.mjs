@@ -387,7 +387,7 @@ export function createApp({
           asset && (typeof asset.body === 'function' ? await asset.body() : (asset.body ?? (await readFile(asset.file))))
         if (asset && body !== undefined) {
           // The names of these fonts, icons and imported images have the hash of the file.
-          return cached(asset.type, body, 0, asset.hash, /^\/(_tessurix\/(fonts|icon|img\/\w+\/_media)|_media)\//.test(path) ? 31536000 : kept)
+          return cached(asset.type, body, 0, asset.hash, /^\/(_tessurix\/(fonts|icon|file|img\/\w+\/_media)|_media)\//.test(path) ? 31536000 : kept)
         }
         if (routes?.scripts.has(path)) {
           if (kept || /^\/_tessurix\/(?:[a-f0-9]{24}|chunk-[A-Z0-9]+)\.js(\.map)?$/.test(path))

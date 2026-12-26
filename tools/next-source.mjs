@@ -108,6 +108,8 @@ export function readProject(root, places = []) {
       imports: [],
       // import('./file'), usually inside dynamic().
       later: [],
+      // new URL('./file', import.meta.url), such as a worker or a font.
+      beside: [],
       server: false,
       browser: false,
     }
@@ -121,8 +123,15 @@ export function readProject(root, places = []) {
     }
     walk(source, (node) => {
       if (!ts.isCallExpression(node) || node.expression.kind !== ts.SyntaxKind.ImportKeyword || !node.arguments[0] || !ts.isStringLiteralLike(node.arguments[0])) return
+      for (let above = node; above; above = above.parent) if (onlyEdge(above)) return
       const target = find(path, node.arguments[0].text)
       if (target && /\.(m?[jt]s|[jt]sx)$/.test(target)) file.later.push({ node, file: open(target) })
+    })
+    walk(source, (node) => {
+      const [first, base] = (ts.isNewExpression(node) && node.expression.getText() === 'URL' && node.arguments) || []
+      if (!first || !ts.isStringLiteralLike(first) || base?.getText() !== 'import.meta.url') return
+      const target = find(path, first.text)
+      if (target) file.beside.push({ node: first, target, file: /\.(m?[jt]s|[jt]sx)$/.test(target) ? open(target) : undefined })
     })
     return file
   }
@@ -168,6 +177,7 @@ export function readProject(root, places = []) {
     const names = file.imports.flatMap((item) => (item.file?.actions && !onlyTypes(item) ? (item.node.importClause?.namedBindings?.elements ?? []).map((el) => el.name.text) : []))
     if (sends && !waits && !(names.length && (onlyForms(file, names) || onlyPassed(file, names).fine))) file.client = file.promoted = true
   }
+  reactFiles(files, routes, onlyTypes)
   const kept = keepReact({ files, routes, open, folders: [base, ...places], onlyTypes })
   const sheets = all.filter((path) => /\.s[ac]ss$/.test(path))
   // Texts in MDX. Only their imports are read.
@@ -214,11 +224,18 @@ export function readProject(root, places = []) {
     file[where] = true
     for (const item of file.imports)
       if (item.file && !onlyTypes(item) && !(where === 'server' && item.file.client)) mark(item.file, where)
+    for (const item of file.beside) if (item.file) mark(item.file, where)
     for (const item of file.later) if (!(where === 'server' && item.file.client)) mark(item.file, where)
   }
-  const first = ['middleware', 'proxy'].flatMap((name) => ['', 'src/'].flatMap((folder) => ['ts', 'js', 'mts', 'mjs'].map((ext) => join(base, folder + name + '.' + ext)))).find((path) => existsSync(path))
-  const middleware = first && open(first)
-  if (middleware) mark(middleware, 'server')
+  /** A file with a place of its own, in the root or in src. */
+  const special = (names, where) => {
+    const path = names.flatMap((name) => ['', 'src/'].flatMap((folder) => ['ts', 'js', 'mts', 'mjs', 'tsx', 'jsx'].map((ext) => join(base, folder + name + '.' + ext)))).find((path) => existsSync(path))
+    const file = path && open(path)
+    if (file) mark(file, where)
+    return file
+  }
+  const middleware = special(['middleware', 'proxy'], 'server')
+  const instrumentation = { server: special(['instrumentation'], 'server'), browser: special(['instrumentation-client'], 'browser') }
   if (request) mark(request, 'server')
   for (const { file } of routes) if (!file.client) mark(file, 'server')
   for (const file of servers) mark(file, 'server')
@@ -254,7 +271,41 @@ export function readProject(root, places = []) {
   const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
   /** Files with types only, which no import names. */
   const declarations = () => all.filter((path) => (path.endsWith('.d.ts') || /(^|\/)global\.ts$/.test(slash(path))) && !/^next-env/.test(slash(relative(base, path)))).map((path) => ({ name: slash(relative(base, path)), path, source: ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true) }))
-  return { kept, declarations, base, app, pages, mixed: !!own && !!pages, pkg, dependencies, files, routes, middleware, other, texts, sheets, unused, find, locate }
+  return { kept, declarations, base, app, pages, mixed: !!own && !!pages, pkg, dependencies, files, routes, middleware, instrumentation, other, texts, sheets, unused, find, locate }
+}
+
+/** if (process.env.NEXT_RUNTIME === 'edge') { … }, which never runs on Node. */
+export const onlyEdge = (node) => ts.isIfStatement(node) && !node.elseStatement && /^process\.env\.NEXT_RUNTIME\s*={2,3}\s*['"]edge['"]$/.test(node.expression.getText())
+
+const drawers = /^(@react-pdf\/.+|@react-email\/.+|react-email|jsx-email|react-dom\/server(\..+)?|ink)$/
+/**
+ * Files whose elements go to a package that draws with React, such as an e-mail or a PDF, and not to a page.
+ * They stay as React, in the server too: the file that uses the package, its components and who passes them on.
+ */
+function reactFiles(files, routes, onlyTypes) {
+  const tags = (file) => {
+    const found = new Set()
+    walk(file.source, (node) => { if (ts.isJsxOpeningLikeElement(node)) found.add(node.tagName.getText().split('.')[0]) })
+    return found
+  }
+  const canBe = (file) => file.tsx && !file.client && !routes.some((route) => route.file === file && route.kind !== 'route')
+  // What a page draws and no package receives stays in the page.
+  const shown = (file) => file.imports.filter((item) => {
+    const clause = item.node.importClause
+    if (!item.file || !clause || onlyTypes(item)) return false
+    const names = [clause.name?.text, ...(clause.namedBindings?.elements ?? [clause.namedBindings]).map((el) => el?.name.text)]
+    return names.some((name) => tags(file).has(name))
+  }).map((item) => item.file)
+  const list = [...files.values()].filter(canBe)
+  for (const file of list) file.react = tags(file).size > 0 && file.imports.some((item) => drawers.test(item.spec) && !onlyTypes(item))
+  for (let size = -1; size !== list.filter((file) => file.react).length; ) {
+    size = list.filter((file) => file.react).length
+    for (const file of list) {
+      // A route, an action or a module that gives the element to the package.
+      if (!file.react && (file.actions || routes.some((route) => route.file === file) || !/\breturn\s*\(?\s*</.test(file.text)) && shown(file).some((other) => other.react)) file.react = true
+      if (file.react) for (const other of shown(file)) if (canBe(other)) other.react = true
+    }
+  }
 }
 
 /** Path in the new project, before the suffix that tells where the file runs. */

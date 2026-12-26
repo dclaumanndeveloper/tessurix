@@ -19,7 +19,7 @@ export async function bundler(folder) {
   }
   // The build itself and the installed packages also decide the result.
   const base = await Promise.all(
-    ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/next-names.mjs', 'ssr/project.mjs', 'package.json', '../../pnpm-lock.yaml']
+    ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/next-names.mjs', 'ssr/project.mjs', 'package.json', '../../pnpm-lock.yaml']
       .filter(existsSync)
       .map(fileHash),
   )

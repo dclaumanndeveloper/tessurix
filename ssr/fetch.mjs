@@ -1,6 +1,9 @@
 // The cache options that Next.js adds to fetch: cache: 'force-cache', next.revalidate and next.tags.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { basename, dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { changing, forever } from './request.mjs'
 
 const store = Symbol.for('tessurix.cache')
@@ -187,11 +190,20 @@ async function logged(run, input, init) {
 }
 // biome-ignore lint/suspicious/noControlCharactersInRegex: nothing in an address may change the terminal
 const clean = (text) => text.replace(/[\0-\x1f\x7f-\x9f]+/g, ' ').slice(0, 500)
+/** fetch(new URL('./font.ttf', import.meta.url)): only the files that the build put beside the bundles. */
+function besideFile(input) {
+  if (!(input instanceof URL) || input.protocol !== 'file:') return
+  const path = fileURLToPath(input)
+  if (dirname(path) !== resolve('.tessurix') || !/^file-[a-f0-9]{24}(\.\w+)?$/.test(basename(path))) return
+  return readFile(path).then((data) => new Response(data))
+}
 /** Replaces the fetch of the server once. Without options and outside a render, it is the original one. */
 export function installFetch() {
   const original = globalThis.fetch
   if (original[mark]) return
   const extended = function fetch(input, init) {
+    const own = besideFile(input)
+    if (own) return own
     if (!globalThis[log] && !globalThis[watch]) return direct(original, input, init)
     return logged((left) => direct((...args) => ((left.fetch = true), original(...args)), input, init), input, init)
   }

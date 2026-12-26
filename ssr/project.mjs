@@ -26,16 +26,20 @@ export async function publicVariables() {
   }
   return define
 }
-/** Private variables in browser code are refused. Packages see an empty environment. */
+/**
+ * Private variables in browser code are refused. Packages see an empty environment.
+ * A module of both sides may read one where only the server arrives: typeof window === 'undefined' ? process.env.NAME : undefined.
+ */
 export async function checkEnvironment(path) {
   const contents = await readFile(path, 'utf8')
   if (!contents.includes('process')) return
   const { code } = await transform(contents, {
-    define: { 'process.env': '__TX_ENV__' },
+    define: { 'process.env': '__TX_ENV__', window: '"janela"' },
     minifyWhitespace: true,
+    minifySyntax: true,
   })
   for (const [, name] of code.matchAll(/\b__TX_ENV__\b(?:\??\.(\w+))?/g)) {
-    if (name === 'NODE_ENV' || name?.startsWith('PUBLIC_')) continue
+    if (name === 'NODE_ENV' || name === 'NEXT_RUNTIME' || name?.startsWith('PUBLIC_')) continue
     throw Error(
       name
         ? name + ' is not available in the browser. Read it in a .server file, or rename it to PUBLIC_' + name

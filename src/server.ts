@@ -1,5 +1,5 @@
 // Requests and answers with cookies and a parsed address, for handlers and for the middleware.
-import { after, type CookieOptions, type MiddlewareContext, type ServerCookies } from './runtime.js'
+import { after, type CookieOptions, type MiddlewareContext, type RequestErrorHandler, type ServerCookies } from './runtime.js'
 
 declare const __TX_SLASH__: boolean
 /** URL of the request, with a copy that may be changed: const url = request.address.clone(). */
@@ -226,6 +226,26 @@ export interface MiddlewareEvent {
   waitUntil(job: Promise<unknown>): void
 }
 type Answer = Response | undefined | null | void
+/** onRequestError of _instrumentation.server.ts, for a function written with the three values of Next.js. */
+export function requestErrors(
+  send: (
+    error: unknown,
+    request: { path: string; method: string; headers: Record<string, string | string[] | undefined> },
+    context: {
+      routerKind: 'App Router'
+      /** Such as /pedidos/[id]. */
+      routePath: string
+      routeType: 'render' | 'route' | 'action' | 'proxy'
+      renderSource: 'server-rendering'
+      revalidateReason: 'stale' | undefined
+    },
+  ) => unknown,
+): RequestErrorHandler {
+  return async (error, { path, method, headers, route, type, revalidate }) => {
+    const routePath = route.replace(/:([?*]*)(\w+)/g, (_, mark: string, name: string) => (mark.includes('*') ? (mark.includes('?') ? `[[...${name}]]` : `[...${name}]`) : `[${name}]`))
+    await send(error, { path, method, headers }, { routerKind: 'App Router', routePath, routeType: type === 'middleware' ? 'proxy' : type, renderSource: 'server-rendering', revalidateReason: revalidate })
+  }
+}
 /** export default middleware((request) => AppResponse.next()) in _middleware.server.ts. */
 export function middleware(run: (request: AppRequest, event: MiddlewareEvent, context: MiddlewareContext) => Answer | Promise<Answer>) {
   return async (request: Request, context: MiddlewareContext): Promise<Response | undefined> => {
