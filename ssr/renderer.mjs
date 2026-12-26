@@ -874,6 +874,14 @@ export function Defer({ fallback, children }) {
   if (typeof view !== 'function') throw Error('Defer needs a function: <Defer>{() => <View />}</Defer>')
   return { [marker]: true, pending: true, defer: { view, fallback }, items: [] }
 }
+/** The result of a function for the same arguments, once in each render. */
+export function remember(run) {
+  if (typeof run !== 'function') throw Error('remember() needs a function')
+  return (...args) => {
+    const once = typeof document === 'undefined' && globalThis[rendering]?.once
+    return once ? once(run, args) : run(...args)
+  }
+}
 /** Stores the result of a function, or the HTML of a component, by its arguments. */
 export function cache(run, options) {
   if (typeof run !== 'function' || typeof options?.key !== 'string' || !options.key || options.key.length > 256) throw Error('cache() needs a function and a key')

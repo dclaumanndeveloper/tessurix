@@ -2,6 +2,13 @@
 
 ## Não publicado
 
+- Pacotes que importam `next/headers`, `next/cache`, `next/server`, `next/web-vitals`, `next/constants` ou `next/package.json` recebem os equivalentes do Tessurix, também em CommonJS e no middleware.
+- `remember()`: uma leitura roda uma vez por página para os mesmos argumentos, como `cache` do React. `cache` do React, em arquivos do servidor e em pacotes, faz o mesmo. `migrate-next` converte.
+- `migrate-next` leva as fontes de pacotes como `geist/font/sans` para `site.fonts`, com as fontes de reserva escritas em `fallback`. O middleware que um pacote cria, como `export default guard({ … })`, passa a receber `address` e `cookies` sem mudança sua.
+- `migrate-next` escreve como `.server.ts` os arquivos do servidor que guardam algo em memória, para a lista ou o contador ser o mesmo nas páginas e nas ações.
+- `serverAction()` mantém o tipo da função, e os hooks do `next-safe-action` reconhecem os campos e a resposta.
+- Correção: com um provedor React no layout, os componentes da página perdiam o estado quando uma ação ou `router.refresh()` trazia dados novos.
+- Correção: o `export default` de um pacote em CommonJS, como `nextjs-toploader`, chegava como objeto, e não como o componente.
 - `migrate-next` converte sites no estilo do shadcn/ui: `asChild`, componentes compostos como `<Dialog>` e `<Tabs.Root>`, `forwardRef` e `components` do `react-markdown` em componentes do servidor. Cada parte vira um componente React ao lado da página. O que lê o servidor continua no servidor, e o navegador recebe só os campos que a parte mostra.
 - Pacotes que importam `next/navigation`, `next/link`, `next/image`, `next/dynamic`, `next/script`, `next/form`, `next/head` ou `next/router`, como `nuqs/adapters/next/app`, recebem os equivalentes do Tessurix.
 - `generateViewport` em páginas e layouts, com o tipo `PageViewport`.

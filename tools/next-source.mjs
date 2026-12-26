@@ -288,6 +288,39 @@ const parse = (path) => {
   if (!parsed.has(path)) parsed.set(path, ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS))
   return parsed.get(path)
 }
+/** The const of a package that calls next/font/local, such as GeistSans of geist/font/sans: { path, source, node }. */
+export function packageFont(folders, spec, name) {
+  const look = (path, name, seen = new Set()) => {
+    if (seen.has(path) || !/\.[cm]?js$/.test(path) || !existsSync(path)) return
+    seen.add(path)
+    const source = parse(path)
+    const passed = []
+    for (const node of source.statements) {
+      if (ts.isVariableStatement(node)) {
+        const found = node.declarationList.declarations.find((item) => item.name.getText() === name && item.initializer && ts.isCallExpression(item.initializer))
+        if (found && /from\s*['"]next\/font\/local(\.js)?['"]/.test(source.text)) return { path, source, node: found }
+      }
+      if (!ts.isExportDeclaration(node) || !node.moduleSpecifier?.text.startsWith('.')) continue
+      const item = node.exportClause && ts.isNamedExports(node.exportClause) ? node.exportClause.elements.find((el) => el.name.text === name) : undefined
+      if (item || !node.exportClause) passed.push([node.moduleSpecifier.text, item ? (item.propertyName ?? item.name).text : name])
+    }
+    for (const [next, own] of passed) {
+      const file = join(dirname(path), next)
+      const found = look(existsSync(file) && /\.[cm]?js$/.test(file) ? file : file + '.js', own, seen)
+      if (found) return found
+    }
+  }
+  for (const folder of folders) {
+    let path
+    try {
+      path = createRequire(join(folder, 'package.json')).resolve(spec)
+    } catch {
+      continue
+    }
+    const found = look(path, name)
+    if (found) return found
+  }
+}
 /**
  * Whether a component of a package is marked with "use client", in the file that defines it or in one that passes it on.
  * undefined: the package is in none of the folders.

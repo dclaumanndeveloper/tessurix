@@ -805,6 +805,21 @@ export function cacheImports(values, runtime, report, node) {
   return []
 }
 
+/** The name where a value starts, such as api in api.create({}).POST. */
+const rootOf = (node) => (ts.isIdentifier(node) ? node.text : node.expression ? rootOf(node.expression) : undefined)
+/** What a file imports from packages, without the ones that are converted. */
+const packageNames = (file) => {
+  const names = new Set()
+  for (const { file: own, spec, node } of file.imports) {
+    const clause = !own && !/^([.@~]?\/|next(\/|-auth|$)|@auth\/|node:)/.test(spec) && node.importClause
+    if (!clause || clause.isTypeOnly) continue
+    if (clause.name) names.add(clause.name.text)
+    const list = clause.namedBindings
+    if (list && ts.isNamespaceImport(list)) names.add(list.name.text)
+    else for (const el of list?.elements ?? []) names.add(el.name.text)
+  }
+  return names
+}
 const usesServer = new WeakMap()
 /** Files that need more than the standard Request and Response. */
 export function richServer(file, middleware = false) {
@@ -817,6 +832,17 @@ export function richServer(file, middleware = false) {
     walk(file.source, (node) => {
       if (ts.isPropertyAccessExpression(node) && (/^(nextUrl|cookies)$/.test(node.name.text) || (ts.isIdentifier(node.expression) && names.get(node.expression.text) === 'NextResponse' && /^(next|rewrite|redirect)$/.test(node.name.text)))) rich = true
     })
+  // A package may read nextUrl or the cookies of the request that it receives.
+  if (!rich && uses('NextRequest')) {
+    const packaged = packageNames(file)
+    const requests = new Set()
+    walk(file.source, (node) => {
+      if (ts.isParameter(node) && ts.isIdentifier(node.name) && node.type && names.get(node.type.getText()) === 'NextRequest') requests.add(node.name.text)
+    })
+    walk(file.source, (node) => {
+      if (ts.isCallExpression(node) && packaged.has(rootOf(node)) && node.arguments.some((item) => ts.isIdentifier(item) && requests.has(item.text))) rich = true
+    })
+  }
   // The request that goes to such a file has to be the same kind.
   if (!rich && uses('NextRequest')) rich = file.imports.some((item) => item.file && !item.node.importClause?.isTypeOnly && richServer(item.file))
   usesServer.set(file, rich)
@@ -852,6 +878,11 @@ export function serverRules({ file, edit, heads, report, kind, rich, done = new 
     let found = false
     let written = false
     const refuse = (node) => report(node, 'middleware', 'Escreva a função em export default middleware((request) => …), de @tessurix/runtime/server.')
+    // What a call or another file gives, such as clerkMiddleware(), also receives the request with its address and cookies.
+    const wrap = (node) => {
+      edit.add(node.getStart(), node.getStart(), 'middleware(')
+      edit.add(node.end, node.end, ')')
+    }
     for (const node of file.source.statements) {
       if (done.has(node)) {
         found = true
@@ -873,8 +904,8 @@ export function serverRules({ file, edit, heads, report, kind, rich, done = new 
             edit.add(node.getStart(), item.initializer.getStart(), 'export default middleware(')
             edit.add(item.initializer.end, node.end, ')')
           } else {
-            edit.add(node.getStart(), item.initializer.getStart(), 'export default ')
-            refuse(node)
+            edit.add(node.getStart(), item.initializer.getStart(), 'export default middleware(')
+            edit.add(item.initializer.end, node.end, ')')
           }
         } else if (item.name.getText() === 'config' && item.initializer) {
           const matcher = ts.isObjectLiteralExpression(item.initializer) && item.initializer.properties.find((prop) => prop.name?.getText() === 'matcher')
@@ -885,25 +916,23 @@ export function serverRules({ file, edit, heads, report, kind, rich, done = new 
         }
       } else if (ts.isExportAssignment(node)) {
         found = true
-        if (isFunction(node.expression)) {
-          edit.add(node.expression.getStart(), node.expression.getStart(), 'middleware(')
-          edit.add(node.expression.end, node.expression.end, ')')
-        } else refuse(node)
+        wrap(node.expression)
       }
       if (found && !before) written = true
     }
     if (!found) report(file.source.statements[0], 'middleware', 'Exporte a função como padrão: export default middleware((request) => …), de @tessurix/runtime/server.')
     else if (written) used.set('middleware', true)
   }
-  if (kind === 'route' && rich) {
+  if (kind === 'route') {
+    const packaged = packageNames(file)
     const methods = /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/
     for (const node of file.source.statements) {
-      if (ts.isFunctionDeclaration(node) && exportedNode(node) && methods.test(node.name?.text) && node.parameters.length) {
+      if (rich && ts.isFunctionDeclaration(node) && exportedNode(node) && methods.test(node.name?.text) && node.parameters.length) {
         open(node, `export const ${node.name.text} = handler(`, ')')
         used.set('handler', true)
       } else if (ts.isVariableStatement(node) && exportedNode(node))
         for (const item of node.declarationList.declarations)
-          if (methods.test(item.name.getText()) && item.initializer && isFunction(item.initializer) && item.initializer.parameters.length) {
+          if (methods.test(item.name.getText()) && item.initializer && (isFunction(item.initializer) ? rich && item.initializer.parameters.length : packaged.has(rootOf(item.initializer)))) {
             edit.add(item.initializer.getStart(), item.initializer.getStart(), 'handler(')
             edit.add(item.initializer.end, item.initializer.end, ')')
             used.set('handler', true)

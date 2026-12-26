@@ -1,4 +1,4 @@
-// Packages written for Next.js, such as nuqs/adapters/next/app, import next/navigation. They receive the equivalents of Tessurix.
+// Packages written for Next.js, such as nuqs/adapters/next/app, import next/navigation or next/headers. They receive the equivalents of Tessurix.
 const flow = ['notFound', 'redirect', 'permanentRedirect', 'forbidden', 'unauthorized', 'unstable_rethrow']
 const pass = (name, more = '') => `export * from '@tessurix/react/${name}'\nexport { default } from '@tessurix/react/${name}'\n${more}`
 const modules = {
@@ -14,13 +14,22 @@ const modules = {
   dynamic: () => pass('dynamic'),
   head: () => pass('head'),
   router: () => pass('router'),
+  headers: () => "export * from './ssr/next-headers.mjs'\n",
+  cache: () => "export * from './ssr/next-cache.mjs'\n",
+  server: () => "export * from './ssr/next-server.mjs'\n",
+  'web-vitals': () => "export * from './ssr/next-vitals.mjs'\n",
+  constants: () => ['EXPORT', 'PRODUCTION_BUILD', 'PRODUCTION_SERVER', 'DEVELOPMENT_SERVER', 'TEST', 'INFO'].map((name) => `export const PHASE_${name} = 'phase-${name.toLowerCase().replace('_', '-')}'\n`).join(''),
+  // The version whose functions these ones follow. Packages compare it.
+  'package.json': () => "export const version = '16.5.3'\nexport default { name: 'next', version }\n",
   // null outside of a page of the pages folder.
   'compat/router': () => "import { useContext } from 'react'\nimport { RouterContext } from '@tessurix/react/router'\nexport const useRouter = () => useContext(RouterContext)\n",
 }
 const filter = new RegExp('^next/(' + Object.keys(modules).join('|') + ')(\\.js)?$')
 
+const inPackage = (path) => /[\\/]node_modules[\\/]/.test(path)
 /** For the adapter of the bundler. The files of the project still say what they mean, so only packages have these names. */
 export function nextNames(b, client) {
-  b.onResolve({ filter }, ({ path, importer }) => (/[\\/]node_modules[\\/]/.test(importer) ? { path: filter.exec(path)[1], namespace: 'tx-next', sideEffects: false } : undefined))
+  b.onResolve({ filter: /^next\/font\/(local|google)(\.js)?$/ }, ({ importer }) => (inPackage(importer) ? { errors: [{ text: 'Este pacote usa next/font. Declare a fonte com localFont() ou googleFont() em site.fonts: ' + importer }] } : undefined))
+  b.onResolve({ filter }, ({ path, importer }) => (inPackage(importer) ? { path: filter.exec(path)[1], namespace: 'tx-next', sideEffects: false } : undefined))
   b.onLoad({ filter: /.*/, namespace: 'tx-next' }, ({ path }) => ({ contents: modules[path](client), resolveDir: process.cwd() }))
 }

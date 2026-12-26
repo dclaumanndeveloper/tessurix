@@ -583,7 +583,8 @@ function pair(before, fresh) {
     const taken = new Set(all.filter((el) => !moving.has(el)).map(prefix))
     for (const [el, other] of moving) {
       const parent = el.parentElement?.closest('[data-tx-island]')
-      if (taken.has(prefix(other)) || (parent && !moving.has(parent))) changed = moving.delete(el)
+      // A provider in a layout is around the whole page, and stays where it is.
+      if (taken.has(prefix(other)) || (all.includes(parent) && !moving.has(parent))) changed = moving.delete(el)
     }
   }
 }

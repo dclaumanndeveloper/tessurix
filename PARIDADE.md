@@ -57,6 +57,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `permanentRedirect` | `permanentRedirect` | Pronto |
 | `generateStaticParams` | `generateStaticParams` | Pronto |
 | `use cache`, `unstable_cache` | `cache()` | Pronto. O conversor escreve `cache()` a partir dos dois |
+| `cache` do React | `remember()` | Pronto. `cache` importado de `react` no servidor também roda uma vez por página |
 | `cacheTag`, `revalidatePath`, `updateTag` | `tags` ou `cacheTag`, `revalidatePath` com `'page'` e `'layout'`, `updateTag` | Pronto |
 | `revalidateTag` com perfil | `revalidateTag` | Pronto: `'max'`, os nomes de `life` ou `{ expire }` |
 | `cacheLife` | `life`, `cacheLife`, ou `revalidate` e `stale` em segundos | Pronto: perfis próprios em `cacheLife` |

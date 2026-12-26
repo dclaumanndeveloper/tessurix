@@ -6,7 +6,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
 import { cacheImports, mainOf, cacheRules, cookieRules, entriesOf, entryRules, formRules, numberOf, oldImage, oldImages, periodOf, richServer, searchText, serverRules, useRules } from './next-rules.mjs'
 import { pagesImports } from './next-pages.mjs'
-import { clientComponent, placeOf, readProject, slash, ts, walk } from './next-source.mjs'
+import { clientComponent, packageFont, placeOf, readProject, slash, ts, walk } from './next-source.mjs'
 
 const K = ts.SyntaxKind
 const svgNames = new Set(
@@ -72,6 +72,14 @@ function usesWhole(source, name) {
 export function convertNext(root, target) {
   const folders = [resolve(root), ...(target ? [resolve(target)] : []), process.cwd()]
   const project = readProject(root, folders.slice(1))
+  // Packages that only have fonts, such as geist/font/sans.
+  for (const file of project.files.values())
+    for (const item of file.imports) {
+      const list = !item.file && /font/i.test(item.spec) && !item.spec.startsWith('next/') && item.node.importClause?.namedBindings
+      if (!list || !ts.isNamedImports(list)) continue
+      const found = list.elements.map((el) => [el.name.text, packageFont(folders, item.spec, (el.propertyName ?? el.name).text)])
+      if (found.length && found.every(([, font]) => font)) item.fonts = new Map(found)
+    }
   const { base, app, files, routes, texts, pages } = project
   const webfonts = []
   const known = fontData(base)
@@ -84,6 +92,7 @@ export function convertNext(root, target) {
   const styles = new Set()
   const sass = new Set()
   const fonts = new Map()
+  const fontPackages = new Set()
   const data = new Set()
   const usedFiles = new Set()
   const islands = new Map()
@@ -108,9 +117,33 @@ export function convertNext(root, target) {
   /** Pages whose props have the type of the function that brings the data. */
   const borrowed = new Map()
   // ---------------------------------------------------------------- places
+  /** Whether a value of the file changes, such as a list in memory. Only .server files have one copy for all pages and actions. */
+  const changing = new Map()
+  const keepsState = (file) => {
+    if (!changing.has(file)) {
+      const names = new Set(file.source.statements.flatMap((node) => (ts.isVariableStatement(node) ? node.declarationList.declarations.filter((item) => ts.isIdentifier(item.name)).map((item) => item.name.text) : [])))
+      const root = (node) => (ts.isIdentifier(node) ? node.text : ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node) || ts.isNonNullExpression(node) ? root(node.expression) : undefined)
+      const writes = /^(push|pop|shift|unshift|splice|sort|reverse|fill|set|add|delete|clear)$/
+      let found = false
+      for (const other of names.size ? files.values() : []) {
+        const own = other === file ? names : new Set(other.imports.filter((item) => item.file === file).flatMap(({ node }) => (node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings) ? node.importClause.namedBindings.elements.filter((el) => names.has((el.propertyName ?? el.name).text)).map((el) => el.name.text) : [])))
+        if (own.size) walk(other.source, (node) => {
+          const target =
+            ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment ? node.left
+            : (ts.isPrefixUnaryExpression(node) && [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(node.operator)) || ts.isPostfixUnaryExpression(node) ? node.operand
+            : ts.isDeleteExpression(node) ? node.expression
+            : ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && writes.test(node.expression.name.text) ? node.expression.expression
+            : undefined
+          if (target && own.has(root(target))) found = true
+        })
+      }
+      changing.set(file, found)
+    }
+    return changing.get(file)
+  }
   const needsServer = (file) =>
     !file.tsx && file.server && !file.browser &&
-    file.imports.some((item) => !item.target && !item.node.importClause?.isTypeOnly && !/^next(-intl)?(\/|$)/.test(item.spec))
+    (keepsState(file) || file.imports.some((item) => !item.target && !item.node.importClause?.isTypeOnly && !/^next(-intl)?(\/|$)/.test(item.spec)))
   const outOf = (file, where) => {
     const place = placeOf(file)
     // A page of pages/ written in MDX.
@@ -432,6 +465,11 @@ export function convertNext(root, target) {
         return [`import ${node.importClause.getText()} from '${spec}'`]
       }
       if (/^next\/font\//.test(spec)) return []
+      if (item.fonts) {
+        fontPackages.add(spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/'))
+        for (const [name, font] of item.fonts) extra.push(`const ${name} = ${fontText({ ...file, path: font.path }, font.node, node)}`)
+        return []
+      }
       if (spec === 'mdx/types') return [`type ${specText('', named.map((el) => el.name.text)).replace(/[{} ]/g, '')} = Record<string, unknown>`]
       if (spec === 'next/server') {
         const other = named.filter((el) => !['NextRequest', 'NextResponse', 'NextFetchEvent', 'after', 'connection', 'userAgent', 'ImageResponse'].includes((el.propertyName ?? el.name).text))
@@ -460,14 +498,42 @@ export function convertNext(root, target) {
         report(node, /auth/.test(spec) ? 'autenticação' : 'next', why)
         return [`import ${node.importClause.getText()} from '${spec}'`]
       }
+      if (spec === 'react' && server) {
+        // cache() of React has another name here, because cache() stores the result for everybody.
+        const memo = values.filter((el) => (el.propertyName ?? el.name).text === 'cache')
+        const react = clause.name?.text ?? whole
+        let others = 0
+        walk(file.source, (inner) => {
+          if (!ts.isIdentifier(inner) || ts.isImportSpecifier(inner.parent) || ts.isImportClause(inner.parent) || ts.isNamespaceImport(inner.parent)) return
+          const up = inner.parent
+          if (react && inner.text === react) {
+            if (ts.isPropertyAccessExpression(up) && up.name.text === 'cache') {
+              runtime.add('remember')
+              edit.replace(up, 'remember')
+            } else others++
+          } else if (memo.some((el) => el.name.text === inner.text) && !(ts.isPropertyAccessExpression(up) && up.name === inner)) {
+            runtime.add('remember')
+            edit.replace(inner, 'remember')
+          }
+        })
+        if (!views && !(whole && others) && (memo.length || (react && !others))) {
+          const rest = named.filter((el) => !memo.includes(el))
+          if (rest.length || others) {
+            const list = rest.map((el) => (values.includes(el) ? '' : 'type ') + text(el))
+            lines.push(`import ${specText(others && !whole ? react : undefined, list)} from 'react'`)
+          }
+          return lines
+        }
+      }
       if (spec === 'react' && views) {
         for (const el of values) {
+          if ((el.propertyName ?? el.name).text === 'cache') continue
           if (el.name.text === 'Suspense') local.suspense = 'Suspense'
           else if (el.name.text === 'Fragment') runtime.add('Fragment')
           else if (/^experimental_taint(ObjectReference|UniqueValue)$/.test((el.propertyName ?? el.name).text)) runtime.add((el.propertyName ?? el.name).text.replace('experimental_', '') + ' as ' + el.name.text)
           else if ((el.propertyName ?? el.name).text === 'use') continue
           else if (!(el.name.text in reactTypes) && !attrTypes.test(el.name.text))
-            report(node, 'react', el.name.text + ' do React em um componente do servidor. Para repetir uma leitura na mesma página use cache() de @tessurix/runtime.')
+            report(node, 'react', el.name.text + ' do React em um componente do servidor.')
         }
         return []
       }
@@ -597,7 +663,7 @@ export function convertNext(root, target) {
         if (path) edit.replace(node.arguments[0], quote(link(out, placeOfText(path, where))))
       }
       if (ts.isPropertyAccessExpression(node) && /^process\.env\.NEXT_PUBLIC_\w+$/.test(node.getText())) edit.replace(node.name, node.name.text.replace('NEXT_', ''))
-      if (ts.isVariableDeclaration(node) && node.initializer && isFont(node.initializer)) font(node)
+      if (ts.isVariableDeclaration(node) && node.initializer && isFont(node.initializer)) edit.replace(node.initializer, fontText(file, node))
       if (ts.isCallExpression(node) && /(^|\.)(join|resolve)$/.test(node.expression.getText()) && node.arguments[0]?.getText() === 'process.cwd()') {
         const first = node.arguments[1]
         if (first && ts.isStringLiteral(first)) {
@@ -606,15 +672,19 @@ export function convertNext(root, target) {
         }
       }
     })
-    function font(node) {
+    /** place: where the file being written has it, for a font of a package. */
+    function fontText(from, node, place = node) {
       const family = node.initializer.expression.getText().replaceAll('_', ' ')
       const options = objectOf(node.initializer.arguments[0])
       const variable = isProp(options, 'variable')?.initializer?.getText()
       const name = 'font-' + kebab(family === 'localFont' ? node.name.getText() : family)
       const weights = isProp(options, 'weight')?.initializer
-      fonts.set(name, { family: family === 'localFont' ? node.name.getText() : family, variable: variable?.slice(1, -1) })
-      edit.replace(node.initializer, `{ className: '${name}'${variable ? `, variable: '${name}-variable'` : ''}, style: { fontFamily: ${quote(family)} } }`)
-      if (!webfont(file, node, family, options)) report(node, 'fonte', `Coloque o arquivo .woff2 de ${family}${weights ? ' (' + weights.getText().replace(/\s+/g, ' ') + ')' : ''} em public/fonts e declare localFont() em site.fonts, no arquivo _routes.server.ts. A classe ${name} já está em src/style.css.`)
+      const spare = unwrap(isProp(options, 'fallback')?.initializer)
+      const fallback = spare && ts.isArrayLiteralExpression(spare) && spare.elements.length && spare.elements.every(ts.isStringLiteralLike) ? spare.elements.map((el) => (/^[a-z-]+$/i.test(el.text) ? el.text : quote(el.text))).join(', ') : undefined
+      fonts.set(name, { family: family === 'localFont' ? node.name.getText() : family, variable: variable?.slice(1, -1), fallback })
+      const text = `{ className: '${name}'${variable ? `, variable: '${name}-variable'` : ''}, style: { fontFamily: ${quote(family === 'localFont' ? node.name.getText() : family)} } }`
+      if (!webfont(from, node, family, options)) report(place, 'fonte', `Coloque o arquivo .woff2 de ${family}${weights ? ' (' + weights.getText().replace(/\s+/g, ' ') + ')' : ''} em public/fonts e declare localFont() em site.fonts, no arquivo _routes.server.ts. A classe ${name} já está em src/style.css.`)
+      return text
     }
 
     // ---- React side
@@ -1426,8 +1496,8 @@ ${languages}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typed
     ].join('\n')
     if (old) general('package.json', 'estilo', 'Tailwind 3 passou para 4. Algumas classes mudaram de tamanho, como shadow-sm, rounded e ring. Confira com npx @tailwindcss/upgrade.')
   } else css += '\n.contents {\n  display: contents;\n}\n'
-  for (const [name, { family, variable }] of fonts)
-    css += `\n.${name} {\n  font-family: '${family}', '${family} Fallback', ui-sans-serif, system-ui, sans-serif;\n}\n` + (variable ? `.${name}-variable {\n  ${variable}: '${family}', '${family} Fallback', ui-sans-serif, system-ui, sans-serif;\n}\n` : '')
+  for (const [name, { family, variable, fallback = 'ui-sans-serif, system-ui, sans-serif' }] of fonts)
+    css += `\n.${name} {\n  font-family: '${family}', '${family} Fallback', ${fallback};\n}\n` + (variable ? `.${name}-variable {\n  ${variable}: '${family}', '${family} Fallback', ${fallback};\n}\n` : '')
   // Every partial goes along, so the relative addresses between the files are the same.
   for (const path of project.sheets) copies.set(placeOfText(path), path)
   output.set('src/style.css', css.trim().replace(/\n{3,}/g, '\n\n') + '\n')
@@ -1441,7 +1511,7 @@ ${languages}${/\btypedRoutes:\s*true/.test(nextText(base)) ? 'export const typed
     if (output) general(next, 'configuração', 'output: use tessurix build --' + output + '.')
   }
   const dropped = /^(next|next-intl|use-intl|next-auth|@auth\/core|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*)$/
-  const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => !dropped.test(name)))
+  const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => !dropped.test(name) && !(fontPackages.has(name) && [...project.files.values()].every((file) => file.imports.every((item) => item.fonts || (item.spec !== name && !item.spec.startsWith(name + '/')))))))
   const devDependencies = Object.fromEntries(Object.entries(pkg.devDependencies ?? {}).filter(([name]) => !dropped.test(name)))
   for (const name of project.unused)
     if (/^(src\/)?(app|components|lib|pages|hooks|utils)\//.test(name)) general(name, 'não usado', 'Nenhuma rota importa este arquivo. Ele não foi copiado.')
@@ -1478,6 +1548,11 @@ function fontClasses(file, name) {
       return { className, variable: className + '-variable' }
     }
   for (const item of file.imports) {
+    if (item.fonts?.has(name)) {
+      const { node } = item.fonts.get(name)
+      const className = 'font-' + kebab(node.name.getText())
+      return { className, variable: className + '-variable' }
+    }
     const list = item.file && item.node.importClause?.namedBindings
     const el = list && ts.isNamedImports(list) && list.elements.find((one) => one.name.text === name)
     if (el) return fontClasses(item.file, (el.propertyName ?? el.name).text)
