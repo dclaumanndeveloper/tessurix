@@ -1,5 +1,5 @@
 import { createElement, type ImgHTMLAttributes, type Ref, useEffect, useImperativeHandle, useRef } from 'react'
-import { type ImageOptimization, imageParts, lateImage, withBase } from '../runtime.js'
+import { type ImageOptimization, imageParts, lateImage, withBase, withStatic } from '../runtime.js'
 
 export interface ImageProps
   extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' | 'width' | 'height' | 'placeholder' | 'sizes'>,
@@ -7,7 +7,8 @@ export interface ImageProps
   ref?: Ref<HTMLImageElement>
 }
 /** The attributes that Image would write, for <picture>, a background or another element. */
-export function getImageProps({ src, alt, width, height, quality, loader, priority, preload, unoptimized, overrideSrc, sizes, fill, fit, placeholder, blurDataURL, style, ...props }: ImageProps) {
+export function getImageProps(all: ImageProps) {
+  const { src, alt, width, height, quality, loader, priority, preload, unoptimized, overrideSrc, sizes, fill, fit, placeholder, blurDataURL, style, ...props } = withStatic(all)
   const parts = imageParts({ src, alt, width, height, quality, loader, priority, preload, unoptimized, overrideSrc, sizes, fill, fit, placeholder, blurDataURL })
   const look = parts.style.map(([name, value]) => [name.replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase()), value])
   return {

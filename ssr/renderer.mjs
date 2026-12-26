@@ -12,7 +12,7 @@ import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
 import { effect as domEffect, superviseView, keepContext, living, read } from '../dist/runtime.js'
 import { signal as createSignal, computed as derive, here as whereabouts } from '../dist/runtime.js'
 import { pack, special, unpack } from '../dist/runtime.js'
-export { searchValues, sendGAEvent, sendGTMEvent, getDomains, getLocale, getLocales, localeAt, localeOf, localePath, withoutLocale, translatePath, pageOf, pagePath, mapAddress, videoAddress, basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, imageParts, lateImage, getImageProps, loadScript, imageSizes, pageUrl, here } from '../dist/runtime.js'
+export { searchValues, sendGAEvent, sendGTMEvent, getDomains, getLocale, getLocales, localeAt, localeOf, localePath, withoutLocale, translatePath, pageOf, pagePath, mapAddress, videoAddress, basePath, withBase, withoutBase, createTranslator, localFont, googleFont, visibleRange, focusSnapshot, imageSet, imageLook, checkImage, imageParts, lateImage, getImageProps, loadScript, imageSizes, pageUrl, here, styleText, withStatic, parameter, addressOf } from '../dist/runtime.js'
 export { computed, batch, untrack, createContext, defineAction, navigate, prefetch, isBinding, lifeNow, read, special, pack, unpack, callServer } from '../dist/runtime.js'
 
 let collecting
@@ -550,28 +550,31 @@ export function List({ each, by, as = 'ul', children, ...attrs }) {
 export function Script({ src, children, strategy, ...attrs }) {
   if (inline || typeof document !== 'undefined')
     throw Error('Script only works in .server.tsx pages and layouts')
-  const code = [children ?? ''].flat().join('')
   const data = /^application\/(ld\+)?json$/.test(attrs.type)
+  // The parser of HTML changes the line endings, and the hash is of what it reads.
+  const text = [children ?? ''].flat().join('').replace(/\r\n?/g, '\n')
+  // In JSON it is the same text, and cannot close the element.
+  const code = data ? text.replaceAll('<', '\\u003c') : text
   if (src ? code || !/^(https:\/\/|\/(?!\/))/.test(src) : !code)
     throw Error('Script needs either src (https or local path) or inline code')
-  if (!src && !data && !attrs.nonce)
-    throw Error("Inline scripts need nonce={nonce} and \"'nonce'\" in csp['script-src']")
   if (/<\/script|<!--/i.test(code)) throw Error('Inline script cannot contain </script or <!--')
   if (strategy !== undefined && !['beforeInteractive', 'afterInteractive', 'lazyOnload'].includes(strategy))
     throw Error('Invalid script strategy: ' + strategy)
-  if (strategy && !src) throw Error('strategy needs src')
   // The navigation creates this script later. It never needs a full load.
   const lazy = strategy === 'lazyOnload'
   if (lazy && attrs.type && attrs.type !== 'module') throw Error('Unsupported type with lazyOnload')
-  if (strategy === 'afterInteractive') attrs.async ??= true
+  if (strategy === 'afterInteractive' && src) attrs.async ??= true
   if (src) attrs.crossorigin ??= globalThis[Symbol.for('tessurix.crossorigin')]
-  let html = lazy ? '<script type="tessurix/lazy" data-src="' + escape(withBase(src)) + '"' : '<script' + (data ? '' : ' data-tx-script')
+  let html = lazy ? '<script type="tessurix/lazy"' + (src ? ' data-src="' + escape(withBase(src)) + '"' : ' data-tx-script') : '<script' + (data ? '' : ' data-tx-script')
   for (const [name, value] of Object.entries({ src: lazy ? undefined : src && withBase(src), ...attrs, type: lazy ? undefined : attrs.type })) {
     if (value == null || value === false) continue
     if (!/^(src|type|nonce|async|defer|id|crossorigin|integrity|data-[a-z0-9-]+)$/.test(name))
       throw Error('Unsupported script attribute: ' + name)
     html += ' ' + name + (value === true ? '' : '="' + escape(value) + '"')
   }
+  // ssr/inline.mjs reads the mark and puts the hash of the code in the policy.
+  const mark = !src && !data && !attrs.nonce && globalThis[Symbol.for('tessurix.sign')]?.(code)
+  if (mark) html += ' data-tx-code="' + mark + '"'
   return { [marker]: true, raw: html + '>' + code + '</script>', items: [] }
 }
 

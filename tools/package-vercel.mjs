@@ -162,6 +162,8 @@ await json(root + '/config.json', {
       headers: { 'Cache-Control': 'public, max-age=31536000, immutable', ...(assets ? { 'Access-Control-Allow-Origin': '*' } : {}) },
       continue: true,
     },
+    // Images that the code imports have the hash of the file in the name.
+    ...(existsSync('public/_media') ? [{ src: '^' + base.replaceAll('.', '\\.') + '/(_tessurix/img/\\w+/)?_media/.+$', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true }] : []),
     { handle: 'filesystem' },
     ...rules.slice(0, last),
     { src: '^/.*$', dest: '/tessurix' },

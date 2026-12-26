@@ -94,11 +94,11 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 
 | Next.js | Tessurix | Situação |
 | --- | --- | --- |
-| `Link` | `Link`, com `replace`, `prefetch`, `scroll`, `onNavigate` e `transitionTypes` | Pronto |
-| `Image` | `Image` | Pronto |
+| `Link` | `Link`, com `href` em texto ou objeto, `replace`, `prefetch`, `scroll`, `onNavigate` e `transitionTypes` | Pronto |
+| `Image` | `Image`, também com imagens importadas | Pronto |
 | `getImageProps` | `getImageProps` | Pronto |
 | `Form` | `Form`, com ação ou caminho | Pronto. `prefetch` prepara a página com `cacheComponents` |
-| `Script` | `Script`, e `loadScript()` no lugar de `onLoad` | Pronto |
+| `Script` | `Script`, com `src` ou código, e `loadScript()` no lugar de `onLoad` | Pronto. O código embutido usa hash na CSP, sem `'unsafe-inline'` |
 | `next/font/local` | `localFont`, com vários arquivos, `fallback` e `declarations` | Pronto |
 | `next/font/google` | `googleFont` | Pronto |
 | `usePathname`, `useSearchParams`, `useParams`, `useRouter` | Os mesmos nomes, como sinais, e `navigate()`. Em React, `@tessurix/react/navigation` | Pronto |

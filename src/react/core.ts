@@ -81,7 +81,15 @@ const isElement = (value: unknown): value is object =>
 /** Children of Tessurix stay in the HTML, and their nodes move with this element. */
 function Part({ part }: { part: Embedded }) {
   const place = useContext(PlaceContext)
-  const inner = useMemo(() => ({ __html: typeof document === 'undefined' ? part.html() : '' }), [part])
+  const inner = useMemo(() => {
+    let html: string | undefined
+    return {
+      // On the server React reads it after this component, because another component of React inside has its own hooks.
+      get __html() {
+        return (html ??= typeof document === 'undefined' ? part.html() : '')
+      },
+    }
+  }, [part])
   const ref = useCallback((el: HTMLElement | null) => (el ? part.attach(el) : undefined), [part])
   return createElement('span', {
     ref,

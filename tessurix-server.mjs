@@ -385,8 +385,8 @@ export function createApp({
         const body =
           asset && (typeof asset.body === 'function' ? await asset.body() : (asset.body ?? (await readFile(asset.file))))
         if (asset && body !== undefined) {
-          // The names of these fonts and icons have the hash of the file.
-          return cached(asset.type, body, 0, asset.hash, /^\/_tessurix\/(fonts|icon)\//.test(path) ? 31536000 : kept)
+          // The names of these fonts, icons and imported images have the hash of the file.
+          return cached(asset.type, body, 0, asset.hash, /^\/(_tessurix\/(fonts|icon|img\/\w+\/_media)|_media)\//.test(path) ? 31536000 : kept)
         }
         if (routes?.scripts.has(path)) {
           if (kept || /^\/_tessurix\/(?:[a-f0-9]{24}|chunk-[A-Z0-9]+)\.js(\.map)?$/.test(path))
@@ -425,24 +425,30 @@ export function createApp({
           const type = progressive ? 'application/x-tessurix-stream' : 'text/html'
           res.appendHeader('Vary', 'Accept')
           const coder = zip.stream(req, res, type)
+          // The policy depends on what the first part has, and goes before it.
+          const chunks = route.chunks(progressive)[Symbol.asyncIterator]()
+          const opening = !progressive && req.method !== 'HEAD' ? await chunks.next() : undefined
+          if (opening && !opening.done) opening.value = styles.document(req, res, opening.value)
           res.writeHead(route.status, { 'Content-Type': type + '; charset=utf-8' })
           const out = coder ?? res
           const sent = coder && pipe(coder, res).catch(() => {})
           if (req.method !== 'HEAD') {
-            let first = !progressive
             let skip = same && progressive
-            for await (let chunk of route.chunks(progressive)) {
-              if (res.destroyed) return
-              if (skip) {
-                skip = false
-                await held
-                continue
+            try {
+              for (let next = opening ?? (await chunks.next()); !next.done; next = await chunks.next()) {
+                const chunk = next.value
+                if (res.destroyed) return
+                if (skip) {
+                  skip = false
+                  await held
+                  continue
+                }
+                const data = progressive ? JSON.stringify(chunk) + '\n' : chunk
+                if (!out.write(data)) await once(out, 'drain', { signal: AbortSignal.timeout(15000) })
+                if (partly) await held
               }
-              if (first) chunk = styles.document(req, res, chunk)
-              first = false
-              const data = progressive ? JSON.stringify(chunk) + '\n' : chunk
-              if (!out.write(data)) await once(out, 'drain', { signal: AbortSignal.timeout(15000) })
-              if (partly) await held
+            } finally {
+              await chunks.return?.()
             }
             if (progressive) out.write('null\n')
           }

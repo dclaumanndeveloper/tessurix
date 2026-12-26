@@ -282,15 +282,24 @@ No código do navegador só existem nomes com o prefixo `PUBLIC_`, escritos por 
 ## Scripts e CSP
 
 ```ts
-export const csp = { 'script-src': ["'nonce'", 'https://metricas.exemplo.com'] }
+export const csp = { 'script-src': ['https://metricas.exemplo.com'] }
 ```
 
 ```tsx
-<Script nonce={nonce}>{'window.fila = []'}</Script>
+<Script>{'window.fila = []'}</Script>
 <Script src="https://metricas.exemplo.com/m.js" async />
 ```
 
-`nonce` chega nas propriedades de páginas e layouts e muda a cada resposta. Páginas estáticas não têm nonce e aceitam somente `src`. `Script` existe apenas em `.server.tsx`. Ao navegar para uma página com script embutido ou ainda não carregado, o documento é carregado por inteiro.
+O código escrito em `Script` funciona também em páginas estáticas, sem `'unsafe-inline'` e sem `nonce`: a política da resposta leva o hash dele. Só vale o que passou por `Script`. Um `<script>` que chegue no conteúdo de um visitante continua bloqueado.
+
+- O código é seu: não escreva nele textos de visitantes sem `JSON.stringify`.
+- No começo do layout, o código roda antes da primeira pintura. Serve para escolher o tema.
+- `<Script type="application/ld+json">{JSON.stringify(dados)}</Script>` escreve dados estruturados. O sinal `<` é trocado por um código, com o mesmo valor.
+- Dentro de `Defer`, use `src`: a política já foi enviada quando essa parte chega.
+- Uma página aceita até 32 códigos diferentes.
+- Com `"'nonce'"` em `script-src`, `<Script nonce={nonce}>` também funciona. `nonce` chega nas propriedades de páginas e layouts, muda a cada resposta e deixa a página dinâmica.
+
+`Script` existe apenas em `.server.tsx`. Ao navegar para uma página com script embutido ou ainda não carregado, o documento é carregado por inteiro.
 
 ### Integridade dos scripts
 
@@ -299,6 +308,18 @@ export const sri = { algorithm: 'sha384' }
 ```
 
 O build calcula o hash de cada script, e o navegador recusa um arquivo que mudou no caminho, como em uma CDN. Vale também para os scripts das próximas páginas e para os que outros scripts importam. Aceita `sha256`, `sha384` e `sha512`. Navegadores que não conhecem `integrity` em mapas de importação carregam os scripts sem essa conferência.
+
+## Estilo e `<html>`
+
+`style` aceita texto ou um objeto, com os nomes do CSS ou os do JavaScript:
+
+```tsx
+<p style={{ fontSize: 20, lineHeight: 1.5, '--cor': 'red' }}>Oi</p>
+```
+
+Um número vale em pixels, menos nas propriedades sem unidade, como no React. Um sinal também pode dar o objeto: `style={computed(() => ({ width: n.get() }))}`. Os tipos são `CSSProperties`, o objeto, e `Style`, que também aceita texto.
+
+`site.html` em `_routes.server.ts` escreve atributos em `<html>`: `{ class: 'escuro', 'data-tema': 'loja' }`. Aceita `class`, `style`, `id`, `translate`, `prefix` e `data-*`. O idioma e a direção continuam em `defaultLocale` e `dir`.
 
 ## Metadados
 
@@ -309,6 +330,7 @@ O tipo `Metadata` aceita todas as chaves do Next.js, mais `canonical`, `dir`, `t
 - Quando `generateMetadata` demora mais que a página, o título e as tags são enviados depois dela. Robôs que só leem o `<head>`, como os de redes sociais, esperam e recebem tudo junto. `htmlLimitedBots`, uma expressão regular em `_routes.server.ts`, troca a lista desses robôs. Com `/.*/`, todos esperam.
 - Nesses metadados, `redirect()` e `notFound()` funcionam depois que a página já apareceu, com a resposta 200.
 - `generateMetadata(props, parent)` recebe em `parent` uma promessa com os metadados dos níveis acima.
+- `links` acrescenta outros `<link>`: `[{ rel: 'preconnect', href: 'https://cdn.exemplo.com' }]`. Uma folha de estilo de outro site também precisa da origem em `csp`.
 - Endereços relativos usam `site.origin`, no lugar de `metadataBase`. `./` parte do endereço da página.
 - `openGraph.title` de um layout vale mais que o `title` da página. Para trocar, defina `openGraph.title` na página.
 - `viewport` recebe `width`, `height`, `initialScale`, `minimumScale`, `maximumScale`, `userScalable`, `viewportFit` e `interactiveWidget`. Os campos da página completam os do site, e o padrão é `width=device-width,initial-scale=1`. `themeColor` aceita uma cor ou uma lista de `{ color, media }`.
@@ -438,6 +460,7 @@ Instale o compilador com `pnpm add -D sass`. `src/style.scss` entra depois de `s
 
 ## Imagens
 
+- `import foto from './foto.png'` traz `{ src, width, height }`, e `<Image src={foto} alt="…" />` dispensa as medidas. Com só `width` ou só `height`, a outra segue a proporção. Vale em páginas e em ilhas, para png, jpg, webp, avif, gif, svg, ico e bmp. O arquivo pode ficar em qualquer pasta de `src`, e o navegador o guarda por um ano, porque o endereço leva o hash do conteúdo. O tipo é `StaticImage`.
 - `fill` ocupa o elemento pai, que precisa de uma posição, como `relative`, e dispensa `width` e `height`. `fit="contain"` mostra a imagem inteira.
 - `placeholder="blur"` mostra uma cópia pequena das imagens de `public/` até a original chegar.
 - `images.formats: ['image/avif', 'image/webp']` em `_routes.server.ts` acrescenta AVIF, enviado só a quem aceita. O build fica mais lento, e por isso o padrão é WebP.

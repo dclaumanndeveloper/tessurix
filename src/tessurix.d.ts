@@ -27,6 +27,43 @@ declare module '*.mdx' {
 declare module '*.md' {
   export default function Content(props: { components?: Record<string, unknown>; [name: string]: unknown }): HTMLElement
 }
+// An imported image has its address and its size.
+declare module '*.png' {
+  const image: Readonly<{ src: string; width: number; height: number; blurDataURL?: string }>
+  export default image
+}
+declare module '*.jpg' {
+  const image: Readonly<{ src: string; width: number; height: number; blurDataURL?: string }>
+  export default image
+}
+declare module '*.jpeg' {
+  const image: Readonly<{ src: string; width: number; height: number; blurDataURL?: string }>
+  export default image
+}
+declare module '*.webp' {
+  const image: Readonly<{ src: string; width: number; height: number; blurDataURL?: string }>
+  export default image
+}
+declare module '*.avif' {
+  const image: Readonly<{ src: string; width: number; height: number; blurDataURL?: string }>
+  export default image
+}
+declare module '*.gif' {
+  const image: Readonly<{ src: string; width: number; height: number; blurDataURL?: string }>
+  export default image
+}
+declare module '*.svg' {
+  const image: Readonly<{ src: string; width: number; height: number; blurDataURL?: string }>
+  export default image
+}
+declare module '*.ico' {
+  const image: Readonly<{ src: string; width: number; height: number; blurDataURL?: string }>
+  export default image
+}
+declare module '*.bmp' {
+  const image: Readonly<{ src: string; width: number; height: number; blurDataURL?: string }>
+  export default image
+}
 // Compatible with @types/node. In the browser only PUBLIC_ names exist, replaced in the build.
 declare namespace NodeJS {
   interface ProcessEnv {

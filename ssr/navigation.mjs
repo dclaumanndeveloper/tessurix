@@ -218,8 +218,9 @@ function lazyScripts() {
     if (mark.nonce) script.nonce = mark.nonce
     const { src } = mark.dataset
     mark.remove()
-    if ([...document.scripts].some((el) => el.getAttribute('src') === src)) continue
-    script.src = src
+    if (src && [...document.scripts].some((el) => el.getAttribute('src') === src)) continue
+    if (src) script.src = src
+    else script.textContent = mark.textContent
     document.head.append(script)
   }
 }

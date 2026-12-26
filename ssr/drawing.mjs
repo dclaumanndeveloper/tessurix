@@ -1,6 +1,6 @@
 // Draws HTML with CSS as SVG: flexbox and blocks, text in lines, backgrounds, borders and shadows.
 import { declarations, inherited, inlines, length, presets, split } from './css.mjs'
-import { escape } from './renderer.mjs'
+import { escape, styleText } from './renderer.mjs'
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 const letters = (text) => [...graphemes.segment(text)].map(({ segment }) => segment)
@@ -43,7 +43,7 @@ export async function drawing(element, { width, height }, tools) {
   const pictures = new Map()
 
   function styleOf(node, above) {
-    const own = declarations((presets[node.tag] ?? '') + ';' + (node.attrs.style ?? ''))
+    const own = declarations((presets[node.tag] ?? '') + ';' + styleText(node.attrs.style))
     for (const name of own.unknown)
       if (!warned.has(name)) {
         warned.add(name)
@@ -126,7 +126,7 @@ export async function drawing(element, { width, height }, tools) {
       const display = displayOf(item, styleOf(item, style))
       if (display === 'none') continue
       if (!/^(block|flex|inline|inline-block|inline-flex)$/.test(display)) throw Error('Unsupported display in an image: ' + display)
-      const out = declarations(item.attrs.style ?? '').style.position === 'absolute'
+      const out = declarations(styleText(item.attrs.style)).style.position === 'absolute'
       if (!flex && !out && display.startsWith('inline')) {
         inline(item, style)
         continue

@@ -36,7 +36,7 @@ import { mdxComponents, mdxModule } from './mdx.mjs'
 import { imageSettings } from './images.mjs'
 import { reactCompiler } from './react-compiler.mjs'
 import { setLives } from './data.mjs'
-import { publicVariables, checkEnvironment, cssModules } from './project.mjs'
+import { publicVariables, checkEnvironment, cssModules, importedImages, pictureFile } from './project.mjs'
 
 // Signs the cookie of draftMode() and closes the values of formAction(). A new build ends the drafts that were open.
 const secret = randomBytes(32).toString('hex')
@@ -130,6 +130,7 @@ files.sort((a, b) => Number(b.endsWith('.client.tsx')) - Number(a.endsWith('.cli
 // The configuration and the middleware decide how the pages are built.
 const first = ['_intl.server.ts', '_middleware.server.ts', '_routes.server.ts']
 files.sort((a, b) => first.indexOf(b) - first.indexOf(a))
+const pictures = await importedImages()
 // images.widths is known only after _routes.server.ts, which is built first.
 let images = files.includes('_routes.server.ts') ? {} : await buildAssets()
 /**
@@ -220,6 +221,14 @@ const adapter = (client, owner, notes) => ({
         throw Error('Import global styles in src/style.css, or rename the file to .module.css')
       return { contents: 'export default ' + JSON.stringify(modules.names[args.path]) }
     })
+    b.onResolve({ filter: pictureFile }, (args) => {
+      if (!args.kind.includes('import') || !args.importer.startsWith(resolve('dist') + sep)) return
+      const path = resolve(args.resolveDir, args.path)
+      const real = path.startsWith(resolve('dist') + sep) ? resolve('src', path.slice(resolve('dist').length + 1)) : path
+      if (!pictures.has(real)) return { errors: [{ text: 'Image not found: ' + args.path }] }
+      return { path: real }
+    })
+    b.onLoad({ filter: pictureFile }, (args) => pictures.has(args.path) ? { contents: 'export default ' + JSON.stringify(pictures.get(args.path)) } : undefined)
     if (!client) {
       b.onResolve({ filter: /\.server\.js$/ }, async (args) => {
         const path = resolve(args.resolveDir, args.path)
