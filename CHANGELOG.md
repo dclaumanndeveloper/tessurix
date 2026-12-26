@@ -2,6 +2,11 @@
 
 ## Não publicado
 
+- `migrate-next` converte projetos com `next-i18next`, do App Router e do Pages Router: `useT()` e `<I18nProvider>` no servidor, `Trans`, `getT()`, `createProxy()`, `appWithTranslation` e `serverSideTranslations`.
+- `generateStaticParams` em layouts, com os parâmetros dos layouts de fora. Com `prerender = 'auto'`, páginas com parâmetros são feitas no build, e os endereços fora da lista, na primeira visita. `dynamicParams = false` também vale em um layout.
+- Correção: um arquivo `.server.tsx` importado por um layout, com um provedor React em volta dos filhos, fazia a página falhar ou perder o contexto.
+- Correção: uma ilha que chegava por um link depois de uma mudança no contexto, como a do idioma, mostrava um erro de hidratação no console.
+- `process.browser` nos pacotes, com o mesmo valor que tem no Next.js.
 - Consultas com `<Suspense>` em componentes React, como `useSuspenseQuery()` do Apollo e do TanStack Query: o servidor espera pelos dados e o HTML já sai com eles. Antes, sem um `<Suspense>` no componente, a região falhava. `ServerInsertedHTMLContext` leva os dados ao navegador.
 - Service worker do projeto em `src/pages/_service-worker.ts`, publicado em `/sw.js` com a lista de arquivos do build. `serviceWorker = { register, precache }` em `_routes.server.ts`.
 - `cookieStore()` em `@tessurix/runtime/server`, para pacotes que pedem os cookies no formato `{ name, value }`, como o `iron-session`.

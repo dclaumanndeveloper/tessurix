@@ -1,6 +1,6 @@
 // The Pages Router of Next.js: reads pages/ and separates what draws each page from what brings its data.
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { extname, join, posix, relative, sep } from 'node:path'
+import { dirname, extname, join, posix, relative, sep } from 'node:path'
 import { numberOf } from './next-rules.mjs'
 import { ts, walk } from './next-source.mjs'
 
@@ -19,10 +19,55 @@ function readLanguages(base) {
   if (!path) return
   const source = parse(path, readFileSync(path, 'utf8'))
   let found
+  // i18n of another file, such as next-i18next.config.js.
+  const fileOf = (from, spec) => (spec.startsWith('.') ? ['', '.js', '.ts', '.mjs', '.cjs'].map((ext) => join(dirname(from), spec + ext)).find((file) => existsSync(file) && statSync(file).isFile()) : undefined)
+  const memberOf = (object, name) => {
+    const prop = object && ts.isObjectLiteralExpression(object) ? object.properties.find((item) => item.name?.getText() === name) : undefined
+    return prop && (ts.isShorthandPropertyAssignment(prop) ? prop.name : prop.initializer)
+  }
+  /** The value of an expression: [node, path of its file]. name: only this field of it. */
+  const follow = (node, from, name, depth = 0) => {
+    const value = unwrap(node)
+    if (!value || depth > 8) return
+    if (ts.isPropertyAccessExpression(value)) {
+      const [object, place] = follow(value.expression, from, undefined, depth + 1) ?? []
+      const inner = memberOf(object, value.name.text)
+      return inner && follow(inner, place, name, depth + 1)
+    }
+    if (ts.isCallExpression(value) && value.expression.getText() === 'require' && ts.isStringLiteralLike(value.arguments[0])) return module(fileOf(from, value.arguments[0].text), 'default', name, depth)
+    if (!ts.isIdentifier(value)) {
+      const inner = name ? memberOf(value, name) : value
+      return inner && (name ? follow(inner, from, undefined, depth + 1) : [inner, from])
+    }
+    for (const line of value.getSourceFile().statements) {
+      if (ts.isImportDeclaration(line) && line.importClause) {
+        const { name: whole, namedBindings } = line.importClause
+        const el = namedBindings && ts.isNamedImports(namedBindings) ? namedBindings.elements.find((item) => item.name.text === value.text) : undefined
+        if (whole?.text === value.text || el) return module(fileOf(from, line.moduleSpecifier.text), el ? (el.propertyName ?? el.name).text : 'default', name, depth)
+      }
+      if (!ts.isVariableStatement(line)) continue
+      for (const item of line.declarationList.declarations) {
+        if (ts.isIdentifier(item.name) && item.name.text === value.text) return follow(item.initializer, from, name, depth + 1)
+        const el = ts.isObjectBindingPattern(item.name) ? item.name.elements.find((part) => part.name.getText() === value.text) : undefined
+        if (!el) continue
+        const [inner, place] = follow(item.initializer, from, (el.propertyName ?? el.name).getText(), depth + 1) ?? []
+        return inner && follow(inner, place, name, depth + 1)
+      }
+    }
+  }
+  const module = (file, wanted, name, depth) => {
+    if (!file) return
+    for (const line of parse(file, readFileSync(file, 'utf8')).statements) {
+      const value = wanted !== 'default' ? undefined : ts.isExportAssignment(line) ? line.expression : ts.isExpressionStatement(line) && ts.isBinaryExpression(line.expression) && line.expression.left.getText() === 'module.exports' ? line.expression.right : undefined
+      if (value) return follow(value, file, name, depth + 1)
+      const own = ts.isVariableStatement(line) && has(line, ts.SyntaxKind.ExportKeyword) ? line.declarationList.declarations.find((item) => item.name.getText() === wanted) : undefined
+      if (own) return follow(own.initializer, file, name, depth + 1)
+    }
+  }
   walk(source, (node) => {
     if (found || !(ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) || node.name.getText() !== 'i18n') return
-    const value = ts.isPropertyAssignment(node) ? unwrap(node.initializer) : undefined
-    const get = (name) => value && ts.isObjectLiteralExpression(value) && value.properties.find((prop) => prop.name?.getText() === name)?.initializer
+    const [value, place] = follow(ts.isPropertyAssignment(node) ? node.initializer : node.name, path) ?? []
+    const get = (name) => follow(memberOf(value, name), place)?.[0]
     const locales = get('locales')
     const first = get('defaultLocale')
     const plain = (item) => {

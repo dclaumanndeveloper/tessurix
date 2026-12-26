@@ -342,18 +342,27 @@ function graphOf(folder, spec) {
   const key = folder + ' ' + spec
   if (!graphs.has(key)) {
     let inputs
-    try {
-      const { buildSync } = createRequire(join(process.cwd(), 'package.json'))('esbuild')
-      const { metafile } = buildSync({
+    const { buildSync } = createRequire(join(process.cwd(), 'package.json'))('esbuild')
+    const cut = []
+    const read = () =>
+      buildSync({
         stdin: { contents: `export * from ${JSON.stringify(spec)}`, resolveDir: folder }, absWorkingDir: folder, bundle: true, write: false, metafile: true, logLevel: 'silent', format: 'esm', platform: 'browser',
         // The files that a component of the server receives in Next.js.
         conditions: ['react-server', 'module'],
-        external: ['react', 'react-dom', 'react/*', 'react-dom/*', 'next', 'next/*', 'server-only', 'client-only'],
+        external: ['react', 'react-dom', 'react/*', 'react-dom/*', 'next', 'next/*', 'server-only', 'client-only', ...cut],
         loader: Object.fromEntries(['.css', '.png', '.svg', '.woff', '.woff2', '.ttf', '.gif', '.jpg'].map((end) => [end, 'empty'])),
-      })
-      inputs = metafile.inputs
-    } catch {
-      // It is not installed there, or needs something that the browser does not have.
+      }).metafile.inputs
+    while (!inputs) {
+      try {
+        inputs = read()
+        // A file of the browser imports the other version of a package, so its imports were not followed.
+        for (const path of cut) inputs[slash(relative(folder, path))] = { imports: [], format: 'esm' }
+      } catch (error) {
+        const more = new Set((error.errors ?? []).map(({ location }) => location && join(folder, location.file)).filter((path) => path && existsSync(path) && !cut.includes(path) && directive(parse(path).statements, 'use client')))
+        // It is not installed there, or needs something that the browser does not have.
+        if (!more.size) break
+        cut.push(...more)
+      }
     }
     graphs.set(key, inputs)
   }
@@ -406,6 +415,10 @@ function exportIn(folders, spec, name, member) {
     const inputs = graphOf(folder, spec)
     if (!inputs) continue
     const seen = new Set()
+    const nextPath = (path, spec) => {
+      const found = inputs[path].imports.find((item) => (item.original ?? item.path) === spec)
+      return found?.external && spec.startsWith('.') ? slash(join(dirname(path), spec)) : found?.path
+    }
     const from = (path, name, member) => {
       const key = path + '#' + name + '.' + member
       if (!path || !inputs[path] || seen.has(key)) return
@@ -416,7 +429,7 @@ function exportIn(folders, spec, name, member) {
       if (directive(statements, 'use client')) return { client: true, value: constant(name) }
       // Everything else is inside this file.
       if (inputs[path].format === 'cjs') return { client: false }
-      const next = (node, name, member) => from(inputs[path].imports.find((item) => item.original === node.moduleSpecifier.text)?.path, name, member)
+      const next = (node, name, member) => from(nextPath(path, node.moduleSpecifier.text), name, member)
       // The member is one of the names of the other file.
       const space = (node) => next(node, member ?? '*')
       let local = name

@@ -157,11 +157,15 @@ export function keepReact({ files, routes, open, folders, onlyTypes }) {
         if (name === 'asChild' && value?.kind !== ts.SyntaxKind.FalseKeyword && childrenOf(node).some(isElement)) return true
         if (name === 'render' && value && hasJsx(value)) return true
         if (value && !isElement(value) && some(value, (item) => isFunction(item) && hasJsx(item))) return true
+        // <Trans components={{ b: <strong /> }} />
+        if (value && ts.isObjectLiteralExpression(value) && value.properties.some((item) => ts.isPropertyAssignment(item) && hasJsx(item.initializer))) return true
         // theme={theme} of a "use client" file, and component={Link}: the browser has them, and no text of the page could take them.
         if (value && namesIn(value).some((item) => !isTag(item) && fromBrowser(names.get(item.text)))) return true
       }
       // <SignInButton><button /></SignInButton> gives onClick to the element inside it.
       if (sourceOf(tag).item.spec === '@clerk/nextjs' && /Button$/.test(sourceOf(tag).original) && childrenOf(node).some(isElement)) return true
+      // <Trans>Read the <b>text</b></Trans> takes the text of its elements.
+      if (/^(next-i18next|react-i18next)(\/|$)/.test(sourceOf(tag).item.spec) && sourceOf(tag).original === 'Trans' && childrenOf(node).length) return true
       // <Alert.Root> of import { Alert }.
       if (tag.includes('.') && sourceOf(tag).original !== '*') return true
       // <Dialog><DialogTrigger /></Dialog>

@@ -26,7 +26,7 @@ export const reactComponent = bridge({
     for (const list of el.querySelectorAll(':scope > template[data-tx-heads]')) list.remove()
     // The server sent the fallback of a promise that had not arrived. It is what the page asked for, not an error.
     const late = el.closest('[data-late]')
-    // In a navigation the data that the server read does not come along, so the browser reads it again and it may be newer.
+    // In a navigation the data that the server read does not come along, so the browser reads it again and it may be newer. The context of the page may have changed too.
     const asked = el.dataset.waited === 'again'
     const quiet = (late || asked) && {
       onRecoverableError(error: unknown) {

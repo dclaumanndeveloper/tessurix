@@ -127,7 +127,7 @@ export interface PagesRouter {
   locales?: readonly string[]
   defaultLocale?: string
   /** domains of i18n. */
-  domainLocales?: ReturnType<typeof getDomains>
+  domainLocales?: readonly { domain: string; defaultLocale: string; locales?: readonly string[]; http?: true }[]
   /** The browser is in one of these domains. */
   isLocaleDomain: boolean
   /** Always false: the server waits for the page. */

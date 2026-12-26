@@ -91,7 +91,9 @@ export async function attempt(draw) {
   try {
     return await asked
   } catch (error) {
-    return control(error)?.txDynamic || error?.txRedirect || error?.txNotFound || error?.txDenied ? { name: error.message } : { error }
+    if (control(error)?.txDynamic) return { name: error.message }
+    // The page ends in another one, such as the one of notFound().
+    return error?.txRedirect || error?.txNotFound || error?.txDenied ? { name: error.message, ends: true } : { error }
   } finally {
     clearTimeout(timer)
   }

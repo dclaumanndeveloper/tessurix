@@ -1,4 +1,6 @@
 // Packages written for Next.js, such as nuqs/adapters/next/app, import next/navigation or next/headers. They receive the equivalents of Tessurix.
+import { readdirSync } from 'node:fs'
+
 const flow = ['notFound', 'redirect', 'permanentRedirect', 'forbidden', 'unauthorized', 'unstable_rethrow']
 const pass = (name, more = '') => `export * from '@tessurix/react/${name}'\nexport { default } from '@tessurix/react/${name}'\n${more}`
 const modules = {
@@ -19,6 +21,11 @@ const modules = {
   server: () => "export * from './ssr/next-server.mjs'\n",
   'web-vitals': () => "export * from './ssr/next-vitals.mjs'\n",
   constants: () => ['EXPORT', 'PRODUCTION_BUILD', 'PRODUCTION_SERVER', 'DEVELOPMENT_SERVER', 'TEST', 'INFO'].map((name) => `export const PHASE_${name} = 'phase-${name.toLowerCase().replace('_', '-')}'\n`).join(''),
+  // import('next/root-params') of next-i18next: one function for each [folder] of the pages.
+  'root-params': (client) => {
+    const names = client ? [] : [...new Set(readdirSync('src/pages', { recursive: true }).flatMap((path) => [...path.matchAll(/\[(?:\.{3})?([\w-]+)\]/g)].map(([, name]) => name)))]
+    return `import { useParams } from '@tessurix/runtime'\n${names.map((name, n) => `const p${n} = async () => useParams().get()['${name}']\nexport { p${n} as '${name}' }\n`).join('')}`
+  },
   // The version whose functions these ones follow. Packages compare it.
   'package.json': () => "export const version = '16.5.3'\nexport default { name: 'next', version }\n",
   // null outside of a page of the pages folder.

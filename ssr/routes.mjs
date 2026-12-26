@@ -550,11 +550,34 @@ export async function generateAnswers(route, site, closed = () => false, config 
 /** The shortest revalidate of the layouts, for the pages that say nothing. */
 const around = ({ heads = [] }) => Math.min(...heads.map(({ revalidate }) => (revalidate > 0 ? revalidate : Infinity)))
 /** prerender = 'auto', in the page or in _routes.server.ts: made in the build when it reads nothing of the visitor. A layout with prerender = false covers the pages below it. */
-function decides({ page, heads = [], serverOnly }, config) {
-  const value = page.prerender ?? (heads.some((layout) => layout.prerender === false) ? false : config.prerender)
-  return value === 'auto' && serverOnly && !process.env.TESSURIX_DEV_ID && !config.cacheComponents &&
-    ['stream', 'identity', 'exists', 'actions', 'generateStaticParams'].every((name) => !page[name]) &&
+const choice = ({ page, heads = [] }, config) => page.prerender ?? (heads.some((layout) => layout.prerender === false) ? false : config.prerender)
+/** dynamicParams = false, in the page or in a layout: only the addresses of generateStaticParams() exist. */
+const closes = ({ page, heads = [] }) => [...heads, page].some((part) => part.dynamicParams === false)
+function decides(mod, config) {
+  const { page, serverOnly } = mod
+  return choice(mod, config) === 'auto' && serverOnly && !process.env.TESSURIX_DEV_ID && !config.cacheComponents &&
+    ['stream', 'identity', 'exists', 'actions'].every((name) => !page[name]) &&
     ['staticShell', 'revalidate', 'cdn'].every((name) => page[name] === undefined)
+}
+/** prerender = 'auto' in a page with parameters: path -> what was drawn. undefined: it reads something of the visitor, or nobody listed the addresses. */
+async function everyPath(mod, route, config, closed) {
+  if (!decides(mod, config)) return
+  const list = await staticParams(mod)
+  if (!list || (!list.length && !mod.page.generateStaticParams)) return
+  const paths = [...new Set(list.map((params) => pathname(route.segments, params)))]
+  if (paths.some((path) => closed.protected?.(path))) return
+  const ready = new Map()
+  for (const path of paths) {
+    const made = await attempt(() => output(mod, anonymous(publicProps(match(route.segments, path), path), mod.nonce)))
+    if (made.error) {
+      if (mod.page.generateStaticParams) throw made.error
+      return void console.warn('[tessurix] ' + path + ' não foi feita no build, e responde a cada visita: ' + (made.error.message ?? made.error))
+    }
+    // redirect() and notFound() answer when someone visits it.
+    if (made.html !== undefined) ready.set(path, made)
+    else if (!made.ends) return
+  }
+  return ready
 }
 /** config: what _routes.server.ts exports. */
 export async function generateStatic(route, site, closed = () => false, config = {}) {
@@ -573,7 +596,13 @@ export async function generateStatic(route, site, closed = () => false, config =
   const own = many ? undefined : pathname(route.segments, {})
   const found = !many && decides(mod, config) && !closed.protected?.(own) ? await attempt(() => output(mod, anonymous(publicProps({}, own), mod.nonce))) : undefined
   if (found?.error) console.warn('[tessurix] ' + own + ' não foi feita no build, e responde a cada visita: ' + (found.error.message ?? found.error))
-  const made = page.prerender === true || found?.html !== undefined
+  const ready = many ? await everyPath(mod, route, config, closed) : undefined
+  if (many && !ready && page.generateStaticParams && page.revalidate === undefined && !config.cacheComponents && choice(mod, config) === 'auto') {
+    // The page answers each request, but only these addresses.
+    if (closes(mod)) route.only = (await staticParams(mod)).map((params) => pathname(route.segments, params))
+    return
+  }
+  const made = page.prerender === true || found?.html !== undefined || !!ready
   // Pages that change get a fresh image on request. Vercel can draw it when the build runs on the same system.
   const fixed = page.revalidate === undefined || (process.env.TESSURIX_TARGET === 'vercel' && !vercelDraws)
   const pictures = picturesOf(mod)
@@ -646,9 +675,9 @@ export async function generateStatic(route, site, closed = () => false, config =
   if (many) {
     route.dynamic = true
     route.entries = []
+    if (ready) route.auto = true
     const unique = new Set()
-    for (const params of (await staticParams(mod)) ?? []) {
-      const path = pathname(route.segments, params)
+    for (const path of ready?.keys() ?? ((await staticParams(mod)) ?? []).map((params) => pathname(route.segments, params))) {
       if (unique.has(path)) throw Error('Duplicate static params ' + path)
       unique.add(path)
       const file = route.id + '-' + route.entries.length + '.html'
@@ -657,14 +686,16 @@ export async function generateStatic(route, site, closed = () => false, config =
     mod.entries = route.entries
     for (const { path, file } of route.entries) {
       await drawn(path, match(route.segments, path))
-      const tags = new Set()
-      const html = await recordTags(tags, () => oneRender(() => output(mod, publicProps(match(route.segments, path), path))))
+      // The images of the page enter its head.
+      const drawnOnce = pictures.length ? undefined : ready?.get(path)
+      const tags = drawnOnce?.tags ?? new Set()
+      const html = drawnOnce?.html ?? await recordTags(tags, () => oneRender(() => output(mod, publicProps(match(route.segments, path), path))))
       await writeFile('.tessurix/' + file, html)
       const entry = route.entries.find((entry) => entry.path === path)
       if (tags.size) entry.tags = [...tags]
       if (tags.life) entry.life = tags.life
     }
-    if (!route.entries.length && !page.revalidate) throw Error('Missing static params')
+    if (!route.entries.length && !page.revalidate && !page.generateStaticParams) throw Error('Missing static params')
   } else {
     route.static = true
     await drawn(own, {})
@@ -1108,8 +1139,15 @@ export async function loadRoutes(redis, waitUntil) {
       await initialize(route, path, {})
     }
   async function serveStatic(route, params) {
-    const path = pathname(route.segments, params)
-    if (!route.shells && !route.files.has(path) && (!route.page.revalidate || route.page.dynamicParams === false)) return
+    let path
+    try {
+      path = pathname(route.segments, params)
+    } catch {
+      // A value that is never stored, such as one with a slash.
+      return
+    }
+    // The other pages are made when someone visits them. Without revalidate, a handler answers each request.
+    if (!route.shells && !route.files.has(path) && (closes(route) || route.visited || (route.kind === 'api' && !route.page.revalidate))) return
     let entry = cache.get(path)
     let epoch = '',
       hard = '',
@@ -1411,11 +1449,16 @@ export async function loadRoutes(redis, waitUntil) {
       locate(at(props, 'p'))
       try {
         if (route.files && !route.shells && !live) {
-          const result = await serveStatic(route, params)
+          const result = await serveStatic(route, params).catch((error) => {
+            // The build found that the pages of the list are the same for everyone, and this one is not.
+            if (!route.auto || !error?.txVisitor) throw error
+            route.visited = true
+          })
           if (result) return { status: 200, ...result }
-          return await boundary(route, props, 'not-found', 404)
+          if (closes(route)) return await boundary(route, props, 'not-found', 404)
         }
-        if (route.shells && route.page.dynamicParams === false && !route.shells.some((item) => item.path === canonicalPath(path)))
+        if (route.only && !route.only.includes(canonicalPath(path))) return await boundary(route, props, 'not-found', 404)
+        if (route.shells && closes(route) && !route.shells.some((item) => item.path === canonicalPath(path)))
           return await boundary(route, props, 'not-found', 404)
         if (route.shells && !live) {
           const result = await partial(route, props, params, path, context)

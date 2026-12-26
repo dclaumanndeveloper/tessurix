@@ -90,6 +90,7 @@ export const prerender = 'auto'
 - O build faz cada página de endereço fixo e espera por arquivos, bancos e outros sites. Ela fica pronta se não ler nada do visitante: `query`, `cookies()`, `headers()`, `user`, `nonce`, `connection()` ou `fetch` com `cache: 'no-store'`.
 - Um dado de `cache()` ou de `fetch` com prazo refaz a página no mesmo prazo. `revalidatePath` e `revalidateTag` também a refazem.
 - `prerender = false` deixa a página dinâmica. Em um layout, vale para as páginas abaixo dele. Use quando um banco muda sem passar por `cache()`.
+- Uma página com parâmetros entra se ela ou os layouts dela têm `generateStaticParams`. Cada função recebe em `params` os valores dos layouts de fora. Um endereço fora da lista é feito na primeira visita e guardado, ou responde 404 com `dynamicParams = false`.
 - Se a página falha no build, ele avisa e a deixa dinâmica. Em `tessurix dev`, toda página é feita a cada visita. Com `cacheComponents`, vale a regra dele.
 - O build mostra `○` para as páginas prontas e `ƒ` para as dinâmicas.
 

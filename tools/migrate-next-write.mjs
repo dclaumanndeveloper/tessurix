@@ -4,6 +4,7 @@ import { authClient, authImports, authRules, authTypes, optionsImport, readAuth 
 import { extraction, fromPo, intlImports, intlRules, intlTypes, readIntl, routingText } from './next-intl.mjs'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path'
+import { i18nextConfig, i18nextFile, i18nextNames, i18nextRules, i18nextText } from './next-i18next.mjs'
 import { clerkFile, clerkNames, clerkRules, clerkText } from './next-clerk.mjs'
 import { apolloImports, apolloRules, ownWorker, asModule, sitemapOf, workerRules, workerText } from './next-extras.mjs'
 import { placedIn, programsOf, veliteCommands, veliteRules } from './next-generate.mjs'
@@ -104,6 +105,7 @@ export function convertNext(root, target) {
   const usedFiles = new Set()
   const islands = new Map()
   const clerkGuards = new Set()
+  const i18nextParts = new Map()
   let usesActions = false
   let markdown = false
   let remoteText = false
@@ -574,6 +576,15 @@ export function convertNext(root, target) {
         evaluates = true
         report(node, 'conferir', 'next-mdx-remote executa o texto no navegador, e a CSP passou a aceitar unsafe-eval. MDXRemote de @tessurix/runtime/mdx, em uma página do servidor, não precisa disso.')
       }
+      const i18next = clause.isTypeOnly ? undefined : i18nextNames(spec, values, { server, views, source: file.source })
+      if (i18next?.hooks.length || i18next?.filled.length) {
+        for (const el of i18next.hooks) values.splice(values.indexOf(el), 1)
+        for (const el of i18next.filled) values.splice(values.indexOf(el), 1)
+        if (i18next.hooks.length) i18nextParts.set('useT', true)
+        if (i18next.filled.length) i18nextParts.set('I18nProvider', link(i18nextFile, island(spec, 'I18nProvider')))
+        lines.push(`import { ${[...(i18next.hooks.length ? ['readT'] : []), ...i18next.filled.map(text)].join(', ')} } from '${link(out, i18nextFile)}'`)
+        if (!values.length && !types.length && !clause.name && !whole) return lines
+      }
       if (!views || clause.isTypeOnly || spec.startsWith('node:')) {
         both(spec)
         return lines
@@ -583,7 +594,7 @@ export function convertNext(root, target) {
       const clerk = clerkNames(spec, values, views)
       for (const el of clerk?.guards ?? []) clerkGuards.add((el.propertyName ?? el.name).text)
       if (clerk?.guards.length) lines.push(`import { ${clerk.guards.map(text).join(', ')} } from '${link(out, clerkFile)}'`)
-      const browsers = values.filter((el) => shown(el.name.text) && !clerk?.guards.includes(el) && (clerk?.provider.includes(el) || isClient(spec, (el.propertyName ?? el.name).text)))
+      const browsers = values.filter((el) => shown(el.name.text) && !clerk?.guards.includes(el) && (clerk?.provider.includes(el) || i18next?.islands.includes(el) || isClient(spec, (el.propertyName ?? el.name).text)))
       for (const el of browsers) lines.push(`import ${el.name.text} from '${link(out, island(spec, (el.propertyName ?? el.name).text))}'`)
       const first = clause.name?.text
       const alone = first && shown(first) && isClient(spec, 'default')
@@ -931,6 +942,7 @@ export function convertNext(root, target) {
       apolloRules({ file, edit, runtime, report })
       if (views) clerkRules({ file, edit, runtime, heads })
       workerRules({ file, edit, worker: project.worker })
+      i18nextRules({ file, edit, report })
       veliteRules({ file, edit, velite: project.velite, ts })
       cookieRules({ file, edit, heads, runtime, report })
       useRules({ file, edit, report, entries: kind ? entriesOf(file) : [] })
@@ -1537,6 +1549,12 @@ export const POST = actionHandler(actions, {
   const typed = authTypes([...files.values(), ...project.declarations()], (name, source, node, text) => review.push({ file: name, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, kind: 'autenticação', text }))
   if (typed) output.set('src/auth-types.d.ts', typed)
   if (clerkGuards.size) output.set(clerkFile, clerkText(clerkGuards))
+  const i18nextFiles = pages && project.dependencies['next-i18next'] ? i18nextConfig(base, (text) => general('next-i18next.config', 'conferir', text)) : undefined
+  if (i18nextFiles) {
+    output.set(i18nextFiles.name, i18nextFiles.text)
+    for (const path of i18nextFiles.files) data.add(path)
+  }
+  if (i18nextParts.size) output.set(i18nextFile, i18nextText(i18nextParts))
   if (auth.results.size || auth.options) general('.env', 'autenticação', 'Defina AUTH_SECRET, com 32 caracteres ou mais, as chaves dos provedores e, em produção, TESSURIX_ORIGIN.')
 
   // ---------------------------------------------------------------- project files
@@ -2089,7 +2107,7 @@ export function writeMigration(root, target, { force = false } = {}) {
   for (const [path, text] of result.output) writeFileSync(place(path), text)
   if (existsSync(join(result.base, 'public'))) cpSync(join(result.base, 'public'), join(dest, 'public'), { recursive: true, force })
   for (const [path, from] of result.copies) copyFileSync(from, place(path))
-  for (const path of result.data) cpSync(join(result.base, path), place(path), { recursive: statSync(join(result.base, path)).isDirectory(), force: true })
+  for (const path of result.data) if (!result.output.has(path)) cpSync(join(result.base, path), place(path), { recursive: statSync(join(result.base, path)).isDirectory(), force: true })
   for (const name of ['.env.example', '.env.local.example'])
     if (existsSync(join(result.base, name)) && (force || !existsSync(join(dest, name)))) writeFileSync(place(name), readFileSync(join(result.base, name), 'utf8').replaceAll('NEXT_PUBLIC_', 'PUBLIC_'))
   pkg.dependencies = { ...result.dependencies, ...pkg.dependencies }
