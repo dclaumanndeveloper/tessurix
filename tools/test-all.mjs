@@ -89,6 +89,7 @@ if (report.at(-1).status === 'passed') {
     node('test-configs.mjs')
     node('test-build-mode.mjs')
     node('test-build-cache.mjs')
+    node('test-native-types.mjs')
     node('test-client-tests.mjs')
     node('test-own-env.mjs')
     node('test-own-email.mjs')

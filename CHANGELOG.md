@@ -3,6 +3,7 @@
 ## Próxima versão
 
 - `tessurix build` ficou mais rápido. Os tipos são conferidos ao mesmo tempo que a compilação, as páginas são compiladas juntas e o build não espera mais 2 segundos por uma conexão aberta. Um erro de tipo continua parando o build, antes de qualquer página rodar.
+- `"tessurix": { "typescript": { "native": true } }` confere os tipos com o TypeScript 7, instalado ao lado do 5.9, que continua sendo o padrão. Veja [TypeScript 7](FERRAMENTAS.md#typescript-7).
 - `tessurix build` reaproveita o que não mudou desde o build anterior. `--no-cache` faz tudo de novo. Veja [Ferramentas](FERRAMENTAS.md).
 - Correção: `tessurix dev` quase não reaproveitava os pacotes do build anterior, e refazia todos a cada edição.
 - O build espera as tarefas de `after()` das páginas prontas, por até 30 segundos. Antes, elas paravam depois de 2.

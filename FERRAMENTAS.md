@@ -259,5 +259,24 @@ Nada muda o projeto, e só programas deste computador recebem resposta, mesmo co
 Ficam em `"tessurix"`, no `package.json`:
 
 - `"typescript": { "tsconfigPath": "tsconfig.build.json" }` escolhe outro arquivo da raiz para conferir os tipos. Com `"ignoreBuildErrors": true` o build não confere, e um erro de tipo pode chegar à produção.
+- `"typescript": { "native": true }` confere os tipos com o TypeScript 7, no build e em `tessurix dev`. Veja [TypeScript 7](#typescript-7).
 - `"hashSalt": "2"` muda o nome de todos os scripts e a versão do CSS, sem mudar o código. Serve para descartar o que uma CDN guardou. `TESSURIX_HASH_SALT` no ambiente do build se soma a ele.
 - `"agentRules": false` impede `tessurix dev` de escrever em `AGENTS.md`. O bloco diz aos agentes de código onde está o guia da versão instalada, em `node_modules/@tessurix/cli/docs/`. O resto do arquivo não muda.
+
+## TypeScript 7
+
+O TypeScript 7 confere os tipos várias vezes mais rápido. O padrão continua sendo o 5.9, que o build também usa para ler o código e por isso precisa ficar instalado. Para usar os dois, instale o 7 com outro nome, o mesmo que o Next.js usa:
+
+```bash
+pnpm add -D @typescript/native@npm:typescript@^7
+```
+
+```json
+{ "tessurix": { "typescript": { "native": true } } }
+```
+
+O build ganha menos que a conferência, porque ela já roda ao mesmo tempo que a compilação. Em um projeto com 70 páginas e rotas, um build sem cache foi de 11,1 s para 9,8 s, e um com um componente mudado, de 4,7 s para 3,5 s.
+
+- O 7 não aceita mais `baseUrl`, `moduleResolution: "node"`, `target: "ES5"`, `esModuleInterop: false` e outras opções antigas do `tsconfig.json`. O build para, mostra cada uma e diz como voltar ao 5.9.
+- Alguns erros mudam de texto ou de linha, e um código que passa no 5.9 pode ter um erro no 7.
+- O comando `tsc` do projeto passa a ser o do 7. Fora do build, ele não carrega os pacotes `@types` sozinho: acrescente `"types": ["node"]` ao `tsconfig.json`, com os que o projeto usa.
