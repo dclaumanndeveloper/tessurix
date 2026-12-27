@@ -219,12 +219,35 @@ function explain(output, cwd) {
     .filter((line) => !/^\s+at (?!.*\bsrc\/)|^Node\.js v|node:internal|^\s*$/.test(line))
   return lines.join('\n').replaceAll('file:///', '').trim().slice(0, 6000)
 }
-/** "tessurix": { "typescript": { "ignoreBuildErrors": true, "tsconfigPath": "tsconfig.build.json" } }. */
+/** "tessurix": { "typescript": { "ignoreBuildErrors": true, "tsconfigPath": "tsconfig.build.json", "native": true } }. */
 async function typescriptOptions() {
-  const { ignoreBuildErrors = false, tsconfigPath = 'tsconfig.json', ...rest } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.typescript ?? {}
-  if (typeof ignoreBuildErrors !== 'boolean' || Object.keys(rest).length) throw Error('tessurix.typescript aceita ignoreBuildErrors e tsconfigPath')
+  const { ignoreBuildErrors = false, tsconfigPath = 'tsconfig.json', native = false, ...rest } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix?.typescript ?? {}
+  if (typeof ignoreBuildErrors !== 'boolean' || typeof native !== 'boolean' || Object.keys(rest).length) throw Error('tessurix.typescript aceita ignoreBuildErrors, tsconfigPath e native')
   if (typeof tsconfigPath !== 'string' || !/^[\w.-]+\.json$/.test(tsconfigPath)) throw Error('tsconfigPath inválido: escolha um arquivo na raiz do projeto')
-  return { skip: ignoreBuildErrors, config: tsconfigPath }
+  const version = (name) => readFile(resolve('node_modules', name, 'package.json'), 'utf8').then((text) => Number.parseInt(JSON.parse(text).version, 10), () => 0)
+  if ((await version('typescript')) >= 7)
+    throw Error('O build ainda usa funções do TypeScript que a versão 7 não tem. Instale "typescript": "^5.9.3". Para conferir os tipos com a 7, instale também "@typescript/native": "npm:typescript@^7" e use "tessurix": { "typescript": { "native": true } } no package.json')
+  if (native && !ignoreBuildErrors && (await version('@typescript/native')) < 7)
+    throw Error('tessurix.typescript.native precisa do TypeScript 7 ao lado do atual. Instale "@typescript/native": "npm:typescript@^7" nas devDependencies')
+  return { skip: ignoreBuildErrors, config: tsconfigPath, native }
+}
+/** The program that checks the types, with the defaults of TypeScript 5.9 where tsconfig.json says nothing. */
+async function typeChecker({ config, native }) {
+  if (!native) return [resolve('node_modules/typescript/bin/tsc')]
+  const { default: ts } = await import(pathToFileURL(resolve('node_modules/typescript/lib/typescript.js')))
+  const { options } = ts.parseJsonConfigFileContent(ts.readConfigFile(join(root, config), ts.sys.readFile).config ?? {}, { ...ts.sys, readDirectory: () => [] }, root)
+  return [
+    resolve('node_modules/@typescript/native/bin/tsc'),
+    ...(options.types ? [] : ['--types', '*']),
+    ...(options.noUncheckedSideEffectImports === undefined ? ['--noUncheckedSideEffectImports', 'false'] : []),
+    ...(options.strict === undefined ? ['--strict', 'false'] : []),
+  ]
+}
+/** What to do about an option of tsconfig.json that TypeScript 7 no longer has. */
+function oldOptions(text) {
+  return /\berror TS(5102|5108|5090)\b/.test(text)
+    ? 'O TypeScript 7 não aceita mais estas opções do tsconfig.json. Troque-as como a mensagem diz, ou tire "native" de "tessurix.typescript", no package.json, para conferir com o TypeScript 5.9.'
+    : ''
 }
 /** Tells coding agents to read the documentation of the installed version. Only the text between the marks changes. */
 async function agentRules() {
@@ -342,8 +365,8 @@ function cacheFolder() {
   return join(root, process.env.VERCEL === '1' ? '.vercel/cache/tessurix' : 'node_modules/.cache/tessurix', process.argv.includes('--vercel') ? 'vercel' : 'server')
 }
 /** Checks the types in a copy, because the build changes the files of its folder. end: a promise. */
-async function stagedTypes(stage, config, cache) {
-  const args = [resolve('node_modules/typescript/bin/tsc'), '-p', config, '--noEmit', '--jsxFragmentFactory', 'Fragment']
+async function stagedTypes(stage, types, cache) {
+  const args = [...(await typeChecker(types)), '-p', types.config, '--noEmit', '--jsxFragmentFactory', 'Fragment']
   // Always the same folder, so TypeScript finds what it already checked. Another build at the same time uses its own.
   const place = join(base, 'types')
   const mark = join(base, 'types.lock')
@@ -363,7 +386,13 @@ async function stagedTypes(stage, config, cache) {
     await clean()
     throw error
   }
-  const running = run(folder, own ? [...args, '--incremental', '--tsBuildInfoFile', join(cache, 'types.tsbuildinfo')] : args, process.env).finally(clean)
+  const running = run(folder, own ? [...args, '--incremental', '--tsBuildInfoFile', join(cache, types.native ? 'types-native.tsbuildinfo' : 'types.tsbuildinfo')] : args, process.env)
+    .catch((error) => {
+      const help = types.native && oldOptions(error.output ?? '')
+      if (help) console.error(help)
+      throw help ? Object.assign(error, { output: error.output + '\n' + help }) : error
+    })
+    .finally(clean)
   running.catch(() => {})
   return { end: running }
 }
@@ -412,7 +441,7 @@ async function fill(stage) {
   for (const { locale, count } of extracted.missing) if (cmd !== 'dev') console.log(count + (count === 1 ? ' texto' : ' textos') + ' sem tradução em ' + locale)
   // In development the types are checked by another process, while the page already shows the edit.
   const cache = cacheFolder()
-  const checked = cmd !== 'dev' && !types.skip ? (await stagedTypes(stage, types.config, cache)).end : undefined
+  const checked = cmd !== 'dev' && !types.skip ? (await stagedTypes(stage, types, cache)).end : undefined
   // The types see the texts, and the build sees their keys.
   await extracted.write()
   await writeFile(join(stage, 'outside.json'), JSON.stringify(await plan.write()))
@@ -486,19 +515,20 @@ function known(asked) {
 async function checkTypes(report) {
   const file = join(base, 'tsconfig.json')
   const up = relative(base, root).replaceAll(sep, '/')
+  const types = await typescriptOptions()
   const include = [up + '/src', './tessurix.d.ts']
-  await writeFile(join(base, 'tessurix.d.ts'), await missingTypes((await bundlerPlan(root, root, (await typescriptOptions()).config)).types))
+  await writeFile(join(base, 'tessurix.d.ts'), await missingTypes((await bundlerPlan(root, root, types.config)).types))
   await writeFile(
     file,
     JSON.stringify({
-      extends: up + '/' + (await typescriptOptions()).config,
+      extends: up + '/' + types.config,
       compilerOptions: { noEmit: true, jsxFragmentFactory: 'Fragment' },
       include,
     }),
   )
   const child = spawn(
     process.execPath,
-    [resolve('node_modules/typescript/bin/tsc'), '-p', file, '--watch', '--preserveWatchOutput', '--pretty', 'false'],
+    [...(await typeChecker(types)), '-p', file, '--watch', '--preserveWatchOutput', '--pretty', 'false'],
     { cwd: root, stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true },
   )
   let output = ''
@@ -516,7 +546,7 @@ async function checkTypes(report) {
           .slice(0, 6000)
       : ''
     output = ''
-    report(text)
+    report([text, types.native && oldOptions(text)].filter(Boolean).join('\n'))
   })
   return child
 }

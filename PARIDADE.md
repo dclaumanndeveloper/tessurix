@@ -196,7 +196,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `cssChunking`, `useLightningcss` | Um só arquivo de CSS, dentro do documento quando é pequeno | Não se aplica |
 | `experimental.prefetchInlining` | Cada link faz uma requisição só | Não se aplica |
 | `supportsImmutableAssets` | Todo arquivo com hash no nome já é imutável | Não se aplica |
-| `useTypeScriptCli` | O build sempre chama o `tsc` do projeto | Não se aplica |
+| `useTypeScriptCli`, TypeScript 7 no build | `tessurix.typescript.native`, com o 5.9 instalado ao lado | Pronto |
 | `staticGeneration*`, `onDemandEntries`, `reactMaxHeadersLength`, `incrementalCacheHandlerPath`, `enablePrerenderSourceMaps`, `mdxRs`, `appDir`, `urlImports`, `exportPathMap` | Ajustes internos, ou opções retiradas do Next.js | Não se aplica |
 | `agentFeedback`, `agentUpgrade` | Relatos e avisos de versão do próprio Next.js, sem telemetria aqui | Não se aplica |
 | `serverComponentsHmrCache` | O mesmo nome | Pronto |

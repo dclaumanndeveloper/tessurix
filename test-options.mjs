@@ -118,6 +118,8 @@ try {
   for (const [wrong, message] of [
     [{ typescript: { tsconfigPath: '../fora.json' } }, /tsconfigPath inválido/],
     [{ typescript: { outro: 1 } }, /tessurix\.typescript/],
+    [{ typescript: { native: 'sim' } }, /ignoreBuildErrors, tsconfigPath e native/],
+    [{ typescript: { native: true } }, /"@typescript\/native": "npm:typescript@\^7"/],
     [{ hashSalt: 1, typescript: { ignoreBuildErrors: true } }, /hashSalt/],
   ]) {
     await options(wrong)

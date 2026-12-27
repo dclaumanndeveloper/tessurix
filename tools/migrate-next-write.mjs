@@ -1934,7 +1934,7 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
   const configs = readConfigs(base, pkg)
   for (const { file, text } of configs.notes) general(file, 'configuração', text)
   for (const [path, text] of configs.files) output.set(path, text)
-  const dropped = /^(next|styled-jsx|next-sitemap|next-pwa|@ducanh2912\/next-pwa|next-intl|use-intl|next-auth|@auth\/core|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*|@svgr\/webpack)$/
+  const dropped = /^(next|styled-jsx|next-sitemap|next-pwa|@ducanh2912\/next-pwa|next-intl|use-intl|next-auth|@auth\/core|react|react-dom|tailwindcss|postcss|autoprefixer|typescript|@typescript\/native|eslint.*|@next\/.*|@tailwindcss\/postcss|@types\/react(-dom)?|prettier.*|@mdx-js\/.*|@types\/mdx|next-mdx-remote.*|@svgr\/webpack)$/
   // The packages of MDX stay when the converted code still imports them.
   const kept = (name) => /mdx/.test(name) && !name.startsWith('@types/') && [...output.values()].some((text) => new RegExp(`from '${name}[/']`).test(text))
   const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).filter(([name]) => (!dropped.test(name) || kept(name) || configs.keep.has(name)) && !replaced.has(name) && !(fontPackages.has(name) && [...project.files.values()].every((file) => file.imports.every((item) => item.fonts || (item.spec !== name && !item.spec.startsWith(name + '/')))))))
