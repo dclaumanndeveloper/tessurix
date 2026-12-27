@@ -136,7 +136,19 @@ Do salvamento até o servidor responder com a edição, em Linux, na mesma máqu
 | 1 rota | 1,56 s | 0,45 s |
 | 60 rotas | 2,64 s | 0,93 s |
 
-O navegador consulta o servidor a cada 0,3 s, tempo que não está na tabela. As versões antigas criadas por `dev` são apagadas. O reaproveitamento não é usado em `tessurix build`.
+O navegador consulta o servidor a cada 0,3 s, tempo que não está na tabela. As versões antigas criadas por `dev` são apagadas. `tessurix build` também reaproveita os pacotes, em [outra pasta](FERRAMENTAS.md).
+
+## Build
+
+Um projeto com 70 páginas e rotas, convertido do Next.js 16.3.3, em Linux com 4 núcleos e Node 22. Medianas de 5 builds, e de 3 com um arquivo mudado:
+
+| Build | Tessurix antes | Tessurix agora | Next.js |
+| --- | ---: | ---: | ---: |
+| Sem cache | 18,8 s | 10,8 s | 16,4 s |
+| Com cache, nada mudou | 18,8 s | 3,5 s | 4,6 s |
+| Com cache, um componente mudou | 19,0 s | 4,5 s | 5,8 s |
+
+Os dois conferem os tipos em todos os builds.
 
 ## Comparação com o Next.js
 

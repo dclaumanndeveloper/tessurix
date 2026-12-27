@@ -893,13 +893,13 @@ export function after(task) {
   if (request?.region && !request.region.whole) postpone('after()')
   if (request?.after) return request.after(task)
   if (typeof task !== 'function') throw Error('after() needs a function')
-  setImmediate(async () => {
-    try {
-      await task()
-    } catch (error) {
-      console.error('after() failed', error)
-    }
-  })
+  // The build waits for them before it ends. The files of the pages have their own copy of this module.
+  const tasks = (globalThis[Symbol.for('tessurix.after')] ??= new Set())
+  const done = new Promise((next) => setImmediate(next))
+    .then(task)
+    .catch((error) => console.error('after() failed', error))
+    .then(() => tasks.delete(done))
+  tasks.add(done)
 }
 /** A PNG drawn from HTML with CSS. The drawing starts when someone reads the answer. */
 export const ImageResponse = /* @__PURE__ */ (() =>

@@ -105,7 +105,7 @@ As duas funções aceitam `{ method, headers, cookies }`. `runMiddleware` devolv
 
 ### Cache no CI
 
-`tessurix build` sempre parte do código, então não há um cache de build para guardar. Guarde o do gerenciador de pacotes e, com `googleFont`, a pasta `.tessurix-releases/fonts`, que evita baixar as fontes de novo.
+`tessurix build` reaproveita o que não mudou desde o build anterior, guardado em `node_modules/.cache/tessurix`. Guarde essa pasta entre as execuções para acelerar o próximo build. Na Vercel ela fica em `.vercel/cache/tessurix`, que o serviço já guarda sozinho. Guarde também o cache do gerenciador de pacotes e, com `googleFont`, a pasta `.tessurix-releases/fonts`, que evita baixar as fontes de novo.
 
 ### O que aparece antes dos dados
 
@@ -251,6 +251,7 @@ Nada muda o projeto, e só programas deste computador recebem resposta, mesmo co
 - Todos aceitam a pasta do projeto: `tessurix build apps/site`.
 - `tessurix build --no-mangling` mantém os nomes no código do navegador, e `--profile` usa a versão do React que o `Profiler` mede. Os dois deixam o site mais pesado.
 - `tessurix build --build-mode compile` compila sem rodar o código das páginas, para uma máquina sem acesso ao banco. Depois, `--build-mode generate` faz as páginas prontas a partir desse build, sem compilar de novo. Entre os dois, `tessurix start` já funciona: cada página é feita na primeira visita. Repita `generate` quantas vezes quiser. As variáveis `PUBLIC_` ficam com o valor da compilação. `--export`, `--standalone` e `--adapter` vão junto de `generate`.
+- `tessurix build --no-cache` faz tudo de novo. O cache confere o conteúdo de cada arquivo usado, as opções, as variáveis `PUBLIC_`, os pacotes instalados e a versão do Node. Use a opção quando um plugin do Babel ou um loader seu lê algo que o build não vê, como um arquivo que ele abre sozinho.
 - `tessurix start --keep-alive-timeout 65000` mantém as conexões por mais tempo que o balanceador à frente dele, em milissegundos.
 
 ## Opções do build

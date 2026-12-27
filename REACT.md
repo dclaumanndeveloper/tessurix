@@ -246,7 +246,8 @@ Um componente também pode pedir os dados enquanto é desenhado, com `useSuspens
 
 ## Limites
 
-- Não há React Server Components. Pacotes que importam `next/navigation`, `next/link`, `next/image`, `next/dynamic`, `next/script`, `next/form`, `next/head`, `next/router`, `next/headers`, `next/cache`, `next/server`, `next/web-vitals` ou `next/constants` recebem os equivalentes do Tessurix. Um pacote que chama `next/font`, ou que traz as próprias ações com `"use server"`, não tem equivalente.
+- Não há React Server Components. Pacotes que importam `next/navigation`, `next/link`, `next/image`, `next/dynamic`, `next/script`, `next/form`, `next/head`, `next/router`, `next/headers`, `next/cache`, `next/server`, `next/web-vitals` ou `next/constants` recebem os equivalentes do Tessurix. Um pacote que chama `next/font` não tem equivalente.
+- Um pacote pode trazer arquivos com `"use server"` no topo, como o do Clerk. O navegador chama as funções que usa em `/api/_tessurix`, e o pacote decide quem pode chamar, como no Next.js. O arquivo precisa ser um módulo ES: em CommonJS o build para com um erro. Um `"use server"` escrito dentro de uma função do pacote não vira ação.
 - Um contexto React passa de uma ilha para as que estão nos filhos dela, inclusive do layout para as páginas, como no Next.js. Cada ilha ainda é uma raiz React separada: um evento não sobe de uma ilha para a de fora, e um limite de erro só cobre a ilha em que está.
 - Um módulo com estado, como uma store ou `createContext`, é o mesmo em todas as ilhas. Um módulo só com funções e constantes simples pode ter uma cópia em cada arquivo.
 - Os filhos recebidos de uma página Tessurix aparecem uma única vez dentro do componente.
