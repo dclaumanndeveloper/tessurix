@@ -110,6 +110,15 @@ export default ()=><main class={Object.values(nomes).join(' ')}><h1>{ler()}</h1>
   await rm(join(app.app, 'src/pages/dois.client.tsx'))
   await same('uma página a menos')
   assert.ok(Object.keys(await times()).length < many, 'o pacote da página apagada continua guardado')
+  // Only Linux x64 has the compiled code that Vercel runs. The second build has to know it from what was kept.
+  if (process.platform !== 'linux' || process.arch !== 'x64') {
+    for (const time of ['primeiro', 'segundo']) {
+      const refused = build({}, '--vercel')
+      assert.notEqual(refused.status, 0, time)
+      assert.match(refused.stderr, /Linux x64, como o da Vercel: (sharp, nativo|nativo, sharp)/, time)
+    }
+    for (const name of ['foto', 'fora']) await rm(join(app.app, 'src/pages/api/' + name + '.server.ts'))
+  }
   const vercel = build({}, '--vercel')
   good(vercel)
   assert.ok(existsSync(join(app.app, 'node_modules/.cache/tessurix/vercel')))
