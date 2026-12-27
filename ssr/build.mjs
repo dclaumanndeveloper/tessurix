@@ -52,6 +52,7 @@ import { filesOf, publicVariables, checkEnvironment, cssModules, importedImages,
 // Signs the cookie of draftMode() and closes the values of formAction(). A new build ends the drafts that were open.
 const secret = randomBytes(32).toString('hex')
 setActionKeys(process.env.TESSURIX_ACTION_KEY, secret)
+const compileOnly = process.env.TESSURIX_BUILD_MODE === 'compile'
 /** Options of the build in the package.json of the project. */
 const options = JSON.parse(await readFile('package.json', 'utf8')).tessurix ?? {}
 if (options.hashSalt !== undefined && typeof options.hashSalt !== 'string') throw Error('tessurix.hashSalt needs a text')
@@ -1052,8 +1053,11 @@ for (const [path, source] of sources) {
     if (Object.keys(own).length) functions[id] = own
   }
   // Only these modules run in the build. The others may open a connection.
-  if (api && (meta || /\b(prerender|revalidate|generateStaticParams)\b/.test(await readFile(compiled(source), 'utf8')))) await generateAnswers(route, site, closed.protected, settings)
-  if (kind === 'page') {
+  const answers = api && (meta || /\b(prerender|revalidate|generateStaticParams)\b/.test(await readFile(compiled(source), 'utf8')))
+  // --build-mode compile: nothing of the pages runs here. ssr/prerender.mjs makes them, or the first visit does.
+  if (compileOnly) route.later = answers || kind === 'page' || undefined
+  else if (answers) await generateAnswers(route, site, closed.protected, settings)
+  if (kind === 'page' && !compileOnly) {
     await generateStatic(route, site, closed, settings)
     for (const hash of Object.values(route.og ?? {}).flatMap((images) => Object.values(images)))
       drawings['/_tessurix/og/' + hash + '.png'] = { type: 'image/png', hash }
@@ -1102,6 +1106,7 @@ await writeFile('.tessurix/maps.json', JSON.stringify(sourceMaps))
 await writeFile('.tessurix/draft', secret, { mode: 0o600 })
 await writeFile('.tessurix/navigation.js', scripts.get('navigation'))
 await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
+if (compileOnly) await writeFile('.tessurix/compiled.json', JSON.stringify({ routes, assets: { ...assets, ...drawings } }))
 if (analysis) await writeFile('.tessurix/analysis.json', JSON.stringify(analysis.report(routes, islands)))
 
 if ((await styled)[0] !== 0) throw Error('Tailwind failed')

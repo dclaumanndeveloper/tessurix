@@ -38,7 +38,7 @@ const config: NextConfig = {
   productionBrowserSourceMaps: true,
   allowedDevOrigins: ['*.tunel.example'],
   logging: { fetches: { fullUrl: true }, incomingRequests: { ignore: [/^\\/saude/] }, browserToTerminal: 'warn' },
-  experimental: { sri: { algorithm: 'sha512' }, staleTimes: { dynamic: 0, static: 60 }, serverActions: { allowedOrigins: ['proxy.example'], bodySizeLimit: '2mb' } },
+  experimental: { imgOptConcurrency: 2, imgOptMaxInputPixels: 9_000_000, imgOptMozjpeg: true, sri: { algorithm: 'sha512' }, staleTimes: { dynamic: 0, static: 60 }, serverActions: { allowedOrigins: ['proxy.example'], bodySizeLimit: '2mb' } },
   sassOptions: { includePaths: [path.join(process.cwd(), 'estilos')], additionalData: '$folga: 9px;' },
   async redirects() {
     return [{ source: '/antigo/:id', destination: '/produtos/:id', permanent: true }]
@@ -329,7 +329,7 @@ assert.match(await read('src/pages/_middleware.server.ts'), /export default midd
   assert.match(rules, /export const crossOrigin = 'anonymous'\n/)
   assert.match(rules, /export const sri = \{ algorithm: 'sha512' \}\n/)
   assert.match(rules, /export const generateEtags = false\n/)
-  assert(rules.includes("export const images = { remote: ['https://fotos.example/loja/**', 'https://**.cdn.example/', 'https://antigo.example/'], maxAge: 3600, allowSVG: true, widths: [64, 640, 1200] }\n"), rules)
+  assert(rules.includes("export const images = { remote: ['https://fotos.example/loja/**', 'https://**.cdn.example/', 'https://antigo.example/'], maxAge: 3600, allowSVG: true, sharp: { concurrency: 2, maxPixels: 9000000 }, widths: [64, 640, 1200] }\n"), rules)
   assert.doesNotMatch(rules, /reactStrictMode/)
   for (const text of ['typescript.tsconfigPath', 'instrumentationInject: importe', 'images.loaderFile']) assert.ok(report.includes(text), text)
 }

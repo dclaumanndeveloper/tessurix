@@ -559,6 +559,32 @@ export async function generateAnswers(route, site, closed = () => false, config 
     route.entries.push({ file, path, ...(tags.size && { tags: [...tags] }), ...(tags.life && { life: tags.life }) })
   }
 }
+/** A build that only compiled: each page is made in its first visit. */
+async function makesLater(route, config = {}) {
+  const { page } = route
+  if (route.kind === 'api' ? !keeps(page) : page.prerender !== true && page.revalidate === undefined && !page.generateStaticParams) {
+    if (page.staticShell) route.shell = route.render(await route.settle(await page.staticShell()))
+    return
+  }
+  // Its shared part is not known yet, so each visit draws the page.
+  if (route.kind === 'page' && config.cacheComponents && canShare(route)) return
+  if (route.kind === 'page' && (!route.serverOnly || page.stream || page.identity || page.exists)) return
+  route.dynamic = true
+  route.entries = []
+  route.auto = choice(route, config) === 'auto'
+}
+/** dynamicParams = false in such a build: the list is only known now. */
+async function unlisted(route, path) {
+  if (!closes(route)) return false
+  if (!route.later) return true
+  route.list ??= staticParams(route).then((list) => new Set((list ?? [{}]).map((params) => pathname(route.segments, params))))
+  try {
+    return !(await route.list).has(path)
+  } catch (error) {
+    route.list = undefined
+    throw error
+  }
+}
 /** The shortest revalidate of the layouts, for the pages that say nothing. */
 const around = ({ heads = [] }) => Math.min(...heads.map(({ revalidate }) => (revalidate > 0 ? revalidate : Infinity)))
 /** prerender = 'auto', in the page or in _routes.server.ts: made in the build when it reads nothing of the visitor. A layout with prerender = false covers the pages below it. */
@@ -765,6 +791,7 @@ export async function loadRoutes(redis, waitUntil) {
   const intl = texts && load(texts)
   installIntl(intl && (() => intl))
   const routes = await Promise.all(manifest.map(load))
+  await Promise.all(routes.filter(({ later }) => later).map((route) => makesLater(route, routes.find((item) => item.kind === 'config')?.page)))
   const scripts = new Map([['/_tessurix/navigation.js', await readFile('.tessurix/navigation.js')]])
   for (const [name, body] of Object.entries(JSON.parse(await readFile('.tessurix/chunks.json', 'utf8'))))
     scripts.set('/_tessurix/' + name, Buffer.from(body))
@@ -1161,7 +1188,7 @@ export async function loadRoutes(redis, waitUntil) {
       return
     }
     // The other pages are made when someone visits them. Without revalidate, a handler answers each request.
-    if (!route.shells && !route.files.has(path) && (closes(route) || route.visited || (route.kind === 'api' && !route.page.revalidate))) return
+    if (!route.shells && !route.files.has(path) && (route.visited || (route.kind === 'api' && !route.page.revalidate) || (await unlisted(route, path)))) return
     let entry = cache.get(path)
     let epoch = '',
       hard = '',
@@ -1469,9 +1496,10 @@ export async function loadRoutes(redis, waitUntil) {
             route.visited = true
           })
           if (result) return { status: 200, ...result }
-          if (closes(route)) return await boundary(route, props, 'not-found', 404)
+          if (closes(route) && (!route.visited || (await unlisted(route, canonicalPath(path))))) return await boundary(route, props, 'not-found', 404)
         }
         if (route.only && !route.only.includes(canonicalPath(path))) return await boundary(route, props, 'not-found', 404)
+        if (route.later && !route.files && (await unlisted(route, canonicalPath(path)))) return await boundary(route, props, 'not-found', 404)
         if (route.shells && closes(route) && !route.shells.some((item) => item.path === canonicalPath(path)))
           return await boundary(route, props, 'not-found', 404)
         if (route.shells && !live) {

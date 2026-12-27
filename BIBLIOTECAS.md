@@ -108,7 +108,7 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 
 | Biblioteca | Funciona | Próprio | Plano |
 |---|---|---|---|
-| Vitest, Testing Library, MSW | Sim, em componentes React e em ilhas do Tessurix. Veja [Ferramentas](FERRAMENTAS.md) | `tessurix test`, para o que roda no servidor | Médio: abrir ilhas em `tessurix test`, sem o Vitest |
+| Vitest, Testing Library, MSW | Sim, em componentes React e em ilhas do Tessurix. Veja [Ferramentas](FERRAMENTAS.md) | `tessurix test`, no servidor e em ilhas, com `open()` | Pronto |
 | Jest | Não testado. `next/jest` não existe no Tessurix | `tessurix test` | Use o Vitest |
 | Playwright | Sim. É o que os testes do próprio Tessurix usam | `instant()` em `@tessurix/runtime/playwright` | Pronto |
 | Cypress | Não testado. Ele só abre o site | Não | Não |

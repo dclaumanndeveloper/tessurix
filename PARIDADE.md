@@ -137,6 +137,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `basePath` | `basePath`, e `basePath: false` nas regras | Pronto |
 | `assetPrefix` | `assetPrefix` | Pronto |
 | `images` | `remote` com `*` e `**`, `maxBytes`, `maxAge`, `maxRedirects`, `maxDiskBytes`, `qualities`, `formats`, `widths`, `allowSVG` e `allowLocalIP` | Pronto: os redirecionamentos também são conferidos |
+| `imgOptConcurrency`, `imgOptOperationCache`, `imgOptMaxInputPixels`, `imgOptSequentialRead`, `imgOptTimeoutInSeconds` | `images.sharp`, com `concurrency`, `cache`, `maxPixels`, `sequentialRead` e `timeout` | Pronto |
+| `imgOptMozjpeg`, `imgOptSafeMode` | As versões saem em WebP e AVIF, nunca em JPEG. O decodificador é sempre o do `sharp` | Não se aplica |
 | `images.loaderFile` | `src/image-loader.ts` | Pronto |
 | `images.contentSecurityPolicy`, `contentDispositionType` | Valores fixos e mais restritos que os do Next.js | Não se aplica |
 | `images.path`, `disableStaticImages` | A CDN recebe o mesmo endereço do servidor | Não se aplica |
@@ -232,7 +234,8 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | `create-next-app` | `create-tessurix`, com `--api`, `--react`, `--react-compiler`, `--no-linter` e `--no-agents-md` | Pronto: TypeScript, Tailwind e Biome já vêm |
 | `--debug-prerender`, `--debug-build-paths` | O build sempre mostra o arquivo e a linha em `src/`, e cada edição em `dev` faz o build inteiro | Não se aplica |
 | `--experimental-cpu-prof`, `--experimental-upload-trace` | `NODE_OPTIONS=--cpu-prof` do Node | Não se aplica |
-| `--experimental-build-mode`, `--experimental-app-only` | O build é um só, e prepara as páginas prontas no mesmo comando | Falta |
+| `--experimental-build-mode` | `--build-mode`, com `compile` e `generate`. O nome do Next.js também vale | Pronto: as variáveis `PUBLIC_` são as da compilação |
+| `--experimental-app-only` | Todas as páginas ficam em uma pasta só | Não se aplica |
 | `--turbopack`, `--webpack`, `--experimental-new-server`, `next telemetry` | Um só compilador e um só servidor, sem telemetria | Não se aplica |
 
 ## Desempenho das funções desta etapa

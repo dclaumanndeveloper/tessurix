@@ -34,14 +34,39 @@ pnpm exec tessurix test --test-reporter=dot
 ```
 
 - Os argumentos escolhem os arquivos por parte do caminho. Os que começam com `--` vão para o Node.
-- `renderToString` devolve o HTML que o servidor geraria e espera componentes assíncronos. Eventos e hidratação precisam de um navegador, com uma ferramenta como o Playwright.
+- `renderToString` devolve o HTML que o servidor geraria e espera componentes assíncronos. Para eventos, veja [Cliques e eventos](#cliques-e-eventos).
 - O comando lê `.env.test.local`, `.env.test` e `.env`, e define `NODE_ENV=test`. `.env.local` fica de fora, para o resultado ser o mesmo em toda máquina.
 - `tessurix test` não verifica tipos. `tessurix build` verifica, inclusive nos arquivos de teste.
 - Importar módulos `node:` em TypeScript exige `@types/node` no projeto. `test` e `assert` de `@tessurix/runtime/testing` não exigem.
 
 ### Cliques e eventos
 
-O Vitest abre ilhas e componentes React em um navegador simulado. Instale `vitest` e `jsdom`, e crie `vitest.config.ts`:
+Um arquivo `.client.test.tsx` abre componentes em um navegador simulado. Instale o `jsdom` com `pnpm add -D jsdom`:
+
+```tsx
+import { h } from '@tessurix/runtime'
+import { assert, open, test } from '@tessurix/runtime/testing'
+import Contador from './contador.client.js'
+
+test('soma', async () => {
+  const view = await open(() => <Contador inicio={2} />, { path: '/loja/sul', params: { loja: 'sul' } })
+  await view.click('button', 'Somar')
+  await view.fill(view.field('Nome'), 'Ana')
+  await view.press('Enter')
+  await view.wait(() => assert.match(view.text(), /Ana/))
+})
+```
+
+- `get(seletor, texto)` falha e mostra o HTML quando não acha. `find` devolve `undefined`, `all` devolve a lista e `field` acha um campo pelo rótulo.
+- `click`, `fill` e `press` esperam o componente terminar de mudar. Use `wait` para o que demora, como um `fetch`.
+- Um elemento do React abre com o React: `open(<Lista />)`, com `/** @jsxImportSource react */` no começo do arquivo.
+- `path` e `params` são o que `usePathname`, `useSearchParams` e `useParams` leem. O `fetch` é o do Node, e você pode trocar `globalThis.fetch` no teste.
+- O componente fecha no fim de cada teste. `renderToString` e o middleware ficam nos arquivos sem `.client`.
+- O `jsdom` não desenha a página: tamanhos são sempre zero. Para isso, e para testar o site inteiro, use o Playwright.
+
+### Vitest
+
+Se o projeto já usa o Vitest, ele também abre ilhas e componentes React. Instale `vitest` e `jsdom`, e crie `vitest.config.ts`:
 
 ```ts
 import { defineConfig } from 'vitest/config'
@@ -225,6 +250,7 @@ Nada muda o projeto, e só programas deste computador recebem resposta, mesmo co
 - `tessurix upgrade` põe todos os pacotes `@tessurix` na versão mais nova do mesmo canal. `--revision` escolhe outra, e `--dry-run` só mostra os comandos.
 - Todos aceitam a pasta do projeto: `tessurix build apps/site`.
 - `tessurix build --no-mangling` mantém os nomes no código do navegador, e `--profile` usa a versão do React que o `Profiler` mede. Os dois deixam o site mais pesado.
+- `tessurix build --build-mode compile` compila sem rodar o código das páginas, para uma máquina sem acesso ao banco. Depois, `--build-mode generate` faz as páginas prontas a partir desse build, sem compilar de novo. Entre os dois, `tessurix start` já funciona: cada página é feita na primeira visita. Repita `generate` quantas vezes quiser. As variáveis `PUBLIC_` ficam com o valor da compilação. `--export`, `--standalone` e `--adapter` vão junto de `generate`.
 - `tessurix start --keep-alive-timeout 65000` mantém as conexões por mais tempo que o balanceador à frente dele, em milissegundos.
 
 ## Opções do build

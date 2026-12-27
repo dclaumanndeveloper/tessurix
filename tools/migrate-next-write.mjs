@@ -2092,6 +2092,17 @@ function nextRules(base, general, seen) {
   }
   const json = (value) => (typeof value === 'string' ? quote(value) : Array.isArray(value) ? '[' + value.map(json).join(', ') + ']' : String(value))
   const number = numberOf
+  /** experimental.imgOpt* -> images.sharp */
+  const imageEngine = (root) => {
+    const names = { imgOptConcurrency: 'concurrency', imgOptOperationCache: 'cache', imgOptSequentialRead: 'sequentialRead', imgOptMaxInputPixels: 'maxPixels', imgOptTimeoutInSeconds: 'timeout' }
+    const inside = root.properties.find((prop) => prop.name?.getText() === 'experimental')?.initializer
+    const found = {}
+    for (const prop of (inside && objectOf(inside)?.properties) ?? []) {
+      const value = ts.isPropertyAssignment(prop) && names[prop.name.getText()] ? (literal(prop.initializer) ?? number(prop.initializer)) : undefined
+      if (value !== undefined && value !== null) found[names[prop.name.getText()]] = value
+    }
+    return Object.keys(found).length ? '{ ' + Object.entries(found).map(([key, value]) => key + ': ' + value).join(', ') + ' }' : undefined
+  }
   /** Options with a value that Tessurix reads with the same meaning. */
   const converted = (node, name) => {
     const { initializer } = node
@@ -2116,6 +2127,15 @@ function nextRules(base, general, seen) {
       const chosen = objectOf(initializer)?.properties.find((prop) => prop.name?.getText() === 'algorithm')?.initializer
       const algorithm = chosen && literal(chosen)
       return add(name, /^sha(256|384|512)$/.test(algorithm) ? `{ algorithm: '${algorithm}' }` : undefined)
+    }
+    if (/^imgOpt(Concurrency|OperationCache|SequentialRead|MaxInputPixels|TimeoutInSeconds)$/.test(name) && !top) {
+      const { parent: inside } = node
+      const { parent: root } = inside.parent
+      const engine = ts.isObjectLiteralExpression(root) && imageEngine(root)
+      // The first of them writes all, when the project has no images.
+      const first = inside.properties.find((prop) => /^imgOpt(?!Mozjpeg|SafeMode)/.test(prop.name?.getText()))
+      if (!engine || first !== node || root.properties.some((prop) => prop.name?.getText() === 'images')) return true
+      return add('images', '{ sharp: ' + engine + ' }')
     }
     if (name === 'images' && top && ts.isObjectLiteralExpression(initializer)) {
       const parts = []
@@ -2149,10 +2169,12 @@ function nextRules(base, general, seen) {
           else widths.push(...list.map(number))
         } else say(key, 'confira images em _routes.server.ts.')
       }
+      const engine = imageEngine(node.parent)
+      if (engine) parts.push(['sharp', engine])
       if (widths.length) parts.push(['widths', [...new Set(widths)].sort((a, b) => a - b)])
       const merged = {}
       for (const [key, value] of parts) merged[key] = key === 'remote' ? [...(merged.remote ?? []), ...value] : value
-      return parts.length ? add(name, '{ ' + Object.entries(merged).map(([key, value]) => key + ': ' + json(value)).join(', ') + ' }') : true
+      return parts.length ? add(name, '{ ' + Object.entries(merged).map(([key, value]) => key + ': ' + (key === 'sharp' ? value : json(value))).join(', ') + ' }') : true
     }
     if (name === 'cacheLife' && ts.isObjectLiteralExpression(initializer)) {
       const lines = initializer.properties.map((prop) => {

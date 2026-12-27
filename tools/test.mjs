@@ -42,9 +42,11 @@ export async function runTests(root, base, args) {
   await mkdir(base, { recursive: true })
   const outdir = await mkdtemp(join(base, 'test-'))
   try {
-    await build({
+    const open = (files, client) => build({
       absWorkingDir: root,
       entryPoints: files,
+      // The document exists before the runtime and React load.
+      ...(client && { banner: { js: 'import ' + JSON.stringify(pathToFileURL(join(server, 'testing-dom.mjs')).href) + ';' } }),
       outbase: 'src',
       outdir,
       outExtension: { '.js': '.mjs' },
@@ -57,7 +59,7 @@ export async function runTests(root, base, args) {
       jsxFragment: 'Fragment',
       sourcemap: 'inline',
       logLevel: 'error',
-      define: { ...compiler.definitions(changes, false), 'import.meta.env': JSON.stringify({ DEV: false, PROD: false, MODE: 'test', BASE_URL: '/', SSR: true }) },
+      define: { ...compiler.definitions(changes, false), 'import.meta.env': JSON.stringify({ DEV: false, PROD: false, MODE: 'test', BASE_URL: '/', SSR: !client }) },
       plugins: [
         {
           name: 'tessurix-test',
@@ -77,7 +79,8 @@ export async function runTests(root, base, args) {
             })
             b.onResolve({ filter: /^[^./]/ }, ({ path, kind }) => {
               if (kind === 'entry-point' || /^[a-z]:[\\/]/i.test(path)) return
-              // Components run with the renderer of the server, as in a page.
+              if (client && path === '@tessurix/runtime/testing') return { path: join(server, 'testing-client.mjs') }
+              // Components run with the renderer of the server, as in a page. With a document, it works as in the islands.
               if (path === '@tessurix/runtime') return { path: join(server, 'renderer.mjs') }
               if (path === '@tessurix/runtime/mdx') return { path: join(server, 'mdx-remote.mjs') }
               if (path === '@tessurix/runtime/jsx-runtime') return { path: join(server, 'jsx-runtime.mjs') }
@@ -90,6 +93,9 @@ export async function runTests(root, base, args) {
         },
       ],
     })
+    const page = files.filter((file) => /\.client\.test\.tsx?$/.test(file))
+    const others = files.filter((file) => !page.includes(file))
+    await Promise.all([others.length && open(others, false), page.length && open(page, true)])
     const child = spawn(
       process.execPath,
       [
