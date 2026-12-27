@@ -1,4 +1,5 @@
 // Files that a built server reads. Used by --standalone and by the package of Vercel.
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 /** A build made on the system of the functions can take the library that draws. */
 export const vercelDraws = process.platform === 'linux' && process.arch === 'x64'
@@ -49,5 +50,7 @@ export async function serverFiles(project = true) {
       files.push('.tessurix/' + item.file)
     }
   }
+  // The maps that point the errors to src/.
+  for (const path of [...files]) if (path.endsWith('.mjs') && existsSync(path + '.map')) files.push(path + '.map')
   return { manifest, files }
 }

@@ -398,7 +398,7 @@ export type Attrs = Partial<Record<SvgAttribute, Text>> & {
   lang?: string
   target?: string
   rel?: string
-  download?: string
+  download?: string | boolean
   hreflang?: string
   referrerpolicy?: string
   colspan?: number
@@ -473,7 +473,8 @@ export type Attrs = Partial<Record<SvgAttribute, Text>> & {
   min?: number | string
   max?: number | string
   step?: number
-  value?: string | number
+  /** <textarea> and <select> also have it, as in React. A <select multiple> receives a list. */
+  value?: string | number | readonly string[]
   maxlength?: number
   accept?: string
   inputmode?: string
@@ -694,6 +695,29 @@ export function read(value: unknown): unknown {
   })()
   return current
 }
+/** The value of these fields is what they have inside: a text, or the chosen <option>. */
+export const hasInside = (tag: string) => tag === 'textarea' || tag === 'select'
+/** Texts of the value of <textarea> or <select>. A <select multiple> has a list. */
+export const fieldValue = (attrs: Record<string, unknown>): string[] | undefined => {
+  const value = read(attrs.value)
+  return value == null ? undefined : [value].flat().map(String)
+}
+/** first: the server already wrote it, so what the person typed before the code arrived stays. */
+function fillField(el: HTMLElement, value: unknown, first = false) {
+  const texts = value == null ? [] : [value].flat().map(String)
+  if (el.localName === 'textarea') {
+    const area = el as HTMLTextAreaElement
+    const text = texts[0] ?? ''
+    // The browser reads \r\n as \n.
+    if (!(first && area.defaultValue === text.replace(/\r\n?/g, '\n')) && area.value !== text) area.value = text
+    return
+  }
+  const options = [...(el as HTMLSelectElement).options]
+  const wanted = options.filter((option) => texts.includes(option.value))
+  if (first && wanted.length && wanted.every((option) => option.defaultSelected)) return
+  if ((el as HTMLSelectElement).multiple) for (const option of options) option.selected = wanted.includes(option)
+  else (el as HTMLSelectElement).value = texts[0] ?? ''
+}
 /** One set of rules for HTML and DOM output, so SSR and later client renders agree. */
 export function eachAttribute(
   tag: string,
@@ -716,12 +740,17 @@ export function eachAttribute(
       emit('srcset', set.split(', ').map(withBase).join(', '), 'text')
   }
   for (const name of Object.keys(attrs)) {
+    // HTML has no such attribute in these two. See fieldValue().
+    if (name === 'value' && hasInside(tag)) continue
     const kind = attributeKind(name)
     const value = kind && read(attrs[name])
     if (value == null) continue
     if (kind === 'url') {
       const url = safeUrl(tag, value)
       if (url !== undefined) emit(name, (name === 'href' || name === 'action' || name === 'formaction' ? pageUrl : withBase)(url), 'text')
+    } else if (name === 'download' && typeof value === 'boolean') {
+      // download="true" would be the name of the file.
+      if (value) emit(name, '', 'text')
     } else if (name === 'style') {
       const text = styleText(value as Style)
       if (text || typeof value === 'string') emit(name, text, 'text')
@@ -738,6 +767,7 @@ function applyAttribute(
   method: string | undefined,
   first: boolean,
 ) {
+  if (name === 'value' && hasInside(el.localName)) return fillField(el, value, first)
   let text: string | undefined
   eachAttribute(el.localName, { method, [name]: value }, (key, next, kind) => {
     if (key === name && (kind === 'text' || next)) text = kind === 'text' ? String(next) : ''
@@ -801,6 +831,10 @@ export function h<P extends object>(
     else el.toggleAttribute(name, Boolean(value))
   })
   append(el, native.children ?? null)
+  if (hasInside(tag) && native.value != null && !isBinding(native.value)) {
+    if (tag === 'textarea') (el as HTMLTextAreaElement).defaultValue = String(native.value)
+    else fillField(el, native.value)
+  }
   activateAttributes(el, native, (dispose) => scope?.cleanups.add(dispose))
   return el
 }

@@ -1,5 +1,6 @@
 import { createApplication } from './application.mjs'
 import { keepAlive } from './ssr/alive.mjs'
+process.env.NODE_ENV ||= process.env.TESSURIX_DEV_ID ? 'development' : 'production'
 export const server = await createApplication({ waitUntil: globalThis[Symbol.for('tessurix.waitUntil')] })
 export function bindShutdown() {
   // An error while it starts, as in a busy port, still ends the process.

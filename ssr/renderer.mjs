@@ -9,7 +9,7 @@ export const Image = /* @__PURE__ */ makeImage(h)
 export const Link = /* @__PURE__ */ makeLink(h)
 import { h as dom, mount as domMount, focusSnapshot } from '../dist/runtime.js'
 import { localeAt, localeOf, localePath as inLanguage, withoutLocale } from '../dist/runtime.js'
-import { eachAttribute, activateAttributes, svgTags, withBase } from '../dist/runtime.js'
+import { eachAttribute, activateAttributes, fieldValue, hasInside, svgTags, withBase } from '../dist/runtime.js'
 import { keyedList as domList, keyedRows, listView } from '../dist/runtime.js'
 import { effect as domEffect, superviseView, keepContext, living, read } from '../dist/runtime.js'
 import { signal as createSignal, computed as derive, here as whereabouts } from '../dist/runtime.js'
@@ -206,6 +206,9 @@ async function lateChildren(html, slots) {
     globalThis[place] = previous
   }
 }
+/** Values of the <select> being drawn. */
+let chosen
+const plainOf = (items) => items.map((item) => (typeof item === 'string' || typeof item === 'number' ? item : '')).join('').trim()
 /** at: address and scope of the tree, for the libraries that draw their own part. The result goes through complete(). */
 export function render(node, at) {
   if (at) {
@@ -252,9 +255,21 @@ export function render(node, at) {
       if (kind === 'text') html += ' ' + name + '="' + escape(value) + '"'
       else if (value) html += ' ' + name
     })
+  if (tag === 'option' && chosen && attrs.selected == null && chosen.includes(String(fieldValue(attrs) ?? plainOf(items)))) html += ' selected'
   html += '>'
   if (voids.has(tag)) return html
-  html += inside ?? renderItems(items)
+  const value = attrs !== empty && hasInside(tag) ? fieldValue(attrs) : undefined
+  if (value && tag === 'select') {
+    const around = chosen
+    chosen = value
+    try {
+      html += inside ?? renderItems(items)
+    } finally {
+      chosen = around
+    }
+    // The parser drops the first line break of a <textarea>.
+  } else if (value && !items.length) html += (/^\r?\n/.test(value[0]) ? '\n' : '') + escape(value[0])
+  else html += inside ?? renderItems(items)
   const { unused = [] } = node
   // Which children it shows is only known when it has everything that it asked for.
   const late = unused.length && inside === undefined && html.includes('<!--tx-wait:') ? lateChildren(html, unused) : undefined
@@ -313,7 +328,8 @@ function visit(el, node, effects) {
   const { attrs, items } = node
   if (attrs !== empty) effects.push((own) => activateAttributes(el, attrs, own))
   if (node.dynamic) effects.push(() => node.dynamic(el))
-  else visitItems(el, items, effects)
+  // The text of a <textarea> comes from its value.
+  else if (node.tag !== 'textarea' || items.length) visitItems(el, items, effects)
 }
 function visitItems(el, items, effects) {
   let cursor = el.firstChild
@@ -629,6 +645,8 @@ export function Script({ src, children, strategy, ...attrs }) {
   if (lazy && attrs.type && attrs.type !== 'module') throw Error('Unsupported type with lazyOnload')
   if (strategy === 'afterInteractive' && src) attrs.async ??= true
   if (src) attrs.crossorigin ??= globalThis[Symbol.for('tessurix.crossorigin')]
+  // The policy of a middleware with 'strict-dynamic' only accepts scripts with its nonce.
+  if (src && !lazy) attrs.nonce ??= /script-src (?=[^;]*'strict-dynamic')[^;]*'nonce-([\w+/=-]+)'/.exec(String(current()?.res?.getHeader?.('Content-Security-Policy') ?? ''))?.[1]
   let html = lazy ? '<script type="tessurix/lazy"' + (src ? ' data-src="' + escape(withBase(src)) + '"' : ' data-tx-script') : '<script' + (data ? '' : ' data-tx-script')
   if (strategy === 'beforeInteractive') html += ' data-tx-before'
   for (const [name, value] of Object.entries({ src: lazy ? undefined : src && withBase(src), ...attrs, type: lazy ? undefined : attrs.type })) {

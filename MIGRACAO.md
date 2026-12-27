@@ -59,6 +59,14 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `process.env.SEGREDO` em um arquivo dos dois lados, como o `env.ts` do `@t3-oss/env-nextjs` | A leitura só acontece no servidor. `NEXT_PUBLIC_` vira `PUBLIC_` |
 | `import 'pacote/style.css'` | `@import` em `src/style.css` |
 | `<style jsx>` e `styled-jsx/css` | Os mesmos, resolvidos no build. `StyleRegistry` não é mais necessário |
+| Comandos do `package.json`, como `db:push`, `seed` e `typecheck` | Os mesmos, com os arquivos que eles rodam e os endereços novos. Os do Next.js, do ESLint, do Storybook, do Jest e do Vitest ficam no relatório |
+| `drizzle.config.ts` e configurações de outras ferramentas, `docker-compose.yml` | O mesmo arquivo, com `./db/schema.ts` trocado por `./src/db/schema.ts`. Um padrão como `./db/schema/*.ts` leva também o que nenhuma página usa |
+| Testes que o Node ou o `tsx` rodam com `--test` | Os mesmos, com os `import` corrigidos |
+| `Content-Security-Policy` com nonce em `middleware.ts` ou `proxy.ts` | A mesma. Os scripts do Tessurix recebem o nonce de cada resposta |
+| `defaultValue` em `<input>`, `<textarea>` e `<select>` de uma página do servidor | `value` |
+| Ação passada como propriedade a um componente do servidor | A mesma propriedade, com o tipo `FormAction` |
+| `metadataBase` com `http://localhost` | `TESSURIX_ORIGIN`, com esse endereço quando ela não existe |
+| `allowBuilds` e `onlyBuiltDependencies` do pnpm | Somados ao `pnpm-workspace.yaml` do destino |
 | Testes do Jest e do Vitest, histórias e testes do Cypress | Não são copiados. O relatório diz o que fazer com cada um |
 | Componente do cliente que usa `Children` | Ilha com `{ children: 'list' }` |
 | `cacheComponents` | O mesmo nome em `_routes.server.ts`. Suas páginas precisam de `Defer` nos mesmos lugares de `Suspense` |

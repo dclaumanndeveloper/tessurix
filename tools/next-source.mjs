@@ -1,5 +1,5 @@
 // Reads a Next.js project: files, imports and where each file runs.
-import { onlyForms, onlyPassed } from './next-rules.mjs'
+import { knownFile, onlyForms, onlyPassed } from './next-rules.mjs'
 import { readPages } from './next-pages.mjs'
 import { requestFile } from './next-intl.mjs'
 import { keepReact } from './next-react.mjs'
@@ -141,6 +141,7 @@ export function readProject(root, places = []) {
       browser: false,
     }
     files.set(path, file)
+    knownFile(file)
     for (const node of source.statements) {
       if (!(ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) || !node.moduleSpecifier) continue
       const spec = node.moduleSpecifier.text

@@ -66,6 +66,7 @@ if (report.at(-1).status === 'passed') {
     node('test-loaders.mjs')
     node('test-migration-loaders.mjs')
     node('test-migration-gaps.mjs')
+    node('test-migration-patterns.mjs')
     node('test-migration-rest.mjs')
     node('test-packages.mjs')
     node('test-components.mjs')

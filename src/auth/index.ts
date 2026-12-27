@@ -60,14 +60,14 @@ export interface VerificationToken {
   token: string
   expires: Date
 }
-type Maybe<T> = T | null | undefined | Promise<T | null | undefined>
+type Maybe<T> = T | null | undefined | PromiseLike<T | null | undefined>
 /** Where users, accounts and sessions are stored. The same methods as the adapters of Auth.js. */
 export interface AuthAdapter {
-  createUser?(user: StoredUser): StoredUser | Promise<StoredUser>
+  createUser?(user: StoredUser): StoredUser | PromiseLike<StoredUser>
   getUser?(id: string): Maybe<StoredUser>
   getUserByEmail?(email: string): Maybe<StoredUser>
   getUserByAccount?(account: { provider: string; providerAccountId: string }): Maybe<StoredUser>
-  updateUser?(user: Partial<StoredUser> & { id: string }): StoredUser | Promise<StoredUser>
+  updateUser?(user: Partial<StoredUser> & { id: string }): StoredUser | PromiseLike<StoredUser>
   // biome-ignore lint/suspicious/noExplicitAny: the adapters of Auth.js have their own type of account
   linkAccount?(account: any): unknown
   createSession?(session: StoredSession): unknown
@@ -80,7 +80,7 @@ export interface AuthAdapter {
   // Passkeys
   getAuthenticator?(credentialID: string): Maybe<Authenticator>
   createAuthenticator?(authenticator: Authenticator): unknown
-  listAuthenticatorsByUserId?(userId: string): Authenticator[] | Promise<Authenticator[]>
+  listAuthenticatorsByUserId?(userId: string): Authenticator[] | PromiseLike<Authenticator[]>
   updateAuthenticatorCounter?(credentialID: string, counter: number): unknown
 }
 export type AuthErrorType =
@@ -635,6 +635,10 @@ export function createAuth(config: AuthConfig): Auth {
     const error = url.searchParams.get('error')
     const back = local(url.searchParams.get('callbackUrl'), at.origin)
     if (action === 'session' && !id) return Response.json(await auth())
+    if (action === 'providers' && !id) {
+      const address = (kind: string, key: string) => at.origin + withBase(path + '/' + kind + '/' + key)
+      return Response.json(Object.fromEntries(providers.map(({ id: key, name, type }) => [key, { id: key, name, type, signinUrl: address('signin', key), callbackUrl: address('callback', key) }])))
+    }
     if (action === 'passkey.js' && !id) return new Response(passkeyScript, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=3600' } })
     if (action === 'callback' && id) return callback(at, id, url.searchParams)
     if (action === 'signin' && !id) return pages.signIn ? see(entry(back, error ?? undefined)) : signInPage(providers, withBase(path), back, error)

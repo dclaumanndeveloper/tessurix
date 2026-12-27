@@ -1,5 +1,6 @@
 // tessurix migrate-next <next project> --write <tessurix project>
 // Edits the source text in place, so names, comments and format are kept. What needs a decision goes to a report.
+import { carryTools } from './next-tools.mjs'
 import { screens } from './next-docs.mjs'
 import { bags, ownPackages, sharedPackages } from './next-own.mjs'
 import { authClient, authImports, authRules, authTypes, optionsImport, readAuth } from './next-auth.mjs'
@@ -1157,6 +1158,18 @@ export function convertNext(root, target) {
       if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations) if (d.name.getText() === 'metadata' && objectOf(d.initializer)) return { statement: s, object: objectOf(d.initializer), declaration: d }
   }
   const layouts = routes.filter((r) => r.kind === 'layout')
+  /** The page and the layouts around it that read the request in their own file. */
+  const readers = (route) =>
+    [...layouts.filter((item) => item.parts.every((part, i) => part === route.parts[i])), route].filter(({ file }) => {
+      const names = new Set()
+      for (const { node, spec } of file.imports) {
+        const list = spec === 'next/headers' && node.importClause?.namedBindings
+        if (list && ts.isNamedImports(list)) for (const el of list.elements) if (/^(headers|cookies)$/.test((el.propertyName ?? el.name).text)) names.add(el.name.text)
+      }
+      let reads = false
+      if (names.size) walk(file.source, (node) => { if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && names.has(node.expression.text)) reads = true })
+      return reads
+    })
 
   // ---------------------------------------------------------------- route files
   const site = { imports: [], meta: undefined, origin: undefined, lang: undefined, icons: {} }
@@ -1193,7 +1206,11 @@ export function convertNext(root, target) {
           } else if (route.meta && name === 'revalidate' && /^(0|false)$/.test(value)) edit.remove(s)
           else if (name === 'revalidate' && ['page', 'layout'].includes(kind) && /^(0|false)$/.test(value)) value === '0' ? edit.replace(s, 'export const prerender = false') : edit.remove(s)
           else if (name === 'revalidate' && kind === 'route' && /^(0|false)$/.test(value)) value === '0' || /\bprerender\b|\bdynamic\s*=/.test(file.text) ? edit.remove(s) : edit.replace(s, 'export const prerender = true')
-          else if (name === 'revalidate' && !ts.isNumericLiteral(d.initializer)) {
+          else if (name === 'revalidate' && kind === 'page' && readers(route).length) {
+            // As in Next.js, the page answers each visit, and the number has no effect.
+            edit.remove(s)
+            note(file, s, 'cache', 'revalidate não tem efeito, como no Next.js: ' + readers(route)[0].file.name + ' lê o visitante, com headers() ou cookies(). A página responde a cada visita.')
+          } else if (name === 'revalidate' && !ts.isNumericLiteral(d.initializer)) {
             edit.remove(s)
             report(s, 'cache', 'revalidate aceita só um número de segundos.')
           }
@@ -1750,7 +1767,10 @@ export const POST = actionHandler(actions, {
   const originNode = meta && isProp(meta.object, 'metadataBase')?.initializer
   const originText = originNode && ts.isNewExpression(originNode) && ts.isStringLiteralLike(originNode.arguments?.[0]) ? new URL(originNode.arguments[0].text).origin : undefined
   const addressNode = originNode && ts.isNewExpression(originNode) ? originNode.arguments?.[0] : originNode
-  const originCode = originText ? quote(originText) : addressNode && `new URL(${addressNode.getText()}).origin`
+  // An address of development would be the canonical one of the published site.
+  const nearby = /^https?:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(originText ?? '')
+  if (nearby) note(rootLayout, originNode, 'metadados', 'metadataBase aponta para ' + originText + '. O site publicado usa TESSURIX_ORIGIN, no build e no servidor: defina essa variável com o endereço dele.')
+  const originCode = nearby ? 'process.env.TESSURIX_ORIGIN ?? ' + quote(originText) : originText ? quote(originText) : addressNode && `new URL(${addressNode.getText()}).origin`
   const names = new Set()
   if (meta) walk(meta.object, (node) => { if (ts.isIdentifier(node)) names.add(node.text) })
   const screenNode = rootLayout && exported(rootLayout, 'viewport')
@@ -1791,8 +1811,11 @@ export const POST = actionHandler(actions, {
       if (/^manifest/.test(to) && !(meta && isProp(meta.object, 'manifest'))) site.manifest = '/' + to
       continue
     }
-    if (/^((opengraph-image|twitter-image|apple-icon|icon)\d*\.(ico|png|jpe?g|gif|svg)|(opengraph|twitter)-image\d*\.alt\.txt)$/.test(basename(path))) copies.set(folder(inside.split('/').slice(0, -1)) + '/_' + basename(path), path)
-    else if (/\.(ico|png|jpe?g|svg|webp)$/.test(name) && !inside.includes('/')) copies.set('public/' + basename(path), path)
+    if (/^((opengraph-image|twitter-image|apple-icon|icon)\d*\.(ico|png|jpe?g|gif|svg)|(opengraph|twitter)-image\d*\.alt\.txt)$/.test(basename(path))) {
+      // Next.js also answers at /icon.svg, and the project may write that address.
+      if (/^(apple-)?icon\d*\.\w+$/.test(inside) && !existsSync(join(base, 'public', inside))) copies.set('public/' + inside, path)
+      copies.set(folder(inside.split('/').slice(0, -1)) + '/_' + basename(path), path)
+    } else if (/\.(ico|png|jpe?g|svg|webp)$/.test(name) && !inside.includes('/')) copies.set('public/' + basename(path), path)
     else general(name, 'metadados', /\d\.[jt]sx?$/.test(name) ? 'Junte os arquivos numerados em um só, com generateImageMetadata.' : 'Arquivo de metadados sem conversão.')
   }
   if (icon) site.icons.icon ??= '/' + icon.inside
@@ -1901,6 +1924,12 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
     const output = /\boutput:\s*['"](export|standalone)['"]/.exec(text)?.[1]
     if (output) general(next, 'configuração', 'output: use tessurix build --' + output + '.')
   }
+  const placed = (path) => {
+    const file = files.get(path)
+    const code = file && ['server', 'browser'].map((where) => outOf(file, where)).find((to) => output.has(to))
+    return code ?? [...copies].find(([to, from]) => from === path && !to.startsWith('public/'))?.[0]
+  }
+  const tools = carryTools({ base, pkg, placed, find: project.find, output, copies, files: [...files.keys()] })
   const replaced = ownPackages(output, sharedPackages(base, pkg.dependencies ?? {}))
   const configs = readConfigs(base, pkg)
   for (const { file, text } of configs.notes) general(file, 'configuração', text)
@@ -1912,6 +1941,7 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
   const devDependencies = Object.fromEntries(Object.entries(pkg.devDependencies ?? {}).filter(([name]) => (!dropped.test(name) || configs.keep.has(name)) && !replaced.has(name)))
   Object.assign(devDependencies, configs.extra)
   for (const name of project.unused) {
+    if (tools.came.has(name)) continue
     const kind = /\.(test|spec|stories|cy)\.\w+$/.exec(name)?.[1] ?? (/(^|\/)__tests__\//.test(name) ? 'test' : undefined)
     if (kind) {
       general(name, 'testes', kind === 'cy' ? 'Os testes do Cypress continuam os mesmos: eles só abrem o site. Copie a pasta.' : kind === 'stories' ? 'O Storybook desenha os componentes React de src/components. Copie o arquivo e use o framework @storybook/react-vite.' : 'Copie o teste para perto do componente. Um componente React continua no Vitest, com @tessurix/react/navigation no lugar de next/navigation em vi.mock(). O que só roda no servidor usa "tessurix test".')
@@ -1919,6 +1949,8 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
     }
     if (/^(src\/)?(app|components|lib|pages|hooks|utils)\//.test(name) || /^(src\/)?(?!next-env|.*\.(config|setup|test|spec)\.)[^/]+$/.test(name)) general(name, 'não usado', 'Nenhuma rota importa este arquivo. Ele não foi copiado.')
   }
+  tools.behind(review.map((item) => item.file))
+  for (const { file, kind, text } of tools.notes) general(file, kind, text)
   const options = { ...rules.options, ...(Object.keys(loading.rules).length && { loaders: loading.rules }), ...(globRoot && { globRoot }) }
   for (const [path, from] of relayFiles(base, options.compiler?.relay)) copies.set(path, from)
   if (options.compiler?.relay) general('package.json', 'conferir', 'Os arquivos do Relay foram para ' + (options.compiler.relay.artifactDirectory ?? 'as pastas __generated__') + '. Leve relay.config para o destino, com src e artifactDirectory em src/.')
@@ -1938,10 +1970,16 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
   for (const name of ['nextra', 'contentlayer', 'contentlayer2'])
     if (project.dependencies[name]) general('package.json', 'textos', name + ' lê os textos com partes do Next.js e não foi convertido. Use páginas .mdx, ou velite com "tessurix.generate".')
   if (missing.size) general('package.json', 'conferir', 'Instale os pacotes do projeto Next.js e converta de novo. Sem eles não dá para saber quais componentes rodam no navegador, e estes só aparecem no HTML do servidor: ' + [...missing].join(', ') + '.')
+  for (const [path, text] of output) {
+    if (!/\.[cm]?[jt]sx?$/.test(path)) continue
+    // The project may name them in a schema, as in z.object({ NEXT_PUBLIC_SITE: … }).
+    const named = text.replace(/\bNEXT_PUBLIC_(?=\w)/g, 'PUBLIC_')
+    output.set(path, /\.[jt]sx$/.test(path) ? freeFactory(named, path) : named)
+  }
   const code = [...output].filter(([path]) => !/\.(css|json)$/.test(path))
   const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
   return {
-    configs: configs.pkg, output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options, docs: project.docs?.mdx, mdx: imported.length > 0 || remoteText, yaml: frontmatter, markdown, data: [...data], prisma: !!project.prisma, generate: project.velite && [veliteCommands], ignored: project.velite && placedIn(base, project.velite.data), dependencies, devDependencies,
+    configs: configs.pkg, scripts: tools.scripts, output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options, docs: project.docs?.mdx, mdx: imported.length > 0 || remoteText, yaml: frontmatter, markdown, data: [...data], prisma: !!project.prisma, generate: project.velite && [veliteCommands], ignored: project.velite && placedIn(base, project.velite.data), dependencies, devDependencies,
     review: review.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
     react: usesActions || code.some(([, text]) => text.includes('@tessurix/react')),
     counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
@@ -2069,6 +2107,31 @@ function nextRules(base, general, seen) {
       if ((ts.isVariableDeclaration(node) || ts.isFunctionDeclaration(node) || ts.isImportClause(node) || ts.isImportSpecifier(node) || ts.isNamespaceImport(node)) && node.name && ts.isIdentifier(node.name) && node.parent.parent?.parent !== undefined)
         outside.add(node.name.text)
     })
+  // const securityHeaders = […], outside the function of headers(), goes along with it.
+  const moved = new Set()
+  const bring = (body, own) => {
+    const list = new Set()
+    const need = (node, inner) => {
+      let fine = true
+      visit(node, (use) => {
+        if (!fine || !ts.isIdentifier(use) || !outside.has(use.text) || inner.has(use.text)) return
+        if ((ts.isPropertyAssignment(use.parent) || ts.isPropertyAccessExpression(use.parent)) && use.parent.name === use) return
+        const from = source.statements.find((item) => (ts.isFunctionDeclaration(item) && item.name?.text === use.text) || (ts.isVariableStatement(item) && item.declarationList.declarations.some((one) => one.name.getText() === use.text)))
+        // The names of _routes.server.ts have their own meaning.
+        if (!from || from.modifiers?.length || /^(site|csp|images|accounts|prerender|headers|redirects|rewrites|basePath|i18n|trailingSlash)$/.test(use.text)) return void (fine = false)
+        if (list.has(from)) return
+        list.add(from)
+        if (!need(from, new Set())) fine = false
+      })
+      return fine
+    }
+    if (!need(body, own)) return false
+    for (const item of source.statements) if (list.has(item) && !moved.has(item)) {
+      moved.add(item)
+      text += item.getText().replaceAll('NEXT_PUBLIC_', 'PUBLIC_') + '\n'
+    }
+    return true
+  }
   let text = ''
   let prefix = ''
   let sass
@@ -2212,6 +2275,7 @@ function nextRules(base, general, seen) {
     }
     if (top && compilerRule(name, initializer, options, (text) => general(file, 'configuração', text))) return true
     if (manual[name] && top) {
+      if (ts.isPropertyAssignment(node) && ts.isObjectLiteralExpression(node.initializer) && !node.initializer.properties.length) return true
       if (!seen.has(name)) general(file, 'configuração', name + ': ' + manual[name])
       return true
     }
@@ -2299,11 +2363,7 @@ function nextRules(base, general, seen) {
     visit(run.body, (inner) => {
       if (ts.isVariableDeclaration(inner) && ts.isIdentifier(inner.name)) own.add(inner.name.text)
     })
-    let missing = false
-    visit(run.body, (inner) => {
-      if (ts.isIdentifier(inner) && outside.has(inner.text) && !own.has(inner.text) && !((ts.isPropertyAssignment(inner.parent) || ts.isPropertyAccessExpression(inner.parent)) && inner.parent.name === inner)) missing = true
-    })
-    if (missing) return void general(file, 'configuração', name + ' usa outros valores do arquivo. Copie a função para _routes.server.ts: a sintaxe é a mesma.')
+    if (!bring(run.body, own)) return void general(file, 'configuração', name + ' usa outros valores do arquivo. Copie a função para _routes.server.ts: a sintaxe é a mesma.')
     const body = run.body.getText()
     text += 'export const ' + name + ' = async () => ' + body + '\n'
     if (/locale:\s*false|:\/\/[^'"`/]*:\w/.test(body)) general(file, 'conferir', name + ' foi copiado para _routes.server.ts. locale e destinos com partes variáveis no domínio não são aceitos.')
@@ -2323,6 +2383,63 @@ A conversão não garante o mesmo comportamento. Rode \`tessurix build\` e teste
 ${[...groups].map(([file, items]) => `## ${file}\n\n${items.map((i) => `- [ ] ${i.line ? 'linha ' + i.line + ', ' : ''}**${i.kind}**: ${i.text}`).join('\n')}\n`).join('\n')}`
 }
 
+/** JSX calls h: a variable with this name, as in names.map((h) => <th>{h}</th>), gets another one. */
+function freeFactory(text, path) {
+  if (!/\bh\b[^\n]*from '@tessurix\/runtime'/.test(text)) return text
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const names = new Set()
+  const scopes = []
+  const visit = (node, run) => {
+    run(node)
+    ts.forEachChild(node, (child) => visit(child, run))
+  }
+  visit(source, (node) => {
+    if (!ts.isIdentifier(node)) return
+    names.add(node.text)
+    if (node.text !== 'h') return
+    let up = node.parent
+    if (!((ts.isBindingElement(up) || ts.isVariableDeclaration(up) || ts.isParameter(up) || ts.isFunctionDeclaration(up)) && up.name === node)) return
+    while (ts.isBindingElement(up) || ts.isObjectBindingPattern(up) || ts.isArrayBindingPattern(up)) up = up.parent
+    // The whole function, for a parameter, or the block of a const.
+    let scope = up.parent
+    if (!ts.isParameter(up)) while (!ts.isBlock(scope) && !ts.isSourceFile(scope) && !ts.isForStatement(scope) && !ts.isForOfStatement(scope) && !ts.isForInStatement(scope) && !ts.isCaseBlock(scope)) scope = scope.parent
+    scopes.push(scope)
+  })
+  if (!scopes.length) return text
+  let free = 'item'
+  while (names.has(free)) free = '_' + free
+  const edits = new Map()
+  for (const scope of scopes)
+    visit(scope, (node) => {
+      if (!ts.isIdentifier(node) || node.text !== 'h') return
+      const up = node.parent
+      if (ts.isImportSpecifier(up) || ts.isExportSpecifier(up) || ts.isJsxAttribute(up) || ts.isQualifiedName(up)) return
+      if ((ts.isPropertyAccessExpression(up) || ts.isPropertyAssignment(up) || ts.isPropertySignature(up) || ts.isMethodDeclaration(up)) && up.name === node) return
+      if (ts.isBindingElement(up) && up.propertyName === node) return
+      const short = ts.isShorthandPropertyAssignment(up) || (ts.isBindingElement(up) && !up.propertyName && ts.isObjectBindingPattern(up.parent))
+      edits.set(node.getStart(), (short ? 'h: ' : '') + free)
+    })
+  return [...edits].sort((a, b) => b[0] - a[0]).reduce((now, [at, name]) => now.slice(0, at) + name + now.slice(at + 1), text)
+}
+/** Scripts of packages that the project already allowed to run on installation. */
+function allowBuilds(from, pkg, to) {
+  const place = join(to, 'pnpm-workspace.yaml')
+  const block = (text) => /^allowBuilds:[^\n]*\n((?:[ \t]+[^\n]*(?:\n|$)|[ \t]*\n)*)/m.exec(text)
+  const lines = (text) => [...(block(text)?.[1] ?? '').matchAll(/^[ \t]+(['"]?)([^'"\n]+?)\1:[ \t]*(true|false)\b/gm)].map(([, , name, value]) => [name, value])
+  const old = existsSync(join(from, 'pnpm-workspace.yaml')) ? readFileSync(join(from, 'pnpm-workspace.yaml'), 'utf8') : ''
+  const own = existsSync(place) ? readFileSync(place, 'utf8') : ''
+  const listed = /^onlyBuiltDependencies:[^\n]*\n((?:[ \t]*-[^\n]*(?:\n|$))*)/m.exec(old)?.[1] ?? ''
+  const wanted = new Map([
+    ...[...(pkg.pnpm?.onlyBuiltDependencies ?? []), ...[...listed.matchAll(/^[ \t]*-[ \t]*['"]?([^'"\n]+?)['"]?[ \t]*$/gm)].map(([, name]) => name)].map((name) => [name, 'true']),
+    ...lines(old),
+  ])
+  const have = new Set(lines(own).map(([name]) => name))
+  const add = [...wanted].filter(([name]) => !have.has(name)).map(([name, value]) => `  '${name}': ${value}\n`).join('')
+  if (!add) return
+  const found = block(own)
+  const end = found && found.index + found[0].trimEnd().length
+  writeFileSync(place, found ? own.slice(0, end) + '\n' + add + own.slice(end).replace(/^\n/, '') : own + (own && !own.endsWith('\n') ? '\n' : '') + 'allowBuilds:\n' + add)
+}
 const starter = (path) => existsSync(path) && readFileSync(path, 'utf8').includes('<h1>Meu projeto</h1>')
 export function writeMigration(root, target, { force = false } = {}) {
   const dest = resolve(target)
@@ -2363,6 +2480,7 @@ export function writeMigration(root, target, { force = false } = {}) {
   if (result.sass) pkg.tessurix = { ...pkg.tessurix, sass: { ...result.sass, ...pkg.tessurix?.sass } }
   if (result.docs) pkg.tessurix = { ...pkg.tessurix, mdx: { ...pkg.tessurix?.mdx, ...result.docs } }
   if (result.markdown) pkg.tessurix = { ...pkg.tessurix, mdx: { ...pkg.tessurix?.mdx, md: true } }
+  pkg.scripts = { ...result.scripts, ...pkg.scripts, ...(result.scripts.test && { test: result.scripts.test }) }
   if (result.prisma) pkg.scripts = { ...pkg.scripts, postinstall: pkg.scripts?.postinstall ?? 'prisma generate' }
   if (result.generate) pkg.tessurix = { ...pkg.tessurix, generate: result.generate }
   if (result.ignored) {
@@ -2376,6 +2494,7 @@ export function writeMigration(root, target, { force = false } = {}) {
   const options = JSON.parse(readFileSync(types, 'utf8'))
   Object.assign(options.compilerOptions, { noUncheckedIndexedAccess: false, exactOptionalPropertyTypes: false, noImplicitOverride: false, esModuleInterop: true, resolveJsonModule: true, skipLibCheck: true, noEmit: true, allowImportingTsExtensions: true, ...typeOptions(result.base) })
   writeFileSync(types, JSON.stringify(options, null, 2) + '\n')
+  allowBuilds(result.base, JSON.parse(readFileSync(join(result.base, 'package.json'), 'utf8')), dest)
   writeFileSync(join(dest, 'MIGRACAO-NEXT.md'), reportText(result))
   return result
 }

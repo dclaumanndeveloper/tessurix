@@ -174,7 +174,7 @@ export async function metadata(route, props) {
       og: { ...og, url: og.url ? url(og.url) : canonical, locale: og.locale ?? locale.replaceAll('-', '_') },
       twitter: { ...twitter, ...(banner.length ? { image: undefined, images: banner } : {}), title: titleText(all.map((level) => level.twitter?.title)) },
       images,
-      card: (m.twitter || banner.length || images.length) && (twitter.card ?? (banner.length || images.length ? 'summary_large_image' : 'summary')),
+      card: (m.twitter || m.openGraph || banner.length || images.length) && (twitter.card ?? (banner.length || images.length ? 'summary_large_image' : 'summary')),
     }),
   )
   const single = typeof m.icons === 'string' || m.icons instanceof URL || Array.isArray(m.icons) || m.icons?.url
