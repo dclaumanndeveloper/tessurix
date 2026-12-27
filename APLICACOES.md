@@ -286,7 +286,7 @@ Com `cacheComponents`, a parte estática da página de destino é preparada quan
 3. `.env.development`, `.env.production` ou `.env.test`
 4. `.env`
 
-`tessurix dev` usa `development`, `tessurix test` usa `test`, e `build` e `start` usam `production`. Um valor pode usar outro com `$NOME`, `${NOME}` ou `${NOME:-padrão}`. Escreva `\$` para um cifrão comum.
+`tessurix dev` usa `development`, `tessurix test` usa `test`, e `build` e `start` usam `production`. Os comandos também definem `NODE_ENV` com esse nome, se ele não existir. Um valor pode usar outro com `$NOME`, `${NOME}` ou `${NOME:-padrão}`. Escreva `\$` para um cifrão comum.
 
 Ferramentas que rodam fora dos comandos, como a do banco de dados, leem os mesmos arquivos:
 

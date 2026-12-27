@@ -33,7 +33,7 @@ for (const entry of await readdir(fn, { recursive: true, withFileTypes: true }))
     if (
       !allowed.has(path) &&
       (/^\.tessurix\/([a-f0-9]{64}\.asset|file-[a-f0-9]{24}(\.\w+)?)$/.test(path) ||
-        /^\.tessurix\/(?:shared-[a-f0-9]{24}|\d+(?:-\d+)?)\.(m?js|html)$/.test(path))
+        /^\.tessurix\/(?:shared-[a-f0-9]{24}|\d+(?:-\d+)?)\.(m?js|mjs\.map|html)$/.test(path))
     ) {
       const old = resolve(fn, path)
       if ((await realpath(old)) !== old) throw Error('Unexpected link in route output')

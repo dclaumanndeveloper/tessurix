@@ -166,7 +166,7 @@ async function documentParts(route, props, meta = {}, regions, frames) {
       if (changes.length) html = html.replaceAll(/ data-at="[^"]*"/g, '')
       // The moment of the relative times is another one in each answer.
       html = html.replace(/ data-now="\d+"/g, '')
-      return props.nonce ? html.replaceAll(' nonce="' + escape(props.nonce) + '"', '') : html
+      return html.includes(' nonce="') ? html.replace(/ nonce="[^"]*"/g, '') : html
     }
     const key = createHash('sha256')
       .update(stable(before))
@@ -780,7 +780,22 @@ export function cachedPage(body, created, seconds, produce, now = Date.now, wait
   return get
 }
 
-const plainText = { 404: 'Página não encontrada', 401: 'Login necessário', 403: 'Acesso negado' }
+const plainText = { 404: ['Página não encontrada', 'This page could not be found.'], 401: ['Login necessário', "You're not authorized to access this page."], 403: ['Acesso negado', 'This page could not be accessed.'] }
+/** The page of a project that has no _not-found, _unauthorized or _forbidden. */
+const plainPage = (status, text) =>
+  '<div role="main" style="display:flex;gap:1.25rem;align-items:center;justify-content:center;min-height:100vh;box-sizing:border-box;padding:1rem;font-family:system-ui,sans-serif"><h1 style="margin:0;font-size:1.5rem;font-weight:500">' +
+  status + '</h1><h2 style="margin:0;font-size:.875rem;font-weight:400">' + escape(text) + '</h2></div>'
+/** The head of a page that says that something is missing: the one of the layouts, without what is about an address. */
+async function boundaryHead(route, props, title) {
+  const page = { metadata: { ...(title && { title: { absolute: title } }), robots: 'noindex' } }
+  // The address may be what is wrong, as /other in a site with /[locale]. It does not appear in this head.
+  const meta = await metadata({ ...route, page, segments: [], entries: undefined, shells: undefined }, props).catch((error) => {
+    if (control(error)?.txRedirect) throw error
+    // The layout itself may be what called notFound().
+    return metadata({ site: route.site, segments: [], icons: route.icons, page }, props)
+  })
+  return { ...meta, html: meta.html.replace(/<link data-tx-head rel="(canonical|alternate)"[^>]*>|<meta data-tx-head property="og:url"[^>]*>/g, '') }
+}
 export async function loadRoutes(redis, waitUntil) {
   const manifest = JSON.parse(await readFile('.tessurix/routes.json', 'utf8'))
   // First, so the libraries it registers are ready before the code of the pages.
@@ -1301,15 +1316,26 @@ export async function loadRoutes(redis, waitUntil) {
   async function boundary(route, props, name, status) {
     await prepareIntl(route, props)
     const view = route.boundaries[name]
-    if (!view) return { status, body: plainText[status] ?? 'Erro interno' }
+    const texts = plainText[status]
+    if (!view && !texts) return { status, body: 'Erro interno' }
     const plain = { ...route, serverOnly: true }
-    const [head, tail] = (await documentParts(plain, props).catch((error) => {
+    const text = !view && texts[/^pt\b/i.test(language(route.site, props.params) ?? 'pt') ? 0 : 1]
+    const head = await boundaryHead(route, props, text && status + ': ' + text)
+    const [top, tail] = (await documentParts(plain, props, head).catch((error) => {
       if (control(error)?.txRedirect) throw error
       // The layout itself may be what failed or called notFound().
       if (!error?.txNotFound && !error?.txDenied) props.reportFailure?.('render', error)
-      return documentParts({ ...plain, wrappers: [], layouts: [] }, props)
+      return documentParts({ ...plain, wrappers: [], layouts: [] }, props, head)
     })).map(withoutMarks)
-    return { status, body: head + await complete(route.render(await route.settle(await view(props)), at(props, 'b'))) + tail }
+    return { status, body: top + (view ? await complete(route.render(await route.settle(await view(props)), at(props, 'b'))) : plainPage(status, text)) + tail }
+  }
+  /** No page has this address and no _not-found covers it: the layout of the site stays around the text. */
+  async function lost(path, query, user, context = {}) {
+    const any = pages.find((route) => route.layouts.some((file) => !file.includes('/'))) ?? pages[0]
+    if (!any) return
+    const keep = (list) => list.filter((_, i) => !any.layouts[i].includes('/'))
+    const route = { ...any, segments: [], tree: [], wrappers: keep(any.wrappers), layouts: keep(any.layouts), heads: keep(any.heads ?? []), boundaries: {}, intercepts: [] }
+    return boundary(route, { params: {}, path, query: new URLSearchParams(query), user, ...context }, 'not-found', 404)
   }
   /** The document of a page that is sent in parts. */
   async function framed(route, props, regions) {
@@ -1383,6 +1409,7 @@ export async function loadRoutes(redis, waitUntil) {
   return {
     release: id,
     languages,
+    lost,
     /** cacheComponents: the version of a page that is the same for everyone. */
     editionOf({ body, cache: state }) {
       if (!config.cacheComponents || !['SSG', 'HIT', 'STALE'].includes(state)) return

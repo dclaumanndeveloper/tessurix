@@ -1,5 +1,7 @@
 // The policy of a page accepts the inline code of <script> and <style> that the components of React write in their own code.
 // The same elements in HTML of a visitor, which some packages turn into elements of React, stay blocked. The code says which is which.
+import { writeFile } from 'node:fs/promises'
+import { basename } from 'node:path'
 const field = '"data-tx-code":globalThis.__txCode,'
 
 /** files: outputs of esbuild. pattern: the functions that create elements. */
@@ -86,6 +88,17 @@ export const markBrowser = (files, vendor) =>
       .filter(([name]) => /^m\d+_(jsxs?|createElement)$/.test(name))
       .map((names) => '(?<![\\w$.])' + names.at(-1).replaceAll('$', '\\$')),
   )
+/**
+ * Writes a file of the server. Its map stays beside it: inside the code, it would take most of the memory of the process
+ * and of the time to start. In development each file changes all the time, so the map stays inside.
+ */
+export async function writeServer(path, contents, inside = !!process.env.TESSURIX_DEV_ID) {
+  const text = inside ? '' : Buffer.from(contents).toString()
+  const [found, data] = /\/\/# sourceMappingURL=data:application\/json;base64,([\w+/=]+)\s*$/.exec(text.slice(Math.max(0, text.lastIndexOf('//# sourceMappingURL=')))) ?? []
+  if (!found) return writeFile(path, contents)
+  await writeFile(path + '.map', Buffer.from(data, 'base64'))
+  await writeFile(path, text.slice(0, text.lastIndexOf('//# sourceMappingURL=')) + '//# sourceMappingURL=' + basename(path) + '.map\n')
+}
 export const markServer = (files) => mark(files, ['style', 'script'], () => [])
 /** Puts the mark of the project in the code that the build found. ssr/inline.mjs reads it. */
 export function withCode(react, names) {

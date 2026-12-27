@@ -486,7 +486,11 @@ export function createApp({
               '</body></html>',
           )
         }
-        if (!demoAssets) return res.writeHead(404).end()
+        if (!demoAssets) {
+          // Next.js also answers a missing address with a page. Images and handlers do not need one.
+          const page = /^\/(api|_)|\.\w+$/.test(path) && !req.headers.accept?.includes('text/html') ? undefined : await routes?.lost?.(path, query, ctx.user, { ...context, ssoEnabled: session.ssoEnabled })
+          return page ? send('text/html', styles.document(req, res, page.body), 404) : res.writeHead(404).end()
+        }
         const file = path === '/' ? '/index.html' : path
         if (
           ![

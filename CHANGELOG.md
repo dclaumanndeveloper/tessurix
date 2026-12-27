@@ -1,5 +1,17 @@
 # Histórico do Tessurix
 
+## Não publicado
+
+- Correção: `<textarea value>` e `<select value>` em uma página do servidor saíam sem o valor. Salvar o formulário apagava o texto. `value` agora vira o conteúdo do `<textarea>` e marca a opção do `<select>`, que aceita uma lista com `multiple`.
+- Correção: `tessurix dev`, `build` e `start` definem `NODE_ENV`, também para o código que lê `process.env` inteiro. Antes, um projeto podia achar que estava em desenvolvimento no site publicado.
+- Correção: com uma CSP escrita no middleware, os scripts do Tessurix recebem o nonce da resposta, também com `'strict-dynamic'`. Os hashes não desligam mais `'unsafe-inline'`.
+- Correção: as páginas de 404, 401, 403 e erro têm o idioma, o título, as fontes e os ícones do site, e um endereço que não existe responde dentro do layout da raiz, como no Next.js.
+- O servidor usa menos memória e inicia mais rápido: os source maps ficam em arquivos ao lado do código. Em um projeto com 60 rotas, a memória em uso caiu de 182 para 111 MB. Os erros continuam apontando para `src/`.
+- `getSession()` e `getProviders()` em `@tessurix/runtime/session` e `@tessurix/react/session`, e o endereço `/api/auth/providers`, como no Auth.js. `createAuth` aceita adaptadores que devolvem `PromiseLike`.
+- `migrate-next` [leva os comandos do `package.json`](MIGRACAO.md), os arquivos que eles rodam, `drizzle.config.ts` e outras configurações, as migrações, o `docker-compose.yml` e os testes do Node, com os endereços novos. O relatório diz o que ficou para trás.
+- `migrate-next` converte ações passadas a componentes do servidor, nomes que colidem com `h` e `query`, constantes de `next.config` usadas em `headers()`, `NEXT_PUBLIC_` em esquemas de variáveis, `metadataBase` com `localhost` e as permissões de build do pnpm. `revalidate` sai das páginas que leem o visitante, com um aviso.
+- `download` aceita `true` em `<a>`, e `twitter:card` também sai quando a página só tem `openGraph`.
+
 ## 0.6.0-alpha.7
 
 - `@tessurix/runtime/fields` e `resolvers`: [formulários no navegador](FORMULARIOS.md) com regras, listas e esquemas do Zod, Valibot, Yup e outros, sem pacotes externos. `@tessurix/react/fields` tem os nomes do React Hook Form 7, e `migrate-next` faz a troca.

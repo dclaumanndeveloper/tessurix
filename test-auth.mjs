@@ -139,7 +139,7 @@ export default async function Home({ action }: ServerProps) {
     <Form<typeof actions> action="sair"><button>Sair pela ação</button></Form></main>
 }\n`)
 await put('src/components/menu.tsx', `/** @jsxRuntime automatic */\n/** @jsxImportSource react */
-import { type Session, SessionProvider, signIn, signOut, useSession } from '@tessurix/react/session'
+import { getProviders, getSession, type Session, SessionProvider, signIn, signOut, useSession } from '@tessurix/react/session'
 import { useState } from 'react'
 function Quem() {
   const { data, status, update } = useSession()
@@ -147,7 +147,8 @@ function Quem() {
   const entrar = async (senha: string) => { const { error, code } = await signIn('credentials', { email: 'bia@exemplo.com', senha, redirect: false }); setErro((error ?? 'nenhum') + (code ?? '')) }
   return <div><b id="react">{status + ' ' + (data?.user.name ?? '')}</b><i id="tema">{String((data as { tema?: string } | null)?.tema)}</i><u id="falha">{erro}</u>
     <button onClick={() => entrar('errada')}>React errado</button><button onClick={() => entrar('certa')}>React certo</button><button onClick={() => signIn('empresa')}>React empresa</button>
-    <button onClick={() => update({ tema: 'escuro' })}>Tema</button><button onClick={() => signOut()}>React sair</button></div>
+    <button onClick={() => update({ tema: 'escuro' })}>Tema</button><button onClick={() => signOut()}>React sair</button>
+    <button onClick={async () => setErro((await getSession())?.user.name + ' ' + Object.values((await getProviders()) ?? {}).map((item) => item.name + ':' + item.type).join())}>Perguntar</button></div>
 }
 export default ({ session }: { session: Session | null }) => <SessionProvider session={session}><Quem /></SessionProvider>\n`)
 await put('src/pages/menu.client.tsx', `import { reactComponent } from '@tessurix/react'\nimport Menu from '../components/menu.js'\nexport default reactComponent(Menu)\n`)
@@ -264,6 +265,9 @@ await serve('start', async (base, log) => {
     assert.deepEqual([res.status, res.headers.getSetCookie()], [403, []])
   }
   assert.equal((await bia.post('/api/auth/session', { data: 'x'.repeat(70000) })).status, 400)
+  const { empresa, credentials } = await (await fetch(base + '/api/auth/providers')).json()
+  assert.deepEqual(empresa, { id: 'empresa', name: empresa.name, type: 'oidc', signinUrl: base + '/api/auth/signin/empresa', callbackUrl: base + '/api/auth/callback/empresa' })
+  assert.equal(credentials.type, 'credentials')
   for (const path of ['/api/auth/nada', '/api/auth/callback/nada', '/api/auth/callback/empresa/mais', '/api/auth/callback/credentials']) assert.equal((await bia.go(path)).status, 404, path)
   const tries = []
   for (let i = 0; i < 12; i++) tries.push((await bia.post('/api/auth/signin/credentials', { email: 'alvo@exemplo.com', senha: 'n' + i }, { 'x-tessurix-auth': '1' })).status)

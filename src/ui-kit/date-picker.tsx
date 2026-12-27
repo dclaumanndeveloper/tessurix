@@ -99,7 +99,7 @@ function renderDatePicker({
           class="tx-input"
           disabled={props.disabled}
           required={props.required}
-          min={props.value ?? props.min}
+          min={(props.value as Exclude<Attrs['value'], readonly string[]>) ?? props.min}
           max={props.max}
           value={endValue}
           onChange={change}

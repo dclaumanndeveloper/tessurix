@@ -24,6 +24,8 @@ if(process.env.VERCEL!=='1' && !process.argv.includes('--portable') && spawnSync
   }
   // Neutral: for browsers, esbuild would fix NODE_ENV as development in this step.
   await build({platform:'neutral',entryPoints:files.filter(f=>!/\.module\.css$|\.s[ac]ss$/.test(f)).map(f=>'src/'+f),outdir:'dist',outbase:'src',
+    // The next step keeps require() of a package, and the file has it.
+    logOverride:{'unsupported-require-call':'silent'},
     loader:{'.html':'copy','.css':'copy','.mdx':'copy','.md':'copy'},jsxFactory:'h',jsxFragment:'Fragment',format:'esm',target:'es2022',
     ...(process.argv.includes('--project')?{sourcemap:'inline'}:{})})
   // esbuild would rename the classes here. ssr/build.mjs does it once for all pages.

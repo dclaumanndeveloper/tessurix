@@ -109,11 +109,9 @@ export function authImports({ item: { node, spec }, server, report }) {
     const kept = []
     for (const el of named) {
       const name = (el.propertyName ?? el.name).text
-      if (/^(SessionProvider|signIn|signOut|useSession)$/.test(name)) kept.push(as(el, name))
-      else if (name === 'getSession') kept.push(as(el, 'refreshSession'))
+      if (/^(SessionProvider|signIn|signOut|useSession|getSession|getProviders)$/.test(name)) kept.push(as(el, name))
       else report(node, 'autenticação', name + ' de next-auth/react sem equivalente direto.')
     }
-    if (named.some((el) => (el.propertyName ?? el.name).text === 'getSession')) report(node, 'autenticação', 'refreshSession() lê a sessão de novo, mas não a devolve. Use useSession().')
     // authRules() takes the provider from the pages of the server.
     const lines = server ? kept.filter((name) => !name.startsWith('SessionProvider')) : kept
     return lines.length ? [`import { ${lines.join(', ')} } from '@tessurix/react/session'`] : []

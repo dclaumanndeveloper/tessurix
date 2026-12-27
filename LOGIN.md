@@ -153,6 +153,7 @@ export default ({ session }) => <SessionProvider session={session}><Menu /></Ses
 - Todas as ilhas da página usam a mesma sessão. Ela é lida de novo quando a pessoa volta para a aba.
 - Passe a resposta de `auth()` em `session` para o primeiro HTML já ter o nome. Sem isso, o estado começa como `loading`.
 - `signIn('credentials', { email, senha, redirect: false })` devolve `{ ok, error, code }` em vez de abrir a próxima página.
+- `getSession()` pergunta a sessão ao servidor na hora, e `getProviders()` lista as formas de entrar do site, com `id`, `name`, `type`, `signinUrl` e `callbackUrl`.
 - Se `createAuth` usa outro `path`, informe-o em `SessionProvider` ou em `startSession({ path })`.
 
 ## Senha

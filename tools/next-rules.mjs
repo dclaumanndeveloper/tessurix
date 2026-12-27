@@ -540,10 +540,18 @@ export function entryRules({ file, edit, runtime, entries, routeTypes, page }) {
         const name = (item.propertyName ?? item.name).getText()
         if (!/^(params|searchParams)$/.test(name) || !ts.isIdentifier(item.name)) continue
         const isQuery = name === 'searchParams'
-        if (isQuery) edit.replace(item, 'query')
+        // const query = … in the page keeps its name.
+        let free = 'query'
+        if (isQuery) {
+          const taken = new Set()
+          walk(fn.body, (node) => (ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isFunctionDeclaration(node)) && node.name && bound(node.name, taken))
+          for (const other of param.name.elements) if (other !== item) bound(other.name, taken)
+          while (taken.has(free)) free = free === 'query' ? 'searchQuery' : '_' + free
+          edit.replace(item, free === 'query' ? free : 'query: ' + free)
+        }
         uses(item.name.text, (node) => {
           if (isQuery) runtime.add('searchValues')
-          read(node, isQuery ? searchText(file, param) : item.name.text, isQuery)
+          read(node, isQuery ? searchText(file, param, free) : item.name.text, isQuery)
         })
       }
     } else {
@@ -570,6 +578,76 @@ const useServer = (node) => {
 const bare = (node) => (node && (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)) ? bare(node.expression) : node)
 const formTag = /^(form|button|input|Form)$/
 const actionAttr = (node) => ts.isJsxAttribute(node) && /^(action|formAction)$/.test(node.name.getText()) && formTag.test(node.parent.parent.tagName.getText())
+const projectFiles = new WeakMap() // source -> file
+export const knownFile = (file) => projectFiles.set(file.source, file)
+/** Components of a file that give a property to a form: name -> property -> { type, uses }. */
+function actionProps(file) {
+  if (file.actionProps) return file.actionProps
+  const found = (file.actionProps = new Map())
+  if (file.client || file.actions) return found
+  const read = (name, fn, first) => {
+    const [param] = fn.parameters
+    if (!param) return
+    const props = new Map()
+    const use = (key, node) => {
+      const now = props.get(key) ?? { fine: true, uses: [] }
+      props.set(key, now)
+      let up = node.parent
+      let inner = node
+      while (ts.isParenthesizedExpression(up) || ts.isPrefixUnaryExpression(up) || (ts.isBinaryExpression(up) && up.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && up.left === inner)) {
+        inner = up
+        up = up.parent
+      }
+      if (ts.isJsxExpression(node.parent) && actionAttr(node.parent.parent)) now.uses.push(node.parent)
+      else if (inner === node || !(ts.isJsxExpression(up) || ts.isBinaryExpression(up) || ts.isConditionalExpression(up))) {
+        if (!(ts.isConditionalExpression(up) && up.condition === inner)) now.fine = false
+      }
+    }
+    const own = new Map()
+    if (ts.isObjectBindingPattern(param.name)) for (const el of param.name.elements) if (ts.isIdentifier(el.name) && !el.dotDotDotToken) own.set(el.name.text, (el.propertyName ?? el.name).getText())
+    walk(fn.body, (node) => {
+      if (!ts.isIdentifier(node) || onlyName(node)) return
+      if (own.has(node.text)) use(own.get(node.text), node)
+      else if (ts.isIdentifier(param.name) && node.text === param.name.text && ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node) use(node.parent.name.text, node.parent)
+    })
+    let members = []
+    if (param.type && ts.isTypeLiteralNode(param.type)) members = param.type.members
+    else if (param.type && ts.isTypeReferenceNode(param.type)) {
+      const declared = file.source.statements.find((node) => (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) && node.name.text === param.type.typeName.getText())
+      members = declared ? (ts.isInterfaceDeclaration(declared) ? declared.members : ts.isTypeLiteralNode(declared.type) ? declared.type.members : []) : []
+    }
+    const list = new Map()
+    for (const [key, { fine, uses }] of props) {
+      const type = members.find((item) => item.name?.getText() === key)?.type
+      if (fine && uses.length && (type || !param.type)) list.set(key, { type, uses })
+    }
+    if (!list.size) return
+    if (name) found.set(name, list)
+    if (first) found.set('default', list)
+  }
+  for (const node of file.source.statements) {
+    if (ts.isFunctionDeclaration(node) && node.body) read(node.name?.text, node, node.modifiers?.some((item) => item.kind === ts.SyntaxKind.DefaultKeyword))
+    if (ts.isVariableStatement(node)) for (const item of node.declarationList.declarations) if (ts.isIdentifier(item.name) && item.initializer && (ts.isArrowFunction(item.initializer) || ts.isFunctionExpression(item.initializer))) read(item.name.text, item.initializer)
+    if (ts.isExportAssignment(node) && ts.isIdentifier(node.expression) && found.has(node.expression.text)) found.set('default', found.get(node.expression.text))
+  }
+  return found
+}
+/** A property that a component of the server gives to a form, as in <SaveBar deleteAction={apagar} />. */
+function formProp(node) {
+  if (!ts.isJsxAttribute(node)) return false
+  const tag = node.parent.parent.tagName
+  const file = projectFiles.get(node.getSourceFile())
+  if (!file || !ts.isIdentifier(tag) || !/^[A-Z]/.test(tag.text)) return false
+  let list = actionProps(file).get(tag.text)
+  for (const item of file.imports) {
+    const clause = item.file && item.node.importClause
+    if (!clause) continue
+    if (clause.name?.text === tag.text) list = actionProps(item.file).get('default')
+    const names = clause.namedBindings
+    if (names && ts.isNamedImports(names)) for (const el of names.elements) if (el.name.text === tag.text) list = actionProps(item.file).get((el.propertyName ?? el.name).text)
+  }
+  return !!list?.has(node.name.getText())
+}
 /** The place where an identifier with an action is used: { bind } or { value }, inside action={…} or in a const that goes there. */
 function useOf(node) {
   const access = node.parent
@@ -587,7 +665,7 @@ export function onlyForms(file, names) {
       if (!ts.isIdentifier(node) || node.text !== name || ts.isImportSpecifier(node.parent) || ts.isImportClause(node.parent) || onlyName(node)) return
       if ((ts.isVariableDeclaration(node.parent) || isFunction(node.parent)) && node.parent.name === node) return
       const { up } = useOf(node)
-      if (ts.isJsxExpression(up) && actionAttr(up.parent)) return
+      if (ts.isJsxExpression(up) && (actionAttr(up.parent) || formProp(up.parent))) return
       if (ts.isVariableDeclaration(up) && ts.isIdentifier(up.name) && up.name.text !== name) return visit(up.name.text)
       fine = false
     })
@@ -603,7 +681,7 @@ const onlyName = (node) => {
 function goesTo(node) {
   let up = node.parent
   while (ts.isParenthesizedExpression(up) || ts.isAsExpression(up) || ts.isConditionalExpression(up) || ts.isBinaryExpression(up) || ts.isObjectLiteralExpression(up) || ts.isArrayLiteralExpression(up) || ((ts.isPropertyAssignment(up) || ts.isShorthandPropertyAssignment(up)) && up.name !== node) || (ts.isShorthandPropertyAssignment(up) && up.name === node)) up = up.parent
-  if (ts.isJsxExpression(up) && ts.isJsxAttribute(up.parent)) return actionAttr(up.parent) ? 'form' : 'prop'
+  if (ts.isJsxExpression(up) && ts.isJsxAttribute(up.parent)) return actionAttr(up.parent) || formProp(up.parent) ? 'form' : 'prop'
   if (ts.isVariableDeclaration(up) && ts.isIdentifier(up.name)) return up
 }
 /** Names with actions that the file only gives to forms and to other components. some: at least one goes to a component. */
@@ -844,6 +922,16 @@ export function formRules({ file, edit, runtime, extra, report, place }) {
       const { up } = useOf(node)
       if (ts.isJsxExpression(up)) done.add(up)
     })
+  // A component that receives the action.
+  const typed = new Set()
+  for (const list of new Set(actionProps(file).values()))
+    for (const { type, uses } of list.values()) {
+      for (const item of uses) done.add(item)
+      if (!type || typed.has(type)) continue
+      typed.add(type)
+      runtime.add('type FormAction')
+      edit.replace(type, 'FormAction' + (/\bnull\b/.test(type.getText()) ? ' | null' : ''))
+    }
   let tag
   walk(file.source, (node) => {
     if (!ts.isJsxAttribute(node) || !node.initializer) return
@@ -860,7 +948,7 @@ export function formRules({ file, edit, runtime, extra, report, place }) {
       edit.replace(opening.tagName, tag)
       if (ts.isJsxOpeningElement(opening)) edit.replace(opening.parent.closingElement.tagName, tag)
       for (const prop of opening.attributes.properties) if (/^(method|encType)$/.test(prop.name?.getText())) edit.remove(prop)
-    } else if (node.name.getText() === 'formAction') {
+    } else if (node.name.getText() === 'formAction' && actionAttr(node)) {
       let up = opening.parent
       while (up && !(ts.isJsxElement(up) && up.openingElement.tagName.getText() === 'form')) up = up.parent
       const own = up?.openingElement.attributes.properties.find((prop) => prop.name?.getText() === 'action')
@@ -911,7 +999,8 @@ const packageNames = (file) => {
 const usesServer = new WeakMap()
 /** Files that need more than the standard Request and Response. */
 export function richServer(file, middleware = false) {
-  if (usesServer.has(file)) return usesServer.get(file)
+  // Another file may have asked before, without knowing that this one receives the request.
+  if (usesServer.has(file) && (usesServer.get(file) || !middleware)) return usesServer.get(file)
   usesServer.set(file, false)
   const names = importedFrom(file, 'next/server')
   const uses = (name) => [...names.values()].includes(name)

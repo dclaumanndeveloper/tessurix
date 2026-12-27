@@ -28,7 +28,7 @@ import { iconSize, imageList, unknownMetadata } from './seo.mjs'
 import { siteOf, withoutLocale } from './i18n.mjs'
 import { compileRules, pathMatcher } from './rules.mjs'
 import { scriptHashes } from './inline.mjs'
-import { markBrowser, markServer, withCode } from './build-code.mjs'
+import { markBrowser, markServer, withCode, writeServer } from './build-code.mjs'
 import { buildWorker, workerOptions } from './build-worker.mjs'
 import { besideFiles } from './build-beside.mjs'
 import { nestedPackages } from './build-nested.mjs'
@@ -599,7 +599,7 @@ function sharedModule(path, owner) {
         const { outputFiles, metafile } = await bundle('shared:' + options.entryPoints[0], options, notes, unchanged(path))
         const code = markServer(outputFiles)[0].contents
         const name = 'shared-' + createHash('sha256').update(code).digest('hex').slice(0, 24) + '.mjs'
-        await writeFile('.tessurix/' + name, code)
+        await writeServer('.tessurix/' + name, code)
         analysis?.server(name, metafile)
         return name
       })(),
@@ -1001,7 +1001,7 @@ for (const [path, source] of sources) {
     analysis?.server(id, result.metafile)
     const [file] = markServer(result.outputFiles)
     tagged ||= writesStyle(file.text)
-    await writeFile('.tessurix/' + id + '.mjs', file.contents)
+    await writeServer('.tessurix/' + id + '.mjs', file.contents)
   }
   if (config) {
     const { page } = await import('../.tessurix/' + route.id + '.mjs')
@@ -1070,7 +1070,7 @@ if (asked) {
   routes.push({ kind: 'api', segments: actionsPath.slice(1).split('/'), id, serverOnly: true, layouts: [], file: 'api/_tessurix.server.ts' })
   const notes = []
   const { outputFiles } = await bundle('package-actions', serverOptions(id, "import * as page from './.tessurix/package-actions.mjs'\nimport {render,frame,hydrated,settle,loaded} from './ssr/renderer.mjs'\nexport const intercepts=[],boundaries={},pictures={},wrappers=[],heads=[]\nexport {page,render,frame,hydrated,settle}\nawait loaded()", notes), notes, unchanged())
-  await writeFile('.tessurix/' + id + '.mjs', markServer(outputFiles)[0].contents)
+  await writeServer('.tessurix/' + id + '.mjs', markServer(outputFiles)[0].contents)
 }
 routes.sort((a, b) => bySegments(a.segments, b.segments) || a.id - b.id)
 if (!hooks) {

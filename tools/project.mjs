@@ -137,6 +137,7 @@ async function tool() {
     await writeRouteTypes(root, root)
     return console.log(existsSync('src/tessurix-routes.d.ts') ? 'Tipos em src/tessurix-routes.d.ts' : 'Nada a gravar: typedRoutes não está ligado em src/pages/_routes.server.ts')
   }
+  process.env.NODE_ENV ||= 'production'
   loadEnvironment(root, 'production')
   const { summary, writeAnalysis } = await import('./analyze.mjs')
   const snapshot = option('--snapshot') ?? 'ultima'
@@ -516,6 +517,8 @@ async function adapt(file, id, output) {
   console.log('Adaptador ' + (adapter.name ?? file) + ' concluído')
 }
 async function main() {
+  // Code of the project that reads process.env as a whole also finds it, as in Next.js.
+  process.env.NODE_ENV ||= cmd === 'dev' ? 'development' : 'production'
   loadEnvironment(root, cmd === 'dev' ? 'development' : 'production')
   const port = Number(option('-p', '--port') ?? process.env.PORT ?? 4173)
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('Porta inválida')

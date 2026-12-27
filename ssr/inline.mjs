@@ -23,24 +23,38 @@ function hashOf(code, mark) {
 }
 // The parser of HTML changes the line endings, and the hash is of what it reads.
 const sha = (code) => "'sha256-" + createHash('sha256').update(code.replace(/\r\n?/g, '\n')).digest('base64') + "'"
+const policyOf = (res) => String(res.getHeader('Content-Security-Policy') ?? '')
 function allow(res, name, hashes) {
-  const policy = String(res.getHeader('Content-Security-Policy') ?? '')
-  res.setHeader('Content-Security-Policy', policy.replace(new RegExp('\\b' + name + ' [^;]*'), (text) => text + ' ' + [...hashes].join(' ')))
+  let policy = policyOf(res)
+  const directive = new RegExp('(?<![\\w-])' + name + ' [^;]*')
+  // A middleware may write only default-src, which covers the others.
+  if (!directive.test(policy)) policy = policy.replace(/(?<![\w-])default-src( [^;]*)/, (text, values) => text + '; ' + name + (values.trim() === "'none'" ? '' : values))
+  res.setHeader('Content-Security-Policy', policy.replace(directive, (text) =>
+    // With a hash, the browser would ignore 'unsafe-inline', and block what the project allowed.
+    / 'unsafe-inline'/.test(text) && !/ '(nonce|sha\d+)-| 'strict-dynamic'/.test(text) ? text : text + ' ' + [...hashes].join(' ')))
+}
+/** The nonce that the middleware or the project wrote in the policy of this answer. */
+const nonceOf = (res) => /(?<![\w-])(?:script|default)-src [^;]*'nonce-([\w+/=-]+)'/.exec(policyOf(res))?.[1]
+/** With 'strict-dynamic' the browser ignores 'self': the scripts of Tessurix need the nonce of the answer, as in Next.js. */
+function ownScripts(html, nonce) {
+  if (!nonce || typeof html !== 'string') return html
+  const place = withAssets('/_tessurix/')
+  return html.replace(/<(?:script|link rel="modulepreload")(?= )[^>]*>/g, (tag) =>
+    / nonce=/.test(tag) || !(tag.includes(' src="' + place) || tag.includes(' href="' + place)) ? tag : tag.replace(/^<\w+/, (name) => name + ' nonce="' + nonce + '"'))
 }
 /**
  * The code of the parts that arrive after the headers. A value of this answer allows the code of the project in them.
  * Returns what writes that value in each part.
  */
 export function laterCode(res) {
-  if (!globalThis[Symbol.for('tessurix.sign')]) return (html) => html
-  const policy = String(res.getHeader('Content-Security-Policy') ?? '')
-  const known = /'nonce-([^']+)'/.exec(policy)?.[1]
-  const nonce = known ?? randomBytes(16).toString('base64')
-  for (const name of ['script-src', 'style-src']) if (!new RegExp('\\b' + name + " [^;]*'nonce-").test(policy)) allow(res, name, ["'nonce-" + nonce + "'"])
+  const own = nonceOf(res)
+  if (!globalThis[Symbol.for('tessurix.sign')]) return (html) => ownScripts(html, own)
+  const nonce = own ?? randomBytes(16).toString('base64')
+  for (const name of ['script-src', 'style-src']) if (!new RegExp('(?<![\\w-])' + name + " [^;]*'nonce-").test(policyOf(res))) allow(res, name, ["'nonce-" + nonce + "'"])
   return (html) =>
     typeof html !== 'string' || !html.includes(' data-tx-code="')
-      ? html
-      : html.replace(/<(script|style)(?= )([^>]* data-tx-code="([\w-]+)")>([\s\S]*?)<\/\1>/g, (all, name, attributes, mark, code) =>
+      ? ownScripts(html, own)
+      : ownScripts(html, own).replace(/<(script|style)(?= )([^>]* data-tx-code="([\w-]+)")>([\s\S]*?)<\/\1>/g, (all, name, attributes, mark, code) =>
           hashOf(code, mark) && !/ nonce=/.test(attributes) ? '<' + name + attributes + ' nonce="' + nonce + '">' + code + '</' + name + '>' : all,
         )
 }
@@ -125,9 +139,11 @@ export function inlineStyles(enabled = true, map) {
     document(req, res, html, stored) {
       allowStyles(res, html)
       allowScripts(res, html)
+      html = ownScripts(html, nonceOf(res))
       if ((!parts.length && !map) || typeof html !== 'string' || req.headers['sec-fetch-dest'] === 'empty') return html
       // headers() or a middleware may have written another policy.
-      const policy = String(res.getHeader('Content-Security-Policy') ?? '')
+      const policy = policyOf(res)
+      if (nonceOf(res)) stored = false
       if (policy && ![...parts, ...(map ? [map] : [])].every((part) => policy.includes(part.hash))) return html
       if (!stored) return place(html)
       let page = saved.get(html)

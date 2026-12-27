@@ -69,6 +69,7 @@ async function development(folder, origin, outside) {
 /** dir: folder of the project. origin: address that the visitors use, such as http://localhost:3000. */
 export async function application({ dir = '.', dev = false, origin } = {}) {
   const folder = resolve(dir)
+  process.env.NODE_ENV ||= dev ? 'development' : 'production'
   // The files stay out, so tessurix dev notices when they change.
   const outside = { ...process.env }
   loadEnvironment(folder, dev ? 'development' : 'production')

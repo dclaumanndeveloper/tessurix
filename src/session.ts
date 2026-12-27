@@ -52,6 +52,23 @@ export async function refreshSession(): Promise<void> {
     // Without a connection, the last answer stays.
   }
 }
+/** The session, asked to the server now. */
+export async function getSession(): Promise<Session | null> {
+  await refreshSession()
+  return store().state.data ?? null
+}
+export interface ProviderInfo {
+  id: string
+  name: string
+  type: string
+  signinUrl: string
+  callbackUrl: string
+}
+/** The ways to enter that the site has, by id. */
+export async function getProviders(): Promise<Record<string, ProviderInfo> | null> {
+  const response = await send('providers')
+  return response.ok ? ((await response.json()) as Record<string, ProviderInfo>) : null
+}
 const visible = () => {
   if (document.visibilityState === 'visible') void refreshSession()
 }
