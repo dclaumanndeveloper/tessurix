@@ -45,7 +45,7 @@ const shared = {
 export default { plugins: ['postcss-simple-vars', marca('antes'), '@tailwindcss/postcss', marca('depois')] }
 `,
   'babel.config.js': `module.exports = { presets: ['next/babel'], plugins: ['./babel/troca.cjs', ['transform-define', { __VERSAO__: 'v7' }]] }`.replace('module.exports =', 'export default'),
-  'babel/troca.cjs': "module.exports = ({ types }) => ({ visitor: { ReferencedIdentifier(path) { if (path.node.name === '__ARQUIVO__') path.replaceWith(types.stringLiteral(this.filename.replaceAll('\\\\\\\\', '/').split('/').slice(-2).join('/'))) } } })\n",
+  'babel/troca.cjs': "module.exports = ({ types }) => ({ visitor: { ReferencedIdentifier(path) { if (path.node.name === '__ARQUIVO__') path.replaceWith(types.stringLiteral(this.filename.replaceAll('\\\\', '/').split('/').slice(-2).join('/'))) } } })\n",
 }
 const css = "$cor: rgb(1, 2, 3);\n.global-cor { color: $cor; --antes: \"nada\"; --depois: \"nada\"; }\n"
 const moduleCss = '$lado: 7px;\n.caixa { padding: $lado; & b { color: rgb(4, 5, 6); } }\n'
