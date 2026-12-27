@@ -788,10 +788,11 @@ const plainPage = (status, text) =>
 /** The head of a page that says that something is missing: the one of the layouts, without what is about an address. */
 async function boundaryHead(route, props, title) {
   const page = { metadata: { ...(title && { title: { absolute: title } }), robots: 'noindex' } }
-  const meta = await metadata({ ...route, page, entries: undefined, shells: undefined }, props).catch((error) => {
+  // The address may be what is wrong, as /other in a site with /[locale]. It does not appear in this head.
+  const meta = await metadata({ ...route, page, segments: [], entries: undefined, shells: undefined }, props).catch((error) => {
     if (control(error)?.txRedirect) throw error
     // The layout itself may be what called notFound().
-    return metadata({ site: route.site, segments: route.segments, icons: route.icons, page }, props)
+    return metadata({ site: route.site, segments: [], icons: route.icons, page }, props)
   })
   return { ...meta, html: meta.html.replace(/<link data-tx-head rel="(canonical|alternate)"[^>]*>|<meta data-tx-head property="og:url"[^>]*>/g, '') }
 }

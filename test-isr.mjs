@@ -23,7 +23,7 @@ for(const tag of ['script','style','object','embed','base','template'])
 // Every public runtime function must also exist in the module that replaces it during the build.
 {
   const [runtime,renderer]=await Promise.all([import('./dist/runtime.js'),import('./ssr/renderer.mjs')])
-  const internal=['attributeKind','activateAttributes','eachAttribute','keyedRows','listView','makeImage','makeLink','svgTags',
+  const internal=['attributeKind','activateAttributes','eachAttribute','fieldValue','hasInside','keyedRows','listView','makeImage','makeLink','svgTags',
     'keepContext','lifeNow','living','makeForm','makeGoogleMaps','makeYouTube','googleTag','read','isBinding','remoteSet','superviseView','withGuard']
   assert.deepEqual(Object.keys(runtime).filter(k=>!(k in renderer)&&!internal.includes(k)),[])
 }
