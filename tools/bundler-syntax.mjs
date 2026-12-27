@@ -5,8 +5,11 @@ import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join, posix, resolve, sep } from 'node:path'
 
-/** The TypeScript of the project where the command runs, so the CLI installs no package. */
-const ts = createRequire(join(process.cwd(), 'package.json'))('typescript')
+/** The TypeScript of the project, so the CLI installs no package. A command may only go to its folder after this file starts. */
+let ts
+const start = () => {
+  ts ??= createRequire(join(process.cwd(), 'package.json'))('typescript')
+}
 
 const slash = (path) => path.split(sep).join('/')
 const asks = /\bimport\.meta\.glob|\b(turbopack|webpack)(Ignore|Optional)\b|\bwith\s*\{/
@@ -111,6 +114,7 @@ function queryOf(query) {
 
 /** The arguments of import.meta.glob. */
 export function globRequest(node) {
+  start()
   const [patterns, given] = node.arguments
   const settings = given ? literal(given) : {}
   if (settings.as !== undefined) throw Error('has no option "as". Use query')
@@ -118,6 +122,7 @@ export function globRequest(node) {
 }
 /** One file. path: from the root of the project. globRoot: the folder that / names in import.meta.glob. */
 export function bundlerSyntax(code, path, { root, options = {}, globRoot }) {
+  start()
   if (!asks.test(code)) return
   const source = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true, /x$/.test(path) ? ts.ScriptKind.TSX : /\.[cm]?js$/.test(path) ? ts.ScriptKind.JSX : ts.ScriptKind.TS)
   const edits = []
@@ -250,6 +255,7 @@ async function besides(root, path) {
  * write() changes the copy, after the types were checked, and gives the files outside src/ that the build reads.
  */
 export async function bundlerPlan(root, stage, config = 'tsconfig.json') {
+  start()
   const { options } = ts.parseJsonConfigFileContent(ts.readConfigFile(join(root, config), ts.sys.readFile).config ?? {}, { ...ts.sys, readDirectory: () => [] }, root)
   const { globRoot } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix ?? {}
   if (globRoot !== undefined && !/^\w[\w.-]*(\/[\w-][\w.-]*)*$/.test(globRoot)) throw Error('tessurix.globRoot takes a folder of the project, such as "src"')
