@@ -7,6 +7,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, extname, join, posix, relative, resolve, sep } from 'node:path'
 import { globFiles, globRequest } from './bundler-syntax.mjs'
 import { workerOf } from './next-extras.mjs'
+import { docsOf } from './next-docs.mjs'
 import { veliteOf } from './next-generate.mjs'
 import { inside, prismaOf } from './next-prisma.mjs'
 import { createRequire } from 'node:module'
@@ -68,7 +69,10 @@ export function readProject(root, places = []) {
   const all = []
   const prisma = prismaOf(base)
   const velite = veliteOf(base)
-  const written = [...(prisma?.folders ?? []), ...(velite ? [velite.data] : [])]
+  const pkg = JSON.parse(readFileSync(join(base, 'package.json'), 'utf8'))
+  const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
+  const docs = docsOf(base, dependencies)
+  const written = [...(prisma?.folders ?? []), ...(velite ? [velite.data] : []), ...(docs ? [docs.written] : [])]
   /** Code that a program writes, which may not be there. */
   const generated = (path) => written.some((folder) => path === folder || inside(folder, path))
   ;(function list(dir) {
@@ -111,7 +115,8 @@ export function readProject(root, places = []) {
   /** text: a part of the file, already separated. */
   function open(path, given, name = slash(relative(base, path))) {
     if (files.has(path)) return files.get(path)
-    const text = given ?? readFileSync(path, 'utf8')
+    const read = given ?? readFileSync(path, 'utf8')
+    const text = docs ? docs.rewrite(path, read) : read
     const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, /\.(tsx?|mts)$/.test(name) && !name.endsWith('x') ? ts.ScriptKind.TS : ts.ScriptKind.TSX)
     let jsx = /\.(tsx|jsx)$/.test(name)
     // JavaScript may have JSX in any file.
@@ -225,7 +230,8 @@ export function readProject(root, places = []) {
     const page = /^(.*\/)?page\.mdx?$/.exec(inside)
     const drawn = pages && [...pages.pages, ...Object.values(pages.special)].find((item) => item.path === path)
     if ((!path.endsWith('.mdx') && !page && !drawn) || (velite && within(velite.root, path))) continue
-    const text = readFileSync(path, 'utf8')
+    const read = readFileSync(path, 'utf8')
+    const text = docs ? docs.rewriteText(path, read) : read
     const imports = []
     let fence = false
     let at = 0
@@ -319,11 +325,9 @@ export function readProject(root, places = []) {
   const unused = all
     .filter((path) => /\.(tsx?|jsx?)$/.test(path) && !path.endsWith('.d.ts') && !used.has(path))
     .map((path) => slash(relative(base, path)))
-  const pkg = JSON.parse(readFileSync(join(base, 'package.json'), 'utf8'))
-  const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
   /** Files with types only, which no import names. */
   const declarations = () => all.filter((path) => (path.endsWith('.d.ts') || /(^|\/)global\.ts$/.test(slash(path))) && !/^next-env/.test(slash(relative(base, path)))).map((path) => ({ name: slash(relative(base, path)), path, source: ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true) }))
-  return { prisma, velite: velite && { ...velite, files: all.filter((path) => within(velite.root, path)) }, kept, declarations, base, app, pages, mixed: !!own && !!pages, pkg, dependencies, files, routes, middleware, instrumentation, worker, other, texts, sheets, unused, find, locate }
+  return { prisma, docs, velite: velite && { ...velite, files: all.filter((path) => within(velite.root, path)) }, kept, declarations, base, app, pages, mixed: !!own && !!pages, pkg, dependencies, files, routes, middleware, instrumentation, worker, other, texts, sheets, unused, find, locate }
 }
 
 /** if (process.env.NEXT_RUNTIME === 'edge') { … }, which never runs on Node. */

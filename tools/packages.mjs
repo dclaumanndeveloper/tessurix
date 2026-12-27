@@ -75,9 +75,10 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     // The same classes that the project imports.
     await put('types/auth/index.d.ts', (await readFile(join(folder, 'types/auth/index.d.ts'), 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../server.js', '@tessurix/runtime/server'))
     for (const slug of ['runtime', 'server']) await rm(join(folder, 'types/' + slug + '.d.ts'))
-    for (const path of ['session', 'intl', 'theme', 'classes', 'progress', 'store', 'search', 'query', 'query-tools', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'env', 'email', 'email-markdown', 'email-styles', 'email-text', 'email-theme', 'chat', 'chat-parts'].flatMap((slug) => ['src/' + slug + '.ts', 'dist/' + slug + '.js']))
+    for (const path of ['session', 'intl', 'theme', 'classes', 'progress', 'store', 'search', 'query', 'query-tools', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'env', 'email', 'email-markdown', 'email-styles', 'email-text', 'email-theme', 'chat', 'chat-parts', 'docs', 'docs-tree', 'docs-search', 'docs-parts', 'docs-ui', 'docs-client'].flatMap((slug) => ['src/' + slug + '.ts', 'dist/' + slug + '.js']))
       await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime').replaceAll('./auth/index.js', '@tessurix/runtime/auth'))
     for (const path of ['src/server.ts', 'dist/server.js', 'src/node.ts', 'dist/node.js']) await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
+    await copy('src/docs.css')
     await put('src/mdx.d.ts', (await readFile('src/mdx.d.ts', 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
     await put('src/next.d.ts', (await readFile('src/next.d.ts', 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime').replaceAll('./server.js', '@tessurix/runtime/server'))
     await put('src/jsx-runtime.d.ts', (await readFile('src/jsx-runtime.d.ts', 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
@@ -90,7 +91,8 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
       './server': { types: './src/server.ts', default: './dist/server.js' },
       './node': { types: './src/node.ts', default: './dist/node.js' },
       './session': { types: './src/session.ts', default: './dist/session.js' },
-      ...Object.fromEntries(['intl', 'theme', 'classes', 'progress', 'store', 'search', 'query', 'query-tools', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'env', 'email', 'chat'].map((slug) => ['./' + slug, { types: './src/' + slug + '.ts', default: './dist/' + slug + '.js' }])),
+      ...Object.fromEntries(['intl', 'theme', 'classes', 'progress', 'store', 'search', 'query', 'query-tools', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'env', 'email', 'chat', 'docs', 'docs-parts', 'docs-ui', 'docs-client'].map((slug) => ['./' + slug, { types: './src/' + slug + '.ts', default: './dist/' + slug + '.js' }])),
+      './docs.css': './src/docs.css',
       // The build puts the code in its place.
       './mdx': { types: './src/mdx.d.ts' },
       './jsx-runtime': { types: './src/jsx-runtime.d.ts' },
@@ -123,14 +125,14 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
   if (name === 'react') {
     spec.peerDependencies = { '@tessurix/runtime': version, react: '^19.0.0', 'react-dom': '^19.0.0' }
     spec.sideEffects = false
-    for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'email', 'chat', 'address'])
+    for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'email', 'chat', 'address', 'docs'])
       for (const path of ['src/react/' + slug + '.ts', 'dist/react/' + slug + '.js'])
-        await put(path, (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../session.js', '@tessurix/runtime/session').replaceAll(/\.\.\/(intl|theme|progress|store|search|query|query-tools|fields|resolvers|helpers|drop|motion|drag|email|chat)\.js/g, '@tessurix/runtime/$1').replaceAll('../node.js', '@tessurix/runtime/node'))
+        await put(path, (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../session.js', '@tessurix/runtime/session').replaceAll(/\.\.\/(intl|theme|progress|store|search|query|query-tools|fields|resolvers|helpers|drop|motion|drag|email|chat|docs|docs-parts)\.js/g, '@tessurix/runtime/$1').replaceAll('../node.js', '@tessurix/runtime/node'))
     const types = './src/react/browser.ts'
     spec.exports = {
       '.': { types, browser: './dist/react/browser.js', default: './dist/react/server.js' },
       ...Object.fromEntries(
-        ['navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'email', 'chat'].map((slug) => [
+        ['navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'email', 'chat', 'docs'].map((slug) => [
           './' + slug,
           { types: './src/react/' + slug + '.ts', default: './dist/react/' + slug + '.js' },
         ]),
@@ -157,6 +159,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     await copy('ssr/build-analysis.mjs')
     await copy('ssr/build-metadata.mjs')
     await copy('ssr/mdx.mjs')
+    await copy('ssr/mdx-docs.mjs')
     await copy('ssr/sass.mjs')
     await copy('tools/build-vercel.mjs')
     await copy('tools/package-vercel.mjs')
@@ -174,7 +177,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
       './auth': './ssr/auth.mjs',
     }
     for (const f of await readdir('ssr'))
-      if (f.endsWith('.mjs') && !f.startsWith('build') && !['mdx.mjs', 'sass.mjs'].includes(f)) await copy('ssr/' + f)
+      if (f.endsWith('.mjs') && !f.startsWith('build') && !['mdx.mjs', 'mdx-docs.mjs', 'sass.mjs'].includes(f)) await copy('ssr/' + f)
     for (const name of ['inter.woff2', 'inter-LICENSE.txt']) await copy('ssr/' + name)
     await copy('server.mjs')
     await copy('tessurix-server.mjs')
@@ -193,7 +196,7 @@ export async function createApplication({origin,waitUntil}={}){
     await copy('tools/project.mjs')
     await copy('tools/test.mjs')
     for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze', 'extract-messages', 'bundler-syntax', 'generate']) await copy('tools/' + file + '.mjs')
-    for (const file of ['migrate-next', 'migrate-next-write', 'next-adapter', 'next-auth', 'next-clerk', 'next-compiler', 'next-configs', 'next-i18next', 'next-csp', 'next-extras', 'next-generate', 'next-intl', 'next-loaders', 'next-own', 'next-pages', 'next-prisma', 'next-react', 'next-rules', 'next-source']) await copy('tools/' + file + '.mjs')
+    for (const file of ['migrate-next', 'migrate-next-write', 'next-adapter', 'next-auth', 'next-clerk', 'next-compiler', 'next-configs', 'next-docs', 'next-i18next', 'next-csp', 'next-extras', 'next-generate', 'next-intl', 'next-loaders', 'next-own', 'next-pages', 'next-prisma', 'next-react', 'next-rules', 'next-source']) await copy('tools/' + file + '.mjs')
     for (const file of ['environment', 'embed']) await copy('tools/' + file + '.d.ts')
     spec.bin = { tessurix: 'tools/project.mjs' }
     spec.exports = {

@@ -1,5 +1,6 @@
 // tessurix migrate-next <next project> --write <tessurix project>
 // Edits the source text in place, so names, comments and format are kept. What needs a decision goes to a report.
+import { screens } from './next-docs.mjs'
 import { bags, ownPackages, sharedPackages } from './next-own.mjs'
 import { authClient, authImports, authRules, authTypes, optionsImport, readAuth } from './next-auth.mjs'
 import { extraction, fromPo, intlImports, intlRules, intlTypes, readIntl, routingText } from './next-intl.mjs'
@@ -88,6 +89,9 @@ function styleOf(base, spec) {
   const leads = (value) => (typeof value === 'string' ? value.endsWith('.css') : !!value && typeof value === 'object' && Object.values(value).some(leads))
   return leads(JSON.parse(readFileSync(file, 'utf8')).exports?.['./' + rest])
 }
+
+/** The margins inside <body> do not leave it. A <body> that is a flex or a grid stays one. */
+const bodyStyle = (look) => (/[\s"'`](inline-)?(flex|grid)(?=[\s"'`])/.test(look) ? '' : 'display:flow-root;') + 'min-height:100vh'
 
 export function convertNext(root, target) {
   const folders = [resolve(root), ...(target ? [resolve(target)] : []), process.cwd()]
@@ -462,6 +466,10 @@ export function convertNext(root, target) {
         return [`const ${clause.name?.text ?? 'imagem'} = '/${basename(target)}'`]
       }
       // Packages
+      if (spec === screens || spec === '@tessurix/runtime/docs') {
+        both(views && spec === screens ? '@tessurix/runtime/docs-ui' : spec)
+        return lines
+      }
       const older = pagesImports(spec, clause, named)
       if (older && spec !== 'next') return older.lines
       if (spec === 'next/script' && clause.name) {
@@ -1184,6 +1192,7 @@ export function convertNext(root, target) {
             }
           } else if (route.meta && name === 'revalidate' && /^(0|false)$/.test(value)) edit.remove(s)
           else if (name === 'revalidate' && ['page', 'layout'].includes(kind) && /^(0|false)$/.test(value)) value === '0' ? edit.replace(s, 'export const prerender = false') : edit.remove(s)
+          else if (name === 'revalidate' && kind === 'route' && /^(0|false)$/.test(value)) value === '0' || /\bprerender\b|\bdynamic\s*=/.test(file.text) ? edit.remove(s) : edit.replace(s, 'export const prerender = true')
           else if (name === 'revalidate' && !ts.isNumericLiteral(d.initializer)) {
             edit.remove(s)
             report(s, 'cache', 'revalidate aceita só um número de segundos.')
@@ -1210,6 +1219,13 @@ export function convertNext(root, target) {
         return name + (values.length ? '<{ ' + values.join('; ') + ' }>' : '')
       }
       const routeTypes = (type) => (ts.isTypeReferenceNode(type) && type.typeName.getText() === 'PageProps' && !file.imports.some((i) => i.node.importClause?.getText().includes('PageProps')) ? routeType(type, true) : type.getText())
+      if (kind === 'route')
+        walk(file.source, (node) => {
+          if (!ts.isTypeReferenceNode(node) || node.typeName.getText() !== 'RouteContext' || file.imports.some((i) => i.node.importClause?.getText().includes('RouteContext'))) return
+          const route = node.typeArguments?.[0]?.getText() ?? ''
+          const values = [...route.matchAll(/(\[?)\[(\.\.\.)?([\w-]+)\]/g)].map(([, open, many, key]) => `${/\W/.test(key) ? `'${key}'` : key}${open ? '?' : ''}: string${many ? '[]' : ''}`)
+          edit.replace(node, `{ params: { ${values.join('; ')} } }`)
+        })
       // Pages and layouts: only they receive values. Their children keep the promises.
       const entries = picture || kind === 'route' ? [] : entriesOf(file)
       const whole = entries.length > 0 && entryRules({ file, edit, runtime, entries, routeTypes, page: kind === 'page' })
@@ -1258,7 +1274,7 @@ export function convertNext(root, target) {
         const classOf = (el) => el.openingElement.attributes.properties.find((p) => p.name?.getText() === 'className')?.initializer?.getText()
         const [outer, inner] = [classOf(html), classOf(body)]
         edit.add(html.getStart(), body.getStart(), outer ? `<div class=${outer}>` : '')
-        edit.replace(body.openingElement, inner ? `<div class=${inner} style="display:flow-root;min-height:100vh">` : '<div>')
+        edit.replace(body.openingElement, inner ? `<div class=${inner} style="${bodyStyle(inner)}">` : '<div>')
         edit.replace(body.closingElement, '</div>')
         edit.add(body.end, html.end, outer ? '</div>' : '')
       }
@@ -1293,7 +1309,7 @@ export function convertNext(root, target) {
         const cls = attr(body, 'className')
         edit.add(html.getStart(), body.getStart(), '')
         // The background of <body> covers the whole window, and margins inside it do not leave it.
-        edit.replace(body.openingElement, cls ? `<div class=${cls.initializer.getText()} style="display:flow-root;min-height:100vh">${first}` : '<div>' + first)
+        edit.replace(body.openingElement, cls ? `<div class=${cls.initializer.getText()} style="${bodyStyle(cls.initializer.getText())}">${first}` : '<div>' + first)
         // Components beside <body>, such as GoogleAnalytics, go to its end.
         const beside = [...html.children.filter((c) => c !== body && c !== head), ...(head?.children ?? []).filter(isGoogle)].filter((c) => ts.isJsxElement(c) || ts.isJsxSelfClosingElement(c))
         edit.replace(body.closingElement, beside.map((c) => c.getText()).join('') + '</div>')
@@ -1484,7 +1500,7 @@ ${head.map((text) => '    ' + text.replace(/^<Script\b/, '<script').replace(/<\/
 
 export default function Layout({ children }: LayoutProps) {
   return (
-    <div${around.look ? ` class=${JSON.stringify(around.look)}` : ''} style="display:flow-root;min-height:100vh">${beside(false)}
+    <div${around.look ? ` class=${JSON.stringify(around.look)}` : ''} style="${bodyStyle(JSON.stringify(around.look ?? ''))}">${beside(false)}
       {children}${beside(true)}
     </div>
   )
@@ -1596,7 +1612,7 @@ export default reactComponent(app.Pages)
     if (routes.some((r) => r.file === file) && !file.client) continue
     if (separated.has(file)) continue
     usedFiles.add(file)
-    if (intl.dropped.has(file)) continue
+    if (intl.dropped.has(file) || (project.docs?.onlyLanguage && file === project.middleware)) continue
     if (file === project.instrumentation.server || file === project.instrumentation.browser) {
       const where = file === project.instrumentation.server ? 'server' : 'browser'
       const target = `src/pages/_instrumentation.${where === 'server' ? 'server' : 'client'}.ts`
@@ -1674,9 +1690,10 @@ export const POST = actionHandler(actions, {
       } else if (file || target) next = line.replace(/(['"])[^'"]+\1(?=;?$)/, () => quote(link(out, file ? outOf(file, 'server') : placeOfText(target))))
       code = code.slice(0, start) + next + code.slice(end)
     }
+    if (!react) code = code.replaceAll(`from '${screens}'`, "from '@tessurix/runtime/docs-ui'")
     if (page && path.endsWith('.md')) markdown = true
     output.set(out, code)
-    if (!(react && texts.some((item) => item.path === path && item.server))) general(name, 'conferir', 'Confira os componentes usados no texto. Plugins de remark e rehype vão em "tessurix.mdx", no package.json.')
+    if (!project.docs && !(react && texts.some((item) => item.path === path && item.server))) general(name, 'conferir', 'Confira os componentes usados no texto. Plugins de remark e rehype vão em "tessurix.mdx", no package.json.')
   }
 
   const textTypes = intlTypes([...files.values(), ...project.declarations()], {
@@ -1811,6 +1828,15 @@ export const POST = actionHandler(actions, {
     }
     if (languages) site.param = undefined
   }
+  const docsLanguage = project.docs?.language
+  if (docsLanguage && !languages) {
+    const [folder] = routes.map(({ parts }) => /^\[(\w+)\]$/.exec(parts?.find((part) => !/^\(.*\)$/.test(part)) ?? '')?.[1]).filter(Boolean)
+    const prefix = { never: 'always', 'default-locale': 'as-needed', always: 'never' }[docsLanguage.hide]
+    if (folder) {
+      languages = `export const i18n = { locales: [${docsLanguage.languages.map(quote).join(', ')}], defaultLocale: ${quote(docsLanguage.first)}, param: ${quote(folder)}, prefix: ${quote(prefix)}, cookie: 'FD_LOCALE' }\n`
+      site.param = undefined
+    }
+  }
   const fontNames = ['googleFont', 'localFont'].filter((name) => webfonts.some((line) => line.startsWith(name)))
   if (fontNames.length) site.imports.unshift(`import { ${fontNames.join(', ')} } from '@tessurix/runtime'`)
   output.set(routesFile, `${site.imports.join('\n')}${site.imports.length ? '\n\n' : ''}${constantText ? constantText.replaceAll('process.env.NEXT_PUBLIC_', 'process.env.PUBLIC_') + '\n' : ''}export const site = {
@@ -1825,6 +1851,7 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
   const old = /^\D*3/.test(deps.tailwindcss ?? '')
   const config = ['ts', 'js', 'mjs', 'cjs'].map((ext) => 'tailwind.config.' + ext).find((name) => existsSync(join(base, name)))
   let css = ''
+  const around = ':is([data-tx-layout], [data-tx-outlet], [data-tx-page]):not([hidden]) { display: contents; }'
   for (const path of styles) {
     if (/node_modules/.test(path)) continue
     css += readFileSync(path, 'utf8').trim() + '\n'
@@ -1843,14 +1870,21 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
       "@source inline('contents');",
       ...(config ? [`@config '../${config}';`] : []),
       ...(old ? ['', '/* No Tailwind 3 a borda padrão era cinza. */', '@layer base {', '  *,', '  ::after,', '  ::before {', '    border-color: var(--color-gray-200, currentcolor);', '  }', '}'] : []),
-      '', css, '',
+      '', '/* O que o roteador põe em volta da página não conta no layout. */', '@layer base {', `  ${around}`, '}', '', css, '',
     ].join('\n')
     if (old) general('package.json', 'estilo', 'Tailwind 3 passou para 4. Algumas classes mudaram de tamanho, como shadow-sm, rounded e ring. Confira com npx @tailwindcss/upgrade.')
-  } else css += '\n.contents {\n  display: contents;\n}\n'
+  } else css += `\n.contents {\n  display: contents;\n}\n${around}\n`
   for (const [name, { family, variable, fallback = 'ui-sans-serif, system-ui, sans-serif' }] of fonts)
     css += `\n.${name} {\n  font-family: '${family}', '${family} Fallback', ${fallback};\n}\n` + (variable ? `.${name}-variable {\n  ${variable}: '${family}', '${family} Fallback', ${fallback};\n}\n` : '')
   // Every partial goes along, so the relative addresses between the files are the same.
   for (const path of project.sheets) copies.set(placeOfText(path), path)
+  css = project.docs?.style(css) ?? css
+  if (project.docs) {
+    for (const { file, kind, text } of project.docs.notes) general(file, kind, text)
+    for (const { path, text } of texts) for (const from of project.docs.includes(path, text)) copies.set(posix.join('src', slash(relative(base, from)).replace(/^src\//, '')), from)
+    const start = 'src/pages/_instrumentation.client.ts'
+    output.set(start, `import { startDocs } from '@tessurix/runtime/docs-client'\n${output.get(start) ?? ''}\n// The search, the tabs and the menu of the documentation.\nstartDocs()\n`)
+  }
   if (project.velite) for (const path of project.velite.files) copies.set(placedIn(base, path), path)
   for (const text of programsOf(project.pkg.scripts)) general('package.json', 'conferir', 'O build do Next.js também roda "' + text + '". Se ele escreve arquivos do projeto, ponha-o em "tessurix.generate", no package.json.')
   if (project.prisma) {
@@ -1896,13 +1930,18 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
     if (format === 'po') general('next.config', 'conferir', 'Os textos dos arquivos .po foram para arquivos .json, sem as descrições.')
     if (outside) general('next.config', 'idioma', 'O build só procura useExtracted() em src. Traga para lá os componentes de fora.')
   }
-  for (const name of ['fumadocs-mdx', 'nextra', 'contentlayer', 'contentlayer2'])
+  if (project.docs) {
+    const added = project.docs.packages()
+    for (const name of Object.keys({ ...dependencies, ...devDependencies })) if ((/^fumadocs-/.test(name) || (added.lucide && name === 'lucide-react')) && ![...output.values()].some((text) => new RegExp(`['"]${name}[/'"]`).test(text))) for (const list of [dependencies, devDependencies]) delete list[name]
+    Object.assign(devDependencies, added)
+  }
+  for (const name of ['nextra', 'contentlayer', 'contentlayer2'])
     if (project.dependencies[name]) general('package.json', 'textos', name + ' lê os textos com partes do Next.js e não foi convertido. Use páginas .mdx, ou velite com "tessurix.generate".')
   if (missing.size) general('package.json', 'conferir', 'Instale os pacotes do projeto Next.js e converta de novo. Sem eles não dá para saber quais componentes rodam no navegador, e estes só aparecem no HTML do servidor: ' + [...missing].join(', ') + '.')
   const code = [...output].filter(([path]) => !/\.(css|json)$/.test(path))
   const flagged = new Set(review.filter((r) => files.has(resolve(base, r.file)) && r.kind !== 'conferir').map((r) => r.file))
   return {
-    configs: configs.pkg, output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options, mdx: imported.length > 0 || remoteText, yaml: frontmatter, markdown, data: [...data], prisma: !!project.prisma, generate: project.velite && [veliteCommands], ignored: project.velite && placedIn(base, project.velite.data), dependencies, devDependencies,
+    configs: configs.pkg, output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options, docs: project.docs?.mdx, mdx: imported.length > 0 || remoteText, yaml: frontmatter, markdown, data: [...data], prisma: !!project.prisma, generate: project.velite && [veliteCommands], ignored: project.velite && placedIn(base, project.velite.data), dependencies, devDependencies,
     review: review.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
     react: usesActions || code.some(([, text]) => text.includes('@tessurix/react')),
     counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
@@ -2300,6 +2339,7 @@ export function writeMigration(root, target, { force = false } = {}) {
   if (result.distDir) pkg.tessurix = { ...pkg.tessurix, distDir: result.distDir }
   if (Object.keys(result.options).length) pkg.tessurix = { ...pkg.tessurix, ...result.options }
   if (result.sass) pkg.tessurix = { ...pkg.tessurix, sass: { ...result.sass, ...pkg.tessurix?.sass } }
+  if (result.docs) pkg.tessurix = { ...pkg.tessurix, mdx: { ...pkg.tessurix?.mdx, ...result.docs } }
   if (result.markdown) pkg.tessurix = { ...pkg.tessurix, mdx: { ...pkg.tessurix?.mdx, md: true } }
   if (result.prisma) pkg.scripts = { ...pkg.scripts, postinstall: pkg.scripts?.postinstall ?? 'prisma generate' }
   if (result.generate) pkg.tessurix = { ...pkg.tessurix, generate: result.generate }

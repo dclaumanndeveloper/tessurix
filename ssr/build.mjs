@@ -47,7 +47,7 @@ import { imageSettings } from './images.mjs'
 import { compilerOptions, definitions } from './build-compiler.mjs'
 import { reactCompiler } from './react-compiler.mjs'
 import { setLives } from './data.mjs'
-import { publicVariables, checkEnvironment, cssModules, importedImages, importFinder, packagePicture, pictureFile } from './project.mjs'
+import { filesOf, publicVariables, checkEnvironment, cssModules, importedImages, importFinder, packagePicture, pictureFile } from './project.mjs'
 
 // Signs the cookie of draftMode() and closes the values of formAction(). A new build ends the drafts that were open.
 const secret = randomBytes(32).toString('hex')
@@ -141,12 +141,11 @@ function staleTimes(value) {
     throw Error('staleTimes needs seconds, such as { dynamic: 0, static: 300 }')
   return [dynamic, fixed]
 }
-const files = (await readdir('src/pages', { recursive: true }))
-  .map((f) => f.split(sep).join('/'))
+const files = (await filesOf('src/pages'))
   .filter((f) => !/\.test\.tsx?$/.test(f))
   .sort()
 // The compiler only reads TypeScript. The bundles read the JSON and the JavaScript that a program wrote beside it.
-for (const path of await readdir('src', { recursive: true }))
+for (const path of await filesOf('src'))
   if (/\.(json|[cm]?js)$/.test(path) && existsSync('dist') && !['.ts', '.tsx'].some((end) => existsSync(join('src', path.replace(/\.\w+$/, end))))) await cp(join('src', path), join('dist', path), { recursive: true })
 files.sort((a, b) => Number(b.endsWith('.client.tsx')) - Number(a.endsWith('.client.tsx')))
 // The configuration and the middleware decide how the pages are built.
@@ -322,7 +321,7 @@ const adapter = (client, owner, notes) => ({
       return contents === undefined && !place ? undefined : { contents: (place || '') + (contents ?? text) }
     })
     b.onLoad({ filter: /\.mdx?$/ }, async (args) => {
-      if (args.path.startsWith(resolve('dist') + sep) || outside.has(args.path)) return { contents: await mdxModule(args.path), resolveDir: dirname(args.path) }
+      if (args.path.startsWith(resolve('dist') + sep) || outside.has(args.path)) return { contents: await mdxModule(args.path, async (file) => notes?.push([file, await stamp(file), 'loader']), pictures), resolveDir: dirname(args.path) }
     })
     b.onResolve({ filter: /^tessurix:(react-)?components$/ }, mdxComponents)
     b.onLoad({ filter: /.*/, namespace: 'tx-mdx' }, () => ({ contents: 'export const useMDXComponents=()=>({})' }))
@@ -703,7 +702,7 @@ function levelsOf(path, imports) {
   return '[' + list + ']'
 }
 const inRegion = (path) => path.split('/').some(isInner)
-const isPage = (path) => !inRegion(path) && /\.(tsx|mdx?)$/.test(path) && !path.endsWith('.client.tsx') && (!/\.mdx?$/.test(path) || mdx.test(path)) && !path.split('/').at(-1).startsWith('_')
+const isPage = (path) => !inRegion(path) && !/(^|\/)route\.server\.tsx$/.test(path) && /\.(tsx|mdx?)$/.test(path) && !path.endsWith('.client.tsx') && (!/\.mdx?$/.test(path) || mdx.test(path)) && !path.split('/').at(-1).startsWith('_')
 const addressOf = (path) => {
   const parts = path.replace(/(\.server)?\.(tsx|mdx?)$/, '').split('/').filter((part) => !isGroup(part))
   if (parts.at(-1) === 'index') parts.pop()

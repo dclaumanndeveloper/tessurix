@@ -89,6 +89,7 @@ if (report.at(-1).status === 'passed') {
     node('test-own-env.mjs')
     node('test-own-email.mjs')
     node('test-own-chat.mjs')
+    node('test-docs.mjs')
     node('test-guides.mjs')
     node('test-parity.mjs')
     node('test-drawing.mjs')

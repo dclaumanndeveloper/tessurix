@@ -1,7 +1,10 @@
 // Packages that Tessurix replaces with its own code. The names are the same, so only the import changes.
 import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
-import ts from 'typescript'
+
+/** The TypeScript of the project where the command runs, so the CLI installs no package. */
+const ts = createRequire(join(process.cwd(), 'package.json'))('typescript')
 
 const classes = '@tessurix/runtime/classes'
 const theme = '@tessurix/react/theme'

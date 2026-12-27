@@ -8,9 +8,13 @@ import { addressIn, publishFile } from './build-styles.mjs'
 import { compileSass, sassFile } from './sass.mjs'
 
 // Build-time checks and transformations of the project files.
+/** The files of a folder. A folder may have the name of a file, as in llms.mdx/[...path]/route.server.ts. */
+export const filesOf = async (folder) =>
+  (await readdir(folder, { recursive: true, withFileTypes: true }))
+    .filter((item) => !item.isDirectory())
+    .map((item) => relative(folder, join(item.parentPath, item.name)).split(sep).join('/'))
 const source = async (pattern) =>
-  (await readdir('src', { recursive: true }))
-    .map((file) => file.split(sep).join('/'))
+  (await filesOf('src'))
     .filter((file) => pattern.test(file))
     .sort()
 
@@ -104,6 +108,17 @@ export function packagePicture(spec) {
  */
 export async function importedImages(finder, outside = []) {
   const found = new Map()
+  const add = async (path) => {
+    const data = await readFile(path)
+    const shared = path.startsWith(resolve('public') + sep)
+    const src = shared ? path.slice(resolve('public').length).split(sep).join('/') : await publishFile(path, data)
+    const { default: sharp } = await import('sharp')
+    // Some formats, such as .ico, have no size here.
+    const { width, height, orientation } = await sharp(data).metadata().catch(() => ({}))
+    const turned = orientation >= 5
+    found.set(path, { src, ...(width && { width: turned ? height : width, height: turned ? width : height }) })
+  }
+  const inTexts = !!JSON.parse(await readFile('package.json', 'utf8')).tessurix?.mdx?.docs
   for (const file of [...(await source(/(?<!\.d)\.(tsx?|mdx?)$/)).map((name) => resolve('src', name)), ...outside.filter((name) => /\.(tsx?|mdx?)$/.test(name))]) {
     const text = await readFile(file, 'utf8')
     for (const [, spec] of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]([^'"\n]+)['"]/g)) {
@@ -113,17 +128,31 @@ export async function importedImages(finder, outside = []) {
       if (!path || found.has(path)) continue
       // An import inside a comment or a text does not stop the build. The real one fails in the bundle.
       if (!existsSync(path)) continue
-      const data = await readFile(path)
-      const shared = path.startsWith(resolve('public') + sep)
-      const src = shared ? path.slice(resolve('public').length).split(sep).join('/') : await publishFile(path, data)
-      const { default: sharp } = await import('sharp')
-      // Some formats, such as .ico, have no size here.
-      const { width, height, orientation } = await sharp(data).metadata().catch(() => ({}))
-      const turned = orientation >= 5
-      found.set(path, { src, ...(width && { width: turned ? height : width, height: turned ? width : height }) })
+      await add(path)
+    }
+    // ![Tela](./tela.png) in a text of the documentation, and in the ones that it includes.
+    if (!inTexts || !/\.mdx?$/.test(file)) continue
+    const texts = [resolve(process.env.TESSURIX_ROOT ?? '.', relative(resolve(), file))]
+    for (const path of texts) {
+      const own = path === texts[0] ? text : await readFile(path, 'utf8').catch(() => '')
+      for (const [, name] of own.matchAll(/<include[^>]*>\s*([^<#\s]+\.mdx?)/g)) if (!texts.includes(resolve(dirname(path), name))) texts.push(resolve(dirname(path), name))
+      for (const [, one, two] of own.matchAll(/!\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))/g)) {
+        const place = pictureOf(one ?? two, path)
+        if (place && !found.has(place) && existsSync(place)) await add(place)
+      }
     }
   }
   return found
+}
+/** The file of a picture that a text names, or undefined when it is of another site. */
+export function pictureOf(address, text) {
+  const [name] = address.split(/[?#]/)
+  if (!pictureFile.test(name) || /^([a-z][\w+.-]*:|\/\/)/i.test(name)) return
+  let plain = name
+  try {
+    plain = decodeURI(name)
+  } catch {}
+  return plain.startsWith('/') ? join(resolve('public'), plain) : resolve(dirname(text), plain)
 }
 /** All modules in one pass, so names never collide and are the same on the server and in the browser. */
 /** change(css, path): the plugins of PostCSS. */

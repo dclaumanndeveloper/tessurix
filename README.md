@@ -36,6 +36,7 @@ pnpm dev
 | [Arrastar e soltar](ARRASTAR.md) | Listas, quadros e áreas de soltar, com mouse, dedo e teclado |
 | [E-mails](EMAIL.md) | E-mails em TSX, com Tailwind, Markdown e versão em texto |
 | [Conversa com IA](CONVERSA.md) | Respostas em fluxo, ferramentas, anexos e a rota do servidor |
+| [Site de documentação](DOCUMENTACAO.md) | Textos em Markdown com menu, busca, temas, idiomas e `llms.txt` |
 | [Bibliotecas](BIBLIOTECAS.md) | As mais usadas com o Next.js: quais funcionam e o equivalente de cada uma |
 | [Suporte](SUPORTE.md) | Versões, depreciação e Node |
 

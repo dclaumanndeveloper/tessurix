@@ -24,6 +24,7 @@ const guides = [
   ['ARRASTAR.md', 'Arrastar e soltar'],
   ['EMAIL.md', 'E-mails'],
   ['CONVERSA.md', 'Conversa com IA'],
+  ['DOCUMENTACAO.md', 'Site de documentação'],
   ['BIBLIOTECAS.md', 'Bibliotecas'],
   ['FASE-4.md', 'Operação'],
   ['FASE-5.md', 'Identidade e referência'],
