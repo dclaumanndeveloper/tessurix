@@ -1,7 +1,7 @@
 // .mdx and .md files become components. @mdx-js/mdx is installed only by the projects that use them.
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { resolve, sep } from 'node:path'
 import { transform } from 'esbuild'
 
 let compiler
@@ -32,7 +32,8 @@ export async function mdxModule(path) {
   compiler ??= start()
   const compile = await compiler
   const value = await readFile(path, 'utf8')
-  const source = 'src/' + path.slice(resolve('dist').length + 1).replaceAll('\\', '/')
+  const dist = resolve('dist') + sep
+  const source = (path.startsWith(dist) ? 'src/' + path.slice(dist.length) : path.slice(resolve().length + 1)).replaceAll('\\', '/')
   let code
   try {
     code = String(await compile({ value, path: source }, path.endsWith('.md') ? 'md' : 'mdx', react))

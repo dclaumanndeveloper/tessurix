@@ -75,14 +75,16 @@ export function importFinder(config = 'tsconfig.json') {
     }
     return options.baseUrl === undefined ? [] : [resolve(base, spec)]
   }
+  // With moduleSuffixes: ['.web', ''], ./button names button.web.tsx when there is one.
+  const suffixes = options.moduleSuffixes ?? ['']
   const find = (place) => {
     const path = place === src || place.startsWith(src + sep) ? dist + place.slice(src.length) : place
     const bare = path.replace(/\.[cm]?[jt]sx?$/, '')
-    return [...(bare === path ? [] : [bare + '.js']), path, path + '.js', join(path, 'index.js')].find(isFile) ??
-      (path === place ? undefined : isFile(place) ? path : undefined)
+    const tried = suffixes.flatMap((end) => (end ? [bare + end + '.js', join(path, 'index' + end + '.js')] : [...(bare === path ? [] : [bare + '.js']), path, path + '.js', join(path, 'index.js')]))
+    return tried.find(isFile) ?? (path === place ? undefined : isFile(place) ? path : undefined)
   }
   return (spec, folder) => {
-    if (/^\.{0,2}\/|^\.{1,2}$/.test(spec)) return spec[0] === '/' ? undefined : find(resolve(folder, spec))
+    if (/^\.{0,2}\/|^\.{1,2}$/.test(spec)) return spec[0] === '/' ? undefined : find(resolve(folder, spec.replace(/\?.*$/, '')))
     for (const place of places(spec.replace(/\?.*$/, ''))) {
       const found = find(place)
       if (found) return found
@@ -100,13 +102,13 @@ export function packagePicture(spec) {
  * Images that the code imports: path in the disk -> { src, width, height }.
  * One of src/ goes to public/_media with the hash of its content in the name. One of public/ keeps its address.
  */
-export async function importedImages(finder) {
+export async function importedImages(finder, outside = []) {
   const found = new Map()
-  for (const file of await source(/(?<!\.d)\.(tsx?|mdx?)$/)) {
-    const text = await readFile('src/' + file, 'utf8')
+  for (const file of [...(await source(/(?<!\.d)\.(tsx?|mdx?)$/)).map((name) => resolve('src', name)), ...outside.filter((name) => /\.(tsx?|mdx?)$/.test(name))]) {
+    const text = await readFile(file, 'utf8')
     for (const [, spec] of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]([^'"\n]+)['"]/g)) {
       if (!pictureFile.test(spec)) continue
-      const place = /^\.{1,2}\//.test(spec) ? resolve('src', dirname(file), spec) : (finder(spec) ?? packagePicture(spec))
+      const place = /^\.{1,2}\//.test(spec) ? resolve(dirname(file), spec) : (finder(spec) ?? packagePicture(spec))
       const path = place?.startsWith(resolve('dist') + sep) ? resolve('src', place.slice(resolve('dist').length + 1)) : place
       if (!path || found.has(path)) continue
       // An import inside a comment or a text does not stop the build. The real one fails in the bundle.
@@ -124,10 +126,13 @@ export async function importedImages(finder) {
   return found
 }
 /** All modules in one pass, so names never collide and are the same on the server and in the browser. */
-export async function cssModules() {
+/** change(css, path): the plugins of PostCSS. */
+export async function cssModules(change, target) {
   const files = await source(/\.module\.(css|s[ac]ss)$/)
   if (!files.length) return { names: {}, css: '' }
+  const styled = (css, path) => change?.(css, path.startsWith(resolve('dist') + sep) ? resolve('src', relative(resolve('dist'), path)) : path) ?? css
   const { outputFiles } = await build({
+    target,
     stdin: {
       contents:
         files.map((file, i) => 'import m' + i + ' from ' + JSON.stringify('./dist/' + file)).join('\n') +
@@ -145,10 +150,11 @@ export async function cssModules() {
         name: 'sass',
         setup: (b) =>
           b.onLoad({ filter: sassFile }, async ({ path }) => ({
-            contents: await compileSass(resolve('src', path.slice(resolve('dist').length + 1))),
+            contents: await styled(await compileSass(resolve('src', path.slice(resolve('dist').length + 1))), path),
             loader: 'local-css',
           })),
       },
+      ...(change ? [{ name: 'postcss', setup: (b) => b.onLoad({ filter: /\.css$/ }, async ({ path }) => ({ contents: await styled(await readFile(path, 'utf8'), path), loader: /\.module\.css$/.test(path) ? 'local-css' : 'css' })) }] : []),
       {
         // An address that starts with / comes from public/, so it stays as written. The other files are beside the styles.
         name: 'public-urls',

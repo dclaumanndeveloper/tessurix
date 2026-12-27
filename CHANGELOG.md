@@ -12,6 +12,9 @@
 - `@tessurix/runtime/env`: `createEnv` [confere as variáveis de ambiente](APLICACOES.md) no build e ao iniciar, com tipos. `migrate-next` troca o `t3-env`.
 - `@tessurix/runtime/email`: [e-mails em TSX](EMAIL.md) com os elementos que os programas de e-mail aceitam, classes do Tailwind, Markdown e versão em texto. `@tessurix/react/email` tem os nomes do React Email, e `migrate-next` faz a troca.
 - `@tessurix/runtime/chat`: [conversa com IA](CONVERSA.md) em sinais, com ferramentas, dados e anexos, e `chatResponse` para a rota. `@tessurix/react/chat` tem os nomes de `@ai-sdk/react`, e `migrate-next` faz a troca.
+- `import.meta.glob`, `import.meta.env`, `with { type: 'text' }`, `with { turbopackLoader }` e os comentários `turbopackIgnore` e `turbopackOptional`: [vários arquivos de uma vez](APLICACOES.md), também fora de `src`. `tessurix.loaders` aceita `type` sem loaders, e `asset`.
+- `postcss.config`, `babel.config`, `.babelrc`, `browserslist` e `moduleSuffixes`: [o build lê as configurações do projeto](APLICACOES.md), também em `tessurix test`. `migrate-next` leva as que o projeto usa. Sem `browserslist`, o JavaScript e o CSS são escritos para Chrome 111, Firefox 111 e Safari 16.4.
+- Correção: `type: 'bytes'` em `tessurix.loaders` usava uma função que o Node 24 não tem.
 - `migrate-next` mantém no projeto as versões antigas dos pacotes que ele troca, como `zustand` 4 e TanStack Query 4.
 - O evento `tessurix:route` avisa também o fim da navegação, com `phase: 'end'`.
 - `<style jsx>`, `css`, `css.global` e `css.resolve`, em componentes do Tessurix e do React. O build os transforma em CSS comum: nada roda no navegador. `migrate-next` mantém os do `styled-jsx`.

@@ -13,7 +13,8 @@ for (const [value, message] of [
   [{ '*.x': [{ options: {} }] }, /name of each loader/],
   [{ '*.x': { loaders: ['a'], as: '*.css' } }, /unknown "as"/],
   [{ '*.x': { loaders: ['a'], as: '*.js', type: 'text' } }, /not both/],
-  [{ '*.x': { loaders: ['a'], type: 'asset' } }, /unknown type/],
+  [{ '*.x': { loaders: ['a'], type: 'outro' } }, /unknown type/],
+  [{ '*.x': { loaders: ['a'], type: 'asset' } }, /no loaders with the type asset/],
   [{ '*.x': { loaders: ['a'], condition: 'mobile' } }, /unknown condition/],
   [{ '*.x': { loaders: ['a'], condition: { size: '1' } } }, /unknown condition/],
 ])

@@ -12,7 +12,7 @@ const inside = (path, folder) => path.startsWith(folder + sep)
 
 /** The module that comes out of the loaders, by the name in "as" or the type in "type". */
 const outputs = { js: 'js', mjs: 'js', cjs: 'js', jsx: 'jsx', ts: 'ts', mts: 'ts', tsx: 'tsx', json: 'json', txt: 'text' }
-const types = { ecmascript: 'jsx', typescript: 'tsx', json: 'json', text: 'text', raw: 'text', bytes: 'binary' }
+const types = { ecmascript: 'jsx', typescript: 'tsx', json: 'json', text: 'text', raw: 'text', bytes: 'binary', asset: 'asset' }
 const wrong = (glob, text) => Error('tessurix.loaders["' + glob + '"] ' + text)
 
 function outputOf(glob, { as, type }) {
@@ -67,18 +67,22 @@ export function loaderRules(value) {
   if (typeof value !== 'object' || !value || Array.isArray(value)) throw Error('tessurix.loaders needs an object, such as { "*.yaml": ["yaml-loader"] }')
   return Object.entries(value).flatMap(([glob, given]) => {
     // A list of loaders, one rule, or a list of rules.
-    const list = Array.isArray(given) ? (given.some((item) => item?.loaders) ? given : [{ loaders: given }]) : [given]
+    const list = Array.isArray(given) ? (given.some((item) => item?.loaders || item?.type || item?.as) ? given : [{ loaders: given }]) : [given]
     return list.map((rule) => {
-      if (!Array.isArray(rule?.loaders) || !rule.loaders.length) throw wrong(glob, 'needs a list of loaders')
-      const loaders = rule.loaders.map((item) => (typeof item === 'string' ? { loader: item } : item))
+      // type and as alone say how to read the file.
+      if (!rule?.loaders?.length && !(rule?.loaders === undefined && (rule?.type || rule?.as))) throw wrong(glob, 'needs a list of loaders, type or as')
+      const loaders = [rule.loaders ?? []].flat().map((item) => (typeof item === 'string' ? { loader: item } : item))
       if (loaders.some((item) => typeof item?.loader !== 'string')) throw wrong(glob, 'needs the name of each loader')
-      return { glob, match: globOf(glob), loaders, output: outputOf(glob, rule), test: condition(glob, rule.condition) }
+      const output = outputOf(glob, rule)
+      if (output === 'asset' && loaders.length) throw wrong(glob, 'takes no loaders with the type asset')
+      const { query } = rule.condition ?? {}
+      return { glob, match: globOf(glob), loaders, output, test: condition(glob, rule.condition), ...(typeof query === 'string' && !expression(query) && { query }) }
     })
   })
 }
 
 /** The loaders of webpack, with the part of their API that works in Turbopack. */
-export function loaderRunner(value, { root }) {
+export function loaderRunner(value, { root, publish }) {
   const rules = loaderRules(value)
   if (!rules.length) return
   const local = createRequire(join(root, 'package.json'))
@@ -132,6 +136,11 @@ export function loaderRunner(value, { root }) {
       }
       const rule = list.find((item) => item.test(file))
       if (!rule) return
+      if (rule.output === 'asset') {
+        // Without basePath, as the pictures: the elements add it.
+        const address = await publish(path)
+        return { uses: [[path, address, 'browser']], load: { contents: 'export default ' + JSON.stringify(address), loader: 'js' } }
+      }
       const uses = new Set()
       const chain = await Promise.all(rule.loaders.map(async ({ loader, options }) => ({ ...(await open(loader, rule.glob)), options: options ?? {}, name: loader, data: {} })))
       for (const item of chain) if (/^\./.test(item.name)) uses.add(item.path)
@@ -148,6 +157,8 @@ export function loaderRunner(value, { root }) {
       if (map && ['js', 'jsx', 'ts', 'tsx'].includes(loader))
         contents = String(source).replace(/\n\/\/# sourceMappingURL=.*\s*$/, '') + '\n//# sourceMappingURL=data:application/json;base64,' + Buffer.from(typeof map === 'string' ? map : JSON.stringify(map)).toString('base64')
       const hashes = await Promise.all([...uses].filter((item) => item !== place).map(async (item) => [item, await stamp(item), 'loader']))
+      // esbuild writes Uint8Array.fromBase64, which Node 24 and older browsers do not have.
+      if (loader === 'binary') return { uses: hashes, load: { contents: `export default Uint8Array.from(atob('${Buffer.from(contents).toString('base64')}'),(letter)=>letter.charCodeAt(0))`, loader: 'js' } }
       return { uses: hashes, load: { contents, loader, resolveDir: dirname(path) } }
     }
   }
@@ -264,7 +275,7 @@ export function loaderRunner(value, { root }) {
     }
     return values
   }
-  return { covers: (path) => rules.some((rule) => matchesGlob(slashes(relative(resolve(), path)), rule.match)), run }
+  return { covers: (path, query = '') => rules.some((rule) => (rule.query === undefined || rule.query === query) && matchesGlob(slashes(relative(resolve(), path)), rule.match)), run }
 }
 /** What a file or a folder has now. */
 export async function stamp(path) {

@@ -102,6 +102,8 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | Rotas interceptadas em `(.)foto`, `(..)foto` e `(...)foto` | As mesmas pastas, com `index.server.tsx` |
 | Sass, `sassOptions` e `assetPrefix` | Os mesmos arquivos, `tessurix.sass` no `package.json` e `assetPrefix` |
 | Tailwind 3 com `@tailwind` | Tailwind 4 |
+| `postcss.config`, `babel.config`, `.babelrc` e `browserslist` | Os mesmos, com os pacotes que usam. Uma configuração que só tem o que o build já faz é retirada |
+| `resolveExtensions` | A conversão usa o arquivo escolhido por ele. Para os próximos, use `moduleSuffixes` |
 | `NEXT_PUBLIC_` | `PUBLIC_`. Os arquivos `.env` não são copiados, só os de exemplo: copie-os e troque o prefixo |
 | `route.ts` com `dynamic = 'force-static'` | `prerender = true` |
 | `experimental.sri` | `sri` em `_routes.server.ts` |
@@ -114,6 +116,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `crossOrigin`, `generateEtags`, `reactStrictMode`, `compress` | Os mesmos nomes em `_routes.server.ts` |
 | `outputHashSalt`, `serverExternalPackages`, `typescript.ignoreBuildErrors`, `agentRules`, `reactCompiler` | `tessurix.hashSalt`, `external`, `typescript`, `agentRules` e `reactCompiler` no `package.json` |
 | `turbopack.rules` e as regras simples de `webpack` | `tessurix.loaders` no `package.json`. O resto de `webpack` aparece no relatório |
+| `import.meta.glob`, `import.meta.env`, `with { turbopackLoader }` e os comentários de `import()` | Os mesmos. Quando os arquivos mudam de nome na conversão, `import.meta.glob` vira uma lista, e o relatório avisa |
 | `@svgr/webpack` | `import Marca from './marca.svg?component'` nas páginas e `?react` nos componentes React |
 | `distDir`, `devIndicators` | `tessurix.distDir` no `package.json` e `devIndicators` |
 | `allowedDevOrigins` | `tessurix.devHosts` no `package.json` |
