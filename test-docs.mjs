@@ -270,7 +270,8 @@ async function check(base, name, log, { dev = false } = {}) {
     assert.equal(await code.locator('.diff.add').count(), 1)
     await code.getByRole('button').click()
     await code.locator('[data-done]').waitFor()
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "const segredo = 1\nconst c = '<b>'")
+    // Windows keeps its own line ends.
+    assert.equal((await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n'), "const segredo = 1\nconst c = '<b>'")
     // The components.
     const tabs = page.locator('.td-tabs', { hasText: 'Linux' }).last()
     assert(await tabs.getByText('No Linux').isVisible())
