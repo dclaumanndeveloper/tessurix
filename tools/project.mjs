@@ -94,7 +94,7 @@ if (cmd === 'migrate-next') {
                   --https   --https-key <arquivo> --https-cert <arquivo>
   build         Build de produção
                   --export <pasta>   --standalone [pasta]   --adapter <arquivo>   --vercel
-                  --no-mangling   --profile   --build-mode compile|generate
+                  --no-mangling   --profile   --no-cache   --build-mode compile|generate
   start         Servidor de produção
                   -p, --port <porta>   -H, --hostname <endereço>   --keep-alive-timeout <ms>
   rollback      Volta para o build anterior
@@ -176,21 +176,38 @@ async function publish(id, previous) {
   await writeFile(file, JSON.stringify({ id, previous }))
   await rename(file, current)
 }
-async function run(cwd, args, env) {
+/** types: the check that runs at the same time. The program receives a message when it ends, and what it says waits for it. */
+async function run(cwd, args, env, types) {
   const child = spawn(process.execPath, args, {
     cwd,
     env,
-    stdio: ['inherit', 'pipe', 'pipe'],
+    stdio: ['inherit', 'pipe', 'pipe', ...(types ? ['ipc'] : [])],
     windowsHide: true,
   })
   let output = ''
+  let held = types && []
   for (const name of ['stdout', 'stderr'])
     child[name].on('data', (data) => {
-      process[name].write(data)
+      if (held) held.push([name, data])
+      else process[name].write(data)
       output = (output + data).slice(-20000)
     })
-  if ((await once(child, 'close'))[0] !== 0)
-    throw Object.assign(Error('Falha na compilação'), { output: explain(output, cwd) })
+  const closed = once(child, 'close')
+  // The errors of the types are told first, and alone.
+  const right = types?.then(
+    () => {
+      for (const [name, data] of held) process[name].write(data)
+      held = undefined
+      if (child.connected) child.send('types', () => {})
+    },
+    async (error) => {
+      child.kill()
+      await closed
+      throw error
+    },
+  )
+  const [[code]] = await Promise.all([closed, right])
+  if (code !== 0) throw Object.assign(Error('Falha na compilação'), { output: explain(output, cwd) })
 }
 /** Keep the messages that name a source file. Drop the internals of the build script. */
 function explain(output, cwd) {
@@ -318,6 +335,52 @@ async function compile() {
     throw error
   }
 }
+/** What a build keeps for the next one. Hosting services keep node_modules, and Vercel also keeps .vercel/cache. */
+function cacheFolder() {
+  if (cmd === 'dev') return join(base, 'cache')
+  if (cmd !== 'build' || local || process.argv.includes('--no-cache')) return ''
+  return join(root, process.env.VERCEL === '1' ? '.vercel/cache/tessurix' : 'node_modules/.cache/tessurix', process.argv.includes('--vercel') ? 'vercel' : 'server')
+}
+/** Checks the types in a copy, because the build changes the files of its folder. end: a promise. */
+async function stagedTypes(stage, config, cache) {
+  const args = [resolve('node_modules/typescript/bin/tsc'), '-p', config, '--noEmit', '--jsxFragmentFactory', 'Fragment']
+  // Always the same folder, so TypeScript finds what it already checked. Another build at the same time uses its own.
+  const place = join(base, 'types')
+  const mark = join(base, 'types.lock')
+  const own = cache && (await lock(mark))
+  const folder = own ? place : await mkdtemp(join(base, 'types-'))
+  const clean = async () => {
+    await rm(folder, { recursive: true, force: true }).catch(() => {})
+    if (own) await rm(mark, { force: true }).catch(() => {})
+  }
+  try {
+    await rm(folder, { recursive: true, force: true })
+    await mkdir(folder, { recursive: true })
+    for (const { name } of await readdir(stage, { withFileTypes: true }))
+      if (!/^(ssr|tools|dist|\.tessurix|tessurix-server\.mjs|application\.mjs|server\.mjs)$/.test(name)) await cp(join(stage, name), join(folder, name), { recursive: true })
+    if (own) await mkdir(cache, { recursive: true })
+  } catch (error) {
+    await clean()
+    throw error
+  }
+  const running = run(folder, own ? [...args, '--incremental', '--tsBuildInfoFile', join(cache, 'types.tsbuildinfo')] : args, process.env).finally(clean)
+  running.catch(() => {})
+  return { end: running }
+}
+/** false: another build that is still running has it. */
+async function lock(file) {
+  try {
+    await writeFile(file, String(process.pid), { flag: 'wx' })
+    return true
+  } catch {}
+  const pid = Number(await readFile(file, 'utf8').catch(() => 0))
+  try {
+    if (pid && pid !== process.pid) process.kill(pid, 0)
+  } catch (error) {
+    if (error.code === 'ESRCH') return writeFile(file, String(process.pid)).then(() => true)
+  }
+  return false
+}
 async function fill(stage) {
   const id = basename(stage)
   const source = (name) => (local ? repo : join(root, 'node_modules/@tessurix', name))
@@ -348,8 +411,8 @@ async function fill(stage) {
   const extracted = await extractMessages(root, stage)
   for (const { locale, count } of extracted.missing) if (cmd !== 'dev') console.log(count + (count === 1 ? ' texto' : ' textos') + ' sem tradução em ' + locale)
   // In development the types are checked by another process, while the page already shows the edit.
-  if (cmd !== 'dev' && !types.skip)
-    await run(stage, [resolve('node_modules/typescript/bin/tsc'), '-p', types.config, '--noEmit', '--jsxFragmentFactory', 'Fragment'], process.env)
+  const cache = cacheFolder()
+  const checked = cmd !== 'dev' && !types.skip ? (await stagedTypes(stage, types.config, cache)).end : undefined
   // The types see the texts, and the build sees their keys.
   await extracted.write()
   await writeFile(join(stage, 'outside.json'), JSON.stringify(await plan.write()))
@@ -361,9 +424,10 @@ async function fill(stage) {
     TESSURIX_DEV_ID: cmd === 'dev' ? id : '',
     TESSURIX_ROOT: root,
     TESSURIX_FONT_CACHE: join(base, 'fonts'),
-    TESSURIX_BUILD_CACHE: cmd === 'dev' ? join(base, 'cache') : '',
+    TESSURIX_BUILD_CACHE: cache,
+    TESSURIX_TYPES: checked ? 'wait' : '',
     TESSURIX_TARGET: process.argv.includes('--vercel') ? 'vercel' : '',
-  })
+  }, checked)
   return id
 }
 /** The console of the browser, with logging.browser. Only the pages of this server may write here. */

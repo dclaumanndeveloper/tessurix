@@ -1,5 +1,6 @@
 // tessurix build --build-mode generate: makes the pages of a build that only compiled. The code of the project is not compiled again.
 import { readFile, writeFile } from 'node:fs/promises'
+import { finished } from './alive.mjs'
 import { setAssets, setBase, setCrossOrigin, setSlash } from './base.mjs'
 import { setLives } from './data.mjs'
 import { loadFonts } from './fonts.mjs'
@@ -42,5 +43,4 @@ for (const route of routes) {
 }
 await writeFile('.tessurix/assets.json', JSON.stringify(assets))
 await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
-// A page may leave a connection open, such as the one of a database.
-setTimeout(() => process.exit(), 2000).unref()
+await finished()

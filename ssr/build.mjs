@@ -14,7 +14,7 @@ import { cp, readFile, realpath } from 'node:fs/promises'
 const mainFields = ['module', 'main']
 const chunks = {}
 const sourceMaps = {}
-import { build, transform } from 'esbuild'
+import { build, formatMessages, transform } from 'esbuild'
 import { readdir, mkdir, writeFile, appendFile } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { setActionKeys } from './form-actions.mjs'
@@ -52,6 +52,8 @@ import { filesOf, publicVariables, checkEnvironment, cssModules, importedImages,
 // Signs the cookie of draftMode() and closes the values of formAction(). A new build ends the drafts that were open.
 const secret = randomBytes(32).toString('hex')
 setActionKeys(process.env.TESSURIX_ACTION_KEY, secret)
+/** The types are checked at the same time. No page runs before they are right. */
+const typed = process.env.TESSURIX_TYPES === 'wait' ? new Promise((done) => process.once('message', done)) : undefined
 const compileOnly = process.env.TESSURIX_BUILD_MODE === 'compile'
 /** Options of the build in the package.json of the project. */
 const options = JSON.parse(await readFile('package.json', 'utf8')).tessurix ?? {}
@@ -86,7 +88,13 @@ const tailwind = spawn(
 const styled = once(tailwind, 'close')
 styled.catch(() => {})
 const analyzing = !!process.env.TESSURIX_ANALYZE
-const reuse = await bundler(process.env.TESSURIX_BUILD_CACHE, configFiles.map((path) => join(root, path)))
+/** The lockfile of the project, or of the repository around it. */
+const locks = []
+for (let folder = root; ; folder = dirname(folder)) {
+  locks.push(...['pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb', 'pnpm-workspace.yaml'].map((name) => join(folder, name)))
+  if (folder === dirname(folder)) break
+}
+const reuse = await bundler(process.env.TESSURIX_BUILD_CACHE, [...configFiles.map((path) => join(root, path)), ...locks], (await filesOf('src')).sort())
 const bundle = (name, options, ...rest) => reuse(name, analyzing ? { ...options, metafile: true } : options, ...rest)
 const analysis = analyzing ? new (await import('./build-analysis.mjs')).Analysis() : undefined
 // Names that a person can read in the browser, with --no-mangling.
@@ -216,8 +224,10 @@ const machine = new Set()
 // These start another file of theirs, or change how Node loads modules.
 const loose = new Set(['pino', 'pino-pretty', 'pino-roll', 'thread-stream', 'jsdom', 'puppeteer', 'puppeteer-core', 'playwright', 'playwright-core', '@sparticuz/chromium', '@sparticuz/chromium-min', 'import-in-the-middle', 'require-in-the-middle', 'typescript', 'ts-morph', 'newrelic', 'dd-trace', '@appsignal/nodejs', '@highlight-run/node', 'firebase-admin', 'google-gax', 'config', 'express', 'keyv', 'node-cron', 'ts-node', 'eslint', 'webpack', 'prettier'])
 const natives = new Map()
+const machineName = (name) => machine.has(name) && name
+const packageOf = (path) => path.split('/').slice(0, path[0] === '@' ? 2 : 1).join('/')
 function native(path) {
-  const name = path.split('/').slice(0, path[0] === '@' ? 2 : 1).join('/')
+  const name = packageOf(path)
   if (!natives.has(name)) natives.set(name, inspect(name))
   return natives.get(name)
 }
@@ -329,6 +339,8 @@ const adapter = (client, owner, notes) => ({
     b.onLoad({ filter: /\.(css|s[ac]ss)$/ }, (args) => {
       if (!modules.names[args.path])
         throw Error('Import global styles in src/style.css, or rename the file to .module.css')
+      // Another file that it imports may change its classes.
+      notes?.push([slashed(args.path), named(args.path), 'style'])
       return { contents: 'export default ' + JSON.stringify(modules.names[args.path]) }
     })
     b.onResolve({ filter: drawingFile }, ({ path, importer, resolveDir }) => {
@@ -380,6 +392,7 @@ const adapter = (client, owner, notes) => ({
         if (args.namespace === 'tx-client') return
         const path = resolve(args.resolveDir, args.path)
         if (!islands.has(path)) throw Error('Client components must be in src/pages')
+        notes?.push([slashed(path), islands.get(path), 'island'])
         return { path, namespace: 'tx-client' }
       })
       b.onLoad({ filter: /.*/, namespace: 'tx-client' }, (args) => ({
@@ -417,18 +430,27 @@ const adapter = (client, owner, notes) => ({
     // The classes of an e-mail. The project does not need to have the package.
     b.onResolve({ filter: /^tailwindcss$/ }, ({ importer }) => (/[\\/]email-styles\.js$/.test(importer) ? { path: resolve(dirname(require.resolve('tailwindcss')), 'lib.mjs') } : undefined))
     if (!client) nested.load(b)
+    const inner = async ({ path, importer }) => {
+      const found = await nested.find(path, importer)
+      if (found) {
+        const [way] = JSON.parse(found.path)
+        notes?.push([way[0], machineName(way.at(-1)), 'external'])
+      }
+      return found
+    }
     if (!client)
       b.onResolve({ filter: /^(@[\w.-]+\/)?[\w.-]+(\/.*)?$/ }, async (args) => {
         if (args.pluginData === 'tx-own') return
         const folder = await native(args.path)
-        if (!folder) return nested.find(args.path, args.importer)
+        if (!folder) return inner(args)
         // Inside another package, only the copy that the project itself finds.
         if (!args.importer.startsWith(resolve('dist') + sep)) {
           const found = await b.resolve(args.path, { importer: args.importer, kind: args.kind, resolveDir: args.resolveDir, namespace: args.namespace, pluginData: 'tx-own' })
           // Windows has a short and a long name for the same folder.
-          if (!(await realpath(found.path).catch(() => '')).startsWith(folder + sep)) return nested.find(args.path, args.importer)
+          if (!(await realpath(found.path).catch(() => '')).startsWith(folder + sep)) return inner(args)
         }
         externals.add(args.path)
+        notes?.push([args.path, machineName(packageOf(args.path)), 'external'])
         return { path: args.path, external: true }
       })
     b.onResolve({ filter: /^@tessurix\/runtime\/jsx-runtime$/ }, ({ importer }) => {
@@ -563,9 +585,20 @@ function draws(path) {
   return found
 }
 const drawer = (path) => existsSync(resolve('src', path.slice(resolve('dist').length + 1, -3) + '.tsx')) && draws(path)
+const slashed = (path) => relative(process.cwd(), path).replaceAll(sep, '/')
+const named = (path) => createHash('sha256').update(JSON.stringify(modules.names[path] ?? null)).digest('hex')
 const unchanged = (owner) => async (notes) => {
   for (const [path, name, kind] of notes)
-    if (kind === 'loader' ? (await stamp(path)) !== name : kind === 'action' ? !(existsSync(path) && packageActions.keep(path, name)) : kind ? !(await neighbors.same([path, name, kind])) : !existsSync(path) || ((await sharedModule(resolve(path), owner)) ?? null) !== name) return false
+    if (kind === 'external') continue
+    else if (kind === 'island' || kind === 'style') {
+      if ((kind === 'island' ? islands.get(resolve(path)) : named(resolve(path))) !== name) return false
+    } else if (kind === 'loader' ? (await stamp(path)) !== name : kind === 'action' ? !(existsSync(path) && packageActions.keep(path, name)) : kind ? !(await neighbors.same([path, name, kind])) : !existsSync(path) || ((await sharedModule(resolve(path), owner)) ?? null) !== name) return false
+  // The server finds these packages outside the bundle.
+  for (const [path, compiled, kind] of notes)
+    if (kind === 'external') {
+      externals.add(path)
+      if (compiled) machine.add(compiled)
+    }
   return true
 }
 function sharedModule(path, owner) {
@@ -851,6 +884,27 @@ async function buildBrowser() {
     }
   return names
 }
+/** Builds the file that the server loads for a page or a handler. */
+async function serverFile(path, id, contents) {
+  const notes = []
+  const result = await bundle('server:' + path, { ...serverOptions(id, contents, notes), logLevel: 'silent' }, notes, unchanged())
+  analysis?.server(id, result.metafile)
+  const [file] = markServer(result.outputFiles)
+  tagged ||= writesStyle(file.text)
+  await writeServer('.tessurix/' + id + '.mjs', file.contents)
+  return result.warnings
+}
+/** Many files are built at once. Their messages are told in the order of the files, and only the first error. */
+async function told(ready) {
+  const tell = async (messages, kind) => messages?.length && console.error((await formatMessages(messages, { kind })).join('\n'))
+  await ready.then((warnings) => tell(warnings, 'warning'), async (error) => {
+    await tell(error.errors, 'error')
+    throw error
+  })
+}
+const building = []
+/** What runs the code of the pages. */
+const making = []
 setManifest(files.some((path) => metadataFile.exec(path.split('/').at(-1))?.[1] === 'manifest'))
 for (const [path, source] of sources) {
   const leaf = path.split('/').at(-1)
@@ -996,12 +1050,12 @@ for (const [path, source] of sources) {
        export const wrappers=[${layouts.map((_, i) => 'Layout' + i).join(',')}]
        export const heads=[${layouts.map((_, i) => 'Head' + i).join(',')}]
        await loaded()`
-    const notes = []
-    const result = await bundle('server:' + path, serverOptions(id, contents, notes), notes, unchanged())
-    analysis?.server(id, result.metafile)
-    const [file] = markServer(result.outputFiles)
-    tagged ||= writesStyle(file.text)
-    await writeServer('.tessurix/' + id + '.mjs', file.contents)
+    const ready = serverFile(path, id, contents)
+    if (config || middleware) await told(ready)
+    else {
+      ready.catch(() => {})
+      building.push(ready)
+    }
   }
   if (config) {
     const { page } = await import('../.tessurix/' + route.id + '.mjs')
@@ -1044,25 +1098,30 @@ for (const [path, source] of sources) {
   }
   if (intl) installIntl(() => import('../.tessurix/' + route.id + '.mjs'))
   if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher).covers
-  // The module runs in the build only when it has something to say.
-  const levels = [source, ...(kind === 'page' ? [...layouts].reverse() : [])]
-  if (!config && !middleware && !island && (await Promise.all(levels.map((file) => readFile(compiled(file), 'utf8')))).some((text) => /\b(maxDuration|preferredRegion)\b/.test(text))) {
-    const { page, heads } = await import('../.tessurix/' + id + '.mjs')
-    const nearest = (name) => [page, ...(kind === 'page' ? [...heads].reverse() : [])].find((item) => item[name] !== undefined)?.[name]
-    const own = vercelOptions({ maxDuration: nearest('maxDuration'), preferredRegion: nearest('preferredRegion') })
-    if (Object.keys(own).length) functions[id] = own
-  }
-  // Only these modules run in the build. The others may open a connection.
-  const answers = api && (meta || /\b(prerender|revalidate|generateStaticParams)\b/.test(await readFile(compiled(source), 'utf8')))
-  // --build-mode compile: nothing of the pages runs here. ssr/prerender.mjs makes them, or the first visit does.
-  if (compileOnly) route.later = answers || kind === 'page' || undefined
-  else if (answers) await generateAnswers(route, site, closed.protected, settings)
-  if (kind === 'page' && !compileOnly) {
-    await generateStatic(route, site, closed, settings)
-    for (const hash of Object.values(route.og ?? {}).flatMap((images) => Object.values(images)))
-      drawings['/_tessurix/og/' + hash + '.png'] = { type: 'image/png', hash }
-  }
+  making.push(async () => {
+    // The module runs in the build only when it has something to say.
+    const levels = [source, ...(kind === 'page' ? [...layouts].reverse() : [])]
+    if (!config && !middleware && !island && (await Promise.all(levels.map((file) => readFile(compiled(file), 'utf8')))).some((text) => /\b(maxDuration|preferredRegion)\b/.test(text))) {
+      const { page, heads } = await import('../.tessurix/' + id + '.mjs')
+      const nearest = (name) => [page, ...(kind === 'page' ? [...heads].reverse() : [])].find((item) => item[name] !== undefined)?.[name]
+      const own = vercelOptions({ maxDuration: nearest('maxDuration'), preferredRegion: nearest('preferredRegion') })
+      if (Object.keys(own).length) functions[id] = own
+    }
+    // Only these modules run in the build. The others may open a connection.
+    const answers = api && (meta || /\b(prerender|revalidate|generateStaticParams)\b/.test(await readFile(compiled(source), 'utf8')))
+    // --build-mode compile: nothing of the pages runs here. ssr/prerender.mjs makes them, or the first visit does.
+    if (compileOnly) route.later = answers || kind === 'page' || undefined
+    else if (answers) await generateAnswers(route, site, closed.protected, settings)
+    if (kind === 'page' && !compileOnly) {
+      await generateStatic(route, site, closed, settings)
+      for (const hash of Object.values(route.og ?? {}).flatMap((images) => Object.values(images)))
+        drawings['/_tessurix/og/' + hash + '.png'] = { type: 'image/png', hash }
+    }
+  })
 }
+for (const ready of building) await told(ready)
+await typed
+for (const make of making) await make()
 const asked = packageActions.module([...scripts.values(), ...Object.values(chunks)].map(String))
 if (asked) {
   const id = routes.length
@@ -1093,12 +1152,12 @@ const assets = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
 await writeFile('.tessurix/assets.json', JSON.stringify({ ...assets, ...drawings }))
 if (!files.includes('_routes.server.ts'))
   await writeFile('.tessurix/images.json', JSON.stringify({ ...imageSettings(), maxBytes: undefined, maxAge: undefined }))
-await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promise.all(shared.values()))]))
+await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promise.all(shared.values()))].sort()))
 // They are copied to the function, and have to be the ones of its system.
 if (machine.size && process.env.TESSURIX_TARGET === 'vercel' && !(process.platform === 'linux' && process.arch === 'x64'))
   throw Error('Pacotes com código nativo precisam do build em Linux x64, como o da Vercel: ' + [...machine].join(', '))
 await writeFile('.tessurix/vercel.json', JSON.stringify({ options: vercel, functions }))
-await writeFile('.tessurix/externals.json', JSON.stringify([...externals]))
+await writeFile('.tessurix/externals.json', JSON.stringify([...externals].sort()))
 await writeFile('.tessurix/files.json', JSON.stringify([...ownFiles]))
 await writeFile('.tessurix/base.json', JSON.stringify([basePath(), assetPrefix(), trailingSlash()]))
 await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
@@ -1152,3 +1211,4 @@ if ((await readdir('dist')).includes('ui.js'))
       },
     ],
   })
+await reuse.prune()

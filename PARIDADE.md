@@ -157,7 +157,7 @@ A API é própria. O código do Next.js não roda sem conversão: [MIGRACAO.md](
 | Multi-Zones | `basePath` em cada aplicação e `rewrites` na principal | Pronto |
 | Vários domínios (multi-tenant) | `rewrite` no middleware | Pronto |
 | Aplicativo instalável (PWA), `serwist`, `next-pwa` | `site.manifest` e `src/pages/_service-worker.ts`, com a lista de arquivos do build | Pronto |
-| `.next/cache` no CI | O build sempre parte do código | Não se aplica |
+| `.next/cache` no CI | `node_modules/.cache/tessurix`, e `.vercel/cache/tessurix` na Vercel | Pronto |
 | `experimental.sri` | `sri` | Pronto |
 | `next/experimental/testing/server` | `middlewareMatches` e `runMiddleware` em `@tessurix/runtime/testing` | Pronto |
 | `strategy="worker"` em `Script` | Não funciona no App Router do Next.js | Não se aplica |

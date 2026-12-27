@@ -35,6 +35,7 @@ if(process.env.VERCEL!=='1' && !process.argv.includes('--portable') && spawnSync
 if(!process.argv.includes('--project'))process.env.TESSURIX_TARGET='vercel'
 await import('../ssr/build.mjs')
 if(!process.argv.includes('--project'))await import('./package-vercel.mjs')
-// A page may leave a connection open, such as the one of a database.
-setTimeout(()=>process.exit(),2000).unref()
+// A page may leave a connection open, such as the one of a database. All the work of the build is done here.
+const {finished}=await import('../ssr/alive.mjs')
+await finished()
 
