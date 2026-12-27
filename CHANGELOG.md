@@ -18,6 +18,9 @@
 - Correção: `type: 'bytes'` em `tessurix.loaders` usava uma função que o Node 24 não tem.
 - `migrate-next` converte `RouteContext`, `revalidate` em rotas e o `<body>` com `flex` ou `grid`, como o do `create-next-app`: os elementos que o Tessurix põe em volta das páginas não mudam mais o layout.
 - Correção: uma pasta com nome de arquivo, como `llms.mdx/`, e `route.server.tsx` em uma rota com `[...caminho]` paravam o build.
+- `tessurix build --build-mode compile` e `generate`: [compila em uma máquina e faz as páginas em outra](FERRAMENTAS.md), como `--experimental-build-mode` do Next.js.
+- `tessurix test` abre ilhas e componentes React em [arquivos `.client.test.tsx`](FERRAMENTAS.md#cliques-e-eventos), só com o `jsdom`.
+- `images.sharp` limita o tempo, a memória e os pixels de cada imagem remota.
 - `migrate-next` mantém no projeto as versões antigas dos pacotes que ele troca, como `zustand` 4 e TanStack Query 4.
 - O evento `tessurix:route` avisa também o fim da navegação, com `phase: 'end'`.
 - `<style jsx>`, `css`, `css.global` e `css.resolve`, em componentes do Tessurix e do React. O build os transforma em CSS comum: nada roda no navegador. `migrate-next` mantém os do `styled-jsx`.

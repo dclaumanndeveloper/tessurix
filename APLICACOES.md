@@ -821,6 +821,7 @@ export const images = { remote: ['https://cdn.exemplo.com/fotos/'], maxBytes: 5_
 - Um endereço sem `*` vale para tudo o que começa com ele. `https://**.exemplo.com/fotos/**` usa `**` para qualquer quantidade de partes, e `*` para uma só. Um `?v=1` no fim exige essa busca.
 - `local: ['/api/foto/**']` redimensiona imagens feitas por um handler do próprio site. O servidor as pede sem os cookies do visitante.
 - `maxAge` é o tempo mínimo em cache. Se a origem informar mais em `Cache-Control`, vale o dela. Depois do prazo, o visitante recebe a versão antiga enquanto a nova é feita.
+- `sharp` ajusta quem redimensiona: `concurrency` (tarefas por imagem), `maxPixels` (padrão de 40 milhões), `timeout` em segundos (padrão 7), `cache: false` para gastar menos memória e `sequentialRead`.
 - `maxRedirects` (padrão 3) limita os redirecionamentos da origem. Nenhum pode levar a um endereço da rede interna.
 - `allowLocalIP: true` permite origens da rede interna, como um servidor de arquivos ao lado. `localhost` ou um IP escrito em `remote` já é aceito.
 - `allowSVG: true` entrega SVG da origem como está, sem deixar que ele rode scripts. Sem isso, `Image` aponta direto para a origem.

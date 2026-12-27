@@ -53,7 +53,7 @@ export function imagePattern(entry, local) {
   }
 }
 /** Validated `images` of _routes.server.ts. */
-export function imageSettings({ remote = [], local = [], maxBytes = 10 * 1024 * 1024, maxAge = 86400, maxRedirects = 3, maxDiskBytes = 512 * 1024 * 1024, allowSVG = false, allowLocalIP = false, qualities = [75], formats = ['image/webp'], widths = standard, unoptimized = false, ...rest } = {}) {
+export function imageSettings({ remote = [], local = [], maxBytes = 10 * 1024 * 1024, maxAge = 86400, maxRedirects = 3, maxDiskBytes = 512 * 1024 * 1024, allowSVG = false, allowLocalIP = false, qualities = [75], formats = ['image/webp'], widths = standard, unoptimized = false, sharp = {}, ...rest } = {}) {
   if (Object.keys(rest).length) throw Error('Unknown images option: ' + Object.keys(rest)[0])
   for (const [name, value] of Object.entries({ maxBytes, maxAge }))
     if (!Number.isSafeInteger(value) || value < 1) throw Error('Invalid images.' + name)
@@ -69,7 +69,13 @@ export function imageSettings({ remote = [], local = [], maxBytes = 10 * 1024 * 
     throw Error('images.formats accepts image/avif and image/webp')
   if (!Array.isArray(widths) || !widths.length || widths.length > 25 || widths.some((w) => !Number.isSafeInteger(w) || w < 16 || w > 3840))
     throw Error('images.widths needs 1 to 25 widths, from 16 to 3840')
-  return { allow: unoptimized ? [] : allow, unoptimized, maxBytes, maxAge, maxRedirects, maxDiskBytes, allowSVG, allowLocalIP, qualities, formats, widths: [...new Set(widths)].sort((a, b) => a - b) }
+  const { concurrency, cache, sequentialRead, maxPixels = 40000000, timeout = 7, ...others } = sharp
+  if (Object.keys(others).length) throw Error('Unknown images.sharp option: ' + Object.keys(others)[0])
+  for (const [name, value] of Object.entries({ concurrency, maxPixels, timeout }))
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < 1)) throw Error('Invalid images.sharp.' + name)
+  for (const [name, value] of Object.entries({ cache, sequentialRead }))
+    if (value !== undefined && typeof value !== 'boolean') throw Error('images.sharp.' + name + ' must be true or false')
+  return { sharp: { concurrency, cache, sequentialRead, maxPixels, timeout }, allow: unoptimized ? [] : allow, unoptimized, maxBytes, maxAge, maxRedirects, maxDiskBytes, allowSVG, allowLocalIP, qualities, formats, widths: [...new Set(widths)].sort((a, b) => a - b) }
 }
 
 const packaged = fileURLToPath(new URL('./inter.woff2', import.meta.url))
@@ -106,6 +112,15 @@ async function sharp(...args) {
     throw Object.assign(Error('Install sharp to generate images', { cause: error }), { txStatus: 501 })
   })
   return (await library)(...args)
+}
+/** images.sharp: threads and memory of the whole process. */
+let tuned
+async function tune({ concurrency, cache }) {
+  if (tuned || (concurrency === undefined && cache === undefined)) return
+  tuned = true
+  const { default: engine } = await import('sharp')
+  if (concurrency) engine.concurrency(concurrency)
+  if (cache !== undefined) engine.cache(cache)
 }
 
 const known = new Map()
@@ -471,6 +486,7 @@ export function imageDisk(folder, limit) {
   }
 }
 export function remoteImages(settings, folder) {
+  const { maxPixels, timeout, sequentialRead, ...engine } = settings.sharp
   const cache = imageCache({ stale: true, disk: imageDisk(folder, settings.maxDiskBytes) })
   const allow = settings.allow.map(({ whole, named }) => ({ test: new RegExp(whole), named }))
   /** own: the address of this server, for the images of images.local. */
@@ -502,7 +518,8 @@ export function remoteImages(settings, folder) {
       if (type === 'image/svg+xml') return { type, body: data, age }
       let image, info
       try {
-        image = await sharp(data, { limitInputPixels: 40000000 })
+        await tune(engine)
+        image = (await sharp(data, { limitInputPixels: maxPixels, ...(sequentialRead !== undefined && { sequentialRead }) })).timeout({ seconds: timeout })
         info = await image.metadata()
       } catch (error) {
         if (error.txStatus) throw error

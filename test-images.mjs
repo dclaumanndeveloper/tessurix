@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import sharp from 'sharp'
-import { imageDisk, imagePattern, imageCache } from './ssr/images.mjs'
+import { imageDisk, imagePattern, imageSettings, imageCache } from './ssr/images.mjs'
 import { installedApp } from './tools/installed-app.mjs'
 
 // Patterns
@@ -36,6 +36,9 @@ assert(!fits('/api/foto/**', '/api/fotos/1', true))
 for (const entry of ['ftp://a.example/', 'a.example', 'https://a.example/x**', 'https://a*.example/', 'https://a.**.example/', 'https://u:p@a.example/', 'https://a.example/../x', 'https://a.example/#x', '/x', 7])
   assert.throws(() => imagePattern(entry, false), /Invalid images\.remote/, String(entry))
 for (const entry of ['/', '/_tessurix/**', '//a.example/', 'https://a.example/']) assert.throws(() => imagePattern(entry, true), /Invalid images\.local/, entry)
+
+for (const [sharp, error] of [[{ concurrency: 0 }, /Invalid images\.sharp\.concurrency/], [{ cache: 1 }, /sharp\.cache must be/], [{ threads: 1 }, /Unknown images\.sharp option: threads/]]) assert.throws(() => imageSettings({ sharp }), error)
+assert.deepEqual(imageSettings().sharp, { concurrency: undefined, cache: undefined, sequentialRead: undefined, maxPixels: 40000000, timeout: 7 })
 
 // The folder: what was made before the server started again, a limit, and nothing of others removed.
 const folder = await mkdtemp(join(tmpdir(), 'tessurix-imagens-'))
@@ -147,7 +150,7 @@ try {
     assert.equal(seen.length, before)
   })
   // Without the permission, a private address only goes when the project wrote it, and never by a redirect.
-  await settings(`{remote:['${origin}/f/','http://*.0.0.1:${other.address().port}/'],maxDiskBytes:0,widths:[320]}`)
+  await settings(`{remote:['${origin}/f/','http://*.0.0.1:${other.address().port}/'],maxDiskBytes:0,widths:[320],sharp:{concurrency:1,cache:false,sequentialRead:true,timeout:5}}`)
   await put('src/image-loader.ts', `export default ({src,width,quality}:{src:string;width:number;quality?:number|undefined})=>'https://img.example'+src+'?w='+width+'&q='+(quality??75)\n`)
   await put('src/pages/galeria.server.tsx', rt('h,Image') + `import Ilha from './ilha.client.js'\nexport default ()=><main><Image src="/perto.png" alt="" width={200} height={100}/><Ilha/></main>\n`)
   await put('src/pages/ilha.client.tsx', rt('h,Image') + `export default function Ilha(){return <Image src="/perto.png" alt="" width={200} height={100} quality={50}/>}\n`)

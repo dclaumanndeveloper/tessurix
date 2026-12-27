@@ -79,3 +79,28 @@ export const runMiddleware: (
   /** With the headers that the middleware changed. */
   request: Request
 }> = outside
+/** A component open in the page of a .client.test.tsx. It closes when the test ends. */
+export interface Opened {
+  /** The element around the component. */
+  root: HTMLElement
+  /** The first element of a selector, with this text. Also finds what is out of the component, such as a dialog. Fails when there is none. */
+  get<T extends Element = HTMLElement>(selector: string, text?: string | RegExp): T
+  /** The same, or undefined. */
+  find<T extends Element = HTMLElement>(selector: string, text?: string | RegExp): T | undefined
+  all<T extends Element = HTMLElement>(selector: string, text?: string | RegExp): T[]
+  /** A field by its label, aria-label or placeholder. */
+  field(label: string): HTMLInputElement
+  /** The text of the component, with single spaces. */
+  text(): string
+  click(target: string | Element, text?: string | RegExp): Promise<void>
+  fill(target: string | Element, value: string): Promise<void>
+  /** A key, in the element with the focus or in another one. */
+  press(key: string, target?: string | Element): Promise<void>
+  /** Repeats until the function neither fails nor returns false or null. */
+  wait<T>(check: () => T | Promise<T>, options?: { timeout?: number }): Promise<T>
+  /** Runs something that changes the component, and waits for it. */
+  act(run: () => unknown): Promise<void>
+  close(): Promise<void>
+}
+/** Opens a component, in a file .client.test.tsx: open(() => <Contador/>). An element of React opens with React. path and params: the address of the page. */
+export const open: (view: (() => Child) | object, options?: { path?: string; params?: Record<string, string | string[]> }) => Promise<Opened> = outside

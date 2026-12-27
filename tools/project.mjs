@@ -94,7 +94,7 @@ if (cmd === 'migrate-next') {
                   --https   --https-key <arquivo> --https-cert <arquivo>
   build         Build de produção
                   --export <pasta>   --standalone [pasta]   --adapter <arquivo>   --vercel
-                  --no-mangling   --profile
+                  --no-mangling   --profile   --build-mode compile|generate
   start         Servidor de produção
                   -p, --port <porta>   -H, --hostname <endereço>   --keep-alive-timeout <ms>
   rollback      Volta para o build anterior
@@ -294,6 +294,19 @@ async function dataFiles() {
     if (typeof path !== 'string' || !/^[\w-][\w.-]*(\/[\w-][\w.-]*)*$/.test(path) || /^(node_modules|src|ssr|dist|tools)(\/|$)/.test(path))
       throw Error('Caminho inválido em tessurix.files: ' + path)
   return list
+}
+/** --build-mode generate: a copy of the compiled build, with its pages made. The current one keeps answering. */
+async function finish(from) {
+  if (!from || !existsSync(join(dir(from), '.tessurix/compiled.json'))) throw Error('Execute antes: tessurix build --build-mode compile')
+  const stage = await mkdtemp(join(base, 'release-'))
+  try {
+    await cp(dir(from), stage, { recursive: true, verbatimSymlinks: true })
+    await run(stage, ['ssr/prerender.mjs'], { ...process.env, TESSURIX_ROOT: root })
+  } catch (error) {
+    await rm(stage, { recursive: true, force: true }).catch(() => {})
+    throw error
+  }
+  return basename(stage)
 }
 async function compile() {
   const stage = await mkdtemp(join(base, 'release-'))
@@ -530,10 +543,16 @@ async function main() {
     return publish(old.previous, old.id)
   }
   if (cmd === 'build') {
+    const mode = option('--experimental-build-mode', '--build-mode') ?? 'default'
+    if (!['default', 'compile', 'generate'].includes(mode)) throw Error('--build-mode aceita compile e generate')
+    const packed = ['--vercel', '--export', '--standalone', '--adapter'].find((name) => process.argv.includes(name))
+    if (mode !== 'default' && packed === '--vercel') throw Error('Na Vercel o build é um só: use --vercel sem --build-mode')
+    if (mode === 'compile' && packed) throw Error('Use ' + packed + ' com --build-mode generate, que faz as páginas')
+    if (mode === 'compile') process.env.TESSURIX_BUILD_MODE = 'compile'
     if (process.argv.includes('--no-mangling')) process.env.TESSURIX_NO_MANGLING = '1'
     if (process.argv.includes('--profile')) process.env.TESSURIX_PROFILE = '1'
-    await generate(root)
-    const id = await compile()
+    if (mode !== 'generate') await generate(root)
+    const id = mode === 'generate' ? await finish(old.id) : await compile()
     if (process.argv.includes('--vercel')) {
       // Windows runners can expose the project through an 8.3 alias in TEMP.
       // Canonicalize only the root, then check each output directory before descending.
