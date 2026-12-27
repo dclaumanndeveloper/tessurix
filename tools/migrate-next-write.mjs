@@ -1949,7 +1949,7 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
     }
     if (/^(src\/)?(app|components|lib|pages|hooks|utils)\//.test(name) || /^(src\/)?(?!next-env|.*\.(config|setup|test|spec)\.)[^/]+$/.test(name)) general(name, 'não usado', 'Nenhuma rota importa este arquivo. Ele não foi copiado.')
   }
-  tools.behind(review.map((item) => item.file))
+  tools.behind([...review.map((item) => item.file), ...data, ...[...texts.map((item) => item.path), ...files.keys(), ...(project.prisma ? [join(base, 'prisma/schema.prisma')] : [])].map((path) => slash(relative(base, path)))])
   for (const { file, kind, text } of tools.notes) general(file, kind, text)
   const options = { ...rules.options, ...(Object.keys(loading.rules).length && { loaders: loading.rules }), ...(globRoot && { globRoot }) }
   for (const [path, from] of relayFiles(base, options.compiler?.relay)) copies.set(path, from)
