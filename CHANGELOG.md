@@ -1,10 +1,7 @@
 # Histórico do Tessurix
 
-## Não publicado
+## 0.6.0-alpha.7
 
-- `@tessurix/runtime/store`, `search`, `theme`, `progress` e `classes`, com as versões para React em `@tessurix/react`: [estado compartilhado, estado no endereço, tema, barra de progresso e classes](ESTADO.md), sem pacotes externos.
-- `migrate-next` troca `zustand`, `nuqs`, `next-themes`, `nextjs-toploader`, `clsx` e `class-variance-authority` por esses módulos.
-- `@tessurix/runtime/query`: [consultas no navegador](CONSULTAS.md) com cache, novas tentativas, páginas, mudanças otimistas e respostas em partes, sem pacotes externos. `@tessurix/react/query` e `@tessurix/react/swr` têm os nomes do TanStack Query 5 e do SWR 2, e `migrate-next` faz a troca.
 - `@tessurix/runtime/fields` e `resolvers`: [formulários no navegador](FORMULARIOS.md) com regras, listas e esquemas do Zod, Valibot, Yup e outros, sem pacotes externos. `@tessurix/react/fields` tem os nomes do React Hook Form 7, e `migrate-next` faz a troca.
 - `@tessurix/runtime/helpers` e `drop`: [utilitários do navegador](NAVEGADOR.md) para dados guardados, atalhos, consultas de mídia, espera, o que está visível e arquivos. `migrate-next` troca `usehooks-ts`, `use-debounce`, `react-intersection-observer`, `react-hotkeys-hook` e `react-dropzone`.
 - `@tessurix/runtime/motion`: [animações](ANIMACOES.md) de entrada e saída, gestos, molas, mudança de lugar, listas e rolagem, sem pacotes externos. `@tessurix/react/motion` tem os nomes do Motion, e `migrate-next` troca `motion`, `framer-motion` e `@formkit/auto-animate`.
@@ -20,8 +17,14 @@
 - Correção: uma pasta com nome de arquivo, como `llms.mdx/`, e `route.server.tsx` em uma rota com `[...caminho]` paravam o build.
 - `tessurix build --build-mode compile` e `generate`: [compila em uma máquina e faz as páginas em outra](FERRAMENTAS.md), como `--experimental-build-mode` do Next.js.
 - `tessurix test` abre ilhas e componentes React em [arquivos `.client.test.tsx`](FERRAMENTAS.md#cliques-e-eventos), só com o `jsdom`.
-- `images.sharp` limita o tempo, a memória e os pixels de cada imagem remota.
+- `images.sharp` limita o tempo, a memória e os pixels de cada imagem remota. Por padrão, o redimensionamento para depois de 7 segundos.
 - `migrate-next` mantém no projeto as versões antigas dos pacotes que ele troca, como `zustand` 4 e TanStack Query 4.
+
+## 0.6.0-alpha.6
+
+- `@tessurix/runtime/store`, `search`, `theme`, `progress` e `classes`, com as versões para React em `@tessurix/react`: [estado compartilhado, estado no endereço, tema, barra de progresso e classes](ESTADO.md), sem pacotes externos.
+- `migrate-next` troca `zustand`, `nuqs`, `next-themes`, `nextjs-toploader`, `clsx` e `class-variance-authority` por esses módulos.
+- `@tessurix/runtime/query`: [consultas no navegador](CONSULTAS.md) com cache, novas tentativas, páginas, mudanças otimistas e respostas em partes, sem pacotes externos. `@tessurix/react/query` e `@tessurix/react/swr` têm os nomes do TanStack Query 5 e do SWR 2, e `migrate-next` faz a troca.
 - O evento `tessurix:route` avisa também o fim da navegação, com `phase: 'end'`.
 - `<style jsx>`, `css`, `css.global` e `css.resolve`, em componentes do Tessurix e do React. O build os transforma em CSS comum: nada roda no navegador. `migrate-next` mantém os do `styled-jsx`.
 - `url('./fundo.png')` em `src/style.css`, em CSS Modules e nas folhas dos pacotes publica o arquivo. As fontes do KaTeX, por exemplo, apareciam com erro 404. Com `basePath`, o prefixo entra sozinho.
@@ -166,9 +169,6 @@
 - `migrate-next` converte `"use cache"`, `unstable_cache`, `next/cache`, `middleware.ts`, `proxy.ts`, `NextRequest`, `NextResponse` e a leitura de cookies. Uma página que repassa `params` ou `searchParams` como promessa agora compila.
 - Correção: `@tessurix/react/actions-server` compila em projetos sem `@types/node`.
 - Correção: depois do build, revalidar uma página antes da primeira visita ainda enviava o arquivo do build.
-
-## 0.6.0-alpha.6
-
 - Handlers `GET` prontos no build, com `prerender`, `revalidate` e `generateStaticParams`.
 - `.env.development`, `.env.production`, `.env.test` e as versões `.local`, com `$NOME` dentro dos valores. `tessurix dev` percebe quando eles mudam. **Mudou:** `tessurix test` não lê mais `.env.local`, e um `$` comum em um valor precisa ser escrito `\$`.
 - `loadEnvironment()` em `@tessurix/cli/env`, para ferramentas fora dos comandos.
