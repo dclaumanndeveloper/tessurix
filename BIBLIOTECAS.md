@@ -89,7 +89,8 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | next-mdx-remote, gray-matter, react-markdown | Sim | `@tessurix/runtime/mdx` | Pronto |
 | Shiki, react-syntax-highlighter, KaTeX | Sim. As fontes do KaTeX são publicadas pelo build | `code-block` | Não |
 | Velite | Sim | `tessurix.generate` | Pronto |
-| Fumadocs, Nextra, Contentlayer | **Não**. São ligados aos componentes de servidor do React | `@tessurix/runtime/mdx` | Grande: componentes de servidor do React desenhados pelo Tessurix |
+| Fumadocs | Convertido | [Site de documentação](DOCUMENTACAO.md) | Pronto |
+| Nextra, Contentlayer | **Não**. São ligados aos componentes de servidor do React | [Site de documentação](DOCUMENTACAO.md), que lê os mesmos textos | Escreva as páginas com ele |
 | next-pwa, Serwist | Convertidos | `_service-worker.ts` | Pronto |
 | Vercel Analytics, Speed Insights, Flags, PostHog | Sim | `GoogleAnalytics` e `GoogleTagManager` | Não. São serviços |
 

@@ -222,7 +222,9 @@ function* generated(tree, path = '') {
 /** root: the project, whose files of messages change. stage: the copy that the build uses. missing: what was not translated. write(): puts the keys in the code of the copy. */
 export async function extractMessages(root, stage) {
   const { extract } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).tessurix ?? {}
-  const files = (await readdir(join(stage, 'src'), { recursive: true })).filter((path) => /\.tsx?$/.test(path) && !path.endsWith('.d.ts')).sort()
+  const files = (await readdir(join(stage, 'src'), { recursive: true, withFileTypes: true }))
+    .flatMap((item) => (item.isDirectory() ? [] : relative(join(stage, 'src'), join(item.parentPath, item.name))))
+    .filter((path) => /\.tsx?$/.test(path) && !path.endsWith('.d.ts')).sort()
   const texts = new Map()
   const codes = []
   const rewrite = () => Promise.all(codes.map(([path, code]) => writeFile(path, code)))

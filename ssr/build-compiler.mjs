@@ -250,7 +250,8 @@ export async function compileSources(value, folder, { dev, metadata, load }) {
   const options = compilerOptions(value)
   const scoped = new Map()
   await Promise.all(
-    (await readdir(folder, { recursive: true }))
+    (await readdir(folder, { recursive: true, withFileTypes: true }))
+      .flatMap((item) => (item.isDirectory() ? [] : relative(folder, join(item.parentPath, item.name))))
       .filter((path) => /\.tsx?$/.test(path) && !/\.d\.ts$|(^|[\\/])__generated__[\\/]/.test(path))
       .map(async (path) => {
         const file = join(folder, path)

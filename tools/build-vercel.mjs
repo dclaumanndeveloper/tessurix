@@ -1,6 +1,6 @@
 import {build} from 'esbuild'
 import {readFile,readdir,cp,mkdir,writeFile} from 'node:fs/promises'
-import {resolve} from 'node:path'
+import {join,relative,resolve} from 'node:path'
 import {spawnSync} from 'node:child_process'
 
 // A cloud build can run without a preinstalled Rust toolchain.
@@ -8,7 +8,7 @@ if(process.env.VERCEL!=='1' && !process.argv.includes('--portable') && spawnSync
   const result=spawnSync('cargo',['run','--locked','--manifest-path','compiler/Cargo.toml'],{stdio:'inherit'})
   if(result.status!==0) throw Error('Rust build failed')
 }else{
-  const files=(await readdir('src',{recursive:true})).filter(f=>/\.(tsx?|css|s[ac]ss|html|mdx?)$/.test(f)&&!f.endsWith('.d.ts'))
+  const files=(await readdir('src',{recursive:true,withFileTypes:true})).flatMap(i=>i.isDirectory()?[]:relative('src',join(i.parentPath,i.name))).filter(f=>/\.(tsx?|css|s[ac]ss|html|mdx?)$/.test(f)&&!f.endsWith('.d.ts'))
   // Only a project changes: the files here are its copy for this build.
   if(process.argv.includes('--project')){
     const {default:ts}=await import('typescript')

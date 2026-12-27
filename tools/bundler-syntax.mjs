@@ -3,7 +3,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { dirname, join, posix, resolve, sep } from 'node:path'
+import { dirname, join, posix, relative, resolve, sep } from 'node:path'
 
 /** The TypeScript of the project, so the CLI installs no package. A command may only go to its folder after this file starts. */
 let ts
@@ -261,7 +261,9 @@ export async function bundlerPlan(root, stage, config = 'tsconfig.json') {
   if (globRoot !== undefined && !/^\w[\w.-]*(\/[\w-][\w.-]*)*$/.test(globRoot)) throw Error('tessurix.globRoot takes a folder of the project, such as "src"')
   const found = []
   const read = async (name) => bundlerSyntax(await readFile(join(stage, 'src', name), 'utf8'), 'src/' + name, { root, options, globRoot })
-  for (const name of (await readdir(join(stage, 'src'), { recursive: true })).map(slash).sort()) {
+  const from = join(stage, 'src')
+  const names = (await readdir(from, { recursive: true, withFileTypes: true })).flatMap((item) => (item.isDirectory() ? [] : slash(relative(from, join(item.parentPath, item.name)))))
+  for (const name of names.sort()) {
     if (!/(?<!\.d)\.([cm]?[jt]s|[jt]sx)$/.test(name) || !existsSync(join(root, 'src', name))) continue
     const made = await read(name)
     if (made) found.push([name, made])

@@ -91,7 +91,8 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `@t3-oss/env-nextjs`, `@t3-oss/env-core` | `createEnv`, de `@tessurix/runtime/env`, com as mesmas opções. `import './src/env'` no `next.config` passa para `src/pages/_routes.server.ts` |
 | Arquivos `"use server"` dentro de um pacote | Só as funções que o navegador usa respondem, em `/api/_tessurix`. Como no Next.js, o pacote decide quem pode chamar |
 | `velite` | `src/velite.config.ts`, com os dados em `src/.velite/` e o comando em `tessurix.generate` |
-| `fumadocs-mdx`, `contentlayer`, `nextra` | Não são convertidos. O relatório avisa |
+| `fumadocs-core`, `fumadocs-ui`, `fumadocs-mdx` | O módulo próprio, com os mesmos componentes: [Site de documentação](DOCUMENTACAO.md) |
+| `contentlayer`, `nextra` | Não são convertidos. O relatório avisa |
 | `iron-session` e outros pacotes que recebem `cookies()` | `cookieStore()` |
 | `partialPrefetching`, `ensureStatic`, `instant`, `prefetch`, `navigation()` | Os mesmos nomes |
 | `next-i18next` | O mesmo pacote. No servidor, `useT()` vira `await readT()`, de `src/i18next.server.tsx`, e o provedor vira ilha. `next-i18next.config.js` e `public/locales` acompanham o servidor em `tessurix.files` |

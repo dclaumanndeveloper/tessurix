@@ -1,7 +1,7 @@
 // Types of the addresses of the project, for typedRoutes.
 import { existsSync } from 'node:fs'
 import { readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { join, sep } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { isGroup, parseSegments } from './patterns.mjs'
 import { markPart, slotPart } from './slots.mjs'
 
@@ -62,7 +62,8 @@ export async function writeRouteTypes(root, stage) {
     if (old?.startsWith(title)) for (const folder of [root, stage]) await rm(join(folder, target), { force: true })
     return
   }
-  const files = (await readdir(join(stage, 'src/pages'), { recursive: true })).map((file) => file.split(sep).join('/'))
+  const from = join(stage, 'src/pages')
+  const files = (await readdir(from, { recursive: true, withFileTypes: true })).flatMap((item) => (item.isDirectory() ? [] : relative(from, join(item.parentPath, item.name)).split(sep).join('/')))
   const language = /^export const i18n\b/m.test(config) ? (/\bparam:\s*['"](\w+)['"]/.exec(config)?.[1] ?? 'locale') : undefined
   const text = routeTypes(files, language)
   if (old !== text) await writeFile(path, text)

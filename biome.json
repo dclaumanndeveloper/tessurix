@@ -19,6 +19,10 @@
   },
   "overrides": [
     {
+      "includes": ["src/docs.css"],
+      "linter": { "rules": { "style": { "noDescendingSpecificity": "off" } } }
+    },
+    {
       "includes": ["src/ui-kit/**"],
       "linter": {
         "rules": {

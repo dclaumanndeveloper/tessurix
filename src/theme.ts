@@ -165,7 +165,7 @@ export function watchTheme(notify: () => void): () => void {
   return () => void own.watchers.delete(notify)
 }
 /** The options that the script of the page left in the document. */
-const written = () => {
+export const written = (): ThemeOptions => {
   const text = document.querySelector('script[data-tx-theme]')?.getAttribute('data-tx-theme')
   return text ? (JSON.parse(text) as ThemeOptions) : {}
 }
