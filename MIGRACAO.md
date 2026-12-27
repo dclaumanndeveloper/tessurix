@@ -188,7 +188,7 @@ O projeto convertido traz o próprio login, então `_routes.server.ts` recebe `a
 
 ### O que fica para você
 
-Ficam para você: o restante do `next.config` e pacotes que trazem as próprias ações com `"use server"`.
+Ficam para você: o restante do `next.config` e pacotes com `"use server"` em CommonJS ou dentro de uma função. [Os outros funcionam](REACT.md#limites).
 
 ## Resultado em dois projetos
 
