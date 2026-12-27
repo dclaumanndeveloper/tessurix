@@ -1,9 +1,23 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { build } from 'esbuild'
 
+/** Writes . in place of the folder, with any bars, as in a path inside a JSON. Windows has a short and a long name for the same folder. */
+export function without(folders, flags = process.platform === 'win32' ? 'gi' : 'g') {
+  const forms = [...new Set(folders)].sort((a, b) => b.length - a.length).map((folder) => folder.split(/[\\/]+/).map((name) => name.replace(/[^\w]/g, '\\$&')).join('(?:\\\\+|/)'))
+  const found = new RegExp('(?:' + forms.join('|') + ')(?![\\w-])', flags)
+  return (text) => text.replace(found, '.')
+}
+const folders = [process.cwd(), await realpath(process.cwd())]
+const here = without(folders)
+/** The path from the folder of the build, with /. */
+export function within(path) {
+  const full = resolve(path)
+  const own = folders.find((folder) => full.startsWith(folder + sep))
+  return (own ? full.slice(own.length + 1) : relative(folders[0], full)).replaceAll(sep, '/')
+}
 const digest = (data) => createHash('sha256').update(data).digest('hex')
 /**
  * Bundles of the previous build, reused while every file they read is the same.
@@ -26,9 +40,6 @@ export async function bundler(folder, settings = [], names = []) {
       .map(fileHash),
   )
   // Each build has its own folder, and the paths inside it are the same.
-  const cwd = process.cwd()
-  const escaped = JSON.stringify(cwd).slice(1, -1)
-  const here = (text) => text.replaceAll(escaped, '.').replaceAll(cwd, '.')
   base.push(digest(JSON.stringify([process.version, process.platform, process.arch, names])))
   const used = new Set()
   /** extra: what else decides the result, such as the code of the entries. check(notes) confirms what a plugin decided outside the files, noted during the build. */
@@ -52,14 +63,14 @@ export async function bundler(folder, settings = [], names = []) {
     }
     const result = await build({ ...options, metafile: true })
     const inputs = Object.keys(result.metafile.inputs)
-      .map((path) => here(path.replace(/^tx-(client|react|whole|draw-[a-z-]+):/, '').replace(/\?.*$/, '')))
+      .map((path) => path.replace(/^tx-(client|react|whole|draw-[a-z-]+):/, '').replace(/\?.*$/, ''))
       // The options have the values of define. The code of the others is always the same, or follows the installed packages.
       .filter((path) => path !== '<stdin>' && !/^(<define:|tx-(mark|lost|absent|nested):)/.test(path) && !(extra && /^tx-(entry|vendor|hold|mdx|none):/.test(path)))
     const entry = {
       key,
       notes,
       ...(options.metafile && { metafile: result.metafile }),
-      inputs: await Promise.all([...new Set(inputs.flatMap(around))].map(async (path) => [path, await fileHash(path)])),
+      inputs: await Promise.all([...new Set(inputs.map(within).flatMap(around))].map(async (path) => [path, await fileHash(path)])),
       outputs: result.outputFiles.map((file) => [
         file.path.slice(process.cwd().length + 1),
         Buffer.from(file.contents).toString('base64'),

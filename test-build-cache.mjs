@@ -32,6 +32,11 @@ async function same(what, env) {
   for (const [path, text] of Object.entries(fresh)) assert.ok(kept[path] === text, what + ': ' + path)
   console.log('ok', what)
 }
+/** What decides if each bundle is used again. */
+const reasons = async () => Object.fromEntries(await Promise.all((await readdir(cache)).filter((name) => name.endsWith('.json')).map(async (name) => {
+  const { key, inputs, notes } = JSON.parse(await readFile(join(cache, name), 'utf8'))
+  return [name, { key, inputs, notes }]
+})))
 const times = async () => Object.fromEntries(await Promise.all((await readdir(cache)).filter((name) => name.endsWith('.json')).map(async (name) => [name, (await stat(join(cache, name))).mtimeMs])))
 const island = (name, text) => `import {h,signal} from '@tessurix/runtime'
 import {soma} from '../lib/conta.js'
@@ -73,8 +78,10 @@ export default ()=><main class={Object.values(nomes).join(' ')}><h1>{ler()}</h1>
 
   good(build({ PUBLIC_AVISO: 'um' }))
   const before = await times()
+  const why = await reasons()
   assert.ok(Object.keys(before).length > 5, 'nada foi guardado')
   good(build({ PUBLIC_AVISO: 'um' }))
+  assert.deepEqual(await reasons(), why, 'um build sem mudanças refez pacotes')
   assert.deepEqual(await times(), before, 'um build sem mudanças refez pacotes')
   assert.ok(existsSync(join(cache, 'types.tsbuildinfo')))
 

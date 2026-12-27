@@ -1,7 +1,7 @@
 import { metadataImages } from './build-metadata.mjs'
 import { browserLevel, indicator } from './logging.mjs'
 import { buildAssets, buildAvif } from './assets.mjs'
-import { bundler } from './build-cache.mjs'
+import { bundler, within } from './build-cache.mjs'
 import { buildShared } from './build-shared.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -340,7 +340,7 @@ const adapter = (client, owner, notes) => ({
       if (!modules.names[args.path])
         throw Error('Import global styles in src/style.css, or rename the file to .module.css')
       // Another file that it imports may change its classes.
-      notes?.push([slashed(args.path), named(args.path), 'style'])
+      notes?.push([within(args.path), named(args.path), 'style'])
       return { contents: 'export default ' + JSON.stringify(modules.names[args.path]) }
     })
     b.onResolve({ filter: drawingFile }, ({ path, importer, resolveDir }) => {
@@ -385,14 +385,14 @@ const adapter = (client, owner, notes) => ({
         const path = resolve(args.resolveDir, args.path)
         if (!args.importer.startsWith(resolve('dist') + sep) || !path.startsWith(resolve('dist') + sep)) return
         const name = await sharedModule(path, owner)
-        notes?.push([path.slice(process.cwd().length + 1), name ?? null])
+        notes?.push([within(path), name ?? null])
         return name && { path: './' + name, external: true }
       })
       b.onResolve({ filter: /\.client\.js$/ }, (args) => {
         if (args.namespace === 'tx-client') return
         const path = resolve(args.resolveDir, args.path)
         if (!islands.has(path)) throw Error('Client components must be in src/pages')
-        notes?.push([slashed(path), islands.get(path), 'island'])
+        notes?.push([within(path), islands.get(path), 'island'])
         return { path, namespace: 'tx-client' }
       })
       b.onLoad({ filter: /.*/, namespace: 'tx-client' }, (args) => ({
@@ -585,7 +585,6 @@ function draws(path) {
   return found
 }
 const drawer = (path) => existsSync(resolve('src', path.slice(resolve('dist').length + 1, -3) + '.tsx')) && draws(path)
-const slashed = (path) => relative(process.cwd(), path).replaceAll(sep, '/')
 const named = (path) => createHash('sha256').update(JSON.stringify(modules.names[path] ?? null)).digest('hex')
 const unchanged = (owner) => async (notes) => {
   for (const [path, name, kind] of notes)
