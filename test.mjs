@@ -57,6 +57,37 @@ try {
     list.set([a])
     external.set('?')
     check(two.textContent==='B!' && one.textContent==='A?','Cleanup')
+    // Only the rows out of order move, so the others keep what the browser knows about them.
+    const many=Array.from({length:1000},(_,i)=>({id:i,text:'n'+i}))
+    list.set(many)
+    document.body.append(host)
+    const insert=host.insertBefore
+    let moves=0
+    host.insertBefore=(...args)=>{moves++;return insert.apply(host,args)}
+    const order=(rows,label,most)=>{
+      const before=new Map([...host.children].map(el=>[parseInt(el.textContent.slice(1),10),el]))
+      moves=0
+      list.set(rows)
+      check(host.children.length===rows.length && rows.every((row,i)=>host.children[i].textContent===row.text+'?' && (!before.has(row.id) || before.get(row.id)===host.children[i])),label)
+      check(most===undefined || moves===most,label+': '+moves+' moves')
+    }
+    const swapped=many.slice();[swapped[1],swapped[998]]=[swapped[998],swapped[1]]
+    host.children[500].tabIndex=0
+    host.children[500].focus()
+    order(swapped,'Swap',2)
+    check(document.activeElement===host.children[500],'Focus of a row that did not move')
+    order(many,'Swap back',2)
+    order([...many.slice(1),many[0]],'First to the end',1)
+    order(many,'Last to the start',1)
+    order(many.toReversed(),'Reverse',999)
+    order(many,'Reverse back',999)
+    order([...many.slice(0,400),{id:2000,text:'n2000'},...many.slice(401)],'Replace',1)
+    order(many.slice(300,700),'Remove both ends',1)
+    let seed=7
+    const random=n=>(seed=seed*16807%2147483647)%n
+    for(let round=0;round<60;round++) order(many.map(row=>[random(9999),row]).sort((x,y)=>x[0]-y[0]).slice(0,random(60)).map(x=>x[1]),'Random '+round)
+    viewport.append(host)
+    delete host.insertBefore
     list.dispose()
     const rows=Array.from({length:1000},(_,i)=>i)
     const virtual=keyedList(host,i=>i,i=>{

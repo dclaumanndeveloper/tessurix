@@ -877,6 +877,39 @@ export interface ListEntry<T> {
   update: (row: T) => void
   dispose: () => void
 }
+/** The most rows that already follow the new order. Moving only the others keeps their focus, scroll and frames. */
+function settled(host: Node, entries: Iterable<{ node: Node }>) {
+  const nodes = Array.from(entries, ({ node }) => node)
+  const kept = new Set<Node>()
+  let from = 0
+  let head = host.firstChild
+  while (head && head === nodes[from]) {
+    head = head.nextSibling
+    from++
+  }
+  const places = new Map<Node, number>()
+  for (let node = head; node; node = node.nextSibling) places.set(node, places.size)
+  // ends[n]: the row that ends the best run of n + 1 rows. before: the row that comes before each one in its run.
+  const ends: Node[] = []
+  const before = new Map<Node, Node | undefined>()
+  for (const node of nodes.slice(from)) {
+    const place = places.get(node)
+    if (place === undefined) continue
+    let low = 0
+    let high = ends.length
+    // Most rows come after all the others, so the end is checked first.
+    if (high && places.get(ends[high - 1]!)! < place) low = high
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (places.get(ends[middle]!)! < place) low = middle + 1
+      else high = middle
+    }
+    before.set(node, ends[low - 1])
+    ends[low] = node
+  }
+  for (let node = ends.at(-1); node; node = before.get(node)) kept.add(node)
+  return kept
+}
 /** Shared by keyedList and by List, which adopts rows already rendered on the server. */
 export function keyedRows<T, K>(
   host: HTMLElement,
@@ -929,12 +962,13 @@ export function keyedRows<T, K>(
         entry.node.remove()
       }
     }
+    const still = settled(host, next.values())
     let cursor = host.firstChild
     let index = start
-    for (const entry of next.values()) {
-      entry.update(rows[index++]!)
-      if (entry.node === cursor) cursor = cursor.nextSibling
-      else host.insertBefore(entry.node, cursor)
+    for (const { node, update } of next.values()) {
+      update(rows[index++]!)
+      if (node === cursor || still.has(node)) cursor = node.nextSibling
+      else host.insertBefore(node, cursor)
     }
     if (range) {
       host.style.paddingTop = range.before + 'px'
