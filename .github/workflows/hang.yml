@@ -1,0 +1,26 @@
+# Temporary: finds why a build stopped forever in the CI.
+name: hang
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  hang:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        wide: [1, 2, 4]
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: sudo apt-get install -y gdb
+      - run: pnpm run pack:artifacts
+      - run: lscpu | head -20; node tools/hang.mjs 14 ${{ matrix.wide }}
