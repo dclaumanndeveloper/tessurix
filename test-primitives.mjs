@@ -31,10 +31,10 @@ assert.deepEqual(
   ],
 )
 // createTabsScope is for who writes another library on top of it.
-const left = new Map([['a.tsx', "import { createTabsScope, Tabs } from '@radix-ui/react-tabs'"], ['b.tsx', "import * as T from '@radix-ui/react-tabs'\nconst a = T.Root"]])
+const left = new Map([['a.tsx', "import { createTabsScope, Tabs } from '@radix-ui/react-tabs'"], ['b.tsx', "import * as T from '@radix-ui/react-tabs'\nconst a = T.Root"], ['c.tsx', "import * as T from '@radix-ui/react-tabs'\nconst { Root, ...others } = T"]])
 assert.deepEqual([[...ownPackages(left)], [...left.values()].some((text) => text.includes('tessurix'))], [[], false])
 
-const packages = ['radix-ui', 'clsx', 'class-variance-authority', ...['slot', 'label', 'avatar', 'switch', 'checkbox', 'radio-group', 'accordion', 'progress', 'toggle-group', 'direction'].map((slug) => '@radix-ui/react-' + slug)]
+const packages = ['radix-ui', 'clsx', 'class-variance-authority', ...['slot', 'label', 'avatar', 'switch', 'checkbox', 'radio-group', 'accordion', 'progress', 'toggle-group', 'direction', 'dialog', 'alert-dialog', 'popover', 'tooltip', 'hover-card'].map((slug) => '@radix-ui/react-' + slug)]
 /** The first form of the components of shadcn/ui, with forwardRef. */
 const forwarded = (primitive, part, name, extra = '') => `const ${name} = React.forwardRef<React.ElementRef<typeof ${primitive}.${part}>, React.ComponentPropsWithoutRef<typeof ${primitive}.${part}>>(({ className, ...props }, ref) => <${primitive}.${part} ref={ref} className={cn("${name}", className)} {...props}>${extra || '{props.children}'}</${primitive}.${part}>)
 ${name}.displayName = ${primitive}.${part}.displayName`
@@ -126,16 +126,145 @@ export function Tela() {
     <Accordion type="single" collapsible>{["1", "2"].map((v) => <AccordionItem key={v} value={v}><AccordionTrigger>{"Pergunta " + v}</AccordionTrigger><AccordionContent>{"Resposta " + v}</AccordionContent></AccordionItem>)}</Accordion>
   </div>
 }`,
+  'components/ui/camadas.tsx': `"use client"
+import * as React from "react"
+import * as DialogPrimitive from "@radix-ui/react-dialog"
+import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"
+import * as PopoverPrimitive from "@radix-ui/react-popover"
+import * as TooltipPrimitive from "@radix-ui/react-tooltip"
+import * as HoverCardPrimitive from "@radix-ui/react-hover-card"
+import { cn } from "@/lib/utils"
+const Dialog = DialogPrimitive.Root
+const DialogTrigger = DialogPrimitive.Trigger
+${forwarded('DialogPrimitive', 'Overlay', 'DialogOverlay')}
+const DialogContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Content>, React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>>(({ className, children, ...props }, ref) => <DialogPrimitive.Portal><DialogOverlay /><DialogPrimitive.Content ref={ref} className={cn("janela", className)} {...props}>{children}<DialogPrimitive.Close>Fechar</DialogPrimitive.Close></DialogPrimitive.Content></DialogPrimitive.Portal>)
+${forwarded('DialogPrimitive', 'Title', 'DialogTitle')}
+${forwarded('DialogPrimitive', 'Description', 'DialogDescription')}
+function AlertDialog(props: React.ComponentProps<typeof AlertDialogPrimitive.Root>) { return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} /> }
+const AlertDialogTrigger = AlertDialogPrimitive.Trigger
+const AlertDialogContent = (props: React.ComponentProps<typeof AlertDialogPrimitive.Content>) => <AlertDialogPrimitive.Portal><AlertDialogPrimitive.Overlay className="DialogOverlay" /><AlertDialogPrimitive.Content className="janela" {...props} /></AlertDialogPrimitive.Portal>
+const { Title: AlertDialogTitle, Description: AlertDialogDescription, Action: AlertDialogAction, Cancel: AlertDialogCancel } = AlertDialogPrimitive
+const Popover = PopoverPrimitive.Root
+const PopoverTrigger = PopoverPrimitive.Trigger
+const PopoverContent = React.forwardRef<React.ElementRef<typeof PopoverPrimitive.Content>, React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>>(({ className, align = "center", sideOffset = 4, ...props }, ref) => <PopoverPrimitive.Portal><PopoverPrimitive.Content ref={ref} align={align} sideOffset={sideOffset} className={cn("solta", className)} {...props} /></PopoverPrimitive.Portal>)
+const Tooltip = ({ dica, children, ...props }: React.ComponentProps<typeof TooltipPrimitive.Root> & { dica: string }) => <TooltipPrimitive.Provider delayDuration={0}><TooltipPrimitive.Root {...props}><TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger><TooltipPrimitive.Portal><TooltipPrimitive.Content sideOffset={4} className="dica">{dica}<TooltipPrimitive.Arrow /></TooltipPrimitive.Content></TooltipPrimitive.Portal></TooltipPrimitive.Root></TooltipPrimitive.Provider>
+const HoverCard = HoverCardPrimitive.Root
+const HoverCardTrigger = HoverCardPrimitive.Trigger
+${forwarded('HoverCardPrimitive', 'Content', 'HoverCardContent')}
+export { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription, AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogAction, AlertDialogCancel, Popover, PopoverTrigger, PopoverContent, Tooltip, HoverCard, HoverCardTrigger, HoverCardContent }`,
+  'components/janelas.tsx': `"use client"
+import { useState } from "react"
+import { Button } from "@/components/ui/button"
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger, Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger, HoverCard, HoverCardContent, HoverCardTrigger, Popover, PopoverContent, PopoverTrigger, Tooltip } from "@/components/ui/camadas"
+export function Janelas() {
+  const [apagado, apaga] = useState("nada")
+  return <div style={{ height: 2000 }}>
+    <Dialog><DialogTrigger asChild><Button>Editar</Button></DialogTrigger><DialogContent><DialogTitle>Perfil</DialogTitle><DialogDescription>Mude o nome.</DialogDescription><input aria-label="Nome" />
+      <Popover><PopoverTrigger>Cor</PopoverTrigger><PopoverContent aria-label="Cores"><button>Azul</button></PopoverContent></Popover>
+    </DialogContent></Dialog>
+    <AlertDialog><AlertDialogTrigger>Apagar</AlertDialogTrigger><AlertDialogContent><AlertDialogTitle>Apagar tudo?</AlertDialogTitle><AlertDialogDescription>Nao tem volta.</AlertDialogDescription><AlertDialogAction onClick={() => apaga("tudo")}>Sim</AlertDialogAction><AlertDialogCancel>Nao</AlertDialogCancel></AlertDialogContent></AlertDialog>
+    <output>{apagado}</output>
+    <Tooltip dica="Salva agora"><button>Salvar</button></Tooltip>
+    <HoverCard openDelay={0} closeDelay={0}><HoverCardTrigger href="#ana">Ana</HoverCardTrigger><HoverCardContent>Ana, desde 2020</HoverCardContent></HoverCard>
+    <Popover><PopoverTrigger id="canto" style={{ position: "fixed", right: 0, bottom: 0 }}>Canto</PopoverTrigger><PopoverContent>No canto</PopoverContent></Popover>
+  </div>
+}`,
+  'app/camadas/page.tsx': 'import { Janelas } from "@/components/janelas"\nexport default function Camadas() { return <main><Janelas /></main> }',
   'app/layout.tsx': `import "./globals.css"
 export const metadata = { title: "Painel" }
 export default function Root({ children }: { children: React.ReactNode }) { return <html lang="pt-BR"><body>{children}</body></html> }`,
-  'app/globals.css': '.dentro{height:40px}.sanfona{overflow:hidden}.sanfona[data-state=open]{animation:abre .2s linear}.sanfona[data-state=closed]{animation:fecha .2s linear}@keyframes abre{from{height:0}to{height:var(--radix-accordion-content-height)}}@keyframes fecha{from{height:var(--radix-accordion-content-height)}to{height:0}}',
+  'app/globals.css': '.DialogOverlay{position:fixed;inset:0}.janela{position:fixed;top:100px;left:100px;width:300px;background:#fff}.janela[data-state=closed]{animation:some .2s}@keyframes some{to{opacity:0}}.solta{width:200px;height:80px}.dica{height:20px}.dentro{height:40px}.sanfona{overflow:hidden}.sanfona[data-state=open]{animation:abre .2s linear}.sanfona[data-state=closed]{animation:fecha .2s linear}@keyframes abre{from{height:0}to{height:var(--radix-accordion-content-height)}}@keyframes fecha{from{height:var(--radix-accordion-content-height)}to{height:0}}',
   'app/page.tsx': `import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Tela } from "@/components/tela"
 export default function Home() { return <main><Button asChild variant="link" className="x"><Link href="/outra">Outra</Link></Button><Tela /></main> }`,
   'app/outra/page.tsx': 'export default function Outra() { return <h1>Outra</h1> }',
   'public/foto.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>',
+}
+/** What opens over the page: who has the focus, what the screen reader sees and where each one is. */
+async function layers(address, log) {
+  const errors = []
+  const page = await browser.newPage({ viewport: { width: 800, height: 600 } })
+  page.on('pageerror', (error) => errors.push(String(error)))
+  page.on('console', (message) => !/favicon/.test(message.location().url) && errors.push(message.text()))
+  await page.goto(address + '/camadas')
+  await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
+  const button = (name) => page.getByRole('button', { name })
+  const at = (name) => page.waitForFunction((name) => (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent) === name, name)
+  const press = (key) => page.keyboard.press(key)
+  const main = page.locator('main')
+
+  await page.waitForFunction(() => Object.keys(document.querySelector('main button')).some((key) => key.startsWith('__react')))
+  await button('Editar').click()
+  await at('Nome')
+  const dialog = page.getByRole('dialog', { name: 'Perfil' })
+  assert.match(await dialog.ariaSnapshot(), /heading "Perfil" \[level=2\]\n.*paragraph: Mude o nome\.\n.*textbox "Nome"\n.*button "Cor"\n.*button "Fechar"/)
+  assert.equal(await dialog.evaluate((el) => document.getElementById(el.getAttribute('aria-describedby')).textContent), 'Mude o nome.')
+  // The page behind: out of the screen reader, of the mouse and of the scroll.
+  assert.equal(await main.evaluate((el) => el.closest('[aria-hidden=true]') !== null), true)
+  assert.equal(await page.getByRole('button', { name: 'Apagar' }).count(), 0)
+  await page.mouse.move(700, 500)
+  await page.mouse.wheel(0, 300)
+  await page.waitForTimeout(100)
+  assert.equal(await page.evaluate(() => scrollY), 0)
+  // Tab goes around the dialog.
+  for (const name of ['Cor', 'Fechar', 'Nome']) {
+    await press('Tab')
+    await at(name)
+  }
+  await press('Shift+Tab')
+  await at('Fechar')
+  // One layer at a time.
+  await button('Cor').click()
+  await at('Azul')
+  await press('Escape')
+  await at('Cor')
+  assert.equal(await dialog.count(), 1)
+  // It waits for the animation of the CSS, and only then the focus goes back.
+  await press('Escape')
+  assert.equal(await page.locator('.janela').getAttribute('data-state'), 'closed')
+  await at('Editar')
+  assert.equal(await page.locator('.janela').count(), 0)
+  assert.deepEqual(await page.evaluate(() => [document.body.style.pointerEvents, getComputedStyle(document.body).overflow, document.querySelectorAll('[aria-hidden],[data-radix-focus-guard]').length]), ['', 'visible', 0])
+  await button('Editar').click()
+  await at('Nome')
+  await page.waitForTimeout(50)
+  await page.mouse.click(700, 500)
+  await at('Editar')
+
+  await button('Apagar').click()
+  await at('Nao')
+  const alert = page.getByRole('alertdialog', { name: 'Apagar tudo?' })
+  await page.mouse.click(700, 500)
+  assert.equal(await alert.count(), 1)
+  await button('Sim').click()
+  await at('Apagar')
+  assert.equal(await page.locator('output').textContent(), 'tudo')
+  await page.locator('.janela').waitFor({ state: 'detached' })
+
+  // The description of the button is there for the focus and for the mouse.
+  await press('Tab')
+  await at('Salvar')
+  assert.equal(await page.getByRole('tooltip').textContent(), 'Salva agora')
+  assert.equal(await button('Salvar').evaluate((el) => document.getElementById(el.getAttribute('aria-describedby')).textContent), 'Salva agora')
+  await press('Escape')
+  await page.getByRole('tooltip').waitFor({ state: 'detached' })
+  await page.getByRole('link', { name: 'Ana' }).hover()
+  await page.locator('.HoverCardContent').waitFor()
+  await page.mouse.move(700, 500)
+  await page.locator('.HoverCardContent').waitFor({ state: 'detached' })
+
+  // Without space below and at the right, it goes up and to the left.
+  await button('Canto').click()
+  const box = await page.locator('.solta').boundingBox()
+  const corner = await button('Canto').boundingBox()
+  assert.equal(await page.locator('.solta').getAttribute('data-side'), 'top')
+  assert.deepEqual([box.x + box.width, box.y + box.height + 4], [corner.x + corner.width, corner.y])
+  await page.waitForTimeout(50)
+  await page.mouse.click(700, 100)
+  await page.locator('.solta').waitFor({ state: 'detached' })
+  assert.deepEqual(errors, [], log())
+  await page.close()
 }
 async function checked(address, log) {
   const errors = []
@@ -281,7 +410,10 @@ try {
   )
   const made = build()
   assert.equal(made.status, 0, made.stdout + made.stderr + (await readFile(join(app, 'MIGRACAO-NEXT.md'), 'utf8')))
-  await serve('start', checked)
+  await serve('start', async (address, log) => {
+    await checked(address, log)
+    await layers(address, log)
+  })
 } finally {
   await browser.close()
   await remove()

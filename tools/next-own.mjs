@@ -66,12 +66,17 @@ const adapter = { NuqsAdapter: [search, 'SearchProvider'] }
 const primitives = {
   'accessible-icon': ['AccessibleIcon'],
   accordion: ['Accordion', 'Item Header Trigger Content', '', 'AccordionSingleProps AccordionMultipleProps'],
+  'alert-dialog': ['AlertDialog', 'Trigger Portal Overlay Content Title Description Action Cancel'],
   'aspect-ratio': ['AspectRatio'],
   avatar: ['Avatar', 'Image Fallback'],
   checkbox: ['Checkbox', 'Indicator', 'Provider Trigger BubbleInput', 'CheckedState'],
   collapsible: ['Collapsible', 'Trigger Content'],
+  dialog: ['Dialog', 'Trigger Portal Overlay Content Title Description Close', '', 'WarningProvider'],
   direction: ['Direction', 'Provider', '', 'useDirection'],
+  'hover-card': ['HoverCard', 'Trigger Portal Content Arrow'],
   label: ['Label'],
+  popover: ['Popover', 'Anchor Trigger Portal Content Title Description Close Arrow'],
+  portal: ['Portal', 'Provider'],
   progress: ['Progress', 'Indicator'],
   'radio-group': ['RadioGroup', 'Item Indicator', 'ItemProvider ItemTrigger ItemBubbleInput'],
   separator: ['Separator'],
@@ -80,6 +85,7 @@ const primitives = {
   tabs: ['Tabs', 'List Trigger Content'],
   toggle: ['Toggle'],
   'toggle-group': ['ToggleGroup', 'Item', '', 'ToggleGroupSingleProps ToggleGroupMultipleProps'],
+  tooltip: ['Tooltip', 'Provider Trigger Portal Content Arrow'],
   'visually-hidden': ['VisuallyHidden', '', '', 'VISUALLY_HIDDEN_STYLES'],
 }
 /** The components that are only a group of parts, or that have a type for each kind. */
@@ -360,6 +366,9 @@ function linesOf(node, table, spec) {
         const { parent } = at
         const name = ts.isPropertyAccessExpression(parent) && parent.expression === at ? parent.name.text : ts.isQualifiedName(parent) && parent.left === at ? parent.right.text : undefined
         if (name) used.add(name)
+        // const { Root, Item: Option } = M
+        else if (ts.isVariableDeclaration(parent) && parent.initializer === at && ts.isObjectBindingPattern(parent.name) && parent.name.elements.every((one) => !one.dotDotDotToken && ts.isIdentifier(one.propertyName ?? one.name)))
+          for (const one of parent.name.elements) used.add((one.propertyName ?? one.name).text)
         else whole = whole && (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)) && parent.name === at
       }
       ts.forEachChild(at, visit)
