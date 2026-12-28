@@ -155,6 +155,8 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     await copy('ssr/build-config.mjs')
     await copy('ssr/build-styles.mjs')
     await copy('ssr/build-scoped.mjs')
+    await copy('ssr/build-typescript.mjs')
+    await copy('ssr/load-typescript.mjs')
     await copy('ssr/next-names.mjs')
     await copy('ssr/build-analysis.mjs')
     await copy('ssr/build-metadata.mjs')

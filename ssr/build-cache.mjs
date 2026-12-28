@@ -122,7 +122,7 @@ export async function bundler(folder, settings = [], names = []) {
   }
   // The build itself and the installed packages also decide the result.
   const base = await Promise.all(
-    ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/build-actions.mjs', 'ssr/build-worker.mjs', 'ssr/build-nested.mjs', 'ssr/build-loaders.mjs', 'ssr/build-compiler.mjs', 'ssr/build-config.mjs', 'ssr/build-styles.mjs', 'ssr/build-scoped.mjs', 'ssr/next-names.mjs', 'ssr/project.mjs', 'package.json', ...settings]
+    ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/build-actions.mjs', 'ssr/build-worker.mjs', 'ssr/build-nested.mjs', 'ssr/build-loaders.mjs', 'ssr/build-compiler.mjs', 'ssr/build-config.mjs', 'ssr/build-styles.mjs', 'ssr/build-scoped.mjs', 'ssr/build-typescript.mjs', 'ssr/load-typescript.mjs', 'ssr/next-names.mjs', 'ssr/project.mjs', 'package.json', ...settings]
       .filter(existsSync)
       .map(fileHash),
   )

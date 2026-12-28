@@ -11,7 +11,7 @@ if(process.env.VERCEL!=='1' && !process.argv.includes('--portable') && spawnSync
   const files=(await readdir('src',{recursive:true,withFileTypes:true})).flatMap(i=>i.isDirectory()?[]:relative('src',join(i.parentPath,i.name))).filter(f=>/\.(tsx?|css|s[ac]ss|html|mdx?)$/.test(f)&&!f.endsWith('.d.ts'))
   // Only a project changes: the files here are its copy for this build.
   if(process.argv.includes('--project')){
-    const {default:ts}=await import('typescript')
+    const {default:ts}=await import('../ssr/build-typescript.mjs')
     const {tessurix={}}=JSON.parse(await readFile('package.json','utf8'))
     const {options}=ts.parseJsonConfigFileContent(ts.readConfigFile(tessurix.typescript?.tsconfigPath??'tsconfig.json',ts.sys.readFile).config??{},{...ts.sys,readDirectory:()=>[]},process.cwd())
     const {compileSources}=await import('../ssr/build-compiler.mjs')

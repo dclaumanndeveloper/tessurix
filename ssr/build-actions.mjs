@@ -1,6 +1,6 @@
 // Packages with their own "use server" files, such as Clerk. The browser receives functions that ask the server, all at one address.
 import { createHash } from 'node:crypto'
-import ts from 'typescript'
+import ts from './build-typescript.mjs'
 
 export const actionsPath = '/api/_tessurix'
 const mark = 'tx-action.'

@@ -1,5 +1,9 @@
 # Histórico do Tessurix
 
+## Próxima versão
+
+- `tessurix build` guarda no cache o TypeScript já compilado pelo Node, e cada processo do build o carrega em um terço do tempo. Em um projeto com 70 páginas e rotas, o build com um componente mudado foi de 3,5 s para 3,1 s.
+
 ## 0.6.0-alpha.9
 
 - `tessurix build` ficou mais rápido. Os tipos são conferidos ao mesmo tempo que a compilação, as páginas são compiladas juntas e o build não espera mais 2 segundos por uma conexão aberta. Um erro de tipo continua parando o build, antes de qualquer página rodar.

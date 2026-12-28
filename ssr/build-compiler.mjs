@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative } from 'node:path'
-import ts from 'typescript'
+import ts from './build-typescript.mjs'
 import { scopedStyles } from './build-scoped.mjs'
 
 const K = ts.SyntaxKind

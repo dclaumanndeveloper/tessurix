@@ -84,6 +84,25 @@ export default ()=><main class={Object.values(nomes).join(' ')}><h1>{ler()}</h1>
   assert.deepEqual(await reasons(), why, 'um build sem mudanças refez pacotes')
   assert.deepEqual(await times(), before, 'um build sem mudanças refez pacotes')
   assert.ok(existsSync(join(cache, 'types.tsbuildinfo')))
+  // The compiled TypeScript is kept too, and a file that broke is made again.
+  const kept = async () => (await readdir(cache)).filter((name) => name.startsWith('typescript-'))
+  const [compiled, ...others] = await kept()
+  assert.match(compiled, /^typescript-[0-9a-f]{16}-v.*\.bin$/)
+  assert.deepEqual(others, [])
+  const right = await readFile(join(cache, compiled))
+  const { mtimeMs } = await stat(join(cache, compiled))
+  good(build({ PUBLIC_AVISO: 'um' }))
+  assert.equal((await stat(join(cache, compiled))).mtimeMs, mtimeMs, 'um build sem mudanças compilou o TypeScript de novo')
+  const wrongBytes = Buffer.from(right)
+  wrongBytes.fill(7, 5000, 9000)
+  for (const bytes of [wrongBytes, right.subarray(0, 1000), Buffer.alloc(0)]) {
+    await writeFile(join(cache, compiled), bytes)
+    await writeFile(join(cache, 'typescript-0000000000000000-v1.0.0-x64.bin'), 'antigo')
+    good(build({ PUBLIC_AVISO: 'um' }))
+    assert.deepEqual(await kept(), [compiled])
+    assert.ok((await stat(join(cache, compiled))).size > 1_000_000)
+    assert.notDeepEqual(await readFile(join(cache, compiled)), bytes)
+  }
 
   await put('src/pages/b.server.tsx', "import {h} from '@tessurix/runtime'\nexport const prerender=true\nexport default ()=><main>outra</main>")
   good(build({ PUBLIC_AVISO: 'um' }))
