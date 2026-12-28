@@ -710,14 +710,17 @@ async function main() {
     process.env.TESSURIX_IMAGES_DIR ||= resolve('.tessurix/resized')
     if (old.previous) process.env.TESSURIX_PREVIOUS = dir(old.previous)
     process.chdir(dir(old.id))
+    const { keepCompiled, writeCompiled } = await fromServer('compiled.mjs')
+    keepCompiled(join(dir(old.id), '.tessurix/compiled'))
     const { server, bindShutdown } = await import(pathToFileURL(join(dir(old.id), 'server.mjs')))
     bindShutdown()
     const idle = option('--keep-alive-timeout', '--keepAliveTimeout')
     if (idle !== undefined && !/^\d{1,9}$/.test(idle)) throw Error('Informe --keep-alive-timeout em milissegundos')
     if (idle) server.keepAliveTimeout = Number(idle)
-    server.listen(port, option('-H', '--hostname', '--host') || process.env.HOST || '127.0.0.1', () =>
-      console.log('Tessurix', server.address().port),
-    )
+    server.listen(port, option('-H', '--hostname', '--host') || process.env.HOST || '127.0.0.1', () => {
+      console.log('Tessurix', server.address().port)
+      setTimeout(writeCompiled, 2000).unref()
+    })
     return
   }
   await rm(join(base, 'fetches'), { recursive: true, force: true })

@@ -254,6 +254,7 @@ Nada muda o projeto, e só programas deste computador recebem resposta, mesmo co
 - `tessurix build --no-mangling` mantém os nomes no código do navegador, e `--profile` usa a versão do React que o `Profiler` mede. Os dois deixam o site mais pesado.
 - `tessurix build --build-mode compile` compila sem rodar o código das páginas, para uma máquina sem acesso ao banco. Depois, `--build-mode generate` faz as páginas prontas a partir desse build, sem compilar de novo. Entre os dois, `tessurix start` já funciona: cada página é feita na primeira visita. Repita `generate` quantas vezes quiser. As variáveis `PUBLIC_` ficam com o valor da compilação. `--export`, `--standalone` e `--adapter` vão junto de `generate`.
 - `tessurix build --no-cache` faz tudo de novo. O cache confere o conteúdo de cada arquivo usado, as opções, as variáveis `PUBLIC_`, os pacotes instalados e a versão do Node. Use a opção quando um plugin do Babel ou um loader seu lê algo que o build não vê, como um arquivo que ele abre sozinho.
+- `tessurix start` usa o código que o build já deixou compilado em `.tessurix/compiled`, dentro da pasta do build, e grava ali o que faltar. `NODE_DISABLE_COMPILE_CACHE=1` desliga isso.
 - `tessurix start --keep-alive-timeout 65000` mantém as conexões por mais tempo que o balanceador à frente dele, em milissegundos.
 
 ## Opções do build

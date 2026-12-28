@@ -17,6 +17,8 @@ async function files(folder) {
     for (const item of await readdir(join(folder, part), { recursive: true, withFileTypes: true })) {
       if (!item.isFile() || item.name === 'draft') continue
       const path = join(item.parentPath, item.name)
+      // What Node keeps of the compiled code is a cache too, and its bytes change in each process.
+      if (path.startsWith(join(folder, '.tessurix/compiled'))) continue
       all[path.slice(folder.length).replaceAll('\\', '/')] = (await readFile(path, 'latin1')).replace(/release-[a-zA-Z0-9]{6}/g, 'release')
     }
   return all
