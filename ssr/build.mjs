@@ -883,25 +883,29 @@ async function buildBrowser() {
     }
   return names
 }
-/** Builds the file that the server loads for a page or a handler. */
-async function serverFile(path, id, contents) {
-  const notes = []
-  const result = await bundle('server:' + path, { ...serverOptions(id, contents, notes), logLevel: 'silent' }, notes, unchanged())
-  analysis?.server(id, result.metafile)
-  const [file] = markServer(result.outputFiles)
-  tagged ||= writesStyle(file.text)
-  await writeServer('.tessurix/' + id + '.mjs', file.contents)
-  return result.warnings
-}
-/** Many files are built at once. Their messages are told in the order of the files, and only the first error. */
-async function told(ready) {
+/** Builds the files that the server loads for pages and handlers. list: { path, id, contents }. */
+async function serverFiles(list) {
+  const items = list.map(({ path, id, contents }) => {
+    const { plugins, ...options } = serverOptions(id, contents)
+    return { id, name: 'server:' + path, options: { ...options, ...(analyzing && { metafile: true }), logLevel: 'silent' }, check: unchanged() }
+  })
   const tell = async (messages, kind) => messages?.length && console.error((await formatMessages(messages, { kind })).join('\n'))
-  await ready.then((warnings) => tell(warnings, 'warning'), async (error) => {
+  const warnings = []
+  try {
+    await reuse.together(items, (notes) => [adapter(false, undefined, notes)], async ({ id }, result) => {
+      analysis?.server(id, result.metafile)
+      const [file] = markServer(result.outputFiles)
+      tagged ||= writesStyle(file.text)
+      warnings.push(...(result.warnings ?? []))
+      await writeServer('.tessurix/' + id + '.mjs', file.contents)
+    })
+  } catch (error) {
     await tell(error.errors, 'error')
     throw error
-  })
+  }
+  await tell(warnings, 'warning')
 }
-const building = []
+const waiting = []
 /** What runs the code of the pages. */
 const making = []
 setManifest(files.some((path) => metadataFile.exec(path.split('/').at(-1))?.[1] === 'manifest'))
@@ -1049,12 +1053,8 @@ for (const [path, source] of sources) {
        export const wrappers=[${layouts.map((_, i) => 'Layout' + i).join(',')}]
        export const heads=[${layouts.map((_, i) => 'Head' + i).join(',')}]
        await loaded()`
-    const ready = serverFile(path, id, contents)
-    if (config || middleware) await told(ready)
-    else {
-      ready.catch(() => {})
-      building.push(ready)
-    }
+    if (config || middleware) await serverFiles([{ path, id, contents }])
+    else waiting.push({ path, id, contents })
   }
   if (config) {
     const { page } = await import('../.tessurix/' + route.id + '.mjs')
@@ -1118,7 +1118,7 @@ for (const [path, source] of sources) {
     }
   })
 }
-for (const ready of building) await told(ready)
+await serverFiles(waiting)
 await typed
 for (const make of making) await make()
 const asked = packageActions.module([...scripts.values(), ...Object.values(chunks)].map(String))

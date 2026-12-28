@@ -144,11 +144,11 @@ Um projeto com 70 páginas e rotas, convertido do Next.js 16.3.3, em Linux com 4
 
 | Build | Tessurix antes | Tessurix agora | Next.js |
 | --- | ---: | ---: | ---: |
-| Sem cache | 18,8 s | 10,8 s | 16,4 s |
+| Sem cache | 18,8 s | 8,3 s | 16,4 s |
 | Com cache, nada mudou | 18,8 s | 3,5 s | 4,6 s |
 | Com cache, um componente mudou | 19,0 s | 4,5 s | 5,8 s |
 
-Os dois conferem os tipos em todos os builds.
+Os dois conferem os tipos em todos os builds. Sem cache, as páginas são compiladas juntas, e um pacote que várias usam é lido uma vez só. O maior uso de memória desse build caiu de 2,6 GB para 1,6 GB.
 
 ## Comparação com o Next.js
 

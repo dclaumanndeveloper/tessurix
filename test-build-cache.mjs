@@ -152,12 +152,11 @@ export default async ()=>{
   assert.notEqual(build({ MARCA: mark }).status, 0, 'o erro de tipo sumiu no segundo build')
   await put('src/lib/conta.ts', 'export const soma = (n: number) => n + 1')
 
-  // Two pages with an error: only the first one is told.
+  // Two pages with an error: both are told, one time each.
   for (const name of ['x', 'y']) await put('src/pages/' + name + '.server.tsx', `import {h} from '@tessurix/runtime'\n// @ts-ignore\nimport {nada} from '../lib/falta-${name}.js'\nexport default ()=><main>{nada}</main>`)
   const broken = build({ MARCA: mark })
   assert.notEqual(broken.status, 0)
-  assert.match(broken.stderr, /falta-x/)
-  assert.doesNotMatch(broken.stderr, /falta-y/)
+  for (const name of ['x', 'y']) assert.equal(broken.stderr.split('\n').filter((line) => /^\S+ \[ERROR\]/.test(line) && line.includes('falta-' + name)).length, 1, broken.stderr)
   for (const name of ['x', 'y']) await rm(join(app.app, 'src/pages/' + name + '.server.tsx'))
   good(build({ MARCA: mark }))
   assert.deepEqual((await readdir(root)).filter((name) => name.startsWith('types')), [])
