@@ -68,7 +68,9 @@ export async function installedApp(name, extra = {}) {
       }
     }
   }
-  return { app, root, cli, put, build, serve, remove: () => rm(root, { recursive: true, force: true }) }
+  // On Windows, kill() ends only the first process. The others end by themselves a moment later, and hold their folder until then.
+  const remove = () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  return { app, root, cli, put, build, serve, remove }
 }
 export const launchBrowser = () =>
   chromium.launch({
