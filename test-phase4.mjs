@@ -28,6 +28,28 @@ try {
 } finally {
   if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
 }
+// A connection that the project left open, such as the one of a database, does not hold the process. What the project does with the signal does.
+for (const [own, least, most] of [['', 0, 5000], ["process.on('SIGTERM', () => setTimeout(() => { console.log('banco fechado'); held.destroy(); other.close() }, 700));", 700, 9000]]) {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    import {createServer, connect} from 'node:net'
+    import {server, bindShutdown} from './server.mjs'
+    bindShutdown()
+    const other = createServer(() => {}).listen(0, '127.0.0.1')
+    await new Promise((next) => other.once('listening', next))
+    const held = connect(other.address().port, '127.0.0.1')
+    ${own}
+    setTimeout(() => process.exit(7), 12000).unref()
+    server.listen(0, '127.0.0.1', () => { console.log('ouvindo'); process.emit('SIGTERM') })
+  `], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true })
+  let log = ''
+  let since
+  child.stdout.on('data', (data) => { since ??= Date.now(); log += data })
+  const [code] = await once(child, 'exit')
+  const time = Date.now() - since
+  assert.equal(code, 0, log)
+  assert.ok(time >= least - 50 && time < most, time + ' ms')
+  if (own) assert.match(log, /banco fechado/)
+}
 // The process that opened it may end while it starts. It must not stay alone.
 for (const wait of [0, 40, 80, 120, 160, 200, 300]) {
   const orphan = fork('server.mjs', [], { env: { ...process.env, PORT: '0' }, stdio: ['ignore', 'ignore', 'inherit', 'ipc'], windowsHide: true })

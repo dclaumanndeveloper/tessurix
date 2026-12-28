@@ -17,6 +17,26 @@ export async function finished() {
   await Promise.race([limit, (async () => {
     while (tasks.size) await Promise.all(tasks)
   })()])
+  await leave()
+}
+/** Ends the process after what it wrote in the log arrives there. */
+async function leave() {
   for (const stream of [process.stdout, process.stderr]) await new Promise((next) => stream.write('', next))
   process.exit()
+}
+/**
+ * SIGTERM and SIGINT: the server answers what it has, waits for the tasks of after() and ends, as in Next.js.
+ * An open connection of a database would hold the process until it expires.
+ */
+export function closeOn(signals, server) {
+  for (const signal of signals)
+    // Once, so Ctrl+C twice ends it at once.
+    process.once(signal, async () => {
+      // When the project closes its own things with this signal, nothing cuts that. The process ends after them.
+      const others = process.listenerCount(signal)
+      await server.drain().catch(() => {
+        process.exitCode = 1
+      })
+      if (!others) await leave()
+    })
 }

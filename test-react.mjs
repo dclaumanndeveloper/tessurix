@@ -242,6 +242,15 @@ const files = join(app, '.tessurix-releases', release, '.tessurix')
 const chunks = JSON.parse(await readFile(join(files, 'chunks.json'), 'utf8'))
 const vendor = Object.values(chunks).filter((code) => code.includes('react.transitional.element'))
 assert.equal(vendor.length, 1, 'every island shares one copy of React')
+// Each file asks a shared one only for what it uses, and what nobody asks for does not go to the browser.
+{
+  const sources = [...Object.values(chunks), ...(await Promise.all((await readdir(files)).filter((name) => /^\d+\.js$/.test(name)).map((name) => readFile(join(files, name), 'utf8'))))]
+  assert.ok(!sources.some((code) => code.includes('maps/embed/v1')), 'a map that no page shows')
+  for (const code of sources)
+    for (const [line, list] of code.matchAll(/import\s*\{([^{}]*)\}\s*from\s*["']\.\/chunk-[0-9A-F]{24}\.js["']/g))
+      for (const name of list.split(',').map((item) => item.trim().split(/\s+as\s+/).at(-1)))
+        assert.ok(code.replaceAll(line, '').split(name).length > 1, 'an import that nobody uses: ' + name + ' in ' + line.slice(0, 200))
+}
 for (const { id, kind } of JSON.parse(await readFile(join(files, 'routes.json'), 'utf8')))
   if (kind === 'island') {
     const { length } = await readFile(join(files, id + '.js'))
