@@ -6,22 +6,45 @@ permissions:
 jobs:
   hang:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        wide: [1, 2, 4]
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4, 5, 6]
+    env:
+      BROWSER_CHANNEL: chromium
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          ref: 33796a05b21d53b9ca68ad6b11cfe4a80396adc8165879dcec51a1501c47c620
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gdb
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gdb
       - run: rustup show
-      - run: pnpm run release:pack
-      - run: lscpu | head -20; npm_execpath=$(readlink -f $(which pnpm)) node tools/hang.mjs 14 ${{ matrix.wide }}
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: watched tests
+        run: |
+          cat > /tmp/watch.sh <<'SH'
+          while sleep 10; do
+            for p in $(pgrep -f 'project.mjs build'); do
+              [ "$(ps -o etimes= -p $p | tr -d ' ')" -gt 150 ] 2>/dev/null || continue
+              echo "HANG $p"; ps -eo pid,ppid,etime,time,stat,wchan:24,args --forest | cut -c1-230 | grep -v '\]$'
+              free -m; df -h / /tmp
+              for q in $(pgrep -x MainThread; pgrep -x node; pgrep -x esbuild; pgrep -x tsc); do
+                echo "== $q $(tr '\0' ' ' < /proc/$q/cmdline | cut -c1-150)"
+                ls -l /proc/$q/fd | awk '{print $9,$10,$11}' | tr '\n' ';' | cut -c1-1500; echo
+                timeout 60 gdb -p $q -batch -ex 'thread apply all bt 25' 2>/dev/null | grep -E '^(#|Thread)' | cut -c1-220
+              done
+              echo "HANG END"; kill -9 $p; exit
+            done
+          done
+          SH
+          sudo bash /tmp/watch.sh > /tmp/watch.log 2>&1 &
+          pnpm test:all > /tmp/tests.log 2>&1 || true
+          grep -E "'failed'|OK content" /tmp/tests.log || true
+          cat /tmp/watch.log
+          ! grep -q HANG /tmp/watch.log
