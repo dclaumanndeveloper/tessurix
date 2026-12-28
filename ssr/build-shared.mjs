@@ -157,7 +157,7 @@ async function planOf(entries, bundle) {
       const from = JSON.stringify('./chunk-' + id + '.js')
       const { key, names } = member
       member.shim = member.esm
-        ? { contents: names.length ? `export {${names.map((name) => key + '_' + name + ' as ' + JSON.stringify(name))}} from ${from}` : `import ${from}` }
+        ? { contents: (member.aside && names.length ? '' : `import ${from}\n`) + eachName('chunk-' + id + '.js', names.map((name) => [key + '_' + name, name])) }
         : { contents: `module.exports=require(${JSON.stringify('tx-hold:' + key)}).m`, hold: `export {${key}_m as m} from ${from}` }
     }
   return { groups, members, used, shims: (paths) => new Map([...paths].map((path) => [resolve(path), info.get(path).shim])) }
@@ -173,6 +173,13 @@ async function sideless(path) {
   return packages.get(folder)
 }
 
+/**
+ * The names of another file, each one in its own line. esbuild keeps an import from outside as it is written, so with all the names
+ * in one line, every file would ask for all of them. names: [name there, name here].
+ */
+export const eachName = (file, names) => names.map(([from, to]) => `export {${from} as ${JSON.stringify(to)}} from ${JSON.stringify('tx-name:./' + file)}`).join('\n')
+/** A line of eachName() that nobody uses leaves the file. */
+export const unusedNames = (b) => b.onResolve({ filter: /^tx-name:/ }, ({ path }) => ({ path: path.slice(8), external: true, sideEffects: false }))
 /** Each shared module becomes the names that come from its group. */
 function sharing(shims) {
   const holds = new Map([...shims.values()].filter(({ hold }) => hold).map(({ contents, hold }) => [/tx-hold:\w+/.exec(contents)[0], hold]))
@@ -180,6 +187,7 @@ function sharing(shims) {
     name: 'shared',
     setup(b) {
       b.onResolve({ filter: /^\.\/chunk-[0-9A-F]{24}\.js$/ }, ({ path }) => ({ path, external: true }))
+      unusedNames(b)
       b.onResolve({ filter: /^tx-whole:/ }, ({ path }) => ({ path: path.slice(9), namespace: 'tx-whole' }))
       b.onLoad({ filter: /.*/, namespace: 'tx-whole' }, ({ path }) => ({ contents: `export const m=require(${JSON.stringify(path)})`, resolveDir: '.' }))
       if (!shims.size) return

@@ -4,6 +4,8 @@
 
 - `tessurix build` guarda no cache o TypeScript já compilado pelo Node, e cada processo do build o carrega em um terço do tempo. Em um projeto com 70 páginas e rotas, o build com um componente mudado foi de 3,5 s para 3,1 s.
 - No servidor, as páginas dividem um arquivo só com o React, em vez de cada uma levar a sua cópia. No mesmo projeto, o build sem cache foi de 7,7 s para 6,4 s, e com um componente mudado, de 3,4 s para 2,7 s. O servidor inicia em 0,9 s, e não em 1,4 s, com 178 MB, e não 216 MB. A ordem em que os módulos rodam e os contextos de cada página não mudam.
+- O navegador baixa menos JavaScript: cada arquivo pede ao pedaço comum só o que usa. Antes, com duas ou mais ilhas em React, o runtime inteiro ia junto. Em um projeto convertido do Next.js, uma página comum foi de 127 KB para 106 KB transferidos, e a inicial, de 172 KB para 142 KB.
+- Com `SIGTERM` ou `SIGINT`, o servidor termina logo depois das respostas e das tarefas de `after()`, como no Next.js. Antes, uma conexão ociosa do banco segurava o processo até expirar, muitas vezes por mais tempo do que o Docker espera. Se o projeto também escuta o sinal, o processo espera o que ele faz.
 
 ## 0.6.0-alpha.9
 

@@ -2,7 +2,7 @@ import { metadataImages } from './build-metadata.mjs'
 import { browserLevel, indicator } from './logging.mjs'
 import { buildAssets, buildAvif } from './assets.mjs'
 import { bundler, within } from './build-cache.mjs'
-import { buildShared } from './build-shared.mjs'
+import { buildShared, eachName, unusedNames } from './build-shared.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire, isBuiltin } from 'node:module'
@@ -209,13 +209,7 @@ async function reactVendor() {
   const text = outputFiles[0].text + salted
   const name = 'chunk-' + createHash('sha256').update(text).digest('hex').slice(0, 24).toUpperCase() + '.js'
   analysis?.browser(metafile, () => name, () => text)
-  const from = " from './" + name + "'"
-  const shims = Object.fromEntries(
-    modules.map((path, i) => [
-      path,
-      'export {m' + i + ' as default' + names[i].map((key) => ',m' + i + '_' + key + ' as ' + key).join('') + '}' + from,
-    ]),
-  )
+  const shims = Object.fromEntries(modules.map((path, i) => [path, eachName(name, [['m' + i, 'default'], ...names[i].map((key) => ['m' + i + '_' + key, key])])]))
   return { name, text, shims }
 }
 /** Packages with compiled code, or that read their own files, cannot be bundled. The server loads them from node_modules. */
@@ -462,10 +456,7 @@ const adapter = (client, owner, notes) => ({
         vendor.shims[path] === undefined ? undefined : { path, namespace: 'tx-vendor' },
       )
     b.onLoad({ filter: /.*/, namespace: 'tx-vendor' }, ({ path }) => ({ contents: vendor.shims[path] }))
-    b.onResolve({ filter: /^\.\/chunk-[A-Z0-9]+\.js$/, namespace: 'tx-vendor' }, ({ path }) => ({
-      path,
-      external: true,
-    }))
+    unusedNames(b)
     // The local copy of the React package. Installed projects use the package itself.
     b.onResolve({ filter: /^@tessurix\/react(\/[\w-]+)?$/ }, ({ path }) => {
       const name = path.split('/')[2] ?? (client ? 'browser' : 'server')

@@ -175,7 +175,7 @@ import { after } from '@tessurix/runtime'
 after(() => registrarVisita(id))
 ```
 
-A tarefa começa quando a resposta termina, mesmo com erro ou redirecionamento, e o visitante não espera. Uma falha vai para o log e para `onRequestError`, sem nova tentativa. Ao encerrar, o servidor espera pelas tarefas até o limite de encerramento. Na Vercel é usado `waitUntil`. Em páginas geradas no build, a tarefa roda no build e a cada regeneração.
+A tarefa começa quando a resposta termina, mesmo com erro ou redirecionamento, e o visitante não espera. Uma falha vai para o log e para `onRequestError`, sem nova tentativa. Ao encerrar, o servidor espera pelas tarefas até o limite de encerramento. Depois delas, o processo termina, mesmo com uma conexão do banco aberta. Se o projeto escuta `SIGTERM` ou `SIGINT` para fechar algo dele, o processo só termina quando não houver mais nada aberto. Na Vercel é usado `waitUntil`. Em páginas geradas no build, a tarefa roda no build e a cada regeneração.
 
 ### Rascunhos
 
