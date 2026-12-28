@@ -160,7 +160,7 @@ export async function bundler(folder, settings = [], names = []) {
     const inputs = Object.keys(result.metafile.inputs)
       .map((path) => path.replace(/^tx-(client|react|whole|draw-[a-z-]+):/, '').replace(/\?.*$/, ''))
       // The options have the values of define. The code of the others is always the same, or follows the installed packages.
-      .filter((path) => path !== '<stdin>' && !/^(<define:|tx-(page|mark|lost|absent|nested):)/.test(path) && !(extra && /^tx-(entry|vendor|hold|mdx|none):/.test(path)))
+      .filter((path) => path !== '<stdin>' && !/^(<define:|tx-(page|mark|lost|absent|nested|shared):)/.test(path) && !(extra && /^tx-(entry|vendor|hold|mdx|none):/.test(path)))
     const entry = {
       key,
       notes,
