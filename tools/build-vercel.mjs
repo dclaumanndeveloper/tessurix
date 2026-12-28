@@ -33,9 +33,33 @@ if(process.env.VERCEL!=='1' && !process.argv.includes('--portable') && spawnSync
 }
 // Vercel resizes remote images itself.
 if(!process.argv.includes('--project'))process.env.TESSURIX_TARGET='vercel'
-await import('../ssr/build.mjs')
+const {openPages}=await import('../ssr/build.mjs')
 if(!process.argv.includes('--project'))await import('./package-vercel.mjs')
 // A page may leave a connection open, such as the one of a database. All the work of the build is done here.
-const {finished}=await import('../ssr/alive.mjs')
-await finished()
+const {finished,keepAlive}=await import('../ssr/alive.mjs')
+// `tessurix dev` keeps this process, which builds the other pages when somebody opens them.
+if(process.env.TESSURIX_OPEN&&process.connected){
+  const {formatMessages}=await import('esbuild')
+  keepAlive()
+  let last=Promise.resolve()
+  process.on('disconnect',()=>process.exit())
+  process.on('message',({open})=>{
+    const build=async(open)=>{
+      try{
+        process.send({opened:open,...await openPages(open)})
+      }catch(error){
+        // Only the page with the error shows it.
+        if(open.length>1){
+          for(const id of open)await build([id])
+          return
+        }
+        // The messages of esbuild are already in the terminal.
+        if(!error.errors)console.error(error)
+        process.send({opened:open,error:error.errors?(await formatMessages(error.errors,{kind:'error'})).join('\n'):error.stack??String(error)})
+      }
+    }
+    last=last.then(()=>build(open))
+  })
+  process.send({built:true})
+}else await finished()
 

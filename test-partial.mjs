@@ -641,6 +641,9 @@ try {
     assert.match(page, /preço/)
     assert.equal((await fetch(base + '/app/produto/7')).status, 200)
     const at = (path) => fetch(base + '/_tessurix/dev?path=' + path).then((r) => r.json()).then(({ route }) => [route.kind, route.why])
+    // What a page does is known after somebody opens it.
+    assert.deepEqual(await at('/fora/cookie'), ['unbuilt', undefined])
+    for (const path of ['/fora/cookie', '/antes/solta']) assert.equal((await fetch(base + path)).status, 200)
     assert.deepEqual(await at('/fora/cookie'), ['dynamic', 'cookies()'])
     assert.deepEqual(await at('/antes/solta'), ['dynamic', undefined])
     assert.deepEqual(await at('/app'), ['partial', undefined])

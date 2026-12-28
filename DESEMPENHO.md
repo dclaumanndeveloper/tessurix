@@ -136,6 +136,18 @@ Do salvamento até o servidor responder com a edição, em Linux, na mesma máqu
 | 1 rota | 1,56 s | 0,45 s |
 | 60 rotas | 2,64 s | 0,93 s |
 
+Depois disso, `tessurix dev` passou a compilar cada página só quando alguém a abre. Em um projeto com 70 páginas e rotas, convertido do Next.js, com medianas de 8 edições:
+
+| | Antes | Agora |
+| --- | ---: | ---: |
+| Primeira página aberta | 7,4 s | 2,5 s |
+| Edição com 1 página em uso | 3,4 s | 1,7 s |
+| Edição com 12 páginas em uso | 3,4 s | 2,0 s |
+| Primeira visita a outra página | 0,01 a 0,06 s | 0,14 a 0,43 s |
+| Memória do servidor e do compilador | 201 MB | cerca de 310 MB |
+
+No Next.js, a mesma edição leva cerca de 0,17 s, porque ele troca só o arquivo mudado sem abrir o servidor de novo.
+
 O navegador consulta o servidor a cada 0,3 s, tempo que não está na tabela. As versões antigas criadas por `dev` são apagadas. `tessurix build` também reaproveita os pacotes, em [outra pasta](FERRAMENTAS.md).
 
 ## Build

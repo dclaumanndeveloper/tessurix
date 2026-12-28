@@ -208,6 +208,8 @@ pnpm exec tessurix dev --port 4000 --hostname 0.0.0.0
 - `--https-key chave.pem --https-cert certificado.pem` usa um certificado seu.
 - `tessurix start` aceita `--port` e `--hostname`.
 
+Cada página é compilada na primeira visita. O servidor continua o mesmo, então o que o projeto guarda na memória não se perde ao navegar. Ao salvar um arquivo, `tessurix dev` compila de novo as 12 páginas e rotas de API usadas por último, e as outras esperam a próxima visita. O erro de uma página que ninguém abriu só aparece quando ela é aberta, como no Next.js. `tessurix build` confere todas. `/sitemap.xml` abre todas as páginas, porque depende do que cada uma diz. Com `_service-worker.ts`, todas são compiladas no começo.
+
 No canto da página, um indicador mostra se a rota é estática ou dinâmica e quando há compilação. Com `cacheComponents`, uma faixa amarela marca a página que não mostra nada antes dos dados, e o console diz o que a segura. Um clique esconde até recarregar. Em `_routes.server.ts`, `export const devIndicators = false` remove, e `{ position: 'top-right' }` muda o canto. Ele não existe em produção.
 
 Os builds ficam em `.tessurix-releases`. Para outra pasta dentro do projeto, use `"tessurix": { "distDir": "build" }` no `package.json` e inclua a pasta no `.gitignore`.
@@ -233,7 +235,7 @@ Com `tessurix dev` aberto, um agente lê os erros, as rotas e as requisições p
 | Ferramenta | O que devolve |
 | --- | --- |
 | `get_errors` | Erros do build, dos tipos, do servidor e das páginas abertas, com o arquivo e a linha em `src/` |
-| `get_routes` | Páginas e endereços de API, com o arquivo, os layouts e o tipo |
+| `get_routes` | Páginas e endereços de API, com o arquivo, os layouts e o tipo. `unbuilt` é a página que ninguém abriu ainda |
 | `get_page_metadata` | O mesmo para um endereço, ou para as páginas abertas no navegador |
 | `get_requests` | As últimas requisições, com tempo, cache e cada `fetch` feito para elas |
 | `get_logs` | O arquivo com tudo o que saiu no terminal e no console do navegador |

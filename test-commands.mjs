@@ -164,6 +164,9 @@ try {
     assert.equal((await post({ method: 'tools/list' }, { Host: 'outro.example' })).status, 403)
     assert.equal((await fetch(url + '/_tessurix/mcp')).status, 405)
 
+    // Nobody opened it yet, so nothing says how it is made.
+    assert.equal((await tool('get_routes')).find(({ path }) => path === '/blog/[id]').kind, 'unbuilt')
+    assert.equal((await fetch(url + '/blog/1')).status, 200)
     const routes = await tool('get_routes')
     assert.deepEqual(routes.find(({ path }) => path === '/blog/[id]'), { path: '/blog/[id]', file: 'src/pages/blog/[id].server.tsx', kind: 'dynamic', browser: 'islands', layouts: ['src/pages/blog/_layout.server.tsx'] })
     assert.equal(routes.find(({ path }) => path === '/api/oi').kind, 'handler')

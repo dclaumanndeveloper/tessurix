@@ -49,6 +49,9 @@ const cmd = process.argv[2]
 // Set by main(), which runs before the end of this file.
 let devOrigin,
   devHosts = []
+/** Development: the process that builds the other pages of each version, and the files of the pages that somebody opened, the last one at the end. */
+const builders = new Map()
+const used = new Set()
 /** Value of an option of dev and start: -p 3000 or --port 3000. */
 function option(...names) {
   const at = process.argv.findIndex((text, i) => i > 2 && names.includes(text))
@@ -177,11 +180,12 @@ async function publish(id, previous) {
   await rename(file, current)
 }
 /** types: the check that runs at the same time. The program receives a message when it ends, and what it says waits for it. */
-async function run(cwd, args, env, types) {
+/** stays: the process goes on after the build, and says when it ends. Returns it. */
+async function run(cwd, args, env, types, stays) {
   const child = spawn(process.execPath, args, {
     cwd,
     env,
-    stdio: ['inherit', 'pipe', 'pipe', ...(types ? ['ipc'] : [])],
+    stdio: ['inherit', 'pipe', 'pipe', ...(types || stays ? ['ipc'] : [])],
     windowsHide: true,
   })
   let output = ''
@@ -206,6 +210,7 @@ async function run(cwd, args, env, types) {
       throw error
     },
   )
+  if (stays && (await Promise.race([once(child, 'message').then(() => true), closed]))  === true) return child
   const [[code]] = await Promise.all([closed, right])
   if (code !== 0) throw Object.assign(Error('Falha na compilação'), { output: explain(output, cwd) })
 }
@@ -451,15 +456,17 @@ async function fill(stage) {
   // Texts and other files that import.meta.glob reads outside src/.
   await followPlan(plan)
   if (!local) await copy(source('runtime'), 'src/runtime.ts')
-  await run(stage, ['tools/build-vercel.mjs', '--portable', '--project'], {
+  const child = await run(stage, ['tools/build-vercel.mjs', '--portable', '--project'], {
     ...process.env,
     TESSURIX_DEV_ID: cmd === 'dev' ? id : '',
     TESSURIX_ROOT: root,
     TESSURIX_FONT_CACHE: join(base, 'fonts'),
     TESSURIX_BUILD_CACHE: cache,
     TESSURIX_TYPES: checked ? 'wait' : '',
+    TESSURIX_OPEN: cmd === 'dev' ? JSON.stringify([...used].slice(-12)) : '',
     TESSURIX_TARGET: process.argv.includes('--vercel') ? 'vercel' : '',
-  }, checked)
+  }, checked, cmd === 'dev')
+  if (child) builders.set(id, child)
   return id
 }
 /** The console of the browser, with logging.browser. Only the pages of this server may write here. */
@@ -551,6 +558,12 @@ async function checkTypes(report) {
     output = ''
     report([text, types.native && oldOptions(text)].filter(Boolean).join('\n'))
   })
+  return child
+}
+function endBuilder(id) {
+  const child = builders.get(id)
+  builders.delete(id)
+  child?.kill()
   return child
 }
 async function launch(id, previous) {
@@ -739,7 +752,7 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
   const tools = {
     version: cliVersion(),
     errors: () => ({
-      build: failure || null,
+      build: failure || [...(active?.failed.values() ?? [])].join('\n') || null,
       types: types || null,
       // The errors of an older version may be fixed already.
       server: seen.server.filter((item) => item.build === active?.id).map(({ build: _, ...item }) => item),
@@ -809,6 +822,38 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
     req.pipe(upstream)
   }
   const proxy = key ? createSecureServer({ key, cert }, answer) : createServer(answer)
+  /** Receives what the server of a version says, and has the pages that it asks for built. */
+  function serve(next) {
+    const builder = builders.get(next.id)
+    const asked = []
+    const waiting = new Set()
+    const ended = (list) => next.child.connected && next.child.send({ opened: list, error: 'O processo que compila as páginas terminou. Salve um arquivo para compilar de novo.' })
+    next.child.on('message', ({ request, failure, open, used: file }) => {
+      if (request) keep(seen.requests, request, 200)
+      if (failure) keep(seen.server, { ...failure, build: next.id }, 50)
+      if (file) used.delete(file), used.add(file)
+      if (open === undefined) return
+      // The ones that arrive together are built together.
+      if (!asked.length)
+        setTimeout(() => {
+          const list = asked.splice(0)
+          if (!builder?.connected) return ended(list)
+          for (const id of list) waiting.add(id)
+          builder.send({ open: list })
+        }, 5)
+      asked.push(open)
+    })
+    builder?.on('message', (answer) => {
+      if (!answer.opened) return
+      for (const id of answer.opened) waiting.delete(id)
+      const files = next.routes.filter(({ id }) => answer.opened.includes(id)).map(({ file }) => file)
+      for (const file of files) answer.error ? next.failed.set(file, explain(answer.error, dir(next.id))) : next.failed.delete(file)
+      if (answer.error) answer.error = next.failed.get(files[0]) ?? answer.error
+      for (const route of answer.routes ?? []) next.routes[next.routes.findIndex(({ id }) => id === route.id)] = route
+      if (next.child.connected) next.child.send(answer)
+    })
+    builder?.once('exit', () => waiting.size && ended([...waiting]))
+  }
   async function refresh() {
     if (busy) return
     busy = true
@@ -818,11 +863,13 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
       css = true
       try {
         const old = active
-        const next = await launch(await compile(), old?.id)
-        next.child.on('message', ({ request, failure }) => {
-          if (request) keep(seen.requests, request, 200)
-          if (failure) keep(seen.server, { ...failure, build: next.id }, 50)
+        const made = await compile()
+        const next = await launch(made, old?.id).catch((error) => {
+          endBuilder(made)
+          throw error
         })
+        next.failed = new Map()
+        serve(next)
         next.routes = JSON.parse(await readFile(join(dir(next.id), '.tessurix/routes.json'), 'utf8'))
         active = next
         failure = ''
@@ -830,7 +877,8 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
         // The next version already read the files it reuses from the previous one.
         if (old)
           setTimeout(() => {
-            old.child.once('exit', () => rm(dir(old.id), { recursive: true, force: true }).catch(() => {}))
+            // Both of them run inside the folder.
+            Promise.all([old.child, endBuilder(old.id)].map((child) => child && child.exitCode === null && child.signalCode === null && once(child, 'exit'))).then(() => rm(dir(old.id), { recursive: true, force: true }).catch(() => {}))
             old.child.kill()
           }, 2000).unref()
         console.log('Atualizado', active.id)
@@ -895,6 +943,7 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
   const programs = watchGenerators(root)
   process.on('exit', () => {
     active?.child.kill()
+    for (const id of [...builders.keys()]) endBuilder(id)
     for (const program of programs) program.kill()
     rmSync(join(base, 'dev.json'), { force: true })
     checker.kill()
