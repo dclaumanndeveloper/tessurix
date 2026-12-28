@@ -179,7 +179,7 @@ try {
 
     // Requests, with what the server fetched for them.
     assert.equal((await fetch(url + '/blog/um?x=1')).status, 200)
-    const [first] = await until(() => tool('get_requests', { route: '/blog/[id]' }), (list) => list.length)
+    const [first] = await until(() => tool('get_requests', { route: '/blog/[id]' }), (list) => list[0]?.url === '/blog/um?x=1')
     assert.deepEqual([first.url, first.status, first.fetches.map(({ url, status, cached }) => [url, status, cached])], ['/blog/um?x=1', 200, [[far, 200, false]]])
     assert.match(right(['requests', '--port', port, '--route', '/blog/um']), /^GET \/blog\/um\?x=1 200 em \d+ ms.*\n {2}\+\d+ ms {2}GET http:\S+ 200 em \d+ ms$/m)
     assert.match(right(['requests']), /blog/)
