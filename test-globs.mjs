@@ -10,7 +10,15 @@ import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 const write = async (root, files) => {
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(root, path)), { recursive: true })
-    await writeFile(join(root, path), text)
+    // On Windows the file is busy while the server reads it, as an editor also finds.
+    for (let left = 20; ; left--)
+      try {
+        await writeFile(join(root, path), text)
+        break
+      } catch (error) {
+        if (error.code !== 'EBUSY' || !left) throw error
+        await new Promise((done) => setTimeout(done, 100))
+      }
   }
 }
 {
