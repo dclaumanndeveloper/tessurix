@@ -292,6 +292,39 @@ const neighbors = besideFiles({
 /** How the TypeScript of the project becomes JavaScript, as in tools/build-vercel.mjs. */
 const asCompiled = { jsxFactory: 'h', jsxFragment: 'Fragment', format: 'esm', target: 'es2022', sourcemap: 'inline' }
 const drawn = (kind) => async ({ path }) => ({ contents: await drawingModule(path, kind), resolveDir: process.cwd() })
+const reactNames = ['react', 'react/jsx-runtime', 'react/compiler-runtime', 'react-dom', 'react-dom/server', 'react-dom/static']
+let oneReact
+/**
+ * React of the server, in one file for all the pages and modules. It is most of the code of a page, and it keeps nothing of one.
+ * Each module of it starts when the page asks, as before. Returns the name of the file, and the modules by their path.
+ */
+const serverReact = () => (oneReact ??= buildReact())
+async function buildReact() {
+  const local = createRequire(resolve('package.json'))
+  const found = new Map()
+  for (const [i, name] of reactNames.entries())
+    try {
+      found.set(await realpath(local.resolve(name)), 'm' + i)
+    } catch {}
+  if (!found.size) return { found }
+  const { outputFiles } = await bundle('server-react', {
+    bundle: true,
+    define: { 'process.env.NODE_ENV': defines(false, false)['process.env.NODE_ENV'] },
+    format: 'esm',
+    ...compact,
+    write: false,
+    sourcemap: 'inline',
+    sourcesContent: false,
+    banner,
+    outfile: '.tessurix/shared.mjs',
+    platform: 'node',
+    stdin: { contents: [...found].map(([path, id]) => `export const ${id}=()=>require(${JSON.stringify('./' + relative(process.cwd(), path).split(sep).join('/'))})`).join('\n'), resolveDir: '.' },
+  })
+  const code = outputFiles[0].contents
+  const name = 'shared-' + createHash('sha256').update(code).digest('hex').slice(0, 24) + '.mjs'
+  await writeServer('.tessurix/' + name, code)
+  return { name, found }
+}
 const adapter = (client, owner, notes) => ({
   name: 'tsx-adapter',
   setup(b) {
@@ -372,15 +405,27 @@ const adapter = (client, owner, notes) => ({
     })
     b.onLoad({ filter: pictureFile }, (args) => pictures.has(args.path) ? { contents: 'export default ' + JSON.stringify(pictures.get(args.path)) } : undefined)
     if (!client) {
-      b.onResolve({ filter: /^react(\/jsx-runtime)?$/ }, async ({ path, pluginData, ...args }) => {
+      b.onResolve({ filter: /^react(-dom)?(\/[\w-]+)?$/ }, async ({ path, pluginData, ...args }) => {
         if (pluginData === 'react') return
         const found = await b.resolve(path, { importer: args.importer, kind: args.kind, resolveDir: args.resolveDir, namespace: args.namespace, pluginData: 'react' })
-        return found.errors.length || found.external ? found : { path: found.path, namespace: 'tx-react', pluginData: path }
+        if (found.errors.length || found.external || found.namespace !== 'file') return found
+        // A worker has no page around it, so it brings its own.
+        const one = notes && (await serverReact())
+        const id = one?.found.get(await realpath(found.path))
+        if (id) notes.push([one.name, one.name, 'react'])
+        return id || /^react(\/jsx-runtime)?$/.test(path) ? { path: found.path, namespace: 'tx-react', pluginData: { path, id } } : found
       })
-      b.onLoad({ filter: /.*/, namespace: 'tx-react' }, ({ path, pluginData }) => ({
-        contents: 'const React=require(' + JSON.stringify(path) + ');' + (pluginData === 'react' ? withContexts('React') + withCache('React') + withCode('React', ['createElement']) : withCode('React', ['jsx', 'jsxs'])) + 'module.exports=React',
+      // The contexts that a page creates are its own, so each one has its own object of React.
+      b.onLoad({ filter: /.*/, namespace: 'tx-react' }, ({ path, pluginData: { path: asked, id } }) => ({
+        contents: 'const React=' + (id ? "{...require('tessurix:react')." + id + '()}' : 'require(' + JSON.stringify(path) + ')') + ';' + (asked === 'react' ? withContexts('React') + withCache('React') + withCode('React', ['createElement']) : asked === 'react/jsx-runtime' ? withCode('React', ['jsx', 'jsxs']) : '') + 'module.exports=React',
         resolveDir: dirname(path),
       }))
+      b.onResolve({ filter: /^tessurix:react$/ }, () => ({ path: 'react', namespace: 'tx-shared' }))
+      b.onLoad({ filter: /.*/, namespace: 'tx-shared' }, async () => {
+        const { name, found } = await serverReact()
+        return { contents: 'export {' + [...found.values()].join(',') + "} from './" + name + "'", resolveDir: process.cwd() }
+      })
+      b.onResolve({ filter: /^\.\/shared-[0-9a-f]{24}\.mjs$/, namespace: 'tx-shared' }, ({ path }) => ({ path, external: true }))
       b.onResolve({ filter: /\.server\.js$/ }, async (args) => {
         const path = resolve(args.resolveDir, args.path)
         if (!args.importer.startsWith(resolve('dist') + sep) || !path.startsWith(resolve('dist') + sep)) return
@@ -591,6 +636,8 @@ const unchanged = (owner) => async (notes) => {
     if (kind === 'external') continue
     else if (kind === 'island' || kind === 'style') {
       if ((kind === 'island' ? islands.get(resolve(path)) : named(resolve(path))) !== name) return false
+    } else if (kind === 'react') {
+      if ((await serverReact()).name !== name) return false
     } else if (kind === 'loader' ? (await stamp(path)) !== name : kind === 'action' ? !(existsSync(path) && packageActions.keep(path, name)) : kind ? !(await neighbors.same([path, name, kind])) : !existsSync(path) || ((await sharedModule(resolve(path), owner)) ?? null) !== name) return false
   // The server finds these packages outside the bundle.
   for (const [path, compiled, kind] of notes)
@@ -1151,7 +1198,7 @@ const assets = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
 await writeFile('.tessurix/assets.json', JSON.stringify({ ...assets, ...drawings }))
 if (!files.includes('_routes.server.ts'))
   await writeFile('.tessurix/images.json', JSON.stringify({ ...imageSettings(), maxBytes: undefined, maxAge: undefined }))
-await writeFile('.tessurix/shared.json', JSON.stringify([...new Set(await Promise.all(shared.values()))].sort()))
+await writeFile('.tessurix/shared.json', JSON.stringify([...new Set([...(await Promise.all(shared.values())), ...(oneReact ? [(await oneReact).name] : [])])].filter(Boolean).sort()))
 // They are copied to the function, and have to be the ones of its system.
 if (machine.size && process.env.TESSURIX_TARGET === 'vercel' && !(process.platform === 'linux' && process.arch === 'x64'))
   throw Error('Pacotes com código nativo precisam do build em Linux x64, como o da Vercel: ' + [...machine].join(', '))
