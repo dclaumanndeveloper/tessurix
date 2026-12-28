@@ -1,7 +1,7 @@
 // The commands of the CLI besides build and start, and the tools that tessurix dev gives to coding agents.
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { readFile, readdir } from 'node:fs/promises'
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { createServer, request } from 'node:http'
 import { once } from 'node:events'
 import { spawnSync } from 'node:child_process'
@@ -229,6 +229,24 @@ try {
   for (const name of ['@tessurix/react', 'react', 'react-dom', '@types/react', 'babel-plugin-react-compiler', '@babel/core']) assert({ ...full.dependencies, ...full.devDependencies }[name], name)
   assert.equal(create('outro', '--inventada').status, 1)
   assert(!existsSync(join(root, 'outro')))
+  // Node may stay forever inside process.exit(). The build ends with the same answer.
+  const stuck = `process.on('exit', () => { console.log('PRESO'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0) })\n`
+  const tsc = join(app, 'node_modules/typescript/bin/tsc')
+  const original = await readFile(tsc, 'utf8')
+  // A new file: the old one may be the same as the one in the store of pnpm.
+  await rm(tsc)
+  await writeFile(tsc, stuck + original.replace(/^#!.*\n/, ''))
+  await put('src/pages/presa.server.tsx', `import { h } from '@tessurix/runtime'\n// @ts-expect-error The project does not have the types of Node.\n${stuck}export const revalidate = 60\nexport default () => <h1>Presa</h1>`)
+  const held = build({}, '--no-cache')
+  assert.equal(held.status, 0, held.stdout + held.stderr)
+  assert(held.stdout.split('PRESO').length > 2, 'the types and the pages: ' + held.stdout)
+  await put('src/lib/texto.ts', `export const frase = (nome: string): number => 'sem número ' + nome`)
+  const wrong = build({}, '--no-cache')
+  assert.equal(wrong.status, 1)
+  assert.match(wrong.stdout + wrong.stderr, /src\/lib\/texto\.ts.*TS2322/)
+  await put('src/lib/texto.ts', `export const frase = (nome: string) => 'pronto ' + nome`)
+  await rm(join(app, 'src/pages/presa.server.tsx'))
+  await writeFile(tsc, original)
   // The endpoint of --api passes the types and answers.
   await put('src/pages/api/ola.server.ts', await readFile(join(root, 'api/src/pages/api/ola.server.ts'), 'utf8'))
   assert.equal(build().status, 0)

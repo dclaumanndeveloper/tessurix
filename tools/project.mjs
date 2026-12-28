@@ -182,13 +182,20 @@ async function publish(id, previous) {
 /** types: the check that runs at the same time. The program receives a message when it ends, and what it says waits for it. */
 /** stays: the process goes on after the build, and says when it ends. Returns it. */
 async function run(cwd, args, env, types, stays) {
-  const child = spawn(process.execPath, args, {
+  const child = spawn(process.execPath, ['--import', new URL('exit-code.mjs', import.meta.url).href, ...args], {
     cwd,
-    env,
-    stdio: ['inherit', 'pipe', 'pipe', ...(types || stays ? ['ipc'] : [])],
+    env: { ...env, TESSURIX_WAITED_BY: String(process.pid) },
+    stdio: ['inherit', 'pipe', 'pipe', 'pipe', ...(types || stays ? ['ipc'] : [])],
     windowsHide: true,
   })
   let output = ''
+  // Written by exit-code.mjs when the process has nothing else to do. A deadlock in Node may keep it there.
+  let told
+  child.stdio[3].on('data', (data) => {
+    told = Number(data)
+    const timer = setTimeout(() => child.kill('SIGKILL'), 3000)
+    child.once('exit', () => clearTimeout(timer))
+  })
   let held = types && []
   for (const name of ['stdout', 'stderr'])
     child[name].on('data', (data) => {
@@ -211,8 +218,8 @@ async function run(cwd, args, env, types, stays) {
     },
   )
   if (stays && (await Promise.race([once(child, 'message').then(() => true), closed]))  === true) return child
-  const [[code]] = await Promise.all([closed, right])
-  if (code !== 0) throw Object.assign(Error('Falha na compilação'), { output: explain(output, cwd) })
+  const [[code, signal]] = await Promise.all([closed, right])
+  if ((signal === 'SIGKILL' ? told : code) !== 0) throw Object.assign(Error('Falha na compilação'), { output: explain(output, cwd) })
 }
 /** Keep the messages that name a source file. Drop the internals of the build script. */
 function explain(output, cwd) {

@@ -7,6 +7,7 @@
 - O navegador baixa menos JavaScript: cada arquivo pede ao pedaço comum só o que usa. Antes, com duas ou mais ilhas em React, o runtime inteiro ia junto. Em um projeto convertido do Next.js, uma página comum foi de 127 KB para 106 KB transferidos, e a inicial, de 172 KB para 142 KB.
 - Com `SIGTERM` ou `SIGINT`, o servidor termina logo depois das respostas e das tarefas de `after()`, como no Next.js. Antes, uma conexão ociosa do banco segurava o processo até expirar, muitas vezes por mais tempo do que o Docker espera. Se o projeto também escuta o sinal, o processo espera o que ele faz.
 - `tessurix dev` compila cada página na primeira visita, dentro do servidor que já está aberto, e uma edição só compila de novo as páginas em uso. Em um projeto com 70 páginas e rotas, ver uma edição passou de 3,4 s para 1,7 s. O erro de uma página aparece quando ela é aberta, sem parar as outras. `tessurix build` continua conferindo todas.
+- Correção: `tessurix build` podia ficar parado para sempre depois de conferir os tipos, em cerca de 1 a cada 600 vezes com a máquina ocupada. Um defeito do Node 24 às vezes impede um processo de terminar. O build agora percebe que o trabalho acabou, encerra esse processo em 3 segundos e continua.
 
 ## 0.6.0-alpha.9
 
