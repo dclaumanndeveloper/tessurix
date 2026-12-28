@@ -6,7 +6,7 @@ import { buildShared, eachName, unusedNames } from './build-shared.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire, isBuiltin } from 'node:module'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { cp, readFile, realpath } from 'node:fs/promises'
@@ -319,6 +319,55 @@ async function buildReact() {
   await writeServer('.tessurix/' + name, code)
   return { name, found }
 }
+const zodNames = ['zod', 'zod/mini', 'zod/v4', 'zod/v4/core', 'zod/v4/mini', 'zod/v4-mini']
+let oneZod
+/**
+ * zod of the server, in the same files for all the pages, as in Next.js. Every page that checks a form or an address would
+ * have a whole copy, with all its languages. A page only loads the entries that it imports.
+ * Returns the names of the files, and the one of each entry by its path.
+ */
+const serverZod = () => (oneZod ??= buildZod())
+async function buildZod() {
+  const paths = new Set()
+  // Found as the pages find it, by esbuild.
+  const find = async (b) => {
+    for (const name of zodNames) {
+      const { path, errors, external, namespace } = await b.resolve(name, { kind: 'import-statement', resolveDir: process.cwd() })
+      if (path && !errors.length && !external && namespace === 'file') paths.add(await realpath(path))
+    }
+  }
+  await build({ stdin: { contents: '' }, write: false, platform: 'node', format: 'esm', logLevel: 'silent', ...tsconfig, plugins: [{ name: 'zod', setup: (b) => b.onStart(() => find(b)) }] })
+  const found = new Map()
+  if (!paths.size) return { found, names: [] }
+  // The names below have the size of the last ones, so the source maps stay right.
+  const placeholder = (i) => 'shared-' + String(i).padStart(24, 'e')
+  const list = [...paths]
+  const { outputFiles, metafile } = await bundle('server-zod', {
+    bundle: true,
+    splitting: true,
+    define: { 'process.env.NODE_ENV': defines(false, false)['process.env.NODE_ENV'] },
+    format: 'esm',
+    ...compact,
+    write: false,
+    metafile: true,
+    sourcemap: 'inline',
+    sourcesContent: false,
+    outdir: '.tessurix',
+    outExtension: { '.js': '.mjs' },
+    chunkNames: 'shared-' + 'f'.repeat(16) + '[hash]',
+    platform: 'node',
+    entryPoints: list.map((path, i) => ({ in: './' + relative(process.cwd(), path).split(sep).join('/'), out: placeholder(i) })),
+  })
+  const all = createHash('sha256')
+  for (const { text } of outputFiles) all.update(text)
+  const whole = all.digest('hex')
+  const last = new Map(outputFiles.map(({ path }) => [basename(path, '.mjs'), 'shared-' + createHash('sha256').update(whole + basename(path)).digest('hex').slice(0, 24)]))
+  for (const { path, text } of outputFiles)
+    await writeServer('.tessurix/' + last.get(basename(path, '.mjs')) + '.mjs', Buffer.from(text.replace(/shared-(?:f{16}[A-Z0-9]{8}|e+\d+)(?=\.mjs")/g, (name) => last.get(name) ?? name)))
+  // What require() finds keeps its own copy: it is another file of the package.
+  for (const [i, path] of list.entries()) if (Object.entries(metafile.inputs).some(([file, { format }]) => format === 'esm' && resolve(file) === path)) found.set(path, last.get(placeholder(i)) + '.mjs')
+  return { found, names: [...last.values()].map((name) => name + '.mjs') }
+}
 const adapter = (client, owner, notes) => ({
   name: 'tsx-adapter',
   setup(b) {
@@ -414,6 +463,17 @@ const adapter = (client, owner, notes) => ({
         contents: 'const React=' + (id ? "{...require('tessurix:react')." + id + '()}' : 'require(' + JSON.stringify(path) + ')') + ';' + (asked === 'react' ? withContexts('React') + withCache('React') + withCode('React', ['createElement']) : asked === 'react/jsx-runtime' ? withCode('React', ['jsx', 'jsxs']) : '') + 'module.exports=React',
         resolveDir: dirname(path),
       }))
+      b.onResolve({ filter: /^zod(\/[\w/-]+)?$/ }, async ({ path, pluginData, kind, ...args }) => {
+        if (pluginData === 'zod' || !notes || !/^(import-statement|dynamic-import)$/.test(kind)) return
+        const found = await b.resolve(path, { importer: args.importer, kind, resolveDir: args.resolveDir, namespace: args.namespace, pluginData: 'zod' })
+        if (found.errors.length || found.external || found.namespace !== 'file') return found
+        const one = await serverZod()
+        // Another version, as the one that a package brings, stays with the page.
+        const name = one.found.get(await realpath(found.path))
+        if (!name) return found
+        notes.push([name, name, 'zod'])
+        return { path: './' + name, external: true, sideEffects: false }
+      })
       b.onResolve({ filter: /^tessurix:react$/ }, () => ({ path: 'react', namespace: 'tx-shared' }))
       b.onLoad({ filter: /.*/, namespace: 'tx-shared' }, async () => {
         const { name, found } = await serverReact()
@@ -629,6 +689,8 @@ const unchanged = (owner) => async (notes) => {
       if ((kind === 'island' ? islands.get(resolve(path)) : named(resolve(path))) !== name) return false
     } else if (kind === 'react') {
       if ((await serverReact()).name !== name) return false
+    } else if (kind === 'zod') {
+      if (![...(await serverZod()).found.values()].includes(name)) return false
     } else if (kind === 'loader' ? (await stamp(path)) !== name : kind === 'action' ? !(existsSync(path) && packageActions.keep(path, name)) : kind ? !(await neighbors.same([path, name, kind])) : !existsSync(path) || ((await sharedModule(resolve(path), owner)) ?? null) !== name) return false
   // The server finds these packages outside the bundle.
   for (const [path, compiled, kind] of notes)
@@ -1198,7 +1260,7 @@ const assets = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
 await writeFile('.tessurix/assets.json', JSON.stringify({ ...assets, ...drawings }))
 if (!files.includes('_routes.server.ts'))
   await writeFile('.tessurix/images.json', JSON.stringify({ ...imageSettings(), maxBytes: undefined, maxAge: undefined }))
-await writeFile('.tessurix/shared.json', JSON.stringify([...new Set([...(await Promise.all(shared.values())), ...(oneReact ? [(await oneReact).name] : [])])].filter(Boolean).sort()))
+await writeFile('.tessurix/shared.json', JSON.stringify([...new Set([...(await Promise.all(shared.values())), ...(oneReact ? [(await oneReact).name] : []), ...(oneZod ? (await oneZod).names : [])])].filter(Boolean).sort()))
 // They are copied to the function, and have to be the ones of its system.
 if (machine.size && process.env.TESSURIX_TARGET === 'vercel' && !(process.platform === 'linux' && process.arch === 'x64'))
   throw Error('Pacotes com código nativo precisam do build em Linux x64, como o da Vercel: ' + [...machine].join(', '))

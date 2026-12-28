@@ -77,8 +77,8 @@ export function createApp({
   const redirects = new Map(
     fixed(config.redirects).map(([a, b]) => [localPath(a), destination(b, router?.origins)]),
   )
-  const zip = compression(compress)
   const styles = inlineStyles(router ? config.inlineCss : false, scriptHashes(config.sri, router?.scripts))
+  const zip = compression(compress, styles.sheet)
   const policy = contentSecurityPolicy(config.csp, router?.origins, styles.hashes, router && assetPrefix(), styles.scripts)
   const session = auth({
     ...identity,

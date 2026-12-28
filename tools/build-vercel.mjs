@@ -33,6 +33,11 @@ if(process.env.VERCEL!=='1' && !process.argv.includes('--portable') && spawnSync
 }
 // Vercel resizes remote images itself.
 if(!process.argv.includes('--project'))process.env.TESSURIX_TARGET='vercel'
+// The build already loads the pages, so the first start of the server finds them compiled.
+if(process.argv.includes('--project')&&!process.env.TESSURIX_DEV_ID&&process.env.TESSURIX_TARGET!=='vercel'){
+  const {keepCompiled}=await import('../ssr/compiled.mjs')
+  keepCompiled(resolve('.tessurix/compiled'))
+}
 const {openPages}=await import('../ssr/build.mjs')
 if(!process.argv.includes('--project'))await import('./package-vercel.mjs')
 // A page may leave a connection open, such as the one of a database. All the work of the build is done here.

@@ -104,6 +104,8 @@ const join = (above = {}, own = {}) => ({
   ...Object.fromEntries(groups.filter((key) => above?.[key] || own?.[key]).map((key) => [key, { ...spread(above?.[key]), ...spread(own?.[key]) }])),
 })
 const joined = (list) => list.reduce(join, {})
+// One for each language of the site.
+const spoken = new Map()
 export function language(site = {}, params = {}) {
   // localeParam: the page accepts any language, such as src/pages/[lang]/ with its own list.
   const free = !site.i18n && site.localeParam && params[site.localeParam]
@@ -117,7 +119,8 @@ export function language(site = {}, params = {}) {
   const given = params[site.i18n?.param ?? 'locale']
   const locale = (site.locales ? given : undefined) ?? site.defaultLocale ?? 'pt-BR'
   if (given && site.locales && !site.locales.includes(locale)) return
-  return Intl.getCanonicalLocales(locale)[0]
+  if (!spoken.has(locale)) spoken.set(locale, Intl.getCanonicalLocales(locale)[0])
+  return spoken.get(locale)
 }
 export async function metadata(route, props) {
   const { site: whole = {}, page, segments } = route
