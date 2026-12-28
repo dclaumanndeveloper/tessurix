@@ -26,6 +26,10 @@ const files = {
   'pages/conta.client.tsx':
     rt('h,signal') +
     `import {rotulo} from '../lib/rotulo.js'\nexport default function Conta({nome}:{nome:string}){const n=signal(0);return <button onClick={()=>n.set(n.get()+1)}>{nome} {rotulo} {n}</button>}\n`,
+  'pages/curta.server.tsx':
+    rt('h,type ServerProps') +
+    `export const dynamic='force-dynamic',title='Curta é 🎉'
+    export default ({query}:ServerProps)=><main><h1>Olá, {query.get('nome')??''}</h1></main>\n`,
   'pages/loja.server.tsx':
     rt('h') +
     `import {estoque} from '../lib/dados.server.js'
@@ -188,6 +192,16 @@ try {
     assert.equal(brotliDecompressSync(page.body).toString(), plain.body.toString())
     const zipped = await raw(base + '/loja', { 'accept-encoding': 'gzip, br;q=0' })
     assert.equal(gunzipSync(zipped.body).toString(), plain.body.toString())
+    // The CSS is most of a small page, and was compressed when the server started. The rest joins it.
+    const joined = await raw(base + '/curta?nome=' + encodeURIComponent('Ação 🎉'), br)
+    assert.equal(joined.headers['content-encoding'], 'gzip')
+    const short = gunzipSync(joined.body).toString()
+    assert.match(short, /<title>Curta é 🎉<\/title>[\s\S]*<style data-tx-css>[\s\S]*<h1>Olá, <!--sep-->Ação 🎉<\/h1>[\s\S]*<\/html>$/)
+    const alone = await raw(base + '/curta?nome=' + encodeURIComponent('Ação 🎉'), { 'accept-encoding': 'br' })
+    assert.equal(alone.headers['content-encoding'], 'br')
+    const sameKey = (html) => html.replace(/ data-key="[^"]*"/, '')
+    assert.equal(sameKey(brotliDecompressSync(alone.body).toString()), sameKey(short))
+    assert(joined.body.length < alone.body.length * 1.1, joined.body.length + ' ' + alone.body.length)
     const style = await raw(base + '/style.css', br)
     assert(style.headers['content-encoding'] === 'br' && style.headers.etag.startsWith('W/'))
     assert.equal((await raw(base + '/style.css', { ...br, 'if-none-match': style.headers.etag })).status, 304)

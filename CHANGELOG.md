@@ -9,6 +9,8 @@
 - `tessurix dev` compila cada página na primeira visita, dentro do servidor que já está aberto, e uma edição só compila de novo as páginas em uso. Em um projeto com 70 páginas e rotas, ver uma edição passou de 3,4 s para 1,7 s. O erro de uma página aparece quando ela é aberta, sem parar as outras. `tessurix build` continua conferindo todas.
 - Correção: `tessurix build` podia ficar parado para sempre depois de conferir os tipos, em cerca de 1 a cada 600 vezes com a máquina ocupada. Um defeito do Node 24 às vezes impede um processo de terminar. O build agora percebe que o trabalho acabou, encerra esse processo em 3 segundos e continua.
 - `List` e `keyedList` movem só as linhas fora de ordem. Trocar duas linhas em uma lista de 1.000 movia 997 e agora move 2: com o layout, de 27,5 ms para 1,1 ms no Chromium. As linhas que ficam no lugar não perdem mais o foco, a rolagem interna nem o conteúdo de um `iframe`.
+- O servidor responde mais rápido às páginas prontas: não mede de novo um texto que já está comprimido. Em uma página simples, foi de 9,9 mil para 16,3 mil respostas por segundo.
+- Nas páginas feitas a cada visita, o CSS que vai dentro do documento é comprimido uma vez só, quando o servidor inicia, e emendado em cada resposta. Vale quando ele é pelo menos metade da página. Em uma página simples, foi de 1,9 mil para 2,6 mil respostas por segundo.
 
 ## 0.6.0-alpha.9
 

@@ -134,6 +134,8 @@ export function inlineStyles(enabled = true, map) {
   }
   return {
     hashes: parts.map((part) => part.hash),
+    /** The largest text that every page has. */
+    sheet: parts.map((part) => part.html).sort((a, b) => b.length - a.length)[0],
     scripts: map ? [map.hash] : [],
     /** stored: the same text is sent again. Internal navigations keep the link, because the page already has the CSS. */
     document(req, res, html, stored) {
