@@ -22,5 +22,6 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gdb
-      - run: pnpm run pack:artifacts
+      - run: rustup show
+      - run: pnpm run release:pack
       - run: lscpu | head -20; node tools/hang.mjs 14 ${{ matrix.wide }}
