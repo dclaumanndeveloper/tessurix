@@ -226,6 +226,9 @@ export function sharedPackages(base, dependencies) {
   }
   return kept
 }
+/** What opens over the page. Esc, a press outside and the focus go to the last one that opened, and one package does not see the ones of another. */
+const layers = ['alert-dialog', 'dialog', 'hover-card', 'popover', 'tooltip'].map((slug) => '@radix-ui/react-' + slug)
+const otherLayers = /['"](@radix-ui\/react-(context-menu|dismissable-layer|dropdown-menu|focus-scope|menu|menubar|navigation-menu|select|toast)|vaul)['"]/
 /** Changes the imports in the converted files. Returns the packages that nothing uses any more. kept: the ones that stay. */
 export function ownPackages(output, kept = new Set()) {
   const files = []
@@ -283,6 +286,8 @@ export function ownPackages(output, kept = new Set()) {
     }
     files.push({ path, text, changes })
   }
+  // A Select of the original inside of an own Dialog would close both.
+  if ([...layers, 'radix-ui'].some((name) => kept.has(name)) || [...output.values()].some((text) => typeof text === 'string' && otherLayers.test(text))) for (const name of [...layers, 'radix-ui']) kept.add(name)
   for (const group of together) if (group.some((name) => kept.has(name))) for (const name of group) kept.add(name)
   for (const { path, text, changes } of files) {
     let next = text

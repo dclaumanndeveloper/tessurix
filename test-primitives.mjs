@@ -34,6 +34,13 @@ assert.deepEqual(
 const left = new Map([['a.tsx', "import { createTabsScope, Tabs } from '@radix-ui/react-tabs'"], ['b.tsx', "import * as T from '@radix-ui/react-tabs'\nconst a = T.Root"], ['c.tsx', "import * as T from '@radix-ui/react-tabs'\nconst { Root, ...others } = T"]])
 assert.deepEqual([[...ownPackages(left)], [...left.values()].some((text) => text.includes('tessurix'))], [[], false])
 
+// What opens over the page changes all together: Esc in a Select of the original would also close an own Dialog.
+const dialog = "import { Dialog } from '@radix-ui/react-dialog'\nimport { Slot } from '@radix-ui/react-slot'"
+const changed = (other) => [...ownPackages(new Map([['a.tsx', dialog], ['b.tsx', other]]))].sort()
+const slot = '@radix-ui/react-slot'
+assert.deepEqual(changed("import { Popover } from '@radix-ui/react-popover'"), ['@radix-ui/react-dialog', '@radix-ui/react-popover', slot])
+for (const other of ["import * as S from '@radix-ui/react-select'", "import { Drawer } from 'vaul'", "import { createPopoverScope } from '@radix-ui/react-popover'", "import { Tabs, Select } from 'radix-ui'"]) assert.deepEqual(changed(other), [slot], other)
+
 const packages = ['radix-ui', 'clsx', 'class-variance-authority', ...['slot', 'label', 'avatar', 'switch', 'checkbox', 'radio-group', 'accordion', 'progress', 'toggle-group', 'direction', 'dialog', 'alert-dialog', 'popover', 'tooltip', 'hover-card'].map((slug) => '@radix-ui/react-' + slug)]
 /** The first form of the components of shadcn/ui, with forwardRef. */
 const forwarded = (primitive, part, name, extra = '') => `const ${name} = React.forwardRef<React.ElementRef<typeof ${primitive}.${part}>, React.ComponentPropsWithoutRef<typeof ${primitive}.${part}>>(({ className, ...props }, ref) => <${primitive}.${part} ref={ref} className={cn("${name}", className)} {...props}>${extra || '{props.children}'}</${primitive}.${part}>)
