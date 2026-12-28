@@ -124,7 +124,7 @@ const pedidos = signal<readonly Pedido[]>(iniciais)
 </List>
 ```
 
-`List` renderiza as linhas no servidor e depois atualiza, move e remove os mesmos elementos por chave. O estado criado em cada linha é mantido. Use linhas imutáveis, chaves únicas e um elemento raiz por linha. `keyedList` continua disponível em `ref` para listas criadas no navegador e para virtualização.
+`List` renderiza as linhas no servidor e depois atualiza, move e remove os mesmos elementos por chave. O estado criado em cada linha é mantido. Ao reordenar, só saem do lugar as linhas fora de ordem, então as outras mantêm o foco e a rolagem. Use linhas imutáveis, chaves únicas e um elemento raiz por linha. `keyedList` continua disponível em `ref` para listas criadas no navegador e para virtualização.
 
 ## Composição de componentes interativos
 

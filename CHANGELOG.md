@@ -8,6 +8,7 @@
 - Com `SIGTERM` ou `SIGINT`, o servidor termina logo depois das respostas e das tarefas de `after()`, como no Next.js. Antes, uma conexão ociosa do banco segurava o processo até expirar, muitas vezes por mais tempo do que o Docker espera. Se o projeto também escuta o sinal, o processo espera o que ele faz.
 - `tessurix dev` compila cada página na primeira visita, dentro do servidor que já está aberto, e uma edição só compila de novo as páginas em uso. Em um projeto com 70 páginas e rotas, ver uma edição passou de 3,4 s para 1,7 s. O erro de uma página aparece quando ela é aberta, sem parar as outras. `tessurix build` continua conferindo todas.
 - Correção: `tessurix build` podia ficar parado para sempre depois de conferir os tipos, em cerca de 1 a cada 600 vezes com a máquina ocupada. Um defeito do Node 24 às vezes impede um processo de terminar. O build agora percebe que o trabalho acabou, encerra esse processo em 3 segundos e continua.
+- `List` e `keyedList` movem só as linhas fora de ordem. Trocar duas linhas em uma lista de 1.000 movia 997 e agora move 2: com o layout, de 27,5 ms para 1,1 ms no Chromium. As linhas que ficam no lugar não perdem mais o foco, a rolagem interna nem o conteúdo de um `iframe`.
 
 ## 0.6.0-alpha.9
 
