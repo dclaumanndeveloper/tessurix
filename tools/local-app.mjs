@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile, lstat, copyFile, rename } from 'node:fs/pro
 import { execFileSync } from 'node:child_process'
 import { basename, dirname, join, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
+import { optional } from './publish-alpha.mjs'
 const [name, flag] = process.argv.slice(2)
 if (!name || name === '--help') {
   console.log('pnpm create:local nome-do-app [--update]')
@@ -25,8 +26,8 @@ await mkdir(folder, { recursive: true })
 if ((await lstat(folder)).isSymbolicLink()) throw Error('Diretório inválido')
 for (const [key, path] of Object.entries(paths)) {
   if (key === 'create-tessurix') continue
-  // Optional: only the projects that already use React receive it.
-  if (key === '@tessurix/react' && !Object.hasOwn(app.dependencies, key)) continue
+  // Only the projects that already use an optional package receive it.
+  if (optional.includes(key) && !Object.hasOwn(app.dependencies, key)) continue
   if (!key.startsWith('@tessurix/') || !Object.hasOwn(app.dependencies, key))
     throw Error('Dependência incompatível ' + key)
   const id = createHash('sha256')
