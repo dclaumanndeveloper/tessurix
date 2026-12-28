@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { SourceMap } from 'node:module'
+import { createRequire, SourceMap } from 'node:module'
 import { mkdir, rm, cp, writeFile, readFile, readdir, rename, mkdtemp, lstat, realpath } from 'node:fs/promises'
 import { existsSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs'
 import { resolve, join, basename, dirname, relative, sep } from 'node:path'
@@ -234,7 +234,7 @@ async function typescriptOptions() {
 /** The program that checks the types, with the defaults of TypeScript 5.9 where tsconfig.json says nothing. */
 async function typeChecker({ config, native }) {
   if (!native) return [resolve('node_modules/typescript/bin/tsc')]
-  const { default: ts } = await import(pathToFileURL(resolve('node_modules/typescript/lib/typescript.js')))
+  const ts = createRequire(join(root, 'package.json'))('typescript')
   const { options } = ts.parseJsonConfigFileContent(ts.readConfigFile(join(root, config), ts.sys.readFile).config ?? {}, { ...ts.sys, readDirectory: () => [] }, root)
   return [
     resolve('node_modules/@typescript/native/bin/tsc'),
@@ -425,7 +425,7 @@ async function fill(stage) {
   const types = await typescriptOptions()
   for (const path of new Set(['src', 'package.json', 'tsconfig.json', types.config])) await copy(root, path)
   for (const path of ['ssr', 'tessurix-server.mjs']) await copy(source('server'), path)
-  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/build-actions.mjs', 'ssr/build-worker.mjs', 'ssr/build-nested.mjs', 'ssr/build-loaders.mjs', 'ssr/build-compiler.mjs', 'ssr/build-config.mjs', 'ssr/build-styles.mjs', 'ssr/build-scoped.mjs', 'ssr/next-names.mjs', 'ssr/build-analysis.mjs', 'ssr/build-metadata.mjs', 'ssr/mdx.mjs', 'ssr/mdx-docs.mjs', 'ssr/sass.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
+  for (const path of ['ssr/build.mjs', 'ssr/build-cache.mjs', 'ssr/build-shared.mjs', 'ssr/build-code.mjs', 'ssr/build-beside.mjs', 'ssr/build-actions.mjs', 'ssr/build-worker.mjs', 'ssr/build-nested.mjs', 'ssr/build-loaders.mjs', 'ssr/build-compiler.mjs', 'ssr/build-config.mjs', 'ssr/build-styles.mjs', 'ssr/build-scoped.mjs', 'ssr/build-typescript.mjs', 'ssr/next-names.mjs', 'ssr/build-analysis.mjs', 'ssr/build-metadata.mjs', 'ssr/mdx.mjs', 'ssr/mdx-docs.mjs', 'ssr/sass.mjs', 'tools/build-vercel.mjs']) await copy(source('compiler'), path)
   if(process.argv.includes('--vercel'))await copy(source('compiler'),'tools/package-vercel.mjs')
   if (local && existsSync('orders.txt')) await copy(root, 'orders.txt')
   if (existsSync('application.mjs')) await copy(root, 'application.mjs')
@@ -435,12 +435,15 @@ async function fill(stage) {
   await copy(source('server'), 'server.mjs')
   const { writeRouteTypes } = await import(pathToFileURL(join(stage, 'ssr/route-types.mjs')))
   await writeRouteTypes(root, stage)
+  const cache = cacheFolder()
+  // Both of the next steps ask for it, and the build does too.
+  const { loadTypescript } = await fromServer('load-typescript.mjs')
+  loadTypescript(join(root, 'package.json'), cache)
   const plan = await bundlerPlan(root, stage, types.config)
   await writeFile(join(stage, 'src/tessurix-modules.d.ts'), await missingTypes(plan.types))
   const extracted = await extractMessages(root, stage)
   for (const { locale, count } of extracted.missing) if (cmd !== 'dev') console.log(count + (count === 1 ? ' texto' : ' textos') + ' sem tradução em ' + locale)
   // In development the types are checked by another process, while the page already shows the edit.
-  const cache = cacheFolder()
   const checked = cmd !== 'dev' && !types.skip ? (await stagedTypes(stage, types, cache)).end : undefined
   // The types see the texts, and the build sees their keys.
   await extracted.write()

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { existsSync, statSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
-import ts from 'typescript'
+import ts from './build-typescript.mjs'
 import { addressIn, publishFile } from './build-styles.mjs'
 import { compileSass, sassFile } from './sass.mjs'
 

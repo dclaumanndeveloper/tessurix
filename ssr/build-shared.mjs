@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
-import ts from 'typescript'
+import ts from './build-typescript.mjs'
 
 const runtime = 'ssr/renderer.mjs'
 const digest = (text) => createHash('sha256').update(text).digest('hex')

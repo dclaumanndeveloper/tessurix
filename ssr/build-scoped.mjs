@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { isAbsolute, join, relative } from 'node:path'
-import ts from 'typescript'
+import ts from './build-typescript.mjs'
 
 const hash = (text) => createHash('sha256').update(text).digest('hex').slice(0, 10)
 const mark = /__txjsx(\d+)__/g
