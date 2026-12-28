@@ -19,17 +19,29 @@ node tools/setup-publishing.mjs --dry-run
 node tools/setup-publishing.mjs --apply
 ```
 
-O primeiro comando simula os vínculos no npm. O segundo solicita login no npm quando necessário, cria o ambiente caso esteja ausente, confere a regra de tags e configura os seis pacotes. Execute diretamente no terminal, sem redirecionar a saída. Se o npm pedir autenticação de dois fatores, pressione Enter e confirme no navegador oficial. Para cada consulta interativa, digite `criar` somente se a lista estiver vazia, ou `ok` se o vínculo já corresponder ao destino exibido. Se houver divergência, digite `sair` para interromper. Enter sem resposta repete a pergunta. Não compartilhe links de autenticação ou códigos. Se houver uma configuração conflitante, revise-a antes de repetir. Nenhum comando publica pacotes. Restrinja também a criação das tags com um ruleset.
+O primeiro comando simula os vínculos no npm. O segundo solicita login no npm quando necessário, cria o ambiente caso esteja ausente, confere a regra de tags e configura os oito pacotes. Execute diretamente no terminal, sem redirecionar a saída. Se o npm pedir autenticação de dois fatores, pressione Enter e confirme no navegador oficial. Para cada consulta interativa, digite `criar` somente se a lista estiver vazia, ou `ok` se o vínculo já corresponder ao destino exibido. Se houver divergência, digite `sair` para interromper. Enter sem resposta repete a pergunta. Não compartilhe links de autenticação ou códigos. Se houver uma configuração conflitante, revise-a antes de repetir. Nenhum comando publica pacotes. Restrinja também a criação das tags com um ruleset.
 
 ### Configuração única
 
 1. Em **GitHub → Settings → Environments**, configure o ambiente `npm` para aceitar apenas tags `v*-alpha.*`. Restrinja a criação e a alteração dessas tags aos responsáveis por releases com um ruleset. Para publicação sem intervenção, deixe o ambiente sem aprovação manual.
-2. Em **npm → Settings → Trusted publishing** de cada um dos seis pacotes, selecione GitHub Actions. Informe o proprietário `dclaumanndeveloper`, repositório `tessurix`, arquivo `release.yml` e ambiente `npm`. Autorize a publicação direta e marque **Allow npm dist-tag**, necessário para atualizar `latest`. O configurador do terminal não habilita essa opção. O job solicita um token OIDC temporário e envia a proveniência. Não é necessário cadastrar `NPM_TOKEN`. Consulte a [documentação do npm](https://docs.npmjs.com/trusted-publishers/).
+2. Em **npm → Settings → Trusted publishing** de cada um dos oito pacotes, selecione GitHub Actions. Informe o proprietário `dclaumanndeveloper`, repositório `tessurix`, arquivo `release.yml` e ambiente `npm`. Autorize a publicação direta e marque **Allow npm dist-tag**, necessário para atualizar `latest`. O configurador do terminal não habilita essa opção. O job solicita um token OIDC temporário e envia a proveniência. Não é necessário cadastrar `NPM_TOKEN`. Consulte a [documentação do npm](https://docs.npmjs.com/trusted-publishers/).
 3. Confirme que o repositório de origem é público para emitir a proveniência e que o runner usa npm 11.21.0 ou superior. Apenas o job de publicação recebe `id-token: write`.
+
+### Nome novo no npm
+
+O npm só vincula um pacote que já existe. Antes da primeira publicação de um nome novo, como `@tessurix/icons`, reserve-o com uma versão vazia. Em uma pasta vazia chamada `icons`, fora do repositório:
+
+```sh
+npm init -y --scope=@tessurix
+npm version 0.6.0-alpha.0 --no-git-tag-version
+npm publish --access public --tag alpha
+```
+
+Depois rode `node tools/setup-publishing.mjs --apply` e marque **Allow npm dist-tag** no site do npm. Sem o nome reservado, o job `publish` para antes de enviar qualquer pacote.
 
 ### Preparação da versão
 
-Confira as versões existentes dos seis pacotes. Atualize `version` em `package.json` e `ssr/operations.mjs` para uma versão alpha inédita e superior à atual. Registre as mudanças em `CHANGELOG.md`. Para testar localmente sem publicar, execute na raiz com Node 24 e pnpm 11.3.0 em Linux.
+Confira as versões existentes dos oito pacotes. Atualize `version` em `package.json` e `ssr/operations.mjs` para uma versão alpha inédita e superior à atual. Registre as mudanças em `CHANGELOG.md`. Para testar localmente sem publicar, execute na raiz com Node 24 e pnpm 11.3.0 em Linux.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -49,7 +61,7 @@ git push origin "refs/tags/v$version"
 
 ### Verificação e recuperação
 
-Após aprovação das verificações do Linux e do Windows, o job `publish` baixa os seis arquivos validados no Linux e confere os hashes SHA-256. Ele consulta o registro antes do primeiro envio, envia as cinco bibliotecas e verifica a integridade SHA-512 e a tag pública de cada uma. O npm pode levar alguns minutos para disponibilizar um envio aceito, por isso a verificação aguarda até cerca de 10 minutos. O gerador `create-tessurix` sai por último, somente depois que todas as bibliotecas estiverem confirmadas.
+Após aprovação das verificações do Linux e do Windows, o job `publish` baixa os oito arquivos validados no Linux e confere os hashes SHA-256. Ele consulta o registro antes do primeiro envio, envia as sete bibliotecas e verifica a integridade SHA-512 e a tag pública de cada uma. O npm pode levar alguns minutos para disponibilizar um envio aceito, por isso a verificação aguarda até cerca de 10 minutos. O gerador `create-tessurix` sai por último, somente depois que todas as bibliotecas estiverem confirmadas.
 
 Em caso de falha parcial, corrija a configuração e use **Re-run failed jobs** na mesma execução enquanto os artefatos estiverem disponíveis (14 dias). O job pula versões idênticas já publicadas com a tag correta e tenta atualizar `latest` novamente. Se houver divergência de conteúdo ou uma versão mais nova em `alpha`, ele interrompe o processo. Não mova a tag Git nem tente sobrescrever uma versão publicada.
 
@@ -57,7 +69,7 @@ Em caso de falha parcial, corrija a configuração e use **Re-run failed jobs** 
 
 1. A licença Apache-2.0, o titular Diego Ramos Claumann e a distribuição pública com a tag alpha estão configurados. A raiz e os projetos gerados permanecem privados. O GitHub Private Vulnerability Reporting foi verificado como habilitado. Veja [SECURITY.md](SECURITY.md). Revise a atribuição de ativos de terceiros.
 2. Confirmar controle de @tessurix no npm e direito de publicação de create-tessurix. O repositório GitHub e o escopo npm são independentes. Usar conta protegida por 2FA ou publicação confiável configurada. Não registrar credenciais no projeto.
-3. Revisar arquivos e licenças antes de enviar código ao GitHub. Evitar credenciais, perfis de teste, relatórios com caminhos locais, artefatos e arquivos .env. A URL do repositório já consta nos seis manifestos.
+3. Revisar arquivos e licenças antes de enviar código ao GitHub. Evitar credenciais, perfis de teste, relatórios com caminhos locais, artefatos e arquivos .env. A URL do repositório já consta nos oito manifestos.
 4. Executar pnpm install --frozen-lockfile, pnpm test:all, pnpm alpha:check e conferir os pacotes gerados em .tessurix/packs.json. Reproduzir a instalação em diretórios limpos e nos ambientes de CI. Resolver falhas intermitentes antes de anunciar suporte. Atestar origem dos artefatos e registrar versão e hashes.
 5. Com autorização, publicar os pacotes públicos @tessurix/runtime, @tessurix/compiler, @tessurix/server, @tessurix/ui e @tessurix/cli na mesma versão. Publicar create-tessurix por último. Usar a tag alpha e conferir as tags resultantes. Não publicar a raiz. A versão de cada pacote publicada no npm é imutável.
 6. Em uma pasta limpa, testar os comandos abaixo separadamente depois que a tag existir. O gerador cria o projeto e imprime os comandos de instalação. O gerenciador padrão do projeto continua sendo pnpm.

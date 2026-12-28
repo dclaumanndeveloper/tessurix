@@ -23,7 +23,9 @@ for(const name of names){
  const pkg=JSON.parse(get('package.json'))
  assert.equal(pkg.name,name)
  assert.equal(pkg.version,version)
- assert.equal(pkg.license,'Apache-2.0')
+ // The drawings of the icons have their own licenses.
+ assert.equal(pkg.license,name==='@tessurix/icons'?'Apache-2.0 AND ISC AND MIT':'Apache-2.0')
+ if(name==='@tessurix/icons')assert.match(get('LICENSE-lucide.txt'),/ISC License[\s\S]*Cole Bemis/)
  assert.equal(pkg.author,'Diego Ramos Claumann')
  assert.equal(pkg.repository.url,'git+https://github.com/dclaumanndeveloper/tessurix.git')
  assert.equal(pkg.publishConfig.access,'public')

@@ -27,7 +27,7 @@ test('only the matching repository, tag, push and OIDC context can publish', () 
 test('only the seven validated archives are eligible, generator last', async () => {
   const root = JSON.parse(await readFile('package.json'))
   const files = await artifacts('.tessurix/npm', root.version)
-  assert.equal(files.length, 7)
+  assert.equal(files.length, 8)
   assert.equal(files.at(-1).name, 'create-tessurix')
   assert.deepEqual(await plan(files, async () => ({})), files)
   await assert.rejects(artifacts('.tessurix/npm', '0.6.0'))

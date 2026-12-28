@@ -18,6 +18,7 @@ import { compilerRule, jsxSource, projectTypes, relayFiles, typeOptions } from '
 import { readConfigs } from './next-configs.mjs'
 import { drawnExports, loaderOf, readLoaders, webpackNote } from './next-loaders.mjs'
 import { pagesImports } from './next-pages.mjs'
+import { hasIcons, iconModules, isIcon, isIcons, ownIcons } from './next-icons.mjs'
 import { clientComponent, onlyEdge, packageFont, packageObject, placeOf, readProject, slash, ts, walk } from './next-source.mjs'
 
 const K = ts.SyntaxKind
@@ -187,8 +188,15 @@ export function convertNext(root, target) {
   const needsServer = (file) =>
     !file.tsx && file.server && !file.browser &&
     (keepsState(file) || file.imports.some((item) => !item.target && !item.node.importClause?.isTypeOnly && !/^next(-intl)?(\/|$)/.test(item.spec)))
+  /** The files whose elements Tessurix draws, and not React. */
+  const drawnHere = new Set()
+  const sidesOf = (file) => (file.tsx && file.server && file.browser && !file.client && !file.react ? ['server', 'browser'] : [file.browser || (file.client && !file.server) ? 'browser' : 'server'])
+  const iconSides = iconModules(files, (file) => (file.react ? ['browser'] : sidesOf(file)))
+  /** A page and a component of React get different icons from it. */
+  const isDouble = (file) => iconSides.get(file)?.size === 2 && !keepsState(file)
   const outOf = (file, where) => {
     const place = placeOf(file)
+    if (where === 'browser' && isDouble(file)) return place + '.react.ts'
     // A page of pages/ written in MDX.
     if (file.ending) return place + '.react' + file.ending
     // The names that the build looks for.
@@ -330,6 +338,8 @@ export function convertNext(root, target) {
       return link(out, path) + (query ? '' : (where === 'browser' || file.react || file.client ? '?react' : '?component') + (found.icon ? '&icon' : ''))
     }
     const report = (node, kind, text) => note(file, node, kind, text)
+    if (server && !file.react) drawnHere.add(out)
+    const placeFor = (other) => outOf(other, file.react && isDouble(other) ? 'browser' : where)
 
     function importLines(item) {
       const { node, spec, target, file: other } = item
@@ -360,7 +370,7 @@ export function convertNext(root, target) {
           packageStyles.add(spec)
           return []
         }
-        return [`import '${other ? link(out, outOf(other, where)) : spec}'`]
+        return [`import '${other ? link(out, placeFor(other)) : spec}'`]
       }
       if (item.generated) {
         both(link(out, posix.join('src', slash(relative(base, item.generated)).replace(/^src\//, ''))))
@@ -368,7 +378,7 @@ export function convertNext(root, target) {
       }
       const texts = intlImports({ item, server, views, local, intl, report })
       if (texts) {
-        if (texts.rest?.length) texts.lines.push(`import ${clause.isTypeOnly ? 'type ' : ''}{ ${texts.rest.map(text).join(', ')} } from '${link(out, outOf(other, where))}'`)
+        if (texts.rest?.length) texts.lines.push(`import ${clause.isTypeOnly ? 'type ' : ''}{ ${texts.rest.map(text).join(', ')} } from '${link(out, placeFor(other))}'`)
         return texts.lines
       }
       const drawn = other && named.length ? drawnExports(other, isDrawing) : new Map()
@@ -381,13 +391,13 @@ export function convertNext(root, target) {
           lines.push(`import ${el.name.text} from '${loaded(target, '')}'`)
         }
         const rest = named.filter((el) => !drawn.has((el.propertyName ?? el.name).text)).map(text)
-        if (rest.length) lines.push(`import { ${rest.join(', ')} } from '${link(out, outOf(other, where))}'`)
+        if (rest.length) lines.push(`import { ${rest.join(', ')} } from '${link(out, placeFor(other))}'`)
         return lines
       }
       // with { type: 'text' } and with { turbopackLoader: 'raw-loader' }: the build has the same words.
       const asks = Object.fromEntries((node.attributes?.elements ?? []).map((item) => [item.name.text, item.value.text]))
       if (target && (/^(text|bytes)$/.test(asks.type) || Object.keys(asks).some((name) => name.startsWith('turbopack')))) {
-        const path = other ? outOf(other, where) : posix.join('src', slash(relative(base, target)).replace(/^src\//, ''))
+        const path = other ? placeFor(other) : posix.join('src', slash(relative(base, target)).replace(/^src\//, ''))
         if (!other) copies.set(path, target)
         const loader = asks.turbopackLoader
         if (loader?.startsWith('.') && existsSync(join(base, loader))) copies.set(posix.normalize(loader), join(base, loader))
@@ -421,9 +431,9 @@ export function convertNext(root, target) {
         const replaced = optionsImport(file, other, auth, routes.find((route) => route.file === file)?.kind)
         if (replaced && values.some((el) => (el.propertyName ?? el.name).text === auth.options.name)) {
           const rest = values.filter((el) => (el.propertyName ?? el.name).text !== auth.options.name).map(text)
-          return [`import { ${[replaced, ...rest].join(', ')} } from '${link(out, outOf(other, where))}'`]
+          return [`import { ${[replaced, ...rest].join(', ')} } from '${link(out, placeFor(other))}'`]
         }
-        both(link(out, outOf(other, where)))
+        both(link(out, placeFor(other)))
         return lines
       }
       if (target && loaderOf(loading, base, target)) {
@@ -678,6 +688,21 @@ export function convertNext(root, target) {
         return lines
       }
       const parts = partsOf(file.source)
+      // The own icons are not components of React.
+      if (isIcons(spec)) {
+        if (whole && hasIcons(spec, file.source, whole)) {
+          both(spec)
+          return lines
+        }
+        const icons = values.filter((el) => isIcon(spec, (el.propertyName ?? el.name).text))
+        for (const el of icons) values.splice(values.indexOf(el), 1)
+        const first = clause.name && isIcon(spec, 'default') ? clause.name.text : undefined
+        if (first || icons.length) lines.push(`import ${specText(first, icons.map(text))} from '${spec}'`)
+        if (first || (!values.length && !clause.name && !whole)) {
+          if (types.length) lines.push(`import type { ${types.join(', ')} } from '${spec}'`)
+          return lines
+        }
+      }
       const shown = (name) => /^[A-Z]/.test(name) && parts.has(name)
       const clerk = clerkNames(spec, values, views)
       for (const el of clerk?.guards ?? []) clerkGuards.add((el.propertyName ?? el.name).text)
@@ -724,7 +749,7 @@ export function convertNext(root, target) {
       if (ts.isExpressionStatement(s) && ts.isStringLiteral(s.expression) && /^use (client|server)$/.test(s.expression.text)) edit.remove(s)
     const importOf = file.imports.map((item) => {
       if (ts.isExportDeclaration(item.node)) {
-        if (item.file) edit.replace(item.node.moduleSpecifier, `'${link(out, outOf(item.file, where))}'`)
+        if (item.file) edit.replace(item.node.moduleSpecifier, `'${link(out, placeFor(item.file))}'`)
         else if (item.target && (pictures.test(item.target) || loaderOf(loading, base, item.target))) edit.replace(item.node.moduleSpecifier, `'${loaded(item.target, item.spec)}'`)
         if (server && item.file?.client) report(item.node, 'componente', 'Reexportação de um componente do cliente. Importe-o direto na página.')
         return undefined
@@ -760,11 +785,11 @@ export function convertNext(root, target) {
       const pick = ts.isPropertyAccessExpression(node.parent) && node.parent.name.text === 'then' && ts.isCallExpression(call) ? call : undefined
       const name = pick && /=>\s*\(?\s*(?:\{\s*default:\s*)?\w+\.(\w+)/.exec(pick.arguments[0]?.getText() ?? '')?.[1]
       if (server && other.client) edit.replace(name ? pick : node, `import('${link(out, island(other, name ?? 'default'))}')`)
-      else edit.replace(node.arguments[0], `'${link(out, outOf(other, where))}'`)
+      else edit.replace(node.arguments[0], `'${link(out, placeFor(other))}'`)
     }
 
     for (const { node, target, file: other } of file.beside) {
-      const path = other ? outOf(other, where) : posix.join('src', slash(relative(base, target)).replace(/^src\//, ''))
+      const path = other ? placeFor(other) : posix.join('src', slash(relative(base, target)).replace(/^src\//, ''))
       if (!other) copies.set(path, target)
       edit.replace(node, `'${other ? link(out, path).replace(/\.js$/, extname(path)) : link(out, path)}'`)
     }
@@ -782,7 +807,7 @@ export function convertNext(root, target) {
         if (name.includes('node_modules/')) return [key, '/' + name]
         const kept = (inSrc && !name.startsWith('src/') ? 'src/' : '') + name
         const text = settings.query === undefined && texts.some((item) => item.path === target)
-        const path = other ? (server && other.client ? island(other, settings.import && settings.import !== '*' ? settings.import : 'default') : outOf(other, where)) : text ? placeOfText(target, where) : kept
+        const path = other ? (server && other.client ? island(other, settings.import && settings.import !== '*' ? settings.import : 'default') : placeFor(other)) : text ? placeOfText(target, where) : kept
         if (!other && !text && !output.has(path)) copies.set(path, target)
         if (path !== kept) same = false
         return [key, path]
@@ -1672,7 +1697,7 @@ export const POST = actionHandler(actions, {
       note(file, undefined, 'autorização', `Todas as ações estão bloqueadas até você escrever authorize em ${route}.`)
       continue
     }
-    const sides = file.tsx && file.server && file.browser && !file.client && !file.react ? ['server', 'browser'] : [file.browser || (file.client && !file.server) ? 'browser' : 'server']
+    const sides = isDouble(file) ? ['server', 'browser'] : iconSides.get(file)?.size ? [iconSides.get(file).has('browser') ? 'browser' : 'server'] : sidesOf(file)
     for (const where of sides) {
       const out = outOf(file, where)
       const from = borrowed.get(file)
@@ -1710,6 +1735,7 @@ export const POST = actionHandler(actions, {
     if (!react) code = code.replaceAll(`from '${screens}'`, "from '@tessurix/runtime/docs-ui'")
     if (page && path.endsWith('.md')) markdown = true
     output.set(out, code)
+    if (!react) drawnHere.add(out)
     if (!project.docs && !(react && texts.some((item) => item.path === path && item.server))) general(name, 'conferir', 'Confira os componentes usados no texto. Plugins de remark e rehype vão em "tessurix.mdx", no package.json.')
   }
 
@@ -1930,7 +1956,12 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
     return code ?? [...copies].find(([to, from]) => from === path && !to.startsWith('public/'))?.[0]
   }
   const tools = carryTools({ base, pkg, placed, find: project.find, output, copies, files: [...files.keys()] })
-  const replaced = ownPackages(output, sharedPackages(base, pkg.dependencies ?? {}))
+  const shared = sharedPackages(base, pkg.dependencies ?? {})
+  const replaced = ownPackages(output, shared)
+  const ownIcon = ownIcons(output, drawnHere)
+  if (ownIcon.gone && !shared.has('lucide-react')) replaced.add('lucide-react')
+  if (ownIcon.left.size) general('package.json', 'conferir', 'Estes nomes não existem em @tessurix/icons e continuam em lucide-react: ' + [...ownIcon.left].join(', ') + '.')
+  if (ownIcon.used && /^\D*0\./.test(pkg.dependencies?.['lucide-react'] ?? '')) general('package.json', 'conferir', 'Os ícones de @tessurix/icons são os do lucide 1. Alguns foram redesenhados desde a versão 0 que o projeto usa.')
   const configs = readConfigs(base, pkg)
   for (const { file, text } of configs.notes) general(file, 'configuração', text)
   for (const [path, text] of configs.files) output.set(path, text)
@@ -1981,7 +2012,8 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
   return {
     configs: configs.pkg, scripts: tools.scripts, output, copies, sass: rules.sass || sass.size ? { ...(sass.size ? { files: [...sass].map(placeOfText) } : {}), ...rules.sass } : undefined, devHosts: rules.devHosts, distDir: rules.distDir, options, docs: project.docs?.mdx, mdx: imported.length > 0 || remoteText, yaml: frontmatter, markdown, data: [...data], prisma: !!project.prisma, generate: project.velite && [veliteCommands], ignored: project.velite && placedIn(base, project.velite.data), dependencies, devDependencies,
     review: review.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
-    react: usesActions || code.some(([, text]) => text.includes('@tessurix/react')),
+    icons: ownIcon.used,
+    react: usesActions || code.some(([, text]) => text.includes('@tessurix/react') || text.includes('@tessurix/icons/react')),
     counts: { source: usedFiles.size, clean: [...usedFiles].filter((f) => !flagged.has(f.name)).length, written: code.length },
     base, app,
   }
@@ -2470,6 +2502,7 @@ export function writeMigration(root, target, { force = false } = {}) {
     pkg.dependencies['@tessurix/react'] ??= version
     Object.assign(pkg.devDependencies, { '@types/react': '^19.0.0', '@types/react-dom': '^19.0.0' })
   }
+  if (result.icons) pkg.dependencies['@tessurix/icons'] ??= version
   if (result.options.reactCompiler) Object.assign(pkg.devDependencies, { 'babel-plugin-react-compiler': '^1.0.0', '@babel/core': '^7.29.0' })
   Object.assign(pkg, result.configs)
   if (result.mdx) pkg.devDependencies['@mdx-js/mdx'] = '^3.1.1'

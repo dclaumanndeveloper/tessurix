@@ -5,6 +5,9 @@ Tessurix is licensed under the Apache License, Version 2.0.
 Third-party dependencies retain their respective licenses.
 The optional Inter font in the example application is distributed under
 the SIL Open Font License, included in public/fonts/inter-LICENSE.txt.
+The drawings in src/icons/lucide.json, distributed in @tessurix/icons, come from
+Lucide, under the ISC License, and in part from Feather, Copyright Cole Bemis,
+under the MIT License. Both texts are in src/icons/LICENSE-lucide.txt.
 The default theme in src/email-theme.ts comes from Tailwind CSS, Copyright
 Tailwind Labs, Inc., distributed under the MIT License.
 Permission is hereby granted, free of charge, to any person obtaining a copy

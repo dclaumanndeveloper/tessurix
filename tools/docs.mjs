@@ -20,6 +20,7 @@ const guides = [
   ['CONSULTAS.md', 'Consultas'],
   ['FORMULARIOS.md', 'Formulários'],
   ['NAVEGADOR.md', 'Utilitários do navegador'],
+  ['ICONES.md', 'Ícones'],
   ['ANIMACOES.md', 'Animações'],
   ['ARRASTAR.md', 'Arrastar e soltar'],
   ['EMAIL.md', 'E-mails'],
