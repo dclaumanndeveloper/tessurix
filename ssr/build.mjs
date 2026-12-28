@@ -795,8 +795,10 @@ const scripts = new Map()
 let browser
 const hooks = files.includes('_instrumentation.client.ts')
 const worker = files.includes('_service-worker.ts')
+// In development, a page is built when somebody asks for it. These are the ones already in use. The file of the service worker has the list of all.
+const asked = process.env.TESSURIX_DEV_ID && process.env.TESSURIX_OPEN && !worker ? new Set(JSON.parse(process.env.TESSURIX_OPEN)) : undefined
 // Some code writes a <style> in the page, so the file of every page has ssr/style-tags.mjs. With hooks, that file is built before the answer.
-let tagged = hooks
+let tagged = hooks || !!asked
 const writesStyle = (text) => /\bcreateElement\(\s*["'`]style|["'`]style["'`]\s*,\s*\{"data-tx-code"/.test(text)
 // Runs in the browser before the page becomes interactive.
 const browserHooks = {
@@ -946,6 +948,8 @@ async function serverFiles(list) {
 const waiting = []
 /** What runs the code of the pages. */
 const making = []
+/** The pages that wait for the first visit, by their id. */
+const closedPages = new Map()
 setManifest(files.some((path) => metadataFile.exec(path.split('/').at(-1))?.[1] === 'manifest'))
 for (const [path, source] of sources) {
   const leaf = path.split('/').at(-1)
@@ -1092,7 +1096,10 @@ for (const [path, source] of sources) {
        export const heads=[${layouts.map((_, i) => 'Head' + i).join(',')}]
        await loaded()`
     if (config || middleware) await serverFiles([{ path, id, contents }])
-    else waiting.push({ path, id, contents })
+    else if (asked && (kind === 'page' || kind === 'api') && !asked.has(path)) {
+      route.pending = true
+      closedPages.set(id, { route, file: { path, id, contents } })
+    } else waiting.push({ path, id, contents })
   }
   if (config) {
     const { page } = await import('../.tessurix/' + route.id + '.mjs')
@@ -1135,7 +1142,7 @@ for (const [path, source] of sources) {
   }
   if (intl) installIntl(() => import('../.tessurix/' + route.id + '.mjs'))
   if (middleware) guarded = pathMatcher((await import('../.tessurix/' + route.id + '.mjs')).page.matcher).covers
-  making.push(async () => {
+  const make = async () => {
     // The module runs in the build only when it has something to say.
     const levels = [source, ...(kind === 'page' ? [...layouts].reverse() : [])]
     if (!config && !middleware && !island && (await Promise.all(levels.map((file) => readFile(compiled(file), 'utf8')))).some((text) => /\b(maxDuration|preferredRegion)\b/.test(text))) {
@@ -1154,15 +1161,17 @@ for (const [path, source] of sources) {
       for (const hash of Object.values(route.og ?? {}).flatMap((images) => Object.values(images)))
         drawings['/_tessurix/og/' + hash + '.png'] = { type: 'image/png', hash }
     }
-  })
+  }
+  if (route.pending) closedPages.get(id).make = make
+  else making.push(make)
 }
 await serverFiles(waiting)
 await typed
 for (const make of making) await make()
-const asked = packageActions.module([...scripts.values(), ...Object.values(chunks)].map(String))
-if (asked) {
+const exposed = packageActions.module([...scripts.values(), ...Object.values(chunks)].map(String))
+if (exposed) {
   const id = routes.length
-  await writeFile('.tessurix/package-actions.mjs', asked)
+  await writeFile('.tessurix/package-actions.mjs', exposed)
   routes.push({ kind: 'api', segments: actionsPath.slice(1).split('/'), id, serverOnly: true, layouts: [], file: 'api/_tessurix.server.ts' })
   const notes = []
   const { outputFiles } = await bundle('package-actions', serverOptions(id, "import * as page from './.tessurix/package-actions.mjs'\nimport {render,frame,hydrated,settle,loaded} from './ssr/renderer.mjs'\nexport const intercepts=[],boundaries={},pictures={},wrappers=[],heads=[]\nexport {page,render,frame,hydrated,settle}\nawait loaded()", notes), notes, unchanged())
@@ -1248,4 +1257,21 @@ if ((await readdir('dist')).includes('ui.js'))
       },
     ],
   })
-await reuse.prune()
+if (!closedPages.size) await reuse.prune()
+/** Builds the pages that somebody asked for. Returns what each one adds to the server that is running. */
+export async function openPages(ids) {
+  const list = ids.map((id) => closedPages.get(id))
+  const before = [new Set(Object.keys(drawings)), new Set(Object.keys(chunks))]
+  await serverFiles(list.map(({ file }) => file))
+  for (const { route, make } of list) {
+    delete route.pending
+    try {
+      await make()
+    } catch (error) {
+      route.pending = true
+      throw error
+    }
+  }
+  const added = (all, had) => Object.fromEntries(Object.entries(all).filter(([name]) => !had.has(name)))
+  return { routes: list.map(({ route }) => route), assets: added(drawings, before[0]), chunks: added(chunks, before[1]) }
+}

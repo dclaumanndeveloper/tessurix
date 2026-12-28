@@ -68,7 +68,7 @@ export const requestLines = (list) =>
       ...fetches.map((item) => '  +' + item.at + ' ms  ' + item.method + ' ' + item.url + ' ' + item.status + ' em ' + item.ms + ' ms' + (item.cached ? ' (cache)' : '')),
     ])
     .join('\n')
-export const kindOf = (route) => (route.static || route.dynamic || route.entries ? 'static' : route.shell !== undefined || (route.shells && !(route.shells.length && route.shells.every(({ why }) => why))) ? 'partial' : 'dynamic')
+export const kindOf = (route) => (route.pending ? 'unbuilt' : route.static || route.dynamic || route.entries ? 'static' : route.shell !== undefined || (route.shells && !(route.shells.length && route.shells.every(({ why }) => why))) ? 'partial' : 'dynamic')
 /** Why nothing of a page appears before its data, when the page does not say `instant = false`. */
 export const waitOf = (route) => route.shells?.find(({ why, known }) => why && !known)?.why
 /** Each address and how it is made, after the build. */

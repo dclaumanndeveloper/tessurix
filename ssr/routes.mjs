@@ -41,6 +41,8 @@ installFetch()
 process.setSourceMapsEnabled(true)
 async function load(route) {
   if (route.kind === 'island') return route
+  // `tessurix dev` builds it in the first visit.
+  if (route.pending) return { ...route, page: {}, heads: [], wrappers: [], boundaries: {}, intercepts: [], pictures: {} }
   const mod = await import(new URL('../.tessurix/' + route.id + '.mjs', import.meta.url).href)
   const loaded = { ...route, ...mod }
   // The answer needs site, which arrives later in the same object.
@@ -796,6 +798,58 @@ async function boundaryHead(route, props, title) {
   })
   return { ...meta, html: meta.html.replace(/<link data-tx-head rel="(canonical|alternate)"[^>]*>|<meta data-tx-head property="og:url"[^>]*>/g, '') }
 }
+const asks = new Map()
+/** Asks `tessurix dev` for a page that is not built yet. */
+function openPage(id) {
+  if (!asks.size) {
+    process.on('message', answered)
+    process.once('disconnect', gone)
+  }
+  return new Promise((ok, fail) => {
+    asks.set(id, { ok, fail })
+    process.send({ open: id })
+  })
+}
+function answered({ opened, error, routes, assets, chunks }) {
+  if (!opened) return
+  for (const id of opened) {
+    if (error) asks.get(id)?.fail(Object.assign(Error('A compilação falhou'), { txBuild: error }))
+    else asks.get(id)?.ok({ made: routes.find((route) => route.id === id), assets, chunks })
+    asks.delete(id)
+  }
+  if (!asks.size) release()
+}
+function gone() {
+  for (const { fail } of asks.values()) fail(Error('O servidor terminou'))
+  asks.clear()
+  release()
+}
+function release() {
+  process.off('message', answered)
+  process.off('disconnect', gone)
+}
+/** Tags, shortest interval and files of what the build made of a page. */
+async function stored(route) {
+  if (route.dynamic || route.static || route.shells) {
+    // Tags and shortest interval of the cached data that each page used in the build.
+    route.used = new Map(
+      (route.entries ?? route.shells ?? [{ path: pathname(route.segments, {}), tags: route.tags, life: route.life }]).map(({ path, tags, life }) => [
+        path,
+        Object.assign(new Set(tags), { life }),
+      ]),
+    )
+    route.files = new Map(
+      (route.entries ?? route.shells ?? [{ path: pathname(route.segments, {}), file: route.id + '.html' }]).map(
+        (item) => [item.path, item.file],
+      ),
+    )
+    route.digest = createHash('sha256')
+      .update(await readFile('.tessurix/' + route.id + '.mjs'))
+      .update(await readFile('.tessurix/base.json'))
+      .update(await readFile('.tessurix/fonts.json'))
+      .digest('hex')
+  }
+}
 export async function loadRoutes(redis, waitUntil) {
   const manifest = JSON.parse(await readFile('.tessurix/routes.json', 'utf8'))
   // First, so the libraries it registers are ready before the code of the pages.
@@ -816,25 +870,7 @@ export async function loadRoutes(redis, waitUntil) {
   for (const route of routes) {
     if (!route.serverOnly)
       scripts.set('/_tessurix/' + route.asset + '.js', await readFile('.tessurix/' + route.id + '.js'))
-    if (route.dynamic || route.static || route.shells) {
-      // Tags and shortest interval of the cached data that each page used in the build.
-      route.used = new Map(
-        (route.entries ?? route.shells ?? [{ path: pathname(route.segments, {}), tags: route.tags, life: route.life }]).map(({ path, tags, life }) => [
-          path,
-          Object.assign(new Set(tags), { life }),
-        ]),
-      )
-      route.files = new Map(
-        (route.entries ?? route.shells ?? [{ path: pathname(route.segments, {}), file: route.id + '.html' }]).map(
-          (item) => [item.path, item.file],
-        ),
-      )
-      route.digest = createHash('sha256')
-        .update(await readFile('.tessurix/' + route.id + '.mjs'))
-        .update(await readFile('.tessurix/base.json'))
-        .update(await readFile('.tessurix/fonts.json'))
-        .digest('hex')
-    }
+    await stored(route)
   }
   if (process.env.TESSURIX_PREVIOUS) {
     const base = process.env.TESSURIX_PREVIOUS + '/.tessurix/'
@@ -883,7 +919,7 @@ export async function loadRoutes(redis, waitUntil) {
   for (const r of routes) if (r.kind === 'api') Object.assign(r, { site: config.site, origins })
   const cdn = new Map()
   const closed = (path) => [path, withoutLocale(i18n, path)].some((own) => covers(config.protectedPaths, canonicalPath(own)))
-  for (const r of pages) {
+  const placed = (r) => {
     r.site = config.site
     r.open = (path) => !closed(path)
     // The layouts of every page then agree about what stays in the browser.
@@ -904,6 +940,7 @@ export async function loadRoutes(redis, waitUntil) {
       for (const { path, life = Infinity } of r.entries ?? [{ path: pathname(r.segments, {}), life: r.life }]) cdn.set(path, Math.min(age, life))
     }
   }
+  pages.forEach(placed)
   const assets = resources(config, pages, JSON.parse(await readFile('.tessurix/assets.json', 'utf8')))
   setManifest(routes.some((r) => r.meta === 'manifest'))
   for (const { meta, segments, file } of routes)
@@ -1395,7 +1432,7 @@ export async function loadRoutes(redis, waitUntil) {
     .update(JSON.stringify(manifest))
     .update(JSON.stringify(config.site ?? {}))
   for (const r of routes)
-    if (r.kind !== 'island') release.update(await readFile('.tessurix/' + r.id + '.mjs'))
+    if (r.kind !== 'island' && !r.pending) release.update(await readFile('.tessurix/' + r.id + '.mjs'))
   release
     .update(await readFile('.tessurix/assets.json'))
     .update(await readFile('.tessurix/navigation.js'))
@@ -1406,7 +1443,52 @@ export async function loadRoutes(redis, waitUntil) {
       fixedLabels.set('/' + r.segments.join('/'), '/' + r.segments.join('/'))
   id = release.digest('hex').slice(0, 16)
   const editions = new Map()
+  /** Development: builds the page and puts it in the place of the empty one. */
+  const open = (route) =>
+    (route.opening ??= (async () => {
+      const { made, assets: files, chunks } = await openPage(route.id)
+      const next = await load(made)
+      // The answers of a handler read the site from this object.
+      if (route.kind === 'api') Object.assign(next, { site: route.site, origins: route.origins })
+      await stored(next)
+      for (const [path, { hash, type }] of Object.entries(files)) assets.set(path, { type, file: '.tessurix/' + hash + '.asset', hash })
+      for (const [name, body] of Object.entries(chunks)) scripts.set('/_tessurix/' + name, Buffer.from(body))
+      Object.assign(route, next)
+      if (route.kind === 'page') placed(route)
+      if (route.static) await initialize(route, pathname(route.segments, {}), {})
+      delete route.pending
+    })().finally(() => {
+      route.opening = undefined
+    }))
+  /** The pages that this address needs and that are not built yet. */
+  function closedFor(path) {
+    if (path.startsWith('/_') || !routes.some((r) => r.pending)) return []
+    const route = answers.find((r) => match(r.segments, path))
+    const file = assets.has(path) || scripts.has(path) || path === '/style.css'
+    if (file && route?.kind !== 'api')
+      // It has the addresses of all the pages.
+      return /^\/sitemap(\/\d+)?\.xml$/.test(path) ? pages.filter((r) => r.pending) : []
+    if (route) return route.pending ? [route] : []
+    // The page that says that nothing was found, and the one that lends its layout to it.
+    const near = missing.filter((r) => match(r.missing, '/' + path.split('/').slice(1, r.missing.length + 1).join('/')))
+    return [near[0], !near.length && !unknown && (pages.find((r) => r.layouts.some((file) => !file.includes('/'))) ?? pages[0])].filter((r) => r?.pending)
+  }
   return {
+    closedFor,
+    async open(path) {
+      const list = closedFor(path)
+      if (!list.length) return
+      await Promise.all(list.map(open))
+      if (!/^\/sitemap(\/\d+)?\.xml$/.test(path) || !assets.has(path)) return
+      const all = resources(config, pages, JSON.parse(await readFile('.tessurix/assets.json', 'utf8')))
+      assets.paths.clear()
+      for (const known of all.paths) assets.paths.add(known)
+      // With sitemap in the configuration, the text is made from these addresses in each reading.
+      if (config.sitemap) sitemap = undefined
+      else for (const [name, file] of all) if (/^\/sitemap(\/\d+)?\.xml$/.test(name)) assets.set(name, file)
+    },
+    /** Development: the file of the page that answers this address. */
+    fileOf: (path) => answers.find((r) => match(r.segments, path))?.file,
     release: id,
     languages,
     lost,

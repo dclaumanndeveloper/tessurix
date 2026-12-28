@@ -268,6 +268,14 @@ export function createApp({
       }
       await pipeline(chain, ctx, async () => {
         const { path } = ctx
+        if (process.env.TESSURIX_DEV && router && !external && !ctx.external && !redirects.has(original)) {
+          const place = asked ? (languages?.find(asked.get('from'), req) ?? asked.get('from')) : path
+          // A link that is only on the screen does not build its page.
+          if (req.headers['x-tessurix-prefetch'] && router.closedFor(place).length) return res.writeHead(204, { 'Cache-Control': 'no-store' }).end()
+          await router.open(place)
+          const file = router.fileOf(place)
+          if (file) process.send?.({ used: file })
+        }
         const age = router?.cdn?.get(path)
         const share =
           age &&
@@ -524,7 +532,7 @@ export function createApp({
       trace.record('server', error)
       if (res.headersSent || res.destroyed) return res.destroy()
       if (process.env.TESSURIX_DEV === '1')
-        return send('text/html', errorPage('Erro ao responder ' + path, describe(error), basename(process.cwd())), 500)
+        return send('text/html', error?.txBuild ? errorPage(error.message, error.txBuild, basename(process.cwd())) : errorPage('Erro ao responder ' + path, describe(error), basename(process.cwd())), 500)
       res.writeHead(500).end()
     }
     }

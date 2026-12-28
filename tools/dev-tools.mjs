@@ -16,7 +16,7 @@ const catalog = (state) => ({
     run: () => state.errors(),
   },
   get_routes: {
-    description: 'Every page and endpoint: address, file, kind (static, partial or dynamic) and the files that wrap it.',
+    description: 'Every page and endpoint: address, file, kind (static, partial, dynamic, or unbuilt before somebody opens it) and the files that wrap it.',
     run: () => state.routes(),
   },
   get_page_metadata: {
