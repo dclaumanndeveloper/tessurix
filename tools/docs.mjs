@@ -23,7 +23,6 @@ const guides = [
   ['MIUDOS.md', 'Identificadores, cookies, texto, .env e campos'],
   ['DATAS.md', 'Datas'],
   ['AVISOS.md', 'Avisos na tela'],
-  ['PAINEIS.md', 'Comandos, gaveta, código e calendário'],
   ['PRIMITIVAS.md', 'Componentes do Radix UI'],
   ['ICONES.md', 'Ícones'],
   ['ANIMACOES.md', 'Animações'],

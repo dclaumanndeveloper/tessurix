@@ -34,7 +34,6 @@ pnpm dev
 | [Utilitários do navegador](NAVEGADOR.md) | Dados guardados, atalhos, consultas de mídia, o que está visível, espera e arquivos |
 | [Identificadores, cookies, texto, .env e campos](MIUDOS.md) | `uuid`, `nanoid`, `js-cookie`, `ms`, `slugify`, `dotenv`, o campo que cresce e as classes de animação, com código próprio |
 | [Avisos na tela](AVISOS.md) | Os avisos do `sonner` e do `react-hot-toast`, com código próprio |
-| [Comandos, gaveta, código e calendário](PAINEIS.md) | O que o shadcn/ui usa de `cmdk`, `vaul`, `input-otp` e `react-day-picker`, com código próprio |
 | [Datas](DATAS.md) | As contas, os formatos e os idiomas de `date-fns` e de Day.js, com código próprio |
 | [Componentes do Radix UI](PRIMITIVAS.md) | As peças do shadcn/ui em React, com código próprio |
 | [Ícones](ICONES.md) | Os desenhos do Lucide como componentes, com e sem React |

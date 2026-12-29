@@ -15,9 +15,9 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | MUI, Mantine, Ant Design, Chakra UI, HeroUI | Sim | `@tessurix/ui` cobre os componentes, não o visual de cada uma | Não. São sistemas de design completos |
 | sonner, react-hot-toast | Convertidos | [Avisos na tela](AVISOS.md), em React, e `sonner` e `toast`, com signals | Pronto |
 | react-toastify | Sim | [Avisos na tela](AVISOS.md) | Pronto, com outros nomes |
-| cmdk, vaul, input-otp, react-day-picker | Convertidos | [Comandos, gaveta, código e calendário](PAINEIS.md), em React, e `command`, `drawer`, `input-otp`, `calendar` e `date-picker`, com signals | Pronto |
+| cmdk, vaul | Sim | `command` e `drawer` | Pronto |
 | embla-carousel, swiper | Sim. `import 'swiper/css'` também | `carousel` | Pronto |
-| react-resizable-panels | Sim | `resizable` | Pronto |
+| react-day-picker, input-otp, react-resizable-panels | Sim | `calendar`, `date-picker`, `input-otp` e `resizable` | Pronto |
 | react-select, downshift | Sim | `select` e `combobox` | Pronto |
 | Floating UI | Sim | O posicionamento de `popover`, `tooltip` e dos menus | Pronto nos componentes |
 | Recharts, Chart.js | Sim | `chart` | Pronto |

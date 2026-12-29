@@ -168,10 +168,8 @@ export function dialogKit(name: string): DialogKit {
         onOpen: onOpenAutoFocus,
         onClose: modal
           ? on(onCloseAutoFocus, (event) => {
-              // Without a trigger, as in a palette of commands, the focus goes back to where it was.
-              if (!trigger.current) return
               event.preventDefault()
-              trigger.current.focus()
+              trigger.current?.focus()
             })
           : outside.onCloseAutoFocus,
       },

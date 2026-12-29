@@ -39,9 +39,8 @@ const dialog = "import { Dialog } from '@radix-ui/react-dialog'\nimport { Slot }
 const changed = (other) => [...ownPackages(new Map([['a.tsx', dialog], ['b.tsx', other]]))].sort()
 const slot = '@radix-ui/react-slot'
 for (const slug of ['popover', 'select', 'dropdown-menu', 'toast']) assert.deepEqual(changed(`import * as P from '@radix-ui/react-${slug}'\nexport const A = P.Root`), ['@radix-ui/react-dialog', '@radix-ui/react-' + slug, slot].sort())
-assert.deepEqual(changed("import { Drawer } from 'vaul'"), ['@radix-ui/react-dialog', slot, 'vaul'])
 assert.deepEqual(changed("import { Tabs, Select } from 'radix-ui'"), ['@radix-ui/react-dialog', slot, 'radix-ui'])
-for (const other of ["import * as L from '@radix-ui/react-dismissable-layer'", "import { Drawer, novidade } from 'vaul'", "import { createSelectScope } from '@radix-ui/react-select'", "import { Tabs, unstable_OneTimePasswordField } from 'radix-ui'"]) assert.deepEqual(changed(other), [slot], other)
+for (const other of ["import * as L from '@radix-ui/react-dismissable-layer'", "import { Drawer } from 'vaul'", "import { createSelectScope } from '@radix-ui/react-select'", "import { Tabs, unstable_OneTimePasswordField } from 'radix-ui'"]) assert.deepEqual(changed(other), [slot], other)
 
 const packages = ['radix-ui', 'clsx', 'class-variance-authority', ...['slot', 'label', 'avatar', 'switch', 'checkbox', 'radio-group', 'accordion', 'progress', 'toggle-group', 'direction', 'dialog', 'alert-dialog', 'popover', 'tooltip', 'hover-card', 'dropdown-menu', 'context-menu', 'menubar', 'select', 'scroll-area', 'slider', 'toast', 'navigation-menu', 'form'].map((slug) => '@radix-ui/react-' + slug)]
 /** The first form of the components of shadcn/ui, with forwardRef. */

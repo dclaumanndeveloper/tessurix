@@ -51,15 +51,6 @@ dayjs('2026-02-10').fromNow()
 
 `format(new Date(), 'HH:mm')` dá uma hora no servidor e outra na página. Em um componente que aparece nos dois, diga o fuso com `.tz(…)`, ou mostre a hora depois que a página abre.
 
-Para contas em um fuso, `TZDate` e `tz()` de `@tessurix/runtime/date-zone` fazem o mesmo que `@date-fns/tz`:
-
-```ts
-import { addDays } from '@tessurix/runtime/date'
-import { TZDate } from '@tessurix/runtime/date-zone'
-
-addDays(new TZDate(2026, 1, 10, 9, 0, 'America/Sao_Paulo'), 1).toISOString()
-```
-
 ## Tamanho e tempo
 
 Medidos com esbuild e gzip, contra date-fns 4.4 e Day.js 1.11:

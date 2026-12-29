@@ -60,13 +60,12 @@ JavaScript comprimido que cada um acrescenta à página, sem contar o React:
 
 Um pacote continua inteiro quando o projeto usa dele um nome que não existe aqui. Com o pacote `radix-ui`, isso vale para todos os componentes juntos.
 
-O que abre sobre a página é trocado junto ou não é trocado: `dialog`, `alert-dialog`, `popover`, `hover-card`, `tooltip`, os menus, `select`, `navigation-menu`, `toast` e o `Drawer` do `vaul`. Se o projeto usa `@radix-ui/react-dismissable-layer` diretamente, todos eles continuam no pacote.
+O que abre sobre a página é trocado junto ou não é trocado: `dialog`, `alert-dialog`, `popover`, `hover-card`, `tooltip`, os menus, `select`, `navigation-menu` e `toast`. Se o projeto usa o `vaul`, ou `@radix-ui/react-dismissable-layer` diretamente, todos eles continuam no pacote.
 
 ## O que é diferente
 
-- Um `Dialog` aberto sem `Trigger` devolve o foco para onde ele estava. No original, o foco se perde.
 - `createDialogScope`, `createTabsScope` e os outros `create*Scope` não existem. Eles servem para escrever outra biblioteca por cima do Radix. Quem os importa continua com o pacote.
 - `loopFocus` do `Popover` não existe. O TypeScript aponta o erro.
-- Não misture, uma dentro da outra, peças que abrem sobre a página vindas dos dois lugares. Com um `Dialog` do original dentro de um próprio, a tecla Esc fecha os dois. `migrate-next` cuida disso: veja acima.
+- Não misture, uma dentro da outra, peças que abrem sobre a página vindas dos dois lugares. Com um `Drawer` do `vaul` dentro de um `Dialog` próprio, a tecla Esc fecha os dois. `migrate-next` cuida disso: veja acima.
 - Uma âncora dentro de um `<iframe>` com o conteúdo fora dele não é posicionada.
 - No `form`, cada função de `match` roda uma vez por validação. No original, roda duas.

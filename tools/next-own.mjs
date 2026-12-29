@@ -130,23 +130,13 @@ const dateFunctions = 'add addBusinessDays addDays addHours addISOWeekYears addM
 const dateLocales = 'ar arDZ arEG arMA arSA arTN bs ca ckb cs da de deAT el enAU enCA enGB enIE enIN enNZ enUS enZA eo es et eu faIR fi fr frCA frCH fy gl gu he hr ht hu id is it itCH ja jaHira ka km ko lv mk mn ms mt nb nl nlBE pl pt ptBR ro ru se sk sl sq sr srLatn sv ta te th tr ug uk uz uzCyrl vi zhCN zhHK zhTW'
 const dayjsPlugins = 'advancedFormat arraySupport badMutable bigIntSupport buddhistEra calendar customParseFormat dayOfYear devHelper duration isBetween isLeapYear isMoment isSameOrAfter isSameOrBefore isToday isTomorrow isYesterday isoWeek isoWeeksInYear localeData localizedFormat minMax negativeYear objectSupport pluralGetSet preParsePostFormat quarterOfYear relativeTime timezone toArray toObject updateLocale utc weekOfYear weekYear weekday'
 const dayjsLocales = 'af am ar-dz ar-iq ar-kw ar-ly ar-ma ar-sa ar-tn ar az be bg bi bm bn-bd bn bo br bs ca cs cv cy da de-at de-ch de dv el en-au en-ca en-gb en-ie en-il en-in en-nz en-sg en-tt en eo es-do es-mx es-pr es-us es et eu fa fi fo fr-ca fr-ch fr fy ga gd gl gom-latn gu he hi hr ht hu hy-am id is it-ch it ja jv ka kk km kn ko ku ky lb lo lt lv me mi mk ml mn mr ms-my ms mt my nb ne nl-be nl nn oc-lnc pa-in pl pt-br pt rn ro ru rw sd se si sk sl sq sr-cyrl sr ss sv-fi sv sw ta te tet tg th tk tl-ph tlh tr tzl tzm-latn tzm ug-cn uk ur uz-latn uz vi x-pseudo yo zh-cn zh-hk zh-tw zh'
-/** ptBR is pt-BR. */
-const fileOfLocale = (name) => name.replace(/^([a-z]+)([A-Z])/, '$1-$2')
 const each = (names, module) => Object.fromEntries(names.split(' ').flatMap(module))
-const command = '@tessurix/react/command'
-const vaul = '@tessurix/react/drawer'
-const otp = '@tessurix/react/otp'
-const calendar = '@tessurix/react/calendar'
-const zone = '@tessurix/runtime/date-zone'
-/** The names of version 10, and the ones that only existed in version 9. */
-const partsOfCalendar =
-  'Animation Button ButtonProps CalendarDay CalendarMonth CalendarWeek Caption CaptionLabel CaptionLabelProps CaptionProps Chevron ChevronProps ClassNames CustomComponents DateAfter DateBefore DateFnsMonth DateInterval DateLib DateLibOptions DateRange Day DayButton DayButtonProps DayClickEventHandler DayEventHandler DayFlag DayFocusEventHandler DayKeyboardEventHandler DayLabel DayMouseEventHandler DayOfWeek DayPicker DayPickerContext DayPickerDefaultProps DayPickerLocale DayPickerLocaleLabels DayPickerMultipleProps DayPickerProps DayPickerRangeProps DayPickerSingleProps DayPointerEventHandler DayProps DaySelectionMode DayTouchEventHandler Dropdown DropdownNav DropdownNavProps DropdownOption DropdownProps Footer FooterProps FormatOptions Formatters InternalModifier LabelOptions Labels Locale Matcher Mode Modifier Modifiers ModifiersClassNames ModifiersStyles Month MonthCaption MonthCaptionProps MonthChangeEventHandler MonthGrid MonthGridProps MonthProps MonthYearOrder Months MonthsDropdown MonthsProps MoveFocusBy MoveFocusDir Nav NavButtonLabel NavProps NextMonthButton NextMonthButtonProps Numerals OnSelectHandler Option OptionProps PreviousMonthButton PreviousMonthButtonProps PropsBase PropsMulti PropsMultiRequired PropsRange PropsRangeRequired PropsSingle PropsSingleRequired Root RootProps Row RowProps Select SelectHandler SelectHandlerMulti SelectHandlerRange SelectHandlerSingle SelectMultipleEventHandler SelectProps SelectRangeEventHandler SelectSingleEventHandler SelectedMulti SelectedRange SelectedSingle SelectedValue Selection SelectionState Styles TZDate UI Week WeekNumber WeekNumberHeader WeekNumberHeaderProps WeekNumberLabel WeekNumberProps WeekProps Weekday WeekdayLabel WeekdayProps Weekdays WeekdaysProps Weeks WeeksProps YearsDropdown addToRange dateLib dateMatchModifiers dayPickerContext defaultDateLib defaultLocale formatCaption formatDay formatMonthCaption formatMonthDropdown formatWeekNumber formatWeekNumberHeader formatWeekdayName formatYearCaption formatYearDropdown getDefaultClassNames isDateAfterType isDateBeforeType isDateInRange isDateInterval isDateRange isDatesArray isDayOfWeekType isMatch labelCaption labelDay labelDayButton labelGrid labelGridcell labelMonthDropdown labelNav labelNext labelPrevious labelWeekNumber labelWeekNumberHeader labelWeekday labelYearDropdown rangeContainsDayOfWeek rangeContainsModifiers rangeIncludesDate rangeOverlaps useDayPicker useNavigation'
 const dates = {
   'date-fns': same(date, dateFunctions + ' ContextFn ContextOptions DateArg DateValues Day Duration DurationUnit Era FirstWeekContainsDate FirstWeekContainsDateOptions FormatDistanceOptions FormatDistanceStrictOptions FormatDistanceStrictUnit FormatDistanceToken FormatDurationOptions FormatOptions FormatPart FormatRelativeToken ISOFormatOptions Interval IntlFormatDistanceOptions IntlFormatDistanceUnit Locale LocaleDayPeriod LocaleUnit LocaleWidth LocalizedOptions Month NormalizedInterval ParseOptions Quarter RoundingMethod RoundingOptions StepOptions WeekOptions'),
   'date-fns/constants': same(date, 'constructFromSymbol daysInWeek daysInYear maxTime millisecondsInDay millisecondsInHour millisecondsInMinute millisecondsInSecond millisecondsInWeek minTime minutesInDay minutesInHour minutesInMonth minutesInYear monthsInQuarter monthsInYear quartersInYear secondsInDay secondsInHour secondsInMinute secondsInMonth secondsInQuarter secondsInWeek secondsInYear'),
   'date-fns/locale': same(languages, dateLocales + ' Locale'),
   ...each(dateFunctions, (name) => [['date-fns/' + name, same(date, name)]]),
-  ...each(dateLocales, (name) => [['date-fns/locale/' + fileOfLocale(name), same(languages, name)]]),
+  ...each(dateLocales, (name) => [['date-fns/locale/' + name.replace(/^([a-z]+)([A-Z])/, '$1-$2'), same(languages, name)]]),
   dayjs: same(dayjs, 'default ConfigType ConfigTypeMap Dayjs DayjsFactory FormatObject ILocale ManipulateType OpUnitType OptionType PluginFunc QUnitType UnitType UnitTypeLong UnitTypeLongPlural UnitTypeShort'),
   // dayjs/plugin/utc, dayjs/plugin/utc.js and dayjs/esm/plugin/utc.
   ...Object.fromEntries(
@@ -246,19 +236,6 @@ export const own = {
   'sonner/dist/styles.css': { '': [] },
   'react-hot-toast': { default: [hot], ...same(hot, 'toast Toaster ToastBar ToastIcon CheckmarkIcon ErrorIcon LoaderIcon useToaster useToasterStore resolveValue ' + hotTypes) },
   'react-hot-toast/headless': { default: [hot], ...same(hot, 'toast useToaster useToasterStore resolveValue ' + hotTypes) },
-  cmdk: same(command, 'Command CommandRoot CommandList CommandItem CommandInput CommandGroup CommandSeparator CommandDialog CommandEmpty CommandLoading defaultFilter useCommandState'),
-  vaul: same(vaul, 'Drawer Root NestedRoot Content Overlay Portal Handle ContentProps DialogProps HandleProps WithFadeFromProps WithoutFadeFromProps'),
-  'input-otp': same(otp, 'OTPInput OTPInputContext REGEXP_ONLY_CHARS REGEXP_ONLY_DIGITS REGEXP_ONLY_DIGITS_AND_CHARS OTPInputProps RenderProps SlotProps'),
-  'react-day-picker': same(calendar, partsOfCalendar),
-  'react-day-picker/locale': same(calendar + '-locale', dateLocales + ' DayPickerLocale DayPickerLocaleLabels Locale'),
-  ...each(dateLocales, (name) => [['react-day-picker/locale/' + fileOfLocale(name), same(calendar + '-locale', name)]]),
-  ...each('style src/style dist/style', (name) => [['react-day-picker/' + name + '.css', { '': [calendar + '.css'] }]]),
-  '@date-fns/tz': same(zone, 'TZDate TZDateMini constructFromSymbol tz tzName tzOffset tzScan TZChange TZChangeInterval TZNameFormat'),
-  '@date-fns/tz/date': same(zone, 'TZDate TZDateMini'),
-  '@date-fns/tz/date/mini': same(zone, 'TZDateMini'),
-  '@date-fns/tz/constants': same(zone, 'constructFromSymbol'),
-  '@date-fns/tz/tzScan': same(zone, 'tzScan TZChange TZChangeInterval'),
-  ...each('tz tzName tzOffset', (name) => [['@date-fns/tz/' + name, same(zone, name)]]),
   '@ai-sdk/react': same(chat, 'Chat CreateUIMessage UIMessage UseChatHelpers UseChatOptions UseCompletionHelpers UseCompletionOptions UseObjectHelpers UseObjectOptions experimental_useObject useChat useCompletion useObject'),
 }
 /** What the screen takes from the AI SDK. The code of the server, with the models, stays with it. */
@@ -271,7 +248,7 @@ export const screenOfAi = {
 /** import * as motion from 'motion/react-client': the name inside the own module. */
 export const bags = { 'motion/react-client': 'motion', 'framer-motion/client': 'motion', 'motion/react-m': 'm', 'framer-motion/m': 'm' }
 /** The same names in one place, so import('…') changes too. */
-const whole = { cmdk: command, vaul, 'input-otp': otp, 'react-day-picker': calendar, 'react-day-picker/locale': calendar + '-locale', '@date-fns/tz': zone, sonner: toaster, 'react-hot-toast': hot, 'react-hot-toast/headless': hot, ...Object.fromEntries(Object.keys(dates).filter((spec) => !spec.startsWith('date-fns')).map((spec) => [spec, dates[spec].default[0]])), 'date-fns': date, 'date-fns/locale': languages, ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
+const whole = { sonner: toaster, 'react-hot-toast': hot, 'react-hot-toast/headless': hot, ...Object.fromEntries(Object.keys(dates).filter((spec) => !spec.startsWith('date-fns')).map((spec) => [spec, dates[spec].default[0]])), 'date-fns': date, 'date-fns/locale': languages, ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
 /** What only works together. */
 const together = [
   ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools'],
@@ -287,7 +264,7 @@ const together = [
   ['react-email', '@react-email/components', '@react-email/render', ...Object.keys(emailElements).map((name) => '@react-email/' + name)],
 ]
 /** The first version with the names of today. An older one stays in the project. */
-const since = { ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'date-fns': 3, dayjs: 1, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, cmdk: 1, vaul: 1, 'input-otp': 1, 'react-day-picker': 9, '@date-fns/tz': 1, sonner: 1, 'react-hot-toast': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
+const since = { ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'date-fns': 3, dayjs: 1, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, sonner: 1, 'react-hot-toast': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
 const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
 const known = new Set(Object.keys(own).map(packageOf))
 const named = new RegExp(`['"\`](${[...known].join('|')})['"/]|TopLoader|resend`)
@@ -368,10 +345,8 @@ function withoutPlugin(text, name) {
   return text
 }
 /** What opens over the page. Esc, a press outside and the focus go to the last one that opened, and one package does not see the ones of another. */
-const layers = ['alert-dialog', 'context-menu', 'dialog', 'dropdown-menu', 'hover-card', 'menubar', 'navigation-menu', 'popover', 'select', 'toast', 'tooltip'].map((slug) => '@radix-ui/react-' + slug).concat('radix-ui', 'vaul')
-const otherLayers = /['"]@radix-ui\/react-(dismissable-layer|focus-scope|menu)['"]/
-/** Its own window is the only layer of cmdk. */
-const opensCommand = (text) => /from ['"]cmdk['"]/.test(text) && /\.Dialog\b|\bCommandDialog\b/.test(text)
+const layers = ['alert-dialog', 'context-menu', 'dialog', 'dropdown-menu', 'hover-card', 'menubar', 'navigation-menu', 'popover', 'select', 'toast', 'tooltip'].map((slug) => '@radix-ui/react-' + slug)
+const otherLayers = /['"](@radix-ui\/react-(dismissable-layer|focus-scope|menu)|vaul)['"]/
 /** The packages of the table that a file has in quotes. For the files that go along as they are. */
 export const packagesIn = (text) => [...text.matchAll(new RegExp(`['"](${[...known].join('|')})['"/]`, 'g'))].map(([, name]) => name)
 /** Changes the imports in the converted files. Returns the packages that nothing uses any more. kept: the ones that stay. */
@@ -381,7 +356,6 @@ export function ownPackages(output, kept = new Set()) {
   for (const [path, text] of output) {
     if (typeof text === 'string' && path.endsWith('.css')) {
       const changes = [...text.matchAll(/@import\s+(?:url\(\s*)?(['"])sonner\/dist\/styles\.css\1[^;]*;[ \t]*\n?/g)].map(({ index, 0: all }) => ({ name: 'sonner', start: index, end: index + all.length, line: '' }))
-      for (const { index, 0: all, 1: before, 2: quote } of text.matchAll(/(@import\s+(?:url\(\s*)?)(['"])react-day-picker\/(?:src\/|dist\/)?style\.css\2/g)) changes.push({ name: 'react-day-picker', start: index + before.length, end: index + all.length, line: `${quote}${calendar}.css${quote}` })
       if (changes.length) files.push({ path, text, changes })
     }
     if (typeof text !== 'string' || !/\.[cm]?[jt]sx?$/.test(path) || !named.test(text)) continue
@@ -439,12 +413,8 @@ export function ownPackages(output, kept = new Set()) {
     }
     files.push({ path, text, changes })
   }
-  // A window of the original inside of an own one would close both.
-  const texts = [...output.values()].filter((text) => typeof text === 'string')
-  if (layers.some((name) => kept.has(name)) || texts.some((text) => otherLayers.test(text))) {
-    for (const name of layers) kept.add(name)
-    if (texts.some(opensCommand)) kept.add('cmdk')
-  }
+  // A Drawer of the original inside of an own Dialog would close both.
+  if ([...layers, 'radix-ui'].some((name) => kept.has(name)) || [...output.values()].some((text) => typeof text === 'string' && otherLayers.test(text))) for (const name of [...layers, 'radix-ui']) kept.add(name)
   for (const group of together) if (group.some((name) => kept.has(name))) for (const name of group) kept.add(name)
   for (const { path, text, changes } of files) {
     let next = text
