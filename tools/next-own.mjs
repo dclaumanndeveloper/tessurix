@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { iconPackages } from './next-icons.mjs'
+import { smallClassics, smallOwn, smallSince, smallWhole } from './next-small.mjs'
 
 /** The TypeScript of the project where the command runs, so the CLI installs no package. */
 const ts = createRequire(join(process.cwd(), 'package.json'))('typescript')
@@ -279,6 +280,7 @@ export const own = {
   '@date-fns/tz/constants': same(zone, 'constructFromSymbol'),
   '@date-fns/tz/tzScan': same(zone, 'tzScan TZChange TZChangeInterval'),
   ...each('tz tzName tzOffset', (name) => [['@date-fns/tz/' + name, same(zone, name)]]),
+  ...smallOwn,
   '@ai-sdk/react': same(chat, 'Chat CreateUIMessage UIMessage UseChatHelpers UseChatOptions UseCompletionHelpers UseCompletionOptions UseObjectHelpers UseObjectOptions experimental_useObject useChat useCompletion useObject'),
 }
 /** What the screen takes from the AI SDK. The code of the server, with the models, stays with it. */
@@ -294,13 +296,14 @@ export const bags = { 'motion/react-client': 'motion', 'framer-motion/client': '
 const classicPanels = same(panels + '-classic', 'DATA_ATTRIBUTES Panel PanelGroup PanelResizeHandle assert customizeGlobalCursorStyles disableGlobalCursorStyles enableGlobalCursorStyles getIntersectingRectangle getPanelElement getPanelElementsForGroup getPanelGroupElement getResizeHandleElement getResizeHandleElementIndex getResizeHandleElementsForGroup getResizeHandlePanelIds intersects setNonce usePanelGroupContext CustomCursorStyleConfig ImperativePanelGroupHandle ImperativePanelHandle PanelGroupOnLayout PanelGroupProps PanelGroupStorage PanelOnCollapse PanelOnExpand PanelOnResize PanelProps PanelResizeHandleOnDragging PanelResizeHandleProps PointerHitAreaMargins')
 /** The version 1 of react-window, with the types of @types/react-window. */
 const classicWindow = same(windowed + '-classic', 'CSSDirection Direction Layout ScrollDirection Align ReactElementType CommonProps ListChildComponentProps ListOnItemsRenderedProps ListOnScrollProps ListItemKeySelector ListProps FixedSizeListProps VariableSizeListProps GridChildComponentProps GridOnItemsRenderedProps GridOnScrollProps GridItemKeySelector GridProps FixedSizeGridProps VariableSizeGridProps FixedSizeList VariableSizeList FixedSizeGrid VariableSizeGrid areEqual shouldComponentUpdate')
-/** The older version of a package that changed its names, and how its version starts. */
+/** The older versions of a package that changed its names, and how each version starts. */
 const classics = {
-  'react-resizable-panels': [/^\D*[23]\b/, classicPanels, panels + '-classic'],
-  'react-window': [/^\D*1\b/, classicWindow, windowed + '-classic'],
+  'react-resizable-panels': [[/^\D*[23]\b/, classicPanels, panels + '-classic']],
+  'react-window': [[/^\D*1\b/, classicWindow, windowed + '-classic']],
+  ...smallClassics,
 }
 /** The same names in one place, so import('…') changes too. */
-const whole = { '@tanstack/react-virtual': virtual, 'react-window': windowed, 'react-virtuoso': virtuoso, '@tanstack/react-table': table, 'react-resizable-panels': panels, cmdk: command, vaul, 'input-otp': otp, 'react-day-picker': calendar, 'react-day-picker/locale': calendar + '-locale', '@date-fns/tz': zone, sonner: toaster, 'react-hot-toast': hot, 'react-hot-toast/headless': hot, ...Object.fromEntries(Object.keys(dates).filter((spec) => !spec.startsWith('date-fns')).map((spec) => [spec, dates[spec].default[0]])), 'date-fns': date, 'date-fns/locale': languages, ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
+const whole = { ...smallWhole, '@tanstack/react-virtual': virtual, 'react-window': windowed, 'react-virtuoso': virtuoso, '@tanstack/react-table': table, 'react-resizable-panels': panels, cmdk: command, vaul, 'input-otp': otp, 'react-day-picker': calendar, 'react-day-picker/locale': calendar + '-locale', '@date-fns/tz': zone, sonner: toaster, 'react-hot-toast': hot, 'react-hot-toast/headless': hot, ...Object.fromEntries(Object.keys(dates).filter((spec) => !spec.startsWith('date-fns')).map((spec) => [spec, dates[spec].default[0]])), 'date-fns': date, 'date-fns/locale': languages, ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
 /** What only works together. */
 const together = [
   ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools'],
@@ -313,13 +316,15 @@ const together = [
   ['embla-carousel', 'embla-carousel-react', 'embla-carousel-autoplay'],
   ['@tanstack/react-table', '@tanstack/table-core'],
   ['@tanstack/react-virtual', '@tanstack/virtual-core'],
+  // A change of one is a notice for the other.
+  ['react-cookie', 'universal-cookie'],
   // The list of the notices is only one.
   ['sonner'],
   ['react-hot-toast'],
   ['react-email', '@react-email/components', '@react-email/render', ...Object.keys(emailElements).map((name) => '@react-email/' + name)],
 ]
 /** The first version with the names of today. An older one stays in the project. */
-const since = { ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'date-fns': 3, dayjs: 1, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, 'embla-carousel': 8, 'embla-carousel-react': 8, 'embla-carousel-autoplay': 8, 'react-resizable-panels': 2, '@tanstack/react-virtual': 3, '@tanstack/virtual-core': 3, 'react-window': 1, 'react-virtuoso': 4, '@tanstack/react-table': 8, '@tanstack/table-core': 8, cmdk: 1, vaul: 1, 'input-otp': 1, 'react-day-picker': 9, '@date-fns/tz': 1, sonner: 1, 'react-hot-toast': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
+const since = { ...smallSince, ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'date-fns': 3, dayjs: 1, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, 'embla-carousel': 8, 'embla-carousel-react': 8, 'embla-carousel-autoplay': 8, 'react-resizable-panels': 2, '@tanstack/react-virtual': 3, '@tanstack/virtual-core': 3, 'react-window': 1, 'react-virtuoso': 4, '@tanstack/react-table': 8, '@tanstack/table-core': 8, cmdk: 1, vaul: 1, 'input-otp': 1, 'react-day-picker': 9, '@date-fns/tz': 1, sonner: 1, 'react-hot-toast': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
 /** The last version with these names. A newer one stays in the project. */
 const until = { '@tanstack/react-table': 8, '@tanstack/table-core': 8 }
 const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
@@ -418,7 +423,7 @@ const opensCommand = (text) => /from ['"]cmdk['"]/.test(text) && /\.Dialog\b|\bC
 export const packagesIn = (text) => [...text.matchAll(new RegExp(`['"](${[...known].join('|')})['"/]`, 'g'))].map(([, name]) => name)
 /** Changes the imports in the converted files. Returns the packages that nothing uses any more. kept: the ones that stay. dependencies: of the package.json, for the names that changed with the version. */
 export function ownPackages(output, kept = new Set(), dependencies = {}) {
-  const classicOf = (spec) => (classics[spec]?.[0].test(dependencies[spec] ?? '') ? classics[spec] : undefined)
+  const classicOf = (spec) => classics[spec]?.find(([version]) => version.test(dependencies[spec] ?? ''))
   const tableOf = (spec) => classicOf(spec)?.[1] ?? own[spec]
   const wholeOf = (spec) => classicOf(spec)?.[2] ?? whole[spec]
   const files = []

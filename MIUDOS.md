@@ -1,6 +1,6 @@
 # Identificadores, cookies, texto, .env e campos
 
-Os pacotes pequenos que quase todo projeto instala, com código próprio, os mesmos nomes e as mesmas opções. Só o que você importa vai para a página. `migrate-next` faz a troca.
+Os pacotes pequenos que quase todo projeto instala, com código próprio, os mesmos nomes e as mesmas opções. Só o que você importa vai para a página. `migrate-next` faz a troca. Os pacotes de uma função, como `classnames` e `p-limit`, estão em [Funções pequenas](FUNCOES.md).
 
 | Pacote | No Tessurix |
 |---|---|
