@@ -93,6 +93,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `react-hook-form`, `@hookform/resolvers`, `@hookform/error-message` | Os módulos próprios, com os mesmos nomes: [Formulários no navegador](FORMULARIOS.md). O pacote fica quando outra biblioteca precisa dele |
 | `usehooks-ts`, `use-debounce`, `react-intersection-observer`, `react-hotkeys-hook`, `react-dropzone` | Os módulos próprios, com os mesmos nomes: [Utilitários do navegador](NAVEGADOR.md) |
 | `uuid`, `nanoid`, `js-cookie`, `ms`, `slugify`, `dotenv`, `react-textarea-autosize`, `tw-animate-css`, `tailwindcss-animate` | O código próprio, com os mesmos nomes: [Identificadores, cookies, texto, .env e campos](MIUDOS.md). O pacote fica quando o projeto o usa com `require()` ou por um endereço interno |
+| `date-fns` 3 ou mais novo, com `date-fns/locale`, e `dayjs`, com os plugins e os idiomas | O código próprio, com os mesmos nomes: [Datas](DATAS.md). O pacote fica quando o projeto usa um idioma que não está aqui, `date-fns/fp` ou outro pacote que o pede |
 | `@radix-ui/react-*`, `radix-ui` | Os módulos próprios, com os mesmos nomes: [Componentes do Radix UI](PRIMITIVAS.md) |
 | `lucide-react` | O pacote próprio, com os mesmos nomes e desenhos: [Ícones](ICONES.md). Um nome que não existe mais no Lucide continua no pacote original |
 | `motion`, `framer-motion`, `@formkit/auto-animate` | O módulo próprio, com os mesmos nomes: [Animações](ANIMACOES.md) |

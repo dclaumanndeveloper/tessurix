@@ -21,6 +21,7 @@ const guides = [
   ['FORMULARIOS.md', 'Formulários'],
   ['NAVEGADOR.md', 'Utilitários do navegador'],
   ['MIUDOS.md', 'Identificadores, cookies, texto, .env e campos'],
+  ['DATAS.md', 'Datas'],
   ['PRIMITIVAS.md', 'Componentes do Radix UI'],
   ['ICONES.md', 'Ícones'],
   ['ANIMACOES.md', 'Animações'],

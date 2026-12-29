@@ -57,7 +57,8 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | Zod, Valibot, Yup | Sim | Não | Não. Elas já funcionam com `Form` e com os [resolvedores](FORMULARIOS.md) |
 | TanStack Table | Sim | `data-table` | Pronto |
 | TanStack Virtual | Sim | `List` com altura virtual | Pronto |
-| date-fns, Day.js, Luxon, Moment | Sim | `getFormatter` e `useFormatter` | Pronto para mostrar datas. Contas com datas continuam externas |
+| date-fns, Day.js | Convertidos | [Datas](DATAS.md) | Pronto |
+| Luxon, Moment | Sim | `getFormatter` e `useFormatter` | Pronto para mostrar datas. As contas continuam no pacote |
 | Socket.IO no navegador | Sim. A `csp` recebe também a origem `ws` | `EventSource` e rotas com fluxo | Não |
 | superjson | Sim | Datas, `Map`, `Set` e outros valores já passam às ilhas | Pronto |
 

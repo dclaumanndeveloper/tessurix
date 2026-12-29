@@ -122,6 +122,29 @@ export const partsOfRadix = Object.fromEntries(
 )
 const placeOfRadix = (slug) => '@tessurix/react/primitives/' + slug
 const radix = Object.fromEntries(Object.entries(partsOfRadix).map(([slug, names]) => ['@radix-ui/react-' + slug, same(placeOfRadix(slug), names.join(' '))]))
+const date = '@tessurix/runtime/date'
+const languages = '@tessurix/runtime/date-locale'
+const dayjs = '@tessurix/runtime/dayjs'
+/** Each one is also a module with its name: date-fns/addDays, date-fns/locale/pt-BR, dayjs/plugin/utc and dayjs/locale/pt-br. */
+const dateFunctions = 'add addBusinessDays addDays addHours addISOWeekYears addMilliseconds addMinutes addMonths addQuarters addSeconds addWeeks addYears areIntervalsOverlapping clamp closestIndexTo closestTo compareAsc compareDesc constructFrom constructNow daysToWeeks differenceInBusinessDays differenceInCalendarDays differenceInCalendarISOWeekYears differenceInCalendarISOWeeks differenceInCalendarMonths differenceInCalendarQuarters differenceInCalendarWeeks differenceInCalendarYears differenceInDays differenceInHours differenceInISOWeekYears differenceInMilliseconds differenceInMinutes differenceInMonths differenceInQuarters differenceInSeconds differenceInWeeks differenceInYears eachDayOfInterval eachHourOfInterval eachMinuteOfInterval eachMonthOfInterval eachQuarterOfInterval eachWeekOfInterval eachWeekendOfInterval eachWeekendOfMonth eachWeekendOfYear eachYearOfInterval endOfDay endOfDecade endOfHour endOfISOWeek endOfISOWeekYear endOfMinute endOfMonth endOfQuarter endOfSecond endOfToday endOfTomorrow endOfWeek endOfYear endOfYesterday format formatDate formatDistance formatDistanceStrict formatDistanceToNow formatDistanceToNowStrict formatDuration formatISO formatISO9075 formatISODuration formatRFC3339 formatRFC7231 formatRelative fromUnixTime getDate getDay getDayOfYear getDaysInMonth getDaysInYear getDecade getDefaultOptions getHours getISODay getISOWeek getISOWeekYear getISOWeeksInYear getMilliseconds getMinutes getMonth getOverlappingDaysInIntervals getQuarter getSeconds getTime getUnixTime getWeek getWeekOfMonth getWeekYear getWeeksInMonth getYear hoursToMilliseconds hoursToMinutes hoursToSeconds interval intervalToDuration intlFormat intlFormatDistance isAfter isBefore isDate isEqual isExists isFirstDayOfMonth isFriday isFuture isLastDayOfMonth isLeapYear isMatch isMonday isPast isSameDay isSameHour isSameISOWeek isSameISOWeekYear isSameMinute isSameMonth isSameQuarter isSameSecond isSameWeek isSameYear isSaturday isSunday isThisHour isThisISOWeek isThisMinute isThisMonth isThisQuarter isThisSecond isThisWeek isThisYear isThursday isToday isTomorrow isTuesday isValid isWednesday isWeekend isWithinInterval isYesterday lastDayOfDecade lastDayOfISOWeek lastDayOfISOWeekYear lastDayOfMonth lastDayOfQuarter lastDayOfWeek lastDayOfYear lightFormat max milliseconds millisecondsToHours millisecondsToMinutes millisecondsToSeconds min minutesToHours minutesToMilliseconds minutesToSeconds monthsToQuarters monthsToYears nextDay nextFriday nextMonday nextSaturday nextSunday nextThursday nextTuesday nextWednesday parse parseISO parseJSON previousDay previousFriday previousMonday previousSaturday previousSunday previousThursday previousTuesday previousWednesday quartersToMonths quartersToYears roundToNearestHours roundToNearestMinutes secondsToHours secondsToMilliseconds secondsToMinutes set setDate setDay setDayOfYear setDefaultOptions setHours setISODay setISOWeek setISOWeekYear setMilliseconds setMinutes setMonth setQuarter setSeconds setWeek setWeekYear setYear startOfDay startOfDecade startOfHour startOfISOWeek startOfISOWeekYear startOfMinute startOfMonth startOfQuarter startOfSecond startOfToday startOfTomorrow startOfWeek startOfWeekYear startOfYear startOfYesterday sub subBusinessDays subDays subHours subISOWeekYears subMilliseconds subMinutes subMonths subQuarters subSeconds subWeeks subYears toDate transpose weeksToDays yearsToDays yearsToMonths yearsToQuarters'
+const dateLocales = 'ar arDZ arEG arMA arSA arTN bs ca ckb cs da de deAT el enAU enCA enGB enIE enIN enNZ enUS enZA eo es et eu faIR fi fr frCA frCH fy gl gu he hr ht hu id is it itCH ja jaHira ka km ko lv mk mn ms mt nb nl nlBE pl pt ptBR ro ru se sk sl sq sr srLatn sv ta te th tr ug uk uz uzCyrl vi zhCN zhHK zhTW'
+const dayjsPlugins = 'advancedFormat arraySupport badMutable bigIntSupport buddhistEra calendar customParseFormat dayOfYear devHelper duration isBetween isLeapYear isMoment isSameOrAfter isSameOrBefore isToday isTomorrow isYesterday isoWeek isoWeeksInYear localeData localizedFormat minMax negativeYear objectSupport pluralGetSet preParsePostFormat quarterOfYear relativeTime timezone toArray toObject updateLocale utc weekOfYear weekYear weekday'
+const dayjsLocales = 'af am ar-dz ar-iq ar-kw ar-ly ar-ma ar-sa ar-tn ar az be bg bi bm bn-bd bn bo br bs ca cs cv cy da de-at de-ch de dv el en-au en-ca en-gb en-ie en-il en-in en-nz en-sg en-tt en eo es-do es-mx es-pr es-us es et eu fa fi fo fr-ca fr-ch fr fy ga gd gl gom-latn gu he hi hr ht hu hy-am id is it-ch it ja jv ka kk km kn ko ku ky lb lo lt lv me mi mk ml mn mr ms-my ms mt my nb ne nl-be nl nn oc-lnc pa-in pl pt-br pt rn ro ru rw sd se si sk sl sq sr-cyrl sr ss sv-fi sv sw ta te tet tg th tk tl-ph tlh tr tzl tzm-latn tzm ug-cn uk ur uz-latn uz vi x-pseudo yo zh-cn zh-hk zh-tw zh'
+const each = (names, module) => Object.fromEntries(names.split(' ').flatMap(module))
+const dates = {
+  'date-fns': same(date, dateFunctions + ' ContextFn ContextOptions DateArg DateValues Day Duration DurationUnit Era FirstWeekContainsDate FirstWeekContainsDateOptions FormatDistanceOptions FormatDistanceStrictOptions FormatDistanceStrictUnit FormatDistanceToken FormatDurationOptions FormatOptions FormatPart FormatRelativeToken ISOFormatOptions Interval IntlFormatDistanceOptions IntlFormatDistanceUnit Locale LocaleDayPeriod LocaleUnit LocaleWidth LocalizedOptions Month NormalizedInterval ParseOptions Quarter RoundingMethod RoundingOptions StepOptions WeekOptions'),
+  'date-fns/constants': same(date, 'constructFromSymbol daysInWeek daysInYear maxTime millisecondsInDay millisecondsInHour millisecondsInMinute millisecondsInSecond millisecondsInWeek minTime minutesInDay minutesInHour minutesInMonth minutesInYear monthsInQuarter monthsInYear quartersInYear secondsInDay secondsInHour secondsInMinute secondsInMonth secondsInQuarter secondsInWeek secondsInYear'),
+  'date-fns/locale': same(languages, dateLocales + ' Locale'),
+  ...each(dateFunctions, (name) => [['date-fns/' + name, same(date, name)]]),
+  ...each(dateLocales, (name) => [['date-fns/locale/' + name.replace(/^([a-z]+)([A-Z])/, '$1-$2'), same(languages, name)]]),
+  dayjs: same(dayjs, 'default ConfigType ConfigTypeMap Dayjs DayjsFactory FormatObject ILocale ManipulateType OpUnitType OptionType PluginFunc QUnitType UnitType UnitTypeLong UnitTypeLongPlural UnitTypeShort'),
+  // dayjs/plugin/utc, dayjs/plugin/utc.js and dayjs/esm/plugin/utc.
+  ...Object.fromEntries(
+    [...dayjsPlugins.split(' ').map((name) => 'plugin/' + name), ...dayjsLocales.split(' ').map((name) => 'locale/' + name)].flatMap((path) =>
+      ['dayjs/' + path, `dayjs/${path}.js`, 'dayjs/esm/' + path].map((spec) => [spec, { default: [`${dayjs}/${path}`], '': [`${dayjs}/${path}`] }]),
+    ),
+  ),
+}
 /** package → where each name is now. A name that is not here keeps the package in the whole project. */
 export const own = {
   ...radix,
@@ -199,6 +222,7 @@ export const own = {
   'js-cookie': { default: ['@tessurix/runtime/cookies', 'Cookies'], ...same('@tessurix/runtime/cookies', 'CookieAttributes CookieReadConverter CookieWriteConverter CookiesStatic Converter') },
   ms: { default: [text, 'ms'], ...same(text, 'StringValue Unit UnitAnyCase') },
   slugify: { default: [text, 'slugify'] },
+  ...dates,
   dotenv: { default: [dotenv, 'dotenv'], ...same(dotenv, 'config configDotenv parse populate DotenvConfigOptions DotenvConfigOutput DotenvParseOptions DotenvParseOutput DotenvPopulateInput DotenvPopulateOptions DotenvPopulateOutput') },
   // The name '' is an import without names.
   'dotenv/config': { '': [dotenv + '/config'] },
@@ -216,7 +240,7 @@ export const screenOfAi = {
 /** import * as motion from 'motion/react-client': the name inside the own module. */
 export const bags = { 'motion/react-client': 'motion', 'framer-motion/client': 'motion', 'motion/react-m': 'm', 'framer-motion/m': 'm' }
 /** The same names in one place, so import('…') changes too. */
-const whole = { ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
+const whole = { ...Object.fromEntries(Object.keys(dates).filter((spec) => !spec.startsWith('date-fns')).map((spec) => [spec, dates[spec].default[0]])), 'date-fns': date, 'date-fns/locale': languages, ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
 /** What only works together. */
 const together = [
   ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools'],
@@ -224,13 +248,15 @@ const together = [
   ['@dnd-kit/core', '@dnd-kit/sortable', '@dnd-kit/utilities', '@dnd-kit/modifiers'],
   ['@t3-oss/env-nextjs', '@t3-oss/env-core'],
   ['@ai-sdk/react'],
+  // Another package that has it inside gives its dates to the project, and takes the ones of the project.
+  ['dayjs'],
   ['react-email', '@react-email/components', '@react-email/render', ...Object.keys(emailElements).map((name) => '@react-email/' + name)],
 ]
 /** The first version with the names of today. An older one stays in the project. */
-const since = { ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
+const since = { ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'date-fns': 3, dayjs: 1, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
 const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
 const known = new Set(Object.keys(own).map(packageOf))
-const named = new RegExp(`['"](${[...known].join('|')})['"/]|TopLoader|resend`)
+const named = new RegExp(`['"\`](${[...known].join('|')})['"/]|TopLoader|resend`)
 
 /** The packages that share the client of TanStack Query with the code of the project. */
 const partners = /^@tanstack\/(react-)?query-(?!core$|devtools$)|^@trpc\/(tanstack-)?react-query$|^(@lukemorales\/query-key-factory|jotai-tanstack-query|wagmi|@refinedev\/core)$/
@@ -360,6 +386,8 @@ export function ownPackages(output, kept = new Set()) {
         else if (ts.isExternalModuleReference(parent)) kept.add(name)
         else if (ts.isLiteralTypeNode(parent) ? ts.isImportTypeNode(parent.parent) : ts.isCallExpression(parent) && /^(import|require)$/.test(parent.expression.getText())) kept.add(name)
       }
+      // import(`dayjs/locale/${language}.js`)
+      if (ts.isTemplateExpression(node) && known.has(packageOf(node.head.text)) && ts.isCallExpression(node.parent) && /^(import|require)$/.test(node.parent.expression.getText())) kept.add(packageOf(node.head.text))
       // The own bar has no HTML of the project inside.
       if (ts.isJsxAttribute(node) && node.name.getText() === 'template' && /TopLoader$/.test(node.parent.parent.tagName.getText())) kept.add('nextjs-toploader')
       ts.forEachChild(node, visit)
@@ -446,6 +474,8 @@ function linesOf(node, table, spec) {
   const bag = node.importClause?.namedBindings
   if (bag && ts.isNamespaceImport(bag) && !node.importClause.name) {
     const local = bag.name.text
+    // import * as dayjs from 'dayjs', of who does not have esModuleInterop.
+    if (spec === 'dayjs') return [`import ${node.importClause.isTypeOnly ? 'type ' : ''}${local} from '${dayjs}'`]
     if (bags[spec]) return [`import { ${bags[spec] === local ? local : bags[spec] + ' as ' + local} } from '${motion}'`]
     // import * as M from 'motion/react', when all that it takes from there has the same name here.
     const used = new Set()
@@ -468,6 +498,7 @@ function linesOf(node, table, spec) {
   const add = (from, local, type) => {
     const found = table?.[from]
     if (!found) return false
+    if (from === 'default' && !found[1] && ts.isImportDeclaration(node)) return modules.push(`import ${type ? 'type ' : ''}${local} from '${found[0]}'`)
     if (found[1] === '*') return modules.push(`${ts.isExportDeclaration(node) ? 'export' : 'import'} ${type ? 'type ' : ''}* as ${local} from '${found[0]}'`)
     const name = found[1] ?? from
     const key = (type ? 'type ' : '') + found[0]

@@ -19,6 +19,10 @@
   },
   "overrides": [
     {
+      "includes": ["src/date-locale.ts"],
+      "linter": { "rules": { "suspicious": { "noMisleadingCharacterClass": "off" } } }
+    },
+    {
       "includes": ["src/docs.css", "src/animate.css"],
       "linter": { "rules": { "style": { "noDescendingSpecificity": "off" } } }
     },

@@ -14,6 +14,10 @@ The table of letters in src/text.ts comes from slugify, Copyright (c) Simeon
 Velichkov, distributed under the MIT License.
 The classes in src/animate.css follow the ones of tw-animate-css, Copyright (c)
 2025 Wombosvideo, distributed under the MIT License.
+The names, the languages and the results in src/date.ts, src/date-words.ts and
+src/date-locale.ts follow date-fns, Copyright (c) 2021 Sasha Koss and Lesha
+Koss, and the ones in src/dayjs follow Day.js, Copyright (c) 2018-present,
+iamkun. Both are distributed under the MIT License.
 The text of the MIT License:
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of that software and associated documentation files (the "Software"), to deal

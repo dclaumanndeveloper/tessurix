@@ -76,9 +76,15 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     // The same classes that the project imports.
     await put('types/auth/index.d.ts', (await readFile(join(folder, 'types/auth/index.d.ts'), 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../server.js', '@tessurix/runtime/server'))
     for (const slug of ['runtime', 'server']) await rm(join(folder, 'types/' + slug + '.d.ts'))
-    for (const path of ['session', 'intl', 'theme', 'classes', 'progress', 'store', 'search', 'query', 'query-tools', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'env', 'id', 'cookies', 'text', 'dotenv', 'dotenv-config', 'email', 'email-markdown', 'email-styles', 'email-text', 'email-theme', 'chat', 'chat-parts', 'docs', 'docs-tree', 'docs-search', 'docs-parts', 'docs-ui', 'docs-client'].flatMap((slug) => ['src/' + slug + '.ts', 'dist/' + slug + '.js']))
+    for (const path of ['session', 'intl', 'theme', 'classes', 'progress', 'store', 'search', 'query', 'query-tools', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'env', 'id', 'cookies', 'text', 'date', 'date-words', 'date-locale', 'dotenv', 'dotenv-config', 'email', 'email-markdown', 'email-styles', 'email-text', 'email-theme', 'chat', 'chat-parts', 'docs', 'docs-tree', 'docs-search', 'docs-parts', 'docs-ui', 'docs-client'].flatMap((slug) => ['src/' + slug + '.ts', 'dist/' + slug + '.js']))
       await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime').replaceAll('./auth/index.js', '@tessurix/runtime/auth'))
     for (const path of ['src/server.ts', 'dist/server.js', 'src/node.ts', 'dist/node.js']) await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
+    for (const kind of ['', 'plugin/', 'locale/'])
+      for (const file of await readdir('src/dayjs/' + kind)) {
+        if (!file.endsWith('.ts')) continue
+        await copy('src/dayjs/' + kind + file)
+        await copy('dist/dayjs/' + kind + file.slice(0, -3) + '.js')
+      }
     for (const sheet of ['docs', 'animate', 'animate-classic']) await copy('src/' + sheet + '.css')
     await put('src/mdx.d.ts', (await readFile('src/mdx.d.ts', 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
     await put('src/next.d.ts', (await readFile('src/next.d.ts', 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime').replaceAll('./server.js', '@tessurix/runtime/server'))
@@ -92,7 +98,9 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
       './server': { types: './src/server.ts', default: './dist/server.js' },
       './node': { types: './src/node.ts', default: './dist/node.js' },
       './session': { types: './src/session.ts', default: './dist/session.js' },
-      ...Object.fromEntries(['intl', 'theme', 'classes', 'progress', 'store', 'search', 'query', 'query-tools', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'env', 'id', 'cookies', 'text', 'dotenv', 'email', 'chat', 'docs', 'docs-parts', 'docs-ui', 'docs-client'].map((slug) => ['./' + slug, { types: './src/' + slug + '.ts', default: './dist/' + slug + '.js' }])),
+      ...Object.fromEntries(['intl', 'theme', 'classes', 'progress', 'store', 'search', 'query', 'query-tools', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'env', 'id', 'cookies', 'text', 'date', 'date-locale', 'dotenv', 'email', 'chat', 'docs', 'docs-parts', 'docs-ui', 'docs-client'].map((slug) => ['./' + slug, { types: './src/' + slug + '.ts', default: './dist/' + slug + '.js' }])),
+      './dayjs': { types: './src/dayjs/index.ts', default: './dist/dayjs/index.js' },
+      ...Object.fromEntries(['plugin', 'locale'].map((kind) => [`./dayjs/${kind}/*`, { types: `./src/dayjs/${kind}/*.ts`, default: `./dist/dayjs/${kind}/*.js` }])),
       './dotenv/config': { types: './src/dotenv-config.ts', default: './dist/dotenv-config.js' },
       './docs.css': './src/docs.css',
       './animate.css': './src/animate.css',
