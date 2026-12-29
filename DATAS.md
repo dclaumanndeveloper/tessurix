@@ -51,6 +51,15 @@ dayjs('2026-02-10').fromNow()
 
 `format(new Date(), 'HH:mm')` dá uma hora no servidor e outra na página. Em um componente que aparece nos dois, diga o fuso com `.tz(…)`, ou mostre a hora depois que a página abre.
 
+Para contas em um fuso, `TZDate` e `tz()` de `@tessurix/runtime/date-zone` fazem o mesmo que `@date-fns/tz`:
+
+```ts
+import { addDays } from '@tessurix/runtime/date'
+import { TZDate } from '@tessurix/runtime/date-zone'
+
+addDays(new TZDate(2026, 1, 10, 9, 0, 'America/Sao_Paulo'), 1).toISOString()
+```
+
 ## Tamanho e tempo
 
 Medidos com esbuild e gzip, contra date-fns 4.4 e Day.js 1.11:
@@ -70,6 +79,7 @@ Medidos com esbuild e gzip, contra date-fns 4.4 e Day.js 1.11:
 Os resultados foram comparados em centenas de milhares de datas, em vários fusos. São diferentes nestes casos, em que o original erra:
 
 - `eachMonthOfInterval`, `eachYearOfInterval` e `eachWeekOfInterval`, quando começam em um dia sem meia-noite, por causa do horário de verão. O original deixa todas as datas à 1h, e aqui só aquela fica assim.
+- `humanize()` de uma duração do Day.js lê o relógio uma vez só. No original são duas, e 90 minutos às vezes viram "uma hora" em vez de "2 horas".
 - A semana ISO de uma data com `.tz(…)`, que no Day.js às vezes é a anterior.
 - `add({ days: 2 })` do Day.js, com `objectSupport`, funciona em qualquer ordem de plugins.
 

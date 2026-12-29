@@ -81,7 +81,7 @@ addEventListener('fetch',(event)=>{
         const page = await context.newPage()
         const errors = []
         page.on('pageerror', (error) => errors.push(error.message))
-        page.on('console', (message) => message.type() === 'error' && !/404/.test(message.text()) && errors.push(message.text()))
+        page.on('console', (message) => message.type() === 'error' && !/status of 404/.test(message.text()) && errors.push(message.text()))
         // From one application to the other the document changes, and inside each one it does not.
         await page.goto(base + '/')
         const mark = () => page.evaluate(() => { window.marca = true })

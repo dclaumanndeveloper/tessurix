@@ -260,7 +260,7 @@ await serve('start', async (url) => {
     const page = await browser.newPage()
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
-    page.on('console', (message) => message.type() === 'error' && !/favicon|404/.test(message.text()) && errors.push(message.text()))
+    page.on('console', (message) => message.type() === 'error' && !/favicon|status of 404/.test(message.text()) && errors.push(message.text()))
     // A stored page does not know the query. The island starts as in the server.
     await page.goto(url + '/loja/?q=z')
     await page.waitForFunction(() => document.querySelector('u').textContent === 'z')

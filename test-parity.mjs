@@ -414,7 +414,7 @@ try {
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('response', (answer) => answer.status() >= 400 && !answer.url().endsWith('/favicon.ico') && errors.push(answer.url()))
-  page.on('console', (message) => message.type() === 'error' && !/404/.test(message.text()) && errors.push(message.text()))
+  page.on('console', (message) => message.type() === 'error' && !/status of 404/.test(message.text()) && errors.push(message.text()))
   await page.goto('http://127.0.0.1:' + host.address().port + '/')
   await page.evaluate(() => (globalThis.same = true))
   await page.click('text=Post')

@@ -106,7 +106,9 @@ export class Duration {
   }
   /** In words. It needs the plugin relativeTime. */
   humanize(withSuffix?: boolean): string {
-    return (dayjs().add(this.$ms, 'ms').locale(this.$l) as Inside & { fromNow(without: boolean): string }).fromNow(!withSuffix)
+    // One reading of the clock: with two, 90 minutes are sometimes 89.99, and one hour less.
+    const now = dayjs()
+    return (now.add(this.$ms, 'ms').locale(this.$l) as Inside & { from(date: unknown, without: boolean): string }).from(now, !withSuffix)
   }
   valueOf(): number {
     return this.asMilliseconds()
