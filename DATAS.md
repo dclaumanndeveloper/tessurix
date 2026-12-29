@@ -79,6 +79,7 @@ Medidos com esbuild e gzip, contra date-fns 4.4 e Day.js 1.11:
 Os resultados foram comparados em centenas de milhares de datas, em vários fusos. São diferentes nestes casos, em que o original erra:
 
 - `eachMonthOfInterval`, `eachYearOfInterval` e `eachWeekOfInterval`, quando começam em um dia sem meia-noite, por causa do horário de verão. O original deixa todas as datas à 1h, e aqui só aquela fica assim.
+- `humanize()` de uma duração do Day.js lê o relógio uma vez só. No original são duas, e 90 minutos às vezes viram "uma hora" em vez de "2 horas".
 - A semana ISO de uma data com `.tz(…)`, que no Day.js às vezes é a anterior.
 - `add({ days: 2 })` do Day.js, com `objectSupport`, funciona em qualquer ordem de plugins.
 

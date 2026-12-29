@@ -44,6 +44,12 @@ const checks = {
   equal([at.week(), at.isoWeek(), at.quarter(), at.dayOfYear(), at.isoWeekday(), at.weekday(), at.isLeapYear(), at.isBetween('2026-01-31', '2026-02-01', 'day', '[)'), at.format('Q Do WW X')], [5, 5, 1, 31, 6, 6, false, true, '1 31st 05 ' + at.unix()])
   equal([dayjs('31/01/2026 09:05', 'DD/MM/YYYY HH:mm', true).isSame(at, 'minute'), dayjs('31/02/2026', 'DD/MM/YYYY', true).isValid(), dayjs('31 janeiro 2026', 'D MMMM YYYY', 'pt-br').format('L')], [true, false, '31/01/2026'])
   equal([dayjs.utc('2026-07-01T12:00:00').tz('America/New_York').format('HH:mm Z z'), dayjs.tz('2026-07-01 12:00', 'Asia/Kolkata').toISOString(), dayjs('2026-07-01T12:00:00Z').utcOffset(-3).format()], ['08:00 -04:00 EDT', '2026-07-01T06:30:00.000Z', '2026-07-01T09:00:00-03:00'])
+  // The clock moves between two readings, and 90 minutes stay 2 hours.
+  const clock = Date
+  let read = clock.now()
+  globalThis.Date = class extends clock { constructor(...given) { given.length ? super(...given) : super(read++) } }
+  equal(dayjs.duration(90, 'm').locale('pt-br').humanize(true), 'em 2 horas')
+  globalThis.Date = clock
   equal([dayjs.duration({ hours: 26, minutes: 5 }).format('HH:mm'), dayjs.duration(90, 'm').locale('pt-br').humanize(true), dayjs.duration('P1DT2H').asHours(), dayjs({ year: 2026, month: 1 }).format('YYYY-MM-DD'), dayjs([2026, 1, 3]).format('YYYY-MM-DD'), dayjs.max(at, now) === at], ['26:05', 'em 2 horas', 26, '2026-02-01', '2026-02-03', true])
   // In the original, the time zone of the date changes the number of its week.
   equal(dayjs('2024-05-26T21:10:00Z').tz('Asia/Tokyo').isoWeek(), 22)
