@@ -132,7 +132,7 @@ test('ambiente', () => assert.deepEqual([process.env.PUBLIC_B, process.env.PUBLI
     for (const [path, value] of Object.entries(integrity)) assert.equal(value, 'sha384-' + createHash('sha384').update((await get(path))[1]).digest('base64'))
     const tab = await browser.newPage()
     const errors = []
-    tab.on('console', (message) => message.type() === 'error' && !/404/.test(message.text()) && errors.push(message.text()))
+    tab.on('console', (message) => message.type() === 'error' && !/status of 404/.test(message.text()) && errors.push(message.text()))
     tab.on('pageerror', (error) => errors.push(error.message))
     await tab.goto(base + '/clique')
     await tab.click('#b')
@@ -149,7 +149,6 @@ test('ambiente', () => assert.deepEqual([process.env.PUBLIC_B, process.env.PUBLI
       await route.fulfill({ response: answer, body: (await answer.text()) + '\n;globalThis.trocado=1' })
     })
     await tab.goto(base + '/clique')
-    // The browser says two errors, and only one of them says why.
     for (let n = 0; n < 50 && !/integrity/i.test(errors.join()); n++) await sleep(100)
     assert.match(errors.join('\n'), /integrity/i)
     assert.equal(await tab.evaluate(() => globalThis.trocado), undefined)
