@@ -10,15 +10,15 @@ import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 
 const wait = (time) => new Promise((done) => setTimeout(done, time))
 {
-  // Every name that the converter writes exists where it says. With '*', it is the whole module.
+  // Every name that the converter writes exists where it says. With '*', it is the whole module, and with '', an import without names.
   const places = new Map()
   for (const table of Object.values(own)) for (const [name, [place, other]] of Object.entries(table)) places.set(place, (places.get(place) ?? new Set()).add(other ?? name))
-  const fileOf = (place) => resolve(place.replace('@tessurix/runtime', 'src').replace('@tessurix/react', 'src/react') + '.ts')
+  const fileOf = (place) => resolve(place.replace('@tessurix/runtime', 'src').replace('@tessurix/react', 'src/react').replace('dotenv/config', 'dotenv-config') + '.ts')
   const program = ts.createProgram([...places.keys()].map(fileOf), { module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ESNext, skipLibCheck: true, noResolve: false })
   const checker = program.getTypeChecker()
   for (const [place, names] of places) {
     const found = new Set(checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(fileOf(place)))).map(({ name }) => name))
-    assert.deepEqual([...names].filter((name) => name !== '*' && !found.has(name)), [], place)
+    assert.deepEqual([...names].filter((name) => name !== '*' && name && !found.has(name)), [], place)
   }
 }
 {

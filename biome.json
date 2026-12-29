@@ -19,7 +19,7 @@
   },
   "overrides": [
     {
-      "includes": ["src/docs.css"],
+      "includes": ["src/docs.css", "src/animate.css"],
       "linter": { "rules": { "style": { "noDescendingSpecificity": "off" } } }
     },
     {

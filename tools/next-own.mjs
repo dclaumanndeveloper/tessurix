@@ -22,6 +22,9 @@ const drag = '@tessurix/react/drag'
 const env = '@tessurix/runtime/env'
 const email = '@tessurix/react/email'
 const chat = '@tessurix/react/chat'
+const id = '@tessurix/runtime/id'
+const text = '@tessurix/runtime/text'
+const dotenv = '@tessurix/runtime/dotenv'
 const services = 'coolify fly neonVercel netlify railway render supabaseVercel uploadthing uploadthingV6 upstashRedis vercel'
 /** The same names, in another place. */
 const same = (place, names) => Object.fromEntries(names.split(' ').map((name) => [name, [place]]))
@@ -190,6 +193,17 @@ export const own = {
   '@t3-oss/env-core/presets-zod': same(env, services),
   '@t3-oss/env-core/presets-valibot': same(env, services),
   '@t3-oss/env-core/presets-arktype': same(env, services),
+  uuid: same(id, 'MAX NIL parse stringify v1 v1ToV6 v3 v4 v5 v6 v6ToV1 v7 validate version UUIDTypes Version1Options Version4Options Version6Options Version7Options'),
+  nanoid: same(id, 'nanoid customAlphabet customRandom urlAlphabet random'),
+  'nanoid/non-secure': { nanoid: [id, 'quickId'], customAlphabet: [id, 'quickAlphabet'] },
+  'js-cookie': { default: ['@tessurix/runtime/cookies', 'Cookies'], ...same('@tessurix/runtime/cookies', 'CookieAttributes CookieReadConverter CookieWriteConverter CookiesStatic Converter') },
+  ms: { default: [text, 'ms'], ...same(text, 'StringValue Unit UnitAnyCase') },
+  slugify: { default: [text, 'slugify'] },
+  dotenv: { default: [dotenv, 'dotenv'], ...same(dotenv, 'config configDotenv parse populate DotenvConfigOptions DotenvConfigOutput DotenvParseOptions DotenvParseOutput DotenvPopulateInput DotenvPopulateOptions DotenvPopulateOutput') },
+  // The name '' is an import without names.
+  'dotenv/config': { '': [dotenv + '/config'] },
+  'dotenv/config.js': { '': [dotenv + '/config'] },
+  'react-textarea-autosize': { default: ['@tessurix/react/textarea', 'TextareaAutosize'], ...same('@tessurix/react/textarea', 'TextareaAutosizeProps TextareaHeightChangeMeta') },
   '@ai-sdk/react': same(chat, 'Chat CreateUIMessage UIMessage UseChatHelpers UseChatOptions UseCompletionHelpers UseCompletionOptions UseObjectHelpers UseObjectOptions experimental_useObject useChat useCompletion useObject'),
 }
 /** What the screen takes from the AI SDK. The code of the server, with the models, stays with it. */
@@ -213,9 +227,10 @@ const together = [
   ['react-email', '@react-email/components', '@react-email/render', ...Object.keys(emailElements).map((name) => '@react-email/' + name)],
 ]
 /** The first version with the names of today. An older one stays in the project. */
-const since = { ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
+const since = { ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
 const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
 const known = new Set(Object.keys(own).map(packageOf))
+const named = new RegExp(`['"](${[...known].join('|')})['"/]|TopLoader|resend`)
 
 /** The packages that share the client of TanStack Query with the code of the project. */
 const partners = /^@tanstack\/(react-)?query-(?!core$|devtools$)|^@trpc\/(tanstack-)?react-query$|^(@lukemorales\/query-key-factory|jotai-tanstack-query|wagmi|@refinedev\/core)$/
@@ -237,16 +252,73 @@ export function sharedPackages(base, dependencies) {
   }
   return kept
 }
+/**
+ * The classes of animation: tw-animate-css, and tailwindcss-animate in the CSS or in the plugins of tailwind.config.
+ * config: the text of that file. Returns the new texts and the packages that they do not use any more.
+ */
+export function ownAnimations(css, config) {
+  const sheet = '@tessurix/runtime/animate'
+  const gone = []
+  const next = css.replace(/^@import\s+(['"])tw-animate-css\1\s*;/gm, `@import '${sheet}.css';`)
+  if (next !== css && !next.includes('tw-animate-css')) {
+    css = next
+    gone.push('tw-animate-css')
+  }
+  const old = 'tailwindcss-animate'
+  const plugin = /^@plugin\s+(['"])tailwindcss-animate\1\s*;[ \t]*\n?/gm
+  const without = config?.includes(old) ? withoutPlugin(config, old) : config
+  const rest = css.replace(plugin, '')
+  if ((rest !== css || without !== config) && !rest.includes(old) && !without?.includes(old)) {
+    config = without
+    // tw-animate-css has the same names, and its sizes are the ones that count when a project has both.
+    css = css.includes(sheet) ? rest : `@import '${sheet}.css';\n@import '${sheet}-classic.css';\n` + rest
+    gone.push(old)
+  }
+  return { css, config, gone }
+}
+/** plugins: [require('x')], or import x from 'x' and plugins: [x]. */
+function withoutPlugin(text, name) {
+  const source = ts.createSourceFile('config.ts', text, ts.ScriptTarget.Latest, true)
+  const is = (node) => ts.isStringLiteralLike(node) && node.text === name
+  const required = (node) => ts.isCallExpression(node) && node.expression.getText() === 'require' && node.arguments.some(is)
+  const cuts = []
+  const locals = new Set()
+  for (const node of source.statements) {
+    if (ts.isImportDeclaration(node) && is(node.moduleSpecifier) && node.importClause?.name && !node.importClause.namedBindings) locals.add(node.importClause.name.text)
+    else if (ts.isVariableStatement(node) && node.declarationList.declarations.length === 1 && node.declarationList.declarations[0].initializer && required(node.declarationList.declarations[0].initializer)) locals.add(node.declarationList.declarations[0].name.getText())
+    else continue
+    cuts.push([node.getStart(), /^[ \t]*\n?/.exec(text.slice(node.end))[0].length + node.end])
+  }
+  let others = 0
+  ;(function visit(node) {
+    if (ts.isArrayLiteralExpression(node) && ts.isPropertyAssignment(node.parent) && node.parent.name.getText() === 'plugins') {
+      const { elements } = node
+      const left = elements.filter((el) => !(required(el) || (ts.isIdentifier(el) && locals.has(el.text))))
+      if (left.length !== elements.length) {
+        cuts.push([node.getStart(), node.end, '[' + left.map((el) => el.getText()).join(', ') + ']'])
+        for (const el of left) visit(el)
+        return
+      }
+    }
+    if (ts.isIdentifier(node) && locals.has(node.text) && !ts.isImportClause(node.parent) && !ts.isVariableDeclaration(node.parent)) others++
+    ts.forEachChild(node, visit)
+  })(source)
+  if (others) return text
+  for (const [start, end, line = ''] of cuts.sort((a, b) => b[0] - a[0])) text = text.slice(0, start) + line + text.slice(end)
+  return text
+}
 /** What opens over the page. Esc, a press outside and the focus go to the last one that opened, and one package does not see the ones of another. */
 const layers = ['alert-dialog', 'context-menu', 'dialog', 'dropdown-menu', 'hover-card', 'menubar', 'navigation-menu', 'popover', 'select', 'toast', 'tooltip'].map((slug) => '@radix-ui/react-' + slug)
 const otherLayers = /['"](@radix-ui\/react-(dismissable-layer|focus-scope|menu)|vaul)['"]/
+/** The packages of the table that a file has in quotes. For the files that go along as they are. */
+export const packagesIn = (text) => [...text.matchAll(new RegExp(`['"](${[...known].join('|')})['"/]`, 'g'))].map(([, name]) => name)
 /** Changes the imports in the converted files. Returns the packages that nothing uses any more. kept: the ones that stay. */
 export function ownPackages(output, kept = new Set()) {
   const files = []
   const seen = new Set()
   for (const [path, text] of output) {
-    if (typeof text !== 'string' || !/\.tsx?$/.test(path) || ![...known, 'TopLoader', 'resend'].some((name) => text.includes(name))) continue
-    const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+    if (typeof text !== 'string' || !/\.[cm]?[jt]sx?$/.test(path) || !named.test(text)) continue
+    const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, /[jt]sx$|\.js$/.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
     const changes = []
     ;(function visit(node) {
       const spec = (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier ? node.moduleSpecifier.text : undefined
@@ -285,6 +357,7 @@ export function ownPackages(output, kept = new Set()) {
           seen.add(name)
           changes.push({ name, start: node.getStart(), end: node.end, line: `'${place}'` })
         } else if (ts.isModuleDeclaration(parent)) kept.add(name)
+        else if (ts.isExternalModuleReference(parent)) kept.add(name)
         else if (ts.isLiteralTypeNode(parent) ? ts.isImportTypeNode(parent.parent) : ts.isCallExpression(parent) && /^(import|require)$/.test(parent.expression.getText())) kept.add(name)
       }
       // The own bar has no HTML of the project inside.
@@ -407,6 +480,7 @@ function linesOf(node, table, spec) {
     return [...modules, ...[...places].map(([key, names]) => `export ${key.startsWith('type ') ? 'type ' : ''}{ ${names.join(', ')} } from '${key.replace('type ', '')}'`)]
   }
   const { importClause: clause } = node
+  if (!clause && table?.['']) return [`import '${table[''][0]}'`]
   if (!clause || (clause.namedBindings && !ts.isNamedImports(clause.namedBindings))) return
   // import { h1 as View } from 'motion/react-client'
   if (bags[spec] && !clause.name && !clause.isTypeOnly)

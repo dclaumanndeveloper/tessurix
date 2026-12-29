@@ -35,12 +35,15 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | nextjs-toploader, nprogress | Convertido. `nprogress` chamado direto continua | [Barra de progresso](ESTADO.md) | Pronto |
 | next-themes | Convertido | [Tema](ESTADO.md) | Pronto |
 | clsx, cva | Convertidos | [Classes](ESTADO.md) | Pronto |
+| tw-animate-css, tailwindcss-animate | Convertidos | [Classes de animação](MIUDOS.md) | Pronto |
+| react-textarea-autosize | Convertido | [Campo que cresce](MIUDOS.md) | Pronto |
 | tailwind-merge | Sim | Não | Não. É uma tabela das classes do Tailwind |
 
 ## Dados e estado
 
 | Biblioteca | Funciona | Próprio | Plano |
 |---|---|---|---|
+| uuid, nanoid, js-cookie, ms, slugify, dotenv | Convertidos | [Identificadores, cookies, texto e .env](MIUDOS.md) | Pronto |
 | Zustand | Convertido, menos com `immer` | [Estado compartilhado](ESTADO.md) | Pronto |
 | Jotai, Valtio, MobX, Redux Toolkit, Immer | Sim | `signal`, `computed`, `effect` e [lojas](ESTADO.md) | Pronto |
 | XState | Sim | Não | Não |

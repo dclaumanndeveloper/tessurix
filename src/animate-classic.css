@@ -1,0 +1,15 @@
+/* The same classes with the sizes of tailwindcss-animate: in slide-in-from-top-10, 10 is 2.5rem and not 10%,
+   and duration-* and ease-* are also of any other animation. After animate.css. */
+@theme {
+  --percentage-*: initial;
+}
+@utility duration-* {
+  animation-duration: calc(--value(number) * 1ms);
+  animation-duration: --value([duration], [*]);
+}
+@utility ease-* {
+  animation-timing-function: --value(--ease-*, [*]);
+}
+@utility ease-linear {
+  animation-timing-function: linear;
+}

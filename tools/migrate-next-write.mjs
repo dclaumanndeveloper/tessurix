@@ -2,7 +2,7 @@
 // Edits the source text in place, so names, comments and format are kept. What needs a decision goes to a report.
 import { carryTools } from './next-tools.mjs'
 import { screens } from './next-docs.mjs'
-import { bags, ownPackages, sharedPackages } from './next-own.mjs'
+import { bags, ownAnimations, ownPackages, packagesIn, sharedPackages } from './next-own.mjs'
 import { authClient, authImports, authRules, authTypes, optionsImport, readAuth } from './next-auth.mjs'
 import { extraction, fromPo, intlImports, intlRules, intlTypes, readIntl, routingText } from './next-intl.mjs'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -1906,12 +1906,17 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
     css += readFileSync(path, 'utf8').trim() + '\n'
   }
   if (packageStyles.size) css = [...packageStyles].filter((spec) => !css.includes(spec)).map((spec) => `@import '${spec}';\n`).join('') + css
+  const moved = ownAnimations(css, config && readFileSync(join(base, config), 'utf8'))
+  // Another sheet of the project may have the classes too.
+  const animations = moved.gone.filter((name) => !project.sheets.some((path) => existsSync(path) && readFileSync(path, 'utf8').includes(name)))
+  if (animations.length === moved.gone.length) css = moved.css
   const tailwind = /@tailwind\s|@import\s+['"]tailwindcss/.test(css)
   if (tailwind) {
     css = css.replace(/@tailwind\s+\w+;?[ \t]*\n?/g, '').replace(/@import\s+['"]tailwindcss['"][^;]*;\n?/g, '').replace(/@config\s[^;]*;\n?/g, '').replace(/@source\s[^;]*;\n?/g, '').trim()
     const imports = css.match(/^@import[^;]*;/gm) ?? []
     css = css.replace(/^@import[^;]*;\n?/gm, '').trim()
     if (config) data.add(config)
+    if (config && imports.some((line) => line.includes('@tessurix/runtime/animate'))) output.set(config, moved.config)
     css = [
       "@import 'tailwindcss' source(none);",
       ...imports,
@@ -1957,7 +1962,13 @@ ${project.worker ? workerText(project.worker) : ''}${app && !/\bcacheComponents:
   }
   const tools = carryTools({ base, pkg, placed, find: project.find, output, copies, files: [...files.keys()] })
   const shared = sharedPackages(base, pkg.dependencies ?? {})
+  // node -r dotenv/config, and tsx --import dotenv/config
+  if (Object.values(pkg.scripts ?? {}).some((text) => /\bdotenv\/config\b/.test(text))) shared.add('dotenv')
+  // The files that go along as they are still ask for the original.
+  for (const [to, from] of [...copies, ...[...data].map((name) => [name, join(base, name)])]) if (/\.[cm]?[jt]sx?$/.test(to) && !output.has(to)) for (const name of packagesIn(readFileSync(from, 'utf8'))) shared.add(name)
   const replaced = ownPackages(output, shared)
+  for (const name of [...replaced]) replaced.add('@types/' + name)
+  if (animations.length === moved.gone.length) for (const name of animations) replaced.add(name)
   const ownIcon = ownIcons(output, drawnHere)
   if (ownIcon.gone && !shared.has('lucide-react')) replaced.add('lucide-react')
   if (ownIcon.left.size) general('package.json', 'conferir', 'Estes nomes não existem em @tessurix/icons e continuam em lucide-react: ' + [...ownIcon.left].join(', ') + '.')
