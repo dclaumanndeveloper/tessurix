@@ -23,6 +23,14 @@ src/react/toaster-style.ts follow sonner, Copyright (c) 2023 Emil Kowalski, and
 the ones of src/react/hot-toast.ts and src/react/hot-toast-style.ts follow
 react-hot-toast, Copyright (c) 2020 Timo Lins. Both are distributed under the
 MIT License.
+The same goes for these, all under the MIT License: src/react/command.ts follows
+cmdk, Copyright (c) 2022 Paco Coursey; src/react/drawer.ts and
+src/react/drawer-style.ts follow vaul, Copyright (c) 2023 Emil Kowalski;
+src/react/otp.ts follows input-otp, Copyright (c) 2024 Guilherme Rodz;
+src/react/calendar.ts, src/react/calendar.css, src/react/calendar-dates.ts and
+the translations in src/react/calendar-locale.ts follow React DayPicker,
+Copyright (c) 2014-2026 Giampaolo Bellavite and contributors; and src/date-zone.ts follows
+@date-fns/tz, Copyright (c) 2024 Sasha Koss.
 The text of the MIT License:
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of that software and associated documentation files (the "Software"), to deal
