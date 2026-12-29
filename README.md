@@ -32,6 +32,7 @@ pnpm dev
 | [Consultas](CONSULTAS.md) | Dados no navegador com cache, novas tentativas, páginas e mudanças que aparecem antes da resposta |
 | [Formulários](FORMULARIOS.md) | Campos com regras, erros enquanto se digita, linhas que entram e saem, e esquemas do Zod, Valibot e Yup |
 | [Utilitários do navegador](NAVEGADOR.md) | Dados guardados, atalhos, consultas de mídia, o que está visível, espera e arquivos |
+| [Ícones](ICONES.md) | Os desenhos do Lucide como componentes, com e sem React |
 | [Animações](ANIMACOES.md) | Entrada e saída, gestos, molas, mudança de lugar, listas e rolagem |
 | [Arrastar e soltar](ARRASTAR.md) | Listas, quadros e áreas de soltar, com mouse, dedo e teclado |
 | [E-mails](EMAIL.md) | E-mails em TSX, com Tailwind, Markdown e versão em texto |

@@ -1,6 +1,7 @@
 import { mkdir, writeFile, readFile, readdir, mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve, dirname } from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { packIcons } from './pack-icons.mjs'
 const pkg = JSON.parse(await readFile('package.json', 'utf8'))
 const { version, engines } = pkg
 const pnpm = process.env.npm_execpath
@@ -36,7 +37,7 @@ const biome = {
 }
 const packages = ['runtime', 'ui', 'compiler', 'server', 'cli']
 // Installed only by the projects that use it, so the generator does not include it.
-const optional = ['react']
+const optional = ['react', 'icons']
 for (const name of [...packages, ...optional, 'create-tessurix']) {
   const folder = join(base, name)
   const spec = {
@@ -139,6 +140,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
       ),
     }
   }
+  if (name === 'icons') Object.assign(spec, await packIcons(put, version))
   if (name === 'compiler') {
     spec.dependencies = { ...tools, ...deps('sharp') }
     spec.exports = { './manifest': './compiler/Cargo.toml', './package.json': './package.json' }
@@ -198,7 +200,8 @@ export async function createApplication({origin,waitUntil}={}){
     await copy('tools/project.mjs')
     await copy('tools/test.mjs')
     for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze', 'extract-messages', 'bundler-syntax', 'exit-code', 'generate']) await copy('tools/' + file + '.mjs')
-    for (const file of ['migrate-next', 'migrate-next-write', 'next-adapter', 'next-auth', 'next-clerk', 'next-compiler', 'next-configs', 'next-docs', 'next-i18next', 'next-csp', 'next-extras', 'next-generate', 'next-intl', 'next-loaders', 'next-own', 'next-pages', 'next-prisma', 'next-react', 'next-rules', 'next-source', 'next-tools']) await copy('tools/' + file + '.mjs')
+    for (const file of ['migrate-next', 'migrate-next-write', 'next-adapter', 'next-auth', 'next-clerk', 'next-compiler', 'next-configs', 'next-docs', 'next-i18next', 'next-icons', 'next-csp', 'next-extras', 'next-generate', 'next-intl', 'next-loaders', 'next-own', 'next-pages', 'next-prisma', 'next-react', 'next-rules', 'next-source', 'next-tools']) await copy('tools/' + file + '.mjs')
+    await copy('tools/icon-names.json')
     for (const file of ['environment', 'embed']) await copy('tools/' + file + '.d.ts')
     spec.bin = { tessurix: 'tools/project.mjs' }
     spec.exports = {

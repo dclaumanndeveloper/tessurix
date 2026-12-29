@@ -172,7 +172,7 @@ export function sharedPackages(base, dependencies) {
     if (partners.test(name)) kept.add('@tanstack/react-query')
     const file = join(base, 'node_modules', name, 'package.json')
     const { peerDependencies, dependencies: inner } = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
-    for (const peer of Object.keys(peerDependencies ?? {})) if (known.has(peer) && !(name === 'resend' && peer === '@react-email/render')) kept.add(peer)
+    for (const peer of Object.keys(peerDependencies ?? {})) if ((known.has(peer) || peer === 'lucide-react') && !(name === 'resend' && peer === '@react-email/render')) kept.add(peer)
     for (const one of together.flat()) if (inner?.[one]) kept.add(one)
   }
   return kept

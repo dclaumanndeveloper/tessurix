@@ -7,10 +7,10 @@ import { join } from 'node:path'
 
 export const names = [
   '@tessurix/runtime', '@tessurix/compiler', '@tessurix/server',
-  '@tessurix/ui', '@tessurix/cli', '@tessurix/react', 'create-tessurix',
+  '@tessurix/ui', '@tessurix/cli', '@tessurix/react', '@tessurix/icons', 'create-tessurix',
 ]
 // Not part of a new project. Each project adds it when needed.
-export const optional = ['@tessurix/react']
+export const optional = ['@tessurix/react', '@tessurix/icons']
 const registry = 'https://registry.npmjs.org/'
 const alpha = /^(\d+)\.(\d+)\.(\d+)-alpha\.(\d+)$/
 
@@ -119,6 +119,8 @@ if (import.meta.main) {
   const live = process.argv[2] === '--publish'
   if (live) authorize(process.env, version)
   const files = await artifacts('.tessurix/npm', version)
+  // npm accepts a trusted publisher only for a package that exists. Finds it before the first upload.
+  if (live) for (const { name } of files) assert((await lookup(name)).versions, name + ' is not on npm yet. See "Nome novo no npm" in LANCAMENTO.md')
   const pending = live ? await plan(files) : files
   const upload = pkg => execFileSync('npm', [
     'publish', pkg.file, '--registry', registry, '--access', 'public', '--tag', 'alpha',
