@@ -88,8 +88,11 @@ async function run() {
       for (const match of src.matchAll(/from ['"]\.\/([a-z0-9-]+)\.js['"]/g)) requested.add(match[1])
       files.set(
         'src/components/ui/' + name + '.tsx',
-        src.replaceAll('../runtime.js', '../../runtime.js'),
+        src.replaceAll('../runtime.js', '../../runtime.js').replaceAll('../table-classic.js', '../../table-classic.js'),
       )
+      // From the source of the framework. In the package, the component imports @tessurix/runtime/table-classic.
+      if (src.includes("'../table-classic.js'"))
+        for (const file of ['table-classic.ts', 'table-classic-types.ts']) files.set('src/' + file, await readFile(resolve(kit, '..', file), 'utf8'))
     }
   }
   const changes = []

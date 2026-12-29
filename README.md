@@ -36,6 +36,7 @@ pnpm dev
 | [Avisos na tela](AVISOS.md) | Os avisos do `sonner` e do `react-hot-toast`, com código próprio |
 | [Comandos, gaveta, código e calendário](PAINEIS.md) | O que o shadcn/ui usa de `cmdk`, `vaul`, `input-otp` e `react-day-picker`, com código próprio |
 | [Carrossel e painéis](CARROSSEL.md) | O que o shadcn/ui usa do Embla e de `react-resizable-panels`, com código próprio |
+| [Tabelas e listas longas](TABELAS.md) | O que o TanStack Table 8, o TanStack Virtual, o `react-window` e o `react-virtuoso` fazem, com código próprio |
 | [Datas](DATAS.md) | As contas, os formatos e os idiomas de `date-fns` e de Day.js, com código próprio |
 | [Componentes do Radix UI](PRIMITIVAS.md) | As peças do shadcn/ui em React, com código próprio |
 | [Ícones](ICONES.md) | Os desenhos do Lucide e do Radix como componentes, com e sem React |

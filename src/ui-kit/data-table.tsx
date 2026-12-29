@@ -5,7 +5,7 @@ import {
   getSortedRowModel,
   getPaginationRowModel,
   type Table,
-} from '@tanstack/table-core'
+} from '../table-classic.js'
 import { uiComponent } from '../runtime.js'
 import { h,mount, type Child } from '../runtime.js'
 

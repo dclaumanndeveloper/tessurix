@@ -24,7 +24,12 @@ try {
     )
   assert.equal(cli('doctor').components, 67)
   assert.equal(cli('init').changes.length, 1)
-  assert.equal(cli('add', '--all', '--dry-run').changes.length, 67)
+  // The components, and the code of data-table.
+  assert.equal(cli('add', '--all', '--dry-run').changes.length, 69)
+  assert.deepEqual(
+    cli('add', 'data-table', '--dry-run').changes.map((c) => c.path).sort(),
+    ['src/components/ui/data-table.tsx', 'src/table-classic-types.ts', 'src/table-classic.ts'],
+  )
   assert.deepEqual(
     cli('add', 'command', '--dry-run').changes.map((c) => c.path),
     ['src/components/ui/command.tsx', 'src/components/ui/combobox.tsx'],
@@ -33,7 +38,7 @@ try {
   assert(!existsSync(button))
   assert.throws(() => cli('add', 'button', '../x'))
   assert(!existsSync(button))
-  assert.equal(cli('add', '--all').changes.length, 67)
+  assert.equal(cli('add', '--all').changes.length, 69)
   assert.equal(cli('add', '--all').changes.length, 0)
   assert.match(readFileSync(button, 'utf8'), /\.\.\/\.\.\/runtime\.js/)
   appendFileSync(button, '\n// editado')
