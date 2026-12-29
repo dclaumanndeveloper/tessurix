@@ -22,6 +22,7 @@ const guides = [
   ['NAVEGADOR.md', 'Utilitários do navegador'],
   ['MIUDOS.md', 'Identificadores, cookies, texto, .env e campos'],
   ['FUNCOES.md', 'Funções pequenas'],
+  ['PECAS.md', 'Componentes pequenos'],
   ['DATAS.md', 'Datas'],
   ['AVISOS.md', 'Avisos na tela'],
   ['PAINEIS.md', 'Comandos, gaveta, código e calendário'],

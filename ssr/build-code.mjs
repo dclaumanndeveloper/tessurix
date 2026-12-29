@@ -100,12 +100,20 @@ export async function writeServer(path, contents, inside = !!process.env.TESSURI
   await writeFile(path, text.slice(0, text.lastIndexOf('//# sourceMappingURL=')) + '//# sourceMappingURL=' + basename(path) + '.map\n')
 }
 export const markServer = (files) => mark(files, ['style', 'script'], () => [])
-/** Puts the mark of the project in the code that the build found. ssr/inline.mjs reads it. */
+/**
+ * Puts the mark of the project in the code that the build found. ssr/inline.mjs reads it.
+ * React writes the ones with precedence together in one <style>, so src/react/server.ts marks that one, from what is known here.
+ */
 export function withCode(react, names) {
   return `const own=globalThis.__txCode??={toString:()=>''};
 const sign=(type,{'data-tx-code':_,...props},child)=>{
 const code=props.dangerouslySetInnerHTML?.__html??child??props.children;
-const mark=!props.src&&!props.nonce&&!props.precedence&&!/json/.test(props.type)&&typeof code==='string'&&!/<\\/(script|style)|<!--/i.test(code)&&globalThis[Symbol.for('tessurix.sign')]?.(code);
+const plain=!props.src&&!props.nonce&&!/json/.test(props.type)&&typeof code==='string'&&!/<\\/(script|style)|<!--/i.test(code);
+if(plain&&props.precedence&&props.href){
+const known=globalThis.__txHoisted??=new Map();
+if(known.size>=1000&&!known.has(props.href))known.delete(known.keys().next().value);
+known.set(String(props.href),code)}
+const mark=plain&&!props.precedence&&globalThis[Symbol.for('tessurix.sign')]?.(code);
 return mark||type==='style'?{...props,'data-tx-code':mark||''}:props};
 for(const name of ${JSON.stringify(names)}){const plain=${react}[name];if(!plain.signed)${react}[name]=Object.assign((type,props,...rest)=>plain(type,props?.['data-tx-code']===own?sign(type,props,rest.length===1&&name==='createElement'?rest[0]:undefined):props,...rest),{signed:true})}`
 }

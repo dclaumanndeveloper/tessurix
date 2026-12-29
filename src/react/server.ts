@@ -24,6 +24,14 @@ function checked(html: string) {
   })
 }
 
+/** <style href precedence>: React writes all the ones of a kind in one element. It is of the project when each part of its text is. */
+function hoisted(html: string) {
+  const sign = signer()
+  const known = Reflect.get(globalThis, '__txHoisted') as Map<string, string> | undefined
+  if (!sign || !known || !html.includes('<style data-precedence="')) return html
+  return html.replace(/<style data-precedence="[^"]*" data-href="([^"]*)">([\s\S]*?)<\/style>/g, (tag, names: string, css: string) => (css && css === names.split(' ').map((name) => known.get(name)).join('') ? tag.replace('>', ` data-tx-code="${String(sign(css))}">`) : tag))
+}
+
 /** Emotion writes one <style> before each component. Together they need one hash in the policy, and its code in the browser knows this form. */
 function joined(html: string) {
   const sign = signer()
@@ -114,7 +122,7 @@ export const reactComponent = bridge({
       // A component may call the function later.
       const insert: Insert = Object.assign((callback: () => ReactNode) => void list.push({ callback, sent: new Set() }), { list, heads })
       const drawn = run(createElement(ServerInsertedHTMLContext.Provider, { value: insert }, node))
-      return [drawn, (html: string) => { const main = joined(clean(html)); return headsOf(heads) + insertedBy(list, outer) + main }] as const
+      return [drawn, (html: string) => { const main = joined(hoisted(clean(html))); return headsOf(heads) + insertedBy(list, outer) + main }] as const
     }
     const wait = async (before?: string) => {
       const [job, finish] = draw((node) => complete(node, prefix))

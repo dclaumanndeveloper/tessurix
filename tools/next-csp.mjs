@@ -40,6 +40,8 @@ const services = [
   [/^pusher-js(\/|$)/, [['connect-src', ['https://*.pusher.com', 'wss://*.pusher.com']]]],
   [/^ably(\/|$)/, [['connect-src', ['https://*.ably.io', 'wss://*.ably.io', 'https://*.ably.net', 'wss://*.ably.net']]]],
   [/^@liveblocks\/(client|react)(\/|$)/, [['connect-src', ['https://*.liveblocks.io', 'wss://*.liveblocks.io']]]],
+  // It draws in a worker that its own code writes. Without this, it draws in the page.
+  [/^canvas-confetti$/, [['worker-src', ['blob:']]]],
   [/^@monaco-editor\/react$/, [...every(['script-src', 'style-src', 'font-src', 'connect-src'], ['https://cdn.jsdelivr.net']), ['worker-src', ['blob:']]]],
   [/^@calcom\/embed-react$/, every(['script-src', 'frame-src', 'connect-src'], ['https://app.cal.com'])],
   [/^(react-youtube|react-lite-youtube-embed)$/, videos],

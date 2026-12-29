@@ -10,6 +10,11 @@ export const reactComponent = bridge({
     for (const style of el.querySelectorAll(':scope > style[data-tx-style]')) document.head.append(style)
     // A script of useServerInsertedHTML() already ran.
     for (const script of el.querySelectorAll(':scope > script[data-tx-style]')) script.remove()
+    // React keeps the ones with precedence for the whole visit, and expects them in the head.
+    for (const style of el.querySelectorAll<HTMLStyleElement>('style[data-precedence][data-href]')) {
+      if (style.dataset.href?.split(' ').every((name) => document.head.querySelector(`style[data-href~="${CSS.escape(name)}"]`))) style.remove()
+      else document.head.append(style)
+    }
     // Emotion writes its CSS among the elements only on the server. Its own code moves the one of the first page.
     if (hydrate)
       for (const style of el.querySelectorAll('style[data-emotion*=" "][data-tx-code]:not([data-s])')) {

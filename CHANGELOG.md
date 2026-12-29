@@ -24,6 +24,8 @@
 - [Tabelas e listas longas](TABELAS.md) com código próprio no lugar de `@tanstack/react-table` 8, `@tanstack/react-virtual`, `react-window` 1 e 2 e `react-virtuoso`, com os mesmos nomes e tipos. O `Virtuoso` vai de 21,7 KB para 11,5 KB comprimidos, e a tabela, de 14,4 KB para 11,4 KB. `migrate-next` faz a troca.
 - `data-table` de `@tessurix/ui` usa esse código, e o pacote não instala mais `@tanstack/table-core`.
 - [Funções pequenas](FUNCOES.md): código próprio no lugar de 31 pacotes de uma função, como `classnames`, `p-limit`, `qs`, `nookies`, `cookies-next` e `lru-cache`, com os mesmos nomes. `qs` vai de 19,6 KB para 5,5 KB comprimidos, e `@paralleldrive/cuid2`, de 12,1 KB para 1,0 KB. `migrate-next` faz a troca, também nas versões mais antigas.
+- [Componentes pequenos](PECAS.md): código próprio no lugar de 29 pacotes de React, como `react-tooltip`, `react-modal`, `react-helmet-async`, `react-share`, `react-use` e `canvas-confetti`, com os mesmos nomes. Juntos, vão de 125,2 KB para 62,3 KB comprimidos. `migrate-next` faz a troca.
+- A política de segurança aceita o `<style href precedence>` que o React 19 escreve no HTML do servidor, quando o código é do projeto. Antes, o navegador o recusava, e o estilo só entrava com a página pronta.
 - Um `Dialog` de `@tessurix/react/primitives` sem `Trigger` devolve o foco para onde ele estava. No original, o foco se perde.
 
 ## 0.6.0-alpha.9

@@ -93,18 +93,29 @@ interface Lock {
 const locks: Lock[] = []
 const LOCKED = 'data-scroll-locked'
 let sheet: CSSStyleSheet | undefined
+export interface LockOptions {
+  active?: boolean | undefined
+  /** Where the space of the scrollbar goes. With false, the scrollbar stays. */
+  gap?: 'margin' | 'padding' | false | undefined
+  /** Leaves the position of the body as it is. */
+  still?: boolean | undefined
+  /** Two fingers change the size of the page. */
+  pinch?: boolean | undefined
+  /** What is outside also scrolls. */
+  loose?: boolean | undefined
+}
 /** The space of the scrollbar stays, so that the page does not move. */
-function freeze(page: Document): () => void {
+function freeze(page: Document, by: 'margin' | 'padding', still: boolean): () => void {
   const { body } = page
   const times = () => Number(body.getAttribute(LOCKED)) || 0
   if (!times()) {
     const view = viewOf(body)
     const style = view.getComputedStyle(body)
-    const [left, top, right] = [style.marginLeft, style.marginTop, style.marginRight].map((size) => Number.parseInt(size, 10) || 0) as [number, number, number]
+    const [left, top, right] = [style[`${by}Left`], style[`${by}Top`], style[`${by}Right`]].map((size) => Number.parseInt(size, 10) || 0) as [number, number, number]
     const gap = Math.max(0, view.innerWidth - page.documentElement.clientWidth + right - left)
     // A sheet of the script needs no nonce in the Content-Security-Policy.
     sheet = new view.CSSStyleSheet()
-    sheet.replaceSync(`body[${LOCKED}]{overflow:hidden!important;overscroll-behavior:contain;position:relative!important;padding-left:${left}px;padding-top:${top}px;padding-right:${right}px;margin-left:0;margin-top:0;margin-right:${gap}px!important;--removed-body-scroll-bar-size:${gap}px}
+    sheet.replaceSync(`body[${LOCKED}]{overflow:hidden!important;overscroll-behavior:contain;${still ? '' : 'position:relative!important;'}${by === 'margin' ? `padding-left:${left}px;padding-top:${top}px;padding-right:${right}px;margin-left:0;margin-top:0;margin-right:${gap}px` : `padding-right:${gap}px`}!important;--removed-body-scroll-bar-size:${gap}px}
 .right-scroll-bar-position{right:${gap}px!important}.width-before-scroll-bar{margin-right:${gap}px!important}.right-scroll-bar-position .right-scroll-bar-position{right:0!important}.width-before-scroll-bar .width-before-scroll-bar{margin-right:0!important}`)
     page.adoptedStyleSheets = [...page.adoptedStyleSheets, sheet]
   }
@@ -143,26 +154,29 @@ function canMove(target: Element, box: Element, axis: Axis, delta: number): bool
 }
 const at = (event: TouchEvent) => [event.changedTouches[0]?.clientX ?? 0, event.changedTouches[0]?.clientY ?? 0] as const
 /** The page does not scroll, only what is inside these elements. Answers with the props of the first one. */
-export function useScrollLock(boxes: () => (Element | null | undefined)[]): { onWheelCapture(event: { nativeEvent: Event }): void; onTouchMoveCapture(event: { nativeEvent: Event }): void } {
-  const last = useRef(boxes)
+export function useScrollLock(boxes: () => (Element | null | undefined)[], options: LockOptions = {}): { onWheelCapture(event: { nativeEvent: Event }): void; onTouchMoveCapture(event: { nativeEvent: Event }): void } {
+  const { active = true, gap = 'margin', still = false } = options
+  const last = useRef({ boxes, options })
   useEffect(() => {
-    last.current = boxes
+    last.current = { boxes, options }
   })
   const lock = useRef<Lock>({ mine: new WeakSet() }).current
+  useEffect(() => (active && gap ? freeze(document, gap, still) : undefined), [active, gap, still])
   useEffect(() => {
-    const thaw = freeze(document)
+    if (!active) return
     locks.push(lock)
     const end = new AbortController()
-    const options = { passive: false, signal: end.signal }
+    const events = { passive: false, signal: end.signal }
     let from: readonly [number, number] = [0, 0]
     let held: Axis | undefined
     const stops = (event: WheelEvent | TouchEvent) => {
-      const all = last.current()
+      const { pinch = true, loose } = last.current.options
+      const all = last.current.boxes()
       const target = event.target as Element
       const box = lock.mine.has(event) ? all[0] : all.find((node) => node?.contains(target))
-      if (!box) return true
+      if (!box) return !loose
       const touch = 'touches' in event
-      if (touch ? event.touches.length === 2 : event.ctrlKey) return false
+      if (touch ? event.touches.length === 2 : event.ctrlKey) return !pinch
       const to = touch ? at(event) : from
       const [x, y] = touch ? [from[0] - to[0], from[1] - to[1]] : [event.deltaX, event.deltaY]
       const axis: Axis = Math.abs(x) > Math.abs(y) ? 'x' : 'y'
@@ -176,22 +190,21 @@ export function useScrollLock(boxes: () => (Element | null | undefined)[]): { on
     const move = (event: WheelEvent | TouchEvent) => {
       if (locks.at(-1) === lock && event.cancelable && stops(event)) event.preventDefault()
     }
-    document.addEventListener('wheel', move, options)
-    document.addEventListener('touchmove', move, options)
+    document.addEventListener('wheel', move, events)
+    document.addEventListener('touchmove', move, events)
     document.addEventListener(
       'touchstart',
       (event) => {
         from = at(event)
         held = undefined
       },
-      options,
+      events,
     )
     return () => {
       end.abort()
       locks.splice(locks.indexOf(lock), 1)
-      thaw()
     }
-  }, [lock])
+  }, [lock, active])
   const mark = (event: { nativeEvent: Event }) => void lock.mine.add(event.nativeEvent)
   return { onWheelCapture: mark, onTouchMoveCapture: mark }
 }
