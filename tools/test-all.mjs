@@ -124,6 +124,7 @@ if (report.at(-1).status === 'passed') {
     await node('test-own-helpers.mjs')
     await node('test-own-small.mjs')
     await node('test-own-dates.mjs')
+    await node('test-own-toasts.mjs')
     await node('test-own-motion.mjs')
     await node('test-own-drag.mjs')
     await node('test-icons.mjs')

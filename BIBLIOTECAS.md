@@ -13,7 +13,9 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | shadcn/ui, Radix UI | Convertido: os 33 componentes | [Componentes do Radix UI](PRIMITIVAS.md), em React, e `@tessurix/ui`, com signals | Pronto |
 | Headless UI | Sim | `@tessurix/ui`, com mais de 60 componentes | Pronto, com outros nomes |
 | MUI, Mantine, Ant Design, Chakra UI, HeroUI | Sim | `@tessurix/ui` cobre os componentes, não o visual de cada uma | Não. São sistemas de design completos |
-| cmdk, vaul, sonner, react-hot-toast, react-toastify | Sim | `command`, `drawer`, `sonner` e `toast` | Pronto |
+| sonner, react-hot-toast | Convertidos | [Avisos na tela](AVISOS.md), em React, e `sonner` e `toast`, com signals | Pronto |
+| react-toastify | Sim | [Avisos na tela](AVISOS.md) | Pronto, com outros nomes |
+| cmdk, vaul | Sim | `command` e `drawer` | Pronto |
 | embla-carousel, swiper | Sim. `import 'swiper/css'` também | `carousel` | Pronto |
 | react-day-picker, input-otp, react-resizable-panels | Sim | `calendar`, `date-picker`, `input-otp` e `resizable` | Pronto |
 | react-select, downshift | Sim | `select` e `combobox` | Pronto |

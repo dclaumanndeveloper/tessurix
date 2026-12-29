@@ -146,6 +146,9 @@ const dates = {
   ),
 }
 /** package → where each name is now. A name that is not here keeps the package in the whole project. */
+const toaster = '@tessurix/react/toaster'
+const hot = '@tessurix/react/hot-toast'
+const hotTypes = 'DefaultToastOptions IconTheme Renderable Toast ToastOptions ToastPosition ToastType ToasterProps ValueFunction ValueOrFunction'
 export const own = {
   ...radix,
   // Each name is a whole module there.
@@ -228,6 +231,11 @@ export const own = {
   'dotenv/config': { '': [dotenv + '/config'] },
   'dotenv/config.js': { '': [dotenv + '/config'] },
   'react-textarea-autosize': { default: ['@tessurix/react/textarea', 'TextareaAutosize'], ...same('@tessurix/react/textarea', 'TextareaAutosizeProps TextareaHeightChangeMeta') },
+  sonner: same(toaster, 'Toaster toast useSonner Action ExternalToast ToastClassnames ToastT ToastToDismiss ToasterProps'),
+  // The own one brings its CSS.
+  'sonner/dist/styles.css': { '': [] },
+  'react-hot-toast': { default: [hot], ...same(hot, 'toast Toaster ToastBar ToastIcon CheckmarkIcon ErrorIcon LoaderIcon useToaster useToasterStore resolveValue ' + hotTypes) },
+  'react-hot-toast/headless': { default: [hot], ...same(hot, 'toast useToaster useToasterStore resolveValue ' + hotTypes) },
   '@ai-sdk/react': same(chat, 'Chat CreateUIMessage UIMessage UseChatHelpers UseChatOptions UseCompletionHelpers UseCompletionOptions UseObjectHelpers UseObjectOptions experimental_useObject useChat useCompletion useObject'),
 }
 /** What the screen takes from the AI SDK. The code of the server, with the models, stays with it. */
@@ -240,7 +248,7 @@ export const screenOfAi = {
 /** import * as motion from 'motion/react-client': the name inside the own module. */
 export const bags = { 'motion/react-client': 'motion', 'framer-motion/client': 'motion', 'motion/react-m': 'm', 'framer-motion/m': 'm' }
 /** The same names in one place, so import('…') changes too. */
-const whole = { ...Object.fromEntries(Object.keys(dates).filter((spec) => !spec.startsWith('date-fns')).map((spec) => [spec, dates[spec].default[0]])), 'date-fns': date, 'date-fns/locale': languages, ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
+const whole = { sonner: toaster, 'react-hot-toast': hot, 'react-hot-toast/headless': hot, ...Object.fromEntries(Object.keys(dates).filter((spec) => !spec.startsWith('date-fns')).map((spec) => [spec, dates[spec].default[0]])), 'date-fns': date, 'date-fns/locale': languages, ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
 /** What only works together. */
 const together = [
   ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools'],
@@ -250,10 +258,13 @@ const together = [
   ['@ai-sdk/react'],
   // Another package that has it inside gives its dates to the project, and takes the ones of the project.
   ['dayjs'],
+  // The list of the notices is only one.
+  ['sonner'],
+  ['react-hot-toast'],
   ['react-email', '@react-email/components', '@react-email/render', ...Object.keys(emailElements).map((name) => '@react-email/' + name)],
 ]
 /** The first version with the names of today. An older one stays in the project. */
-const since = { ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'date-fns': 3, dayjs: 1, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
+const since = { ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'date-fns': 3, dayjs: 1, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, sonner: 1, 'react-hot-toast': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
 const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
 const known = new Set(Object.keys(own).map(packageOf))
 const named = new RegExp(`['"\`](${[...known].join('|')})['"/]|TopLoader|resend`)
@@ -343,6 +354,10 @@ export function ownPackages(output, kept = new Set()) {
   const files = []
   const seen = new Set()
   for (const [path, text] of output) {
+    if (typeof text === 'string' && path.endsWith('.css')) {
+      const changes = [...text.matchAll(/@import\s+(?:url\(\s*)?(['"])sonner\/dist\/styles\.css\1[^;]*;[ \t]*\n?/g)].map(({ index, 0: all }) => ({ name: 'sonner', start: index, end: index + all.length, line: '' }))
+      if (changes.length) files.push({ path, text, changes })
+    }
     if (typeof text !== 'string' || !/\.[cm]?[jt]sx?$/.test(path) || !named.test(text)) continue
     const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, /[jt]sx$|\.js$/.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
     const changes = []
@@ -511,7 +526,7 @@ function linesOf(node, table, spec) {
     return [...modules, ...[...places].map(([key, names]) => `export ${key.startsWith('type ') ? 'type ' : ''}{ ${names.join(', ')} } from '${key.replace('type ', '')}'`)]
   }
   const { importClause: clause } = node
-  if (!clause && table?.['']) return [`import '${table[''][0]}'`]
+  if (!clause && table?.['']) return table[''].map((place) => `import '${place}'`)
   if (!clause || (clause.namedBindings && !ts.isNamedImports(clause.namedBindings))) return
   // import { h1 as View } from 'motion/react-client'
   if (bags[spec] && !clause.name && !clause.isTypeOnly)

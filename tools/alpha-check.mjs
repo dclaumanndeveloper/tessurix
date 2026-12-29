@@ -39,7 +39,9 @@ for(const name of names){
  }
  for(const bin of Object.values(pkg.bin??{}))assert(get(bin).startsWith('#!/usr/bin/env node'))
  for(const field of Object.values(pkg.exports??{}))for(const entry of typeof field==='string'?[field]:Object.values(field)){
- assert(files.includes('package/'+entry.replace(/^\.\//,'')),entry)
+ // './dayjs/plugin/*' is for every file of a folder.
+ const [start,end]=('package/'+entry.replace(/^\.\//,'')).split('*')
+ assert(files.some(f=>end===undefined?f===start:f.startsWith(start)&&f.endsWith(end)&&f.length>start.length+end.length),entry)
  }
  if(name==='create-tessurix'){
  const template=JSON.parse(get('template/app.json'))

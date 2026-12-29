@@ -10,9 +10,9 @@ import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 
 const wait = (time) => new Promise((done) => setTimeout(done, time))
 {
-  // Every name that the converter writes exists where it says. With '*', it is the whole module, and with '', an import without names.
+  // Every name that the converter writes exists where it says. With '*', it is the whole module, and with '', an import without names, which may have no place.
   const places = new Map()
-  for (const table of Object.values(own)) for (const [name, [place, other]] of Object.entries(table)) places.set(place, (places.get(place) ?? new Set()).add(other ?? name))
+  for (const table of Object.values(own)) for (const [name, [place, other]] of Object.entries(table)) if (place) places.set(place, (places.get(place) ?? new Set()).add(other ?? name))
   const fileOf = (place) => resolve(place.replace('@tessurix/runtime', 'src').replace('@tessurix/react', 'src/react').replace('dotenv/config', 'dotenv-config').replace(/dayjs$/, 'dayjs/index') + '.ts')
   const program = ts.createProgram([...places.keys()].map(fileOf), { module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ESNext, skipLibCheck: true, noResolve: false })
   const checker = program.getTypeChecker()

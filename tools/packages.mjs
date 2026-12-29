@@ -137,7 +137,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
   if (name === 'react') {
     spec.peerDependencies = { '@tessurix/runtime': version, react: '^19.0.0', 'react-dom': '^19.0.0' }
     spec.sideEffects = false
-    for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'textarea', 'drop', 'motion', 'drag', 'email', 'chat', 'address', 'docs'])
+    for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'textarea', 'toaster', 'toaster-style', 'hot-toast', 'hot-toast-style', 'sheet', 'drop', 'motion', 'drag', 'email', 'chat', 'address', 'docs'])
       for (const path of ['src/react/' + slug + '.ts', 'dist/react/' + slug + '.js'])
         await put(path, (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../session.js', '@tessurix/runtime/session').replaceAll(/\.\.\/(intl|theme|progress|store|search|query|query-tools|fields|resolvers|helpers|drop|motion|drag|email|chat|docs|docs-parts)\.js/g, '@tessurix/runtime/$1').replaceAll('../node.js', '@tessurix/runtime/node'))
     // The ones of Radix UI, each with the names of its package. base, roving and field are only for them.
@@ -147,7 +147,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     spec.exports = {
       '.': { types, browser: './dist/react/browser.js', default: './dist/react/server.js' },
       ...Object.fromEntries(
-        ['navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'textarea', 'drop', 'motion', 'drag', 'email', 'chat', 'docs'].map((slug) => [
+        ['navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'textarea', 'toaster', 'hot-toast', 'drop', 'motion', 'drag', 'email', 'chat', 'docs'].map((slug) => [
           './' + slug,
           { types: './src/react/' + slug + '.ts', default: './dist/react/' + slug + '.js' },
         ]),
