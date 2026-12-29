@@ -47,6 +47,7 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | Biblioteca | Funciona | Próprio | Plano |
 |---|---|---|---|
 | uuid, nanoid, js-cookie, ms, slugify, dotenv | Convertidos | [Identificadores, cookies, texto e .env](MIUDOS.md) | Pronto |
+| classnames, p-limit, p-retry, qs, query-string, nookies, cookies-next, react-cookie, lru-cache, node-cache, idb-keyval, file-saver e mais 19 | Convertidos | [Funções pequenas](FUNCOES.md) | Pronto |
 | Zustand | Convertido, menos com `immer` | [Estado compartilhado](ESTADO.md) | Pronto |
 | Jotai, Valtio, MobX, Redux Toolkit, Immer | Sim | `signal`, `computed`, `effect` e [lojas](ESTADO.md) | Pronto |
 | XState | Sim | Não | Não |

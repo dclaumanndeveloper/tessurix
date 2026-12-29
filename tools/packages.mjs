@@ -85,6 +85,8 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
         await copy('src/dayjs/' + kind + file)
         await copy('dist/dayjs/' + kind + file.slice(0, -3) + '.js')
       }
+    // The packages with one function each, with the names of the original.
+    for (const file of await readdir('src/small')) for (const path of ['src/small/' + file, 'dist/small/' + file.replace(/ts$/, 'js')]) await copy(path)
     for (const sheet of ['docs', 'animate', 'animate-classic']) await copy('src/' + sheet + '.css')
     await put('src/mdx.d.ts', (await readFile('src/mdx.d.ts', 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
     await put('src/next.d.ts', (await readFile('src/next.d.ts', 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime').replaceAll('./server.js', '@tessurix/runtime/server'))
@@ -101,6 +103,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
       ...Object.fromEntries(['intl', 'theme', 'classes', 'progress', 'store', 'search', 'query', 'query-tools', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'env', 'id', 'cookies', 'text', 'date', 'date-locale', 'date-zone', 'dotenv', 'email', 'chat', 'carousel', 'carousel-autoplay', 'virtual', 'virtuoso', 'table-classic', 'docs', 'docs-parts', 'docs-ui', 'docs-client'].map((slug) => ['./' + slug, { types: './src/' + slug + '.ts', default: './dist/' + slug + '.js' }])),
       './dayjs': { types: './src/dayjs/index.ts', default: './dist/dayjs/index.js' },
       ...Object.fromEntries(['plugin', 'locale'].map((kind) => [`./dayjs/${kind}/*`, { types: `./src/dayjs/${kind}/*.ts`, default: `./dist/dayjs/${kind}/*.js` }])),
+      './small/*': { types: './src/small/*.ts', default: './dist/small/*.js' },
       './dotenv/config': { types: './src/dotenv-config.ts', default: './dist/dotenv-config.js' },
       './docs.css': './src/docs.css',
       './animate.css': './src/animate.css',
@@ -144,6 +147,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     // The ones of Radix UI, each with the names of its package. base, roving and field are only for them.
     const primitives = (await readdir('src/react/primitives')).map((file) => file.slice(0, -3))
     for (const slug of primitives) for (const path of ['src/react/primitives/' + slug + '.ts', 'dist/react/primitives/' + slug + '.js']) await put(path, await readFile(path, 'utf8'))
+    for (const file of await readdir('src/react/small')) for (const path of ['src/react/small/' + file, 'dist/react/small/' + file.replace(/ts$/, 'js')]) await put(path, (await readFile(path, 'utf8')).replaceAll(/\.\.\/\.\.\/small\/([\w-]+)\.js/g, '@tessurix/runtime/small/$1'))
     const types = './src/react/browser.ts'
     spec.exports = {
       './calendar.css': './src/react/calendar.css',
@@ -155,6 +159,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
         ]),
       ),
       ...Object.fromEntries(primitives.map((slug) => ['./primitives/' + slug, { types: './src/react/primitives/' + slug + '.ts', default: './dist/react/primitives/' + slug + '.js' }])),
+      './small/*': { types: './src/react/small/*.ts', default: './dist/react/small/*.js' },
     }
   }
   if (name === 'icons') Object.assign(spec, await packIcons(put, version))
@@ -217,7 +222,7 @@ export async function createApplication({origin,waitUntil}={}){
     await copy('tools/project.mjs')
     await copy('tools/test.mjs')
     for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze', 'extract-messages', 'bundler-syntax', 'exit-code', 'generate']) await copy('tools/' + file + '.mjs')
-    for (const file of ['migrate-next', 'migrate-next-write', 'next-adapter', 'next-auth', 'next-clerk', 'next-compiler', 'next-configs', 'next-docs', 'next-i18next', 'next-icons', 'next-csp', 'next-extras', 'next-generate', 'next-intl', 'next-loaders', 'next-own', 'next-pages', 'next-prisma', 'next-react', 'next-rules', 'next-source', 'next-tools']) await copy('tools/' + file + '.mjs')
+    for (const file of ['migrate-next', 'migrate-next-write', 'next-adapter', 'next-auth', 'next-clerk', 'next-compiler', 'next-configs', 'next-docs', 'next-i18next', 'next-icons', 'next-csp', 'next-extras', 'next-generate', 'next-intl', 'next-loaders', 'next-own', 'next-small', 'next-pages', 'next-prisma', 'next-react', 'next-rules', 'next-source', 'next-tools']) await copy('tools/' + file + '.mjs')
     await copy('tools/icon-names.json')
     await copy('tools/radix-icon-names.json')
     for (const file of ['environment', 'embed']) await copy('tools/' + file + '.d.ts')
@@ -303,7 +308,7 @@ export default function Home() {
     // These only declare functions. A page that imports the barrel of the UI, and not its table, leaves them out.
     const pure = ['carousel', 'carousel-autoplay', 'table-classic', 'virtual', 'virtuoso'].map((slug) => slug + '.js')
     const files = (await readdir(join(folder, 'dist'), { recursive: true })).map((file) => file.replaceAll('\\', '/'))
-    spec.sideEffects = ['./src/**', '**/*.css', ...files.filter((file) => file.endsWith('.js') && !pure.includes(file)).map((file) => './dist/' + file)]
+    spec.sideEffects = ['./src/**', '**/*.css', ...files.filter((file) => file.endsWith('.js') && !pure.includes(file) && !file.startsWith('small/')).map((file) => './dist/' + file)]
   }
   await put('package.json', JSON.stringify(spec, null, 2))
   execFileSync(process.execPath, [pnpm, 'pack', '--pack-destination', folder], {

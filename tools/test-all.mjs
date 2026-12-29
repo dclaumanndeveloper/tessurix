@@ -128,6 +128,7 @@ if (report.at(-1).status === 'passed') {
     await node('test-own-panels.mjs')
     await node('test-own-carousel.mjs')
     await node('test-own-lists.mjs')
+    await node('test-own-functions.mjs')
     await node('test-own-motion.mjs')
     await node('test-own-drag.mjs')
     await node('test-icons.mjs')
