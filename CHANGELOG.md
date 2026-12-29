@@ -14,6 +14,7 @@
 - O servidor inicia mais rápido: o build guarda o código já compilado pelo Node em `.tessurix/compiled`, e `tessurix start` não o compila de novo. Em um projeto com 70 páginas e rotas, o início foi de 0,89 s para 0,52 s. Sem permissão de escrita ou com `NODE_DISABLE_COMPILE_CACHE=1`, ele só inicia como antes.
 - No servidor, as páginas dividem uma cópia só do `zod`, em vez de cada uma levar a sua. No mesmo projeto, o build sem cache foi de 5,7 s para 4,7 s, os arquivos do servidor foram de 14 MB para 5,5 MB, a memória ao iniciar foi de 186 MB para 124 MB, e o início, de 0,54 s para 0,34 s. Como no Next.js, o que `z.config()` define vale para todas as páginas.
 - `@tessurix/icons`: os [ícones](ICONES.md) do Lucide com código próprio, com e sem React, os mesmos nomes do `lucide-react` e cerca de um terço a menos de JavaScript com 20 ícones na página. `migrate-next` faz a troca.
+- `@tessurix/react/primitives`: os 33 [componentes do Radix UI](PRIMITIVAS.md), que formam o shadcn/ui, com código próprio e os mesmos nomes. O `Dialog` vai de 20,3 KB para 8,1 KB comprimidos, e o `Select` de 39,1 KB para 17,4 KB. `migrate-next` faz a troca.
 
 ## 0.6.0-alpha.9
 

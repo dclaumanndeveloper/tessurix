@@ -129,6 +129,9 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'email', 'chat', 'address', 'docs'])
       for (const path of ['src/react/' + slug + '.ts', 'dist/react/' + slug + '.js'])
         await put(path, (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../session.js', '@tessurix/runtime/session').replaceAll(/\.\.\/(intl|theme|progress|store|search|query|query-tools|fields|resolvers|helpers|drop|motion|drag|email|chat|docs|docs-parts)\.js/g, '@tessurix/runtime/$1').replaceAll('../node.js', '@tessurix/runtime/node'))
+    // The ones of Radix UI, each with the names of its package. base, roving and field are only for them.
+    const primitives = (await readdir('src/react/primitives')).map((file) => file.slice(0, -3))
+    for (const slug of primitives) for (const path of ['src/react/primitives/' + slug + '.ts', 'dist/react/primitives/' + slug + '.js']) await put(path, await readFile(path, 'utf8'))
     const types = './src/react/browser.ts'
     spec.exports = {
       '.': { types, browser: './dist/react/browser.js', default: './dist/react/server.js' },
@@ -138,6 +141,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
           { types: './src/react/' + slug + '.ts', default: './dist/react/' + slug + '.js' },
         ]),
       ),
+      ...Object.fromEntries(primitives.map((slug) => ['./primitives/' + slug, { types: './src/react/primitives/' + slug + '.ts', default: './dist/react/primitives/' + slug + '.js' }])),
     }
   }
   if (name === 'icons') Object.assign(spec, await packIcons(put, version))

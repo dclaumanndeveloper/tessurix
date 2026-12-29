@@ -10,7 +10,7 @@ import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 
 const wait = (time) => new Promise((done) => setTimeout(done, time))
 {
-  // Every name that the converter writes exists where it says.
+  // Every name that the converter writes exists where it says. With '*', it is the whole module.
   const places = new Map()
   for (const table of Object.values(own)) for (const [name, [place, other]] of Object.entries(table)) places.set(place, (places.get(place) ?? new Set()).add(other ?? name))
   const fileOf = (place) => resolve(place.replace('@tessurix/runtime', 'src').replace('@tessurix/react', 'src/react') + '.ts')
@@ -18,7 +18,7 @@ const wait = (time) => new Promise((done) => setTimeout(done, time))
   const checker = program.getTypeChecker()
   for (const [place, names] of places) {
     const found = new Set(checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(fileOf(place)))).map(({ name }) => name))
-    assert.deepEqual([...names].filter((name) => !found.has(name)), [], place)
+    assert.deepEqual([...names].filter((name) => name !== '*' && !found.has(name)), [], place)
   }
 }
 {

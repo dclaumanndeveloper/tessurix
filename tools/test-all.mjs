@@ -118,6 +118,7 @@ if (report.at(-1).status === 'passed') {
     await node('test-migration-tools.mjs')
     await node('test-migration-styles.mjs')
     await node('test-own-packages.mjs')
+    await node('test-primitives.mjs')
     await node('test-own-queries.mjs')
     await node('test-own-fields.mjs')
     await node('test-own-helpers.mjs')

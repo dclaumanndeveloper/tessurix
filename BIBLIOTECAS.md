@@ -4,13 +4,14 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 
 **Como foi testado.** Cada biblioteca entrou em um projeto Next.js pequeno, que foi convertido com `migrate-next`, compilado com `tessurix build` e aberto no Chromium. O teste confere o HTML do servidor, a tela depois de um clique, a chegada por um link e o console sem erros. Serviços com conta, como Clerk, Stripe e OpenAI, foram testados até a chamada: nenhum foi usado com uma conta real.
 
-**Colunas.** *Funciona* quer dizer sem mudança no pacote. *Próprio* é o que o Tessurix já traz, sem pacote externo. *Plano* diz se vale criar um equivalente e o esforço: pequeno (um arquivo), médio (um módulo com testes) ou grande (várias etapas).
+**Colunas.** *Funciona* quer dizer sem mudança no pacote; *Convertido*, que `migrate-next` troca o pacote pelo código próprio. *Próprio* é o que o Tessurix já traz, sem pacote externo. *Plano* diz se vale criar um equivalente e o esforço: pequeno (um arquivo), médio (um módulo com testes) ou grande (várias etapas).
 
 ## Interface
 
 | Biblioteca | Funciona | Próprio | Plano |
 |---|---|---|---|
-| shadcn/ui, Radix UI, Headless UI | Sim | `@tessurix/ui`, com mais de 60 componentes | Pronto |
+| shadcn/ui, Radix UI | Convertido: os 33 componentes | [Componentes do Radix UI](PRIMITIVAS.md), em React, e `@tessurix/ui`, com signals | Pronto |
+| Headless UI | Sim | `@tessurix/ui`, com mais de 60 componentes | Pronto, com outros nomes |
 | MUI, Mantine, Ant Design, Chakra UI, HeroUI | Sim | `@tessurix/ui` cobre os componentes, não o visual de cada uma | Não. São sistemas de design completos |
 | cmdk, vaul, sonner, react-hot-toast, react-toastify | Sim | `command`, `drawer`, `sonner` e `toast` | Pronto |
 | embla-carousel, swiper | Sim. `import 'swiper/css'` também | `carousel` | Pronto |

@@ -92,6 +92,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `@tanstack/react-query`, `@tanstack/react-query-devtools`, `swr` | Os módulos próprios, com os mesmos nomes: [Consultas no navegador](CONSULTAS.md). O pacote fica quando outro precisa dele, como o tRPC |
 | `react-hook-form`, `@hookform/resolvers`, `@hookform/error-message` | Os módulos próprios, com os mesmos nomes: [Formulários no navegador](FORMULARIOS.md). O pacote fica quando outra biblioteca precisa dele |
 | `usehooks-ts`, `use-debounce`, `react-intersection-observer`, `react-hotkeys-hook`, `react-dropzone` | Os módulos próprios, com os mesmos nomes: [Utilitários do navegador](NAVEGADOR.md) |
+| `@radix-ui/react-*`, `radix-ui` | Os módulos próprios, com os mesmos nomes: [Componentes do Radix UI](PRIMITIVAS.md) |
 | `lucide-react` | O pacote próprio, com os mesmos nomes e desenhos: [Ícones](ICONES.md). Um nome que não existe mais no Lucide continua no pacote original |
 | `motion`, `framer-motion`, `@formkit/auto-animate` | O módulo próprio, com os mesmos nomes: [Animações](ANIMACOES.md) |
 | `@dnd-kit/core`, `sortable`, `utilities`, `modifiers` | O módulo próprio, com os mesmos nomes: [Arrastar e soltar](ARRASTAR.md) |

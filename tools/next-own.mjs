@@ -62,8 +62,68 @@ const animations =
 const animationsOfPages =
   'AnimationDefinition AnimationGeneratorType AnimationOptions AnimationPlaybackControls AnimationPlaybackControlsWithThen AnimationScope AnimationSequence AnimationType At Axis BezierDefinition Box DOMKeyframesDefinition DragOptions DraggableProps DynamicOption Easing EasingDefinition EasingFunction EasingModifier ElementOrSelector EventInfo EventOptions FrameData GeneratorFactory InertiaOptions InterpolateOptions KeyframeGenerator LegacyAnimationControls MotionGlobalConfig MotionNodeOptions MotionStyle MotionValue MotionValueEventCallbacks MotionValueOptions ObjectTarget PanInfo Point PresenceContextProps PressOptions ReducedMotionConfig RepeatType ResolvedValues SequenceOptions SpringOptions StaggerOptions StaggerOrigin TapInfo Target TargetAndTransition TargetResolver TransformOptions TransformTemplate Transition ValueTransition Variant VariantLabels Variants ViewportOptions animate animateLayout anticipate attachFollow backIn backInOut backOut cancelFrame circIn circInOut circOut clamp createScopedAnimate cubicBezier delay distance distance2D easeIn easeInOut easeOut easingDefinitionToFunction followValue frame frameData hover inView inertia interpolate isDragActive isMotionValue keyframes mirrorEasing mix mixNumber motionValue noop pipe press progress resize resolveElements reverseEasing scroll scrollInfo spring springValue stagger steps time transform wrap'
 const adapter = { NuqsAdapter: [search, 'SearchProvider'] }
+const partsOfMenu = 'Trigger Portal Content Group Label Item CheckboxItem RadioGroup RadioItem ItemIndicator Separator Arrow Sub SubTrigger SubContent'
+/** The parts of Radix UI: the name of the component, its parts, the ones it calls unstable, and other names. */
+const primitives = {
+  'accessible-icon': ['AccessibleIcon'],
+  accordion: ['Accordion', 'Item Header Trigger Content', '', 'AccordionSingleProps AccordionMultipleProps'],
+  'alert-dialog': ['AlertDialog', 'Trigger Portal Overlay Content Title Description Action Cancel'],
+  'aspect-ratio': ['AspectRatio'],
+  avatar: ['Avatar', 'Image Fallback'],
+  checkbox: ['Checkbox', 'Indicator', 'Provider Trigger BubbleInput', 'CheckedState'],
+  collapsible: ['Collapsible', 'Trigger Content'],
+  'context-menu': ['ContextMenu', partsOfMenu],
+  dialog: ['Dialog', 'Trigger Portal Overlay Content Title Description Close', '', 'WarningProvider'],
+  direction: ['Direction', 'Provider', '', 'useDirection'],
+  'dropdown-menu': ['DropdownMenu', partsOfMenu],
+  form: ['Form', 'Field Label Control Message ValidityState Submit'],
+  'hover-card': ['HoverCard', 'Trigger Portal Content Arrow'],
+  label: ['Label'],
+  menubar: ['Menubar', 'Menu ' + partsOfMenu],
+  'navigation-menu': ['NavigationMenu', 'Sub List Item Trigger Link Indicator Content Viewport'],
+  popover: ['Popover', 'Anchor Trigger Portal Content Title Description Close Arrow'],
+  portal: ['Portal', 'Provider'],
+  progress: ['Progress', 'Indicator'],
+  'radio-group': ['RadioGroup', 'Item Indicator', 'ItemProvider ItemTrigger ItemBubbleInput'],
+  'scroll-area': ['ScrollArea', 'Viewport Content Scrollbar Thumb Corner'],
+  select: ['Select', 'Trigger Value Icon Portal Content Viewport Group Label Item ItemText ItemIndicator ScrollUpButton ScrollDownButton Separator Arrow', 'Provider BubbleInput', 'SelectSharedProps'],
+  separator: ['Separator'],
+  slider: ['Slider', 'Track Range Thumb', 'ThumbProvider ThumbTrigger BubbleInput'],
+  slot: ['Slot', '', '', 'Slottable createSlot createSlottable'],
+  switch: ['Switch', 'Thumb', 'Provider Trigger BubbleInput'],
+  tabs: ['Tabs', 'List Trigger Content'],
+  toast: ['Toast', 'Provider Viewport Title Description Action Close'],
+  toggle: ['Toggle'],
+  'toggle-group': ['ToggleGroup', 'Item', '', 'ToggleGroupSingleProps ToggleGroupMultipleProps'],
+  toolbar: ['Toolbar', 'Separator Button Link ToggleItem', '', 'ToggleGroup ToolbarToggleGroup ToolbarToggleGroupSingleProps ToolbarToggleGroupMultipleProps'],
+  tooltip: ['Tooltip', 'Provider Trigger Portal Content Arrow'],
+  'visually-hidden': ['VisuallyHidden', '', '', 'VISUALLY_HIDDEN_STYLES'],
+}
+/** The components that are only a group of parts, or that have a type for each kind. */
+const withoutRoot = new Set(['Direction'])
+const withoutProps = new Set(['Accordion', 'Direction', 'ToggleGroup'])
+export const partsOfRadix = Object.fromEntries(
+  Object.entries(primitives).map(([slug, [root, parts = '', unstable = '', others = '']]) => {
+    const words = (text) => text.split(' ').filter(Boolean)
+    return [
+      slug,
+      [
+        ...(withoutRoot.has(root) ? [] : [root, 'Root']),
+        ...(withoutProps.has(root) ? [] : [root + 'Props']),
+        ...words(parts).flatMap((part) => [part, root + part, root + part + 'Props']),
+        ...words(unstable).flatMap((part) => ['unstable_' + part, 'unstable_' + root + part, 'unstable_' + root + part + 'Props']),
+        ...words(others),
+      ],
+    ]
+  }),
+)
+const placeOfRadix = (slug) => '@tessurix/react/primitives/' + slug
+const radix = Object.fromEntries(Object.entries(partsOfRadix).map(([slug, names]) => ['@radix-ui/react-' + slug, same(placeOfRadix(slug), names.join(' '))]))
 /** package → where each name is now. A name that is not here keeps the package in the whole project. */
 export const own = {
+  ...radix,
+  // Each name is a whole module there.
+  'radix-ui': Object.fromEntries(Object.entries(primitives).map(([slug, [root]]) => [root, [placeOfRadix(slug), '*']])),
   clsx: { default: [classes, 'clsx'], clsx: [classes], ClassValue: [classes], ClassArray: [classes], ClassDictionary: [classes] },
   'class-variance-authority': { cva: [classes], cx: [classes], VariantProps: [classes] },
   'next-themes': { ThemeProvider: [theme], useTheme: [theme], ThemeProviderProps: [theme], UseThemeProps: [theme], Attribute: [theme] },
@@ -142,7 +202,7 @@ export const screenOfAi = {
 /** import * as motion from 'motion/react-client': the name inside the own module. */
 export const bags = { 'motion/react-client': 'motion', 'framer-motion/client': 'motion', 'motion/react-m': 'm', 'framer-motion/m': 'm' }
 /** The same names in one place, so import('…') changes too. */
-const whole = { '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
+const whole = { ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
 /** What only works together. */
 const together = [
   ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools'],
@@ -153,7 +213,7 @@ const together = [
   ['react-email', '@react-email/components', '@react-email/render', ...Object.keys(emailElements).map((name) => '@react-email/' + name)],
 ]
 /** The first version with the names of today. An older one stays in the project. */
-const since = { '@ai-sdk/react': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
+const since = { ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
 const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
 const known = new Set(Object.keys(own).map(packageOf))
 
@@ -177,6 +237,9 @@ export function sharedPackages(base, dependencies) {
   }
   return kept
 }
+/** What opens over the page. Esc, a press outside and the focus go to the last one that opened, and one package does not see the ones of another. */
+const layers = ['alert-dialog', 'context-menu', 'dialog', 'dropdown-menu', 'hover-card', 'menubar', 'navigation-menu', 'popover', 'select', 'toast', 'tooltip'].map((slug) => '@radix-ui/react-' + slug)
+const otherLayers = /['"](@radix-ui\/react-(dismissable-layer|focus-scope|menu)|vaul)['"]/
 /** Changes the imports in the converted files. Returns the packages that nothing uses any more. kept: the ones that stay. */
 export function ownPackages(output, kept = new Set()) {
   const files = []
@@ -234,6 +297,8 @@ export function ownPackages(output, kept = new Set()) {
     }
     files.push({ path, text, changes })
   }
+  // A Drawer of the original inside of an own Dialog would close both.
+  if ([...layers, 'radix-ui'].some((name) => kept.has(name)) || [...output.values()].some((text) => typeof text === 'string' && otherLayers.test(text))) for (const name of [...layers, 'radix-ui']) kept.add(name)
   for (const group of together) if (group.some((name) => kept.has(name))) for (const name of group) kept.add(name)
   for (const { path, text, changes } of files) {
     let next = text
@@ -304,6 +369,7 @@ function placeOf({ body }, table) {
 /** The new lines of an import, or nothing when a name of it has no equivalent. */
 function linesOf(node, table, spec) {
   const places = new Map()
+  const modules = []
   const bag = node.importClause?.namedBindings
   if (bag && ts.isNamespaceImport(bag) && !node.importClause.name) {
     const local = bag.name.text
@@ -316,6 +382,9 @@ function linesOf(node, table, spec) {
         const { parent } = at
         const name = ts.isPropertyAccessExpression(parent) && parent.expression === at ? parent.name.text : ts.isQualifiedName(parent) && parent.left === at ? parent.right.text : undefined
         if (name) used.add(name)
+        // const { Root, Item: Option } = M
+        else if (ts.isVariableDeclaration(parent) && parent.initializer === at && ts.isObjectBindingPattern(parent.name) && parent.name.elements.every((one) => !one.dotDotDotToken && ts.isIdentifier(one.propertyName ?? one.name)))
+          for (const one of parent.name.elements) used.add((one.propertyName ?? one.name).text)
         else whole = whole && (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)) && parent.name === at
       }
       ts.forEachChild(at, visit)
@@ -326,6 +395,7 @@ function linesOf(node, table, spec) {
   const add = (from, local, type) => {
     const found = table?.[from]
     if (!found) return false
+    if (found[1] === '*') return modules.push(`${ts.isExportDeclaration(node) ? 'export' : 'import'} ${type ? 'type ' : ''}* as ${local} from '${found[0]}'`)
     const name = found[1] ?? from
     const key = (type ? 'type ' : '') + found[0]
     places.set(key, [...(places.get(key) ?? []), name === local ? name : name + ' as ' + local])
@@ -334,7 +404,7 @@ function linesOf(node, table, spec) {
   if (ts.isExportDeclaration(node)) {
     if (!node.exportClause || !ts.isNamedExports(node.exportClause)) return
     for (const el of node.exportClause.elements) if (!add((el.propertyName ?? el.name).text, el.name.text, node.isTypeOnly || el.isTypeOnly)) return
-    return [...places].map(([key, names]) => `export ${key.startsWith('type ') ? 'type ' : ''}{ ${names.join(', ')} } from '${key.replace('type ', '')}'`)
+    return [...modules, ...[...places].map(([key, names]) => `export ${key.startsWith('type ') ? 'type ' : ''}{ ${names.join(', ')} } from '${key.replace('type ', '')}'`)]
   }
   const { importClause: clause } = node
   if (!clause || (clause.namedBindings && !ts.isNamedImports(clause.namedBindings))) return
@@ -343,5 +413,5 @@ function linesOf(node, table, spec) {
     return [`import { ${bags[spec]} as elements } from '${motion}'`, `const { ${clause.namedBindings.elements.map((el) => (el.propertyName ? el.propertyName.text + ': ' : '') + el.name.text).join(', ')} } = elements`]
   if (clause.name && !add('default', clause.name.text, clause.isTypeOnly)) return
   for (const el of clause.namedBindings?.elements ?? []) if (!add((el.propertyName ?? el.name).text, el.name.text, clause.isTypeOnly || el.isTypeOnly)) return
-  return [...places].map(([key, names]) => `import ${key.startsWith('type ') ? 'type ' : ''}{ ${names.join(', ')} } from '${key.replace('type ', '')}'`)
+  return [...modules, ...[...places].map(([key, names]) => `import ${key.startsWith('type ') ? 'type ' : ''}{ ${names.join(', ')} } from '${key.replace('type ', '')}'`)]
 }
