@@ -58,8 +58,8 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | React Hook Form | Convertido, com os resolvedores | [Formulários](FORMULARIOS.md) | Pronto |
 | TanStack Form, Formik | Sim | [Formulários](FORMULARIOS.md) | Pronto, com outros nomes |
 | Zod, Valibot, Yup | Sim | Não | Não. Elas já funcionam com `Form` e com os [resolvedores](FORMULARIOS.md) |
-| TanStack Table | Sim | `data-table` | Pronto |
-| TanStack Virtual | Sim | `List` com altura virtual | Pronto |
+| TanStack Table | A versão 8, convertida. A 9 continua como pacote | [Tabelas](TABELAS.md), com e sem React, e `data-table`, com signals | Pronto |
+| TanStack Virtual, react-window, react-virtuoso | Convertidos | [Listas longas](TABELAS.md#lista-longa), em React, e `List` com altura virtual, com signals | Pronto |
 | date-fns, Day.js | Convertidos | [Datas](DATAS.md) | Pronto |
 | Luxon, Moment | Sim | `getFormatter` e `useFormatter` | Pronto para mostrar datas. As contas continuam no pacote |
 | Socket.IO no navegador | Sim. A `csp` recebe também a origem `ws` | `EventSource` e rotas com fluxo | Não |

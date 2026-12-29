@@ -21,6 +21,8 @@
 - `@tessurix/react/command`, `drawer`, `otp` e `calendar`: a [paleta de comandos, a gaveta, o código e o calendário](PAINEIS.md) de `cmdk`, `vaul`, `input-otp` e `react-day-picker` com código próprio e os mesmos nomes. Juntos, vão de 57,3 KB para 36,4 KB comprimidos. `@tessurix/runtime/date-zone` faz o mesmo com `@date-fns/tz`. `migrate-next` faz a troca.
 - [Carrossel e painéis](CARROSSEL.md) com código próprio no lugar de `embla-carousel-react`, `embla-carousel-autoplay` e `react-resizable-panels`, das versões 2 a 4, com os mesmos nomes. O carrossel vai de 7,9 KB para 6,0 KB comprimidos, e os painéis da versão 4, de 18,1 KB para 13,3 KB. `migrate-next` faz a troca.
 - `@tessurix/icons/radix` e `@tessurix/icons/react/radix`: os 318 [ícones do Radix](ICONES.md#ícones-do-radix), com os nomes de `@radix-ui/react-icons`. `migrate-next` faz a troca.
+- [Tabelas e listas longas](TABELAS.md) com código próprio no lugar de `@tanstack/react-table` 8, `@tanstack/react-virtual`, `react-window` 1 e 2 e `react-virtuoso`, com os mesmos nomes e tipos. O `Virtuoso` vai de 21,7 KB para 11,5 KB comprimidos, e a tabela, de 14,4 KB para 11,4 KB. `migrate-next` faz a troca.
+- `data-table` de `@tessurix/ui` usa esse código, e o pacote não instala mais `@tanstack/table-core`.
 - Um `Dialog` de `@tessurix/react/primitives` sem `Trigger` devolve o foco para onde ele estava. No original, o foco se perde.
 
 ## 0.6.0-alpha.9

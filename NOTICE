@@ -38,6 +38,13 @@ react-resizable-panels, Copyright (c) 2018 Brian Vaughn. Both are distributed
 under the MIT License. The drawings in src/icons/radix.json, distributed in
 @tessurix/icons, come from Radix Icons, under the MIT License in
 src/icons/LICENSE-radix.txt.
+The same goes for these, all under the MIT License: src/table-classic.ts,
+src/table-classic-types.ts and src/react/table-classic.ts follow TanStack Table,
+Copyright (c) 2016 Tanner Linsley; src/virtual.ts and src/react/virtual.ts
+follow TanStack Virtual, Copyright (c) 2021-present Tanner Linsley;
+src/react/window.ts and src/react/window-classic.ts follow react-window,
+Copyright (c) 2018 Brian Vaughn; and src/virtuoso.ts and src/react/virtuoso.ts
+follow React Virtuoso, Copyright (c) 2020 Petyo Ivanov.
 The text of the MIT License:
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of that software and associated documentation files (the "Software"), to deal

@@ -25,6 +25,7 @@ const guides = [
   ['AVISOS.md', 'Avisos na tela'],
   ['PAINEIS.md', 'Comandos, gaveta, código e calendário'],
   ['CARROSSEL.md', 'Carrossel e painéis'],
+  ['TABELAS.md', 'Tabelas e listas longas'],
   ['PRIMITIVAS.md', 'Componentes do Radix UI'],
   ['ICONES.md', 'Ícones'],
   ['ANIMACOES.md', 'Animações'],

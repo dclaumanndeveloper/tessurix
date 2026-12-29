@@ -576,7 +576,9 @@ const adapter = (client, owner, notes) => ({
       if (args.kind !== 'entry-point' && !/^\.\.?\//.test(args.path) && !isAbsolute(args.path)) return
       const path = resolve(args.resolveDir, args.path)
       const source = path.startsWith(resolve('dist') + sep) && resolve('src', path.slice(resolve('dist').length + 1, -3))
-      return source && (existsSync(source + '.ts') || existsSync(source + '.tsx')) ? { path } : undefined
+      // The barrel of the UI brings the data table. A page with only a button does not load the code of the tables.
+      const isUnused = /[\\/]table-classic\.js$/.test(path) && /[\\/]ui-kit[\\/]data-table\.js$/.test(args.importer)
+      return source && (existsSync(source + '.ts') || existsSync(source + '.tsx')) ? { path, ...(isUnused && { sideEffects: false }) } : undefined
     })
     b.onLoad({ filter: /[\\/]ui-kit[\\/].*\.js$/ }, async (args) => ({
       contents: (await readFile(args.path, 'utf8')).replace(
