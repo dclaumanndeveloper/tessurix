@@ -10,6 +10,20 @@ Lucide, under the ISC License, and in part from Feather, Copyright Cole Bemis,
 under the MIT License. Both texts are in src/icons/LICENSE-lucide.txt.
 The default theme in src/email-theme.ts comes from Tailwind CSS, Copyright
 Tailwind Labs, Inc., distributed under the MIT License.
+The table of letters in src/text.ts comes from slugify, Copyright (c) Simeon
+Velichkov, distributed under the MIT License.
+The classes in src/animate.css follow the ones of tw-animate-css, Copyright (c)
+2025 Wombosvideo, distributed under the MIT License.
+The names, the languages and the results in src/date.ts, src/date-words.ts and
+src/date-locale.ts follow date-fns, Copyright (c) 2021 Sasha Koss and Lesha
+Koss, and the ones in src/dayjs follow Day.js, Copyright (c) 2018-present,
+iamkun. Both are distributed under the MIT License.
+The look, the names and the behavior of src/react/toaster.ts and
+src/react/toaster-style.ts follow sonner, Copyright (c) 2023 Emil Kowalski, and
+the ones of src/react/hot-toast.ts and src/react/hot-toast-style.ts follow
+react-hot-toast, Copyright (c) 2020 Timo Lins. Both are distributed under the
+MIT License.
+The text of the MIT License:
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of that software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights

@@ -13,7 +13,9 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | shadcn/ui, Radix UI | Convertido: os 33 componentes | [Componentes do Radix UI](PRIMITIVAS.md), em React, e `@tessurix/ui`, com signals | Pronto |
 | Headless UI | Sim | `@tessurix/ui`, com mais de 60 componentes | Pronto, com outros nomes |
 | MUI, Mantine, Ant Design, Chakra UI, HeroUI | Sim | `@tessurix/ui` cobre os componentes, não o visual de cada uma | Não. São sistemas de design completos |
-| cmdk, vaul, sonner, react-hot-toast, react-toastify | Sim | `command`, `drawer`, `sonner` e `toast` | Pronto |
+| sonner, react-hot-toast | Convertidos | [Avisos na tela](AVISOS.md), em React, e `sonner` e `toast`, com signals | Pronto |
+| react-toastify | Sim | [Avisos na tela](AVISOS.md) | Pronto, com outros nomes |
+| cmdk, vaul | Sim | `command` e `drawer` | Pronto |
 | embla-carousel, swiper | Sim. `import 'swiper/css'` também | `carousel` | Pronto |
 | react-day-picker, input-otp, react-resizable-panels | Sim | `calendar`, `date-picker`, `input-otp` e `resizable` | Pronto |
 | react-select, downshift | Sim | `select` e `combobox` | Pronto |
@@ -35,12 +37,15 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | nextjs-toploader, nprogress | Convertido. `nprogress` chamado direto continua | [Barra de progresso](ESTADO.md) | Pronto |
 | next-themes | Convertido | [Tema](ESTADO.md) | Pronto |
 | clsx, cva | Convertidos | [Classes](ESTADO.md) | Pronto |
+| tw-animate-css, tailwindcss-animate | Convertidos | [Classes de animação](MIUDOS.md) | Pronto |
+| react-textarea-autosize | Convertido | [Campo que cresce](MIUDOS.md) | Pronto |
 | tailwind-merge | Sim | Não | Não. É uma tabela das classes do Tailwind |
 
 ## Dados e estado
 
 | Biblioteca | Funciona | Próprio | Plano |
 |---|---|---|---|
+| uuid, nanoid, js-cookie, ms, slugify, dotenv | Convertidos | [Identificadores, cookies, texto e .env](MIUDOS.md) | Pronto |
 | Zustand | Convertido, menos com `immer` | [Estado compartilhado](ESTADO.md) | Pronto |
 | Jotai, Valtio, MobX, Redux Toolkit, Immer | Sim | `signal`, `computed`, `effect` e [lojas](ESTADO.md) | Pronto |
 | XState | Sim | Não | Não |
@@ -54,7 +59,8 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | Zod, Valibot, Yup | Sim | Não | Não. Elas já funcionam com `Form` e com os [resolvedores](FORMULARIOS.md) |
 | TanStack Table | Sim | `data-table` | Pronto |
 | TanStack Virtual | Sim | `List` com altura virtual | Pronto |
-| date-fns, Day.js, Luxon, Moment | Sim | `getFormatter` e `useFormatter` | Pronto para mostrar datas. Contas com datas continuam externas |
+| date-fns, Day.js | Convertidos | [Datas](DATAS.md) | Pronto |
+| Luxon, Moment | Sim | `getFormatter` e `useFormatter` | Pronto para mostrar datas. As contas continuam no pacote |
 | Socket.IO no navegador | Sim. A `csp` recebe também a origem `ws` | `EventSource` e rotas com fluxo | Não |
 | superjson | Sim | Datas, `Map`, `Set` e outros valores já passam às ilhas | Pronto |
 
