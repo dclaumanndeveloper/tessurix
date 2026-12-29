@@ -149,7 +149,8 @@ test('ambiente', () => assert.deepEqual([process.env.PUBLIC_B, process.env.PUBLI
       await route.fulfill({ response: answer, body: (await answer.text()) + '\n;globalThis.trocado=1' })
     })
     await tab.goto(base + '/clique')
-    for (let n = 0; n < 50 && !errors.length; n++) await sleep(100)
+    // The browser says two errors, and only one of them says why.
+    for (let n = 0; n < 50 && !/integrity/i.test(errors.join()); n++) await sleep(100)
     assert.match(errors.join('\n'), /integrity/i)
     assert.equal(await tab.evaluate(() => globalThis.trocado), undefined)
     await tab.close()
