@@ -243,7 +243,7 @@ try {
     await slots('1,2,3|,,,')
     await page.keyboard.type('9456')
     await slots('1,2,9,4,5,6|')
-    assert.equal(await text('#fim'), '129456')
+    await page.waitForFunction(() => document.querySelector('#fim').textContent === '129456', undefined, { timeout: 5000 })
 
     // The calendar with the keyboard: only one day is in the way of Tab.
     const one = page.locator('#um')

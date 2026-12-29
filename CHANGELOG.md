@@ -19,6 +19,8 @@
 - [Datas](DATAS.md) com código próprio no lugar de `date-fns` e de Day.js, com os idiomas e os plugins. `migrate-next` faz a troca.
 - `@tessurix/react/toaster` e `@tessurix/react/hot-toast`: os [avisos](AVISOS.md) do `sonner` e do `react-hot-toast` com código próprio, os mesmos nomes e o mesmo visual. Um botão que só abre um aviso leva 1,3 KB, e não 4,5 KB, com o `sonner`. `migrate-next` faz a troca.
 - `@tessurix/react/command`, `drawer`, `otp` e `calendar`: a [paleta de comandos, a gaveta, o código e o calendário](PAINEIS.md) de `cmdk`, `vaul`, `input-otp` e `react-day-picker` com código próprio e os mesmos nomes. Juntos, vão de 57,3 KB para 36,4 KB comprimidos. `@tessurix/runtime/date-zone` faz o mesmo com `@date-fns/tz`. `migrate-next` faz a troca.
+- [Carrossel e painéis](CARROSSEL.md) com código próprio no lugar de `embla-carousel-react`, `embla-carousel-autoplay` e `react-resizable-panels`, das versões 2 a 4, com os mesmos nomes. O carrossel vai de 7,9 KB para 6,0 KB comprimidos, e os painéis da versão 4, de 18,1 KB para 13,3 KB. `migrate-next` faz a troca.
+- `@tessurix/icons/radix` e `@tessurix/icons/react/radix`: os 318 [ícones do Radix](ICONES.md#ícones-do-radix), com os nomes de `@radix-ui/react-icons`. `migrate-next` faz a troca.
 - Um `Dialog` de `@tessurix/react/primitives` sem `Trigger` devolve o foco para onde ele estava. No original, o foco se perde.
 
 ## 0.6.0-alpha.9

@@ -76,7 +76,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     // The same classes that the project imports.
     await put('types/auth/index.d.ts', (await readFile(join(folder, 'types/auth/index.d.ts'), 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../server.js', '@tessurix/runtime/server'))
     for (const slug of ['runtime', 'server']) await rm(join(folder, 'types/' + slug + '.d.ts'))
-    for (const path of ['session', 'intl', 'theme', 'classes', 'progress', 'store', 'search', 'query', 'query-tools', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'env', 'id', 'cookies', 'text', 'date', 'date-words', 'date-locale', 'date-zone', 'dotenv', 'dotenv-config', 'email', 'email-markdown', 'email-styles', 'email-text', 'email-theme', 'chat', 'chat-parts', 'docs', 'docs-tree', 'docs-search', 'docs-parts', 'docs-ui', 'docs-client'].flatMap((slug) => ['src/' + slug + '.ts', 'dist/' + slug + '.js']))
+    for (const path of ['session', 'intl', 'theme', 'classes', 'progress', 'store', 'search', 'query', 'query-tools', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'env', 'id', 'cookies', 'text', 'date', 'date-words', 'date-locale', 'date-zone', 'dotenv', 'dotenv-config', 'email', 'email-markdown', 'email-styles', 'email-text', 'email-theme', 'chat', 'chat-parts', 'carousel', 'carousel-autoplay', 'docs', 'docs-tree', 'docs-search', 'docs-parts', 'docs-ui', 'docs-client'].flatMap((slug) => ['src/' + slug + '.ts', 'dist/' + slug + '.js']))
       await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime').replaceAll('./auth/index.js', '@tessurix/runtime/auth'))
     for (const path of ['src/server.ts', 'dist/server.js', 'src/node.ts', 'dist/node.js']) await put(path, (await readFile(path, 'utf8')).replaceAll('./runtime.js', '@tessurix/runtime'))
     for (const kind of ['', 'plugin/', 'locale/'])
@@ -98,7 +98,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
       './server': { types: './src/server.ts', default: './dist/server.js' },
       './node': { types: './src/node.ts', default: './dist/node.js' },
       './session': { types: './src/session.ts', default: './dist/session.js' },
-      ...Object.fromEntries(['intl', 'theme', 'classes', 'progress', 'store', 'search', 'query', 'query-tools', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'env', 'id', 'cookies', 'text', 'date', 'date-locale', 'date-zone', 'dotenv', 'email', 'chat', 'docs', 'docs-parts', 'docs-ui', 'docs-client'].map((slug) => ['./' + slug, { types: './src/' + slug + '.ts', default: './dist/' + slug + '.js' }])),
+      ...Object.fromEntries(['intl', 'theme', 'classes', 'progress', 'store', 'search', 'query', 'query-tools', 'fields', 'resolvers', 'helpers', 'drop', 'motion', 'drag', 'env', 'id', 'cookies', 'text', 'date', 'date-locale', 'date-zone', 'dotenv', 'email', 'chat', 'carousel', 'carousel-autoplay', 'docs', 'docs-parts', 'docs-ui', 'docs-client'].map((slug) => ['./' + slug, { types: './src/' + slug + '.ts', default: './dist/' + slug + '.js' }])),
       './dayjs': { types: './src/dayjs/index.ts', default: './dist/dayjs/index.js' },
       ...Object.fromEntries(['plugin', 'locale'].map((kind) => [`./dayjs/${kind}/*`, { types: `./src/dayjs/${kind}/*.ts`, default: `./dist/dayjs/${kind}/*.js` }])),
       './dotenv/config': { types: './src/dotenv-config.ts', default: './dist/dotenv-config.js' },
@@ -137,9 +137,9 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
   if (name === 'react') {
     spec.peerDependencies = { '@tessurix/runtime': version, react: '^19.0.0', 'react-dom': '^19.0.0' }
     spec.sideEffects = ['**/*.css']
-    for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'textarea', 'toaster', 'toaster-style', 'hot-toast', 'hot-toast-style', 'sheet', 'command', 'drawer', 'drawer-style', 'otp', 'calendar', 'calendar-dates', 'calendar-locale', 'drop', 'motion', 'drag', 'email', 'chat', 'address', 'docs'])
+    for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'textarea', 'toaster', 'toaster-style', 'hot-toast', 'hot-toast-style', 'sheet', 'command', 'drawer', 'drawer-style', 'otp', 'calendar', 'calendar-dates', 'calendar-locale', 'drop', 'motion', 'drag', 'email', 'chat', 'carousel', 'panel-parts', 'panels', 'panels-classic', 'address', 'docs'])
       for (const path of ['src/react/' + slug + '.ts', 'dist/react/' + slug + '.js'])
-        await put(path, (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../session.js', '@tessurix/runtime/session').replaceAll(/\.\.\/(intl|theme|progress|store|search|query|query-tools|fields|resolvers|helpers|drop|motion|drag|email|chat|docs|docs-parts|date|date-locale|date-zone)\.js/g, '@tessurix/runtime/$1').replaceAll('../node.js', '@tessurix/runtime/node'))
+        await put(path, (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../session.js', '@tessurix/runtime/session').replaceAll(/\.\.\/(intl|theme|progress|store|search|query|query-tools|fields|resolvers|helpers|drop|motion|drag|email|chat|carousel|docs|docs-parts|date|date-locale|date-zone)\.js/g, '@tessurix/runtime/$1').replaceAll('../node.js', '@tessurix/runtime/node'))
     await copy('src/react/calendar.css')
     // The ones of Radix UI, each with the names of its package. base, roving and field are only for them.
     const primitives = (await readdir('src/react/primitives')).map((file) => file.slice(0, -3))
@@ -149,7 +149,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
       './calendar.css': './src/react/calendar.css',
       '.': { types, browser: './dist/react/browser.js', default: './dist/react/server.js' },
       ...Object.fromEntries(
-        ['navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'textarea', 'toaster', 'hot-toast', 'command', 'drawer', 'otp', 'calendar', 'calendar-locale', 'drop', 'motion', 'drag', 'email', 'chat', 'docs'].map((slug) => [
+        ['navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'textarea', 'toaster', 'hot-toast', 'command', 'drawer', 'otp', 'calendar', 'calendar-locale', 'drop', 'motion', 'drag', 'email', 'chat', 'carousel', 'panels', 'panels-classic', 'docs'].map((slug) => [
           './' + slug,
           { types: './src/react/' + slug + '.ts', default: './dist/react/' + slug + '.js' },
         ]),
@@ -219,6 +219,7 @@ export async function createApplication({origin,waitUntil}={}){
     for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze', 'extract-messages', 'bundler-syntax', 'exit-code', 'generate']) await copy('tools/' + file + '.mjs')
     for (const file of ['migrate-next', 'migrate-next-write', 'next-adapter', 'next-auth', 'next-clerk', 'next-compiler', 'next-configs', 'next-docs', 'next-i18next', 'next-icons', 'next-csp', 'next-extras', 'next-generate', 'next-intl', 'next-loaders', 'next-own', 'next-pages', 'next-prisma', 'next-react', 'next-rules', 'next-source', 'next-tools']) await copy('tools/' + file + '.mjs')
     await copy('tools/icon-names.json')
+    await copy('tools/radix-icon-names.json')
     for (const file of ['environment', 'embed']) await copy('tools/' + file + '.d.ts')
     spec.bin = { tessurix: 'tools/project.mjs' }
     spec.exports = {

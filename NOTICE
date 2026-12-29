@@ -31,6 +31,13 @@ src/react/calendar.ts, src/react/calendar.css, src/react/calendar-dates.ts and
 the translations in src/react/calendar-locale.ts follow React DayPicker,
 Copyright (c) 2014-2026 Giampaolo Bellavite and contributors; and src/date-zone.ts follows
 @date-fns/tz, Copyright (c) 2024 Sasha Koss.
+src/carousel.ts, src/carousel-autoplay.ts and src/react/carousel.ts follow Embla
+Carousel, Copyright (c) David Jerleke, and src/react/panels.ts,
+src/react/panels-classic.ts and src/react/panel-parts.ts follow
+react-resizable-panels, Copyright (c) 2018 Brian Vaughn. Both are distributed
+under the MIT License. The drawings in src/icons/radix.json, distributed in
+@tessurix/icons, come from Radix Icons, under the MIT License in
+src/icons/LICENSE-radix.txt.
 The text of the MIT License:
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of that software and associated documentation files (the "Software"), to deal
