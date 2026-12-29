@@ -23,8 +23,13 @@ function uncover(node: Element) {
   if (!entry.before) node.removeAttribute(HIDDEN)
 }
 const alone = /^(link|meta|noscript|script|style|template)$/
-/** Hides all that is not one of these, nor has one of them inside. */
-function hideOthers(keep: Element[]): () => void {
+interface Known {
+  hidden: Element[]
+  /** Not hidden, because one of them is inside. It may leave. */
+  around: Element[]
+}
+/** Hides all that is not one of these, nor has one of them inside. With `only`, just what is in it: what came later to the page stays. */
+function hideOthers(keep: Element[], only?: Known): [() => void, Known] {
   const { body } = pageOf(keep[0])
   const stay = [...body.querySelectorAll('[aria-live],[data-radix-aria-hidden-exclude]')]
   for (let node of keep) {
@@ -33,35 +38,46 @@ function hideOthers(keep: Element[]): () => void {
     if (body.contains(node)) stay.push(node)
   }
   const mine: Element[] = []
+  const around: Element[] = []
   const walk = (parent: Element) => {
     for (const node of parent.children) {
       if (alone.test(node.localName) || stay.includes(node)) continue
-      if (stay.some((other) => node.contains(other))) walk(node)
-      else mine.push(node)
+      if (stay.some((other) => node.contains(other))) {
+        around.push(node)
+        walk(node)
+      } else if (!only || only.around.includes(node) || only.hidden.some((other) => other.contains(node))) mine.push(node)
     }
   }
   walk(body)
   mine.forEach(cover)
-  return () => mine.forEach(uncover)
+  return [() => mine.forEach(uncover), { hidden: mine, around }]
+}
+const repeats = new Set<() => void>()
+/** After an element that is never hidden comes to the page or leaves it. */
+export const hideAgain = (): void => {
+  for (const repeat of [...repeats]) repeat()
 }
 /** Also keeps what goes from inside of it to another place of the page, now and later. */
 export function useHideOthers(node: RefObject<Element | null>, sent: Sent, active: boolean): void {
   useEffect(() => {
     const box = node.current
     if (!active || !box) return
-    let undo = hideOthers([box, ...sent.nodes])
+    let [undo, first] = hideOthers([box, ...sent.nodes])
+    const again = (...added: Element[]) => {
+      // First the new ones, and then the old ones out, so that nothing blinks.
+      const [next] = hideOthers([box, ...sent.nodes, ...added], first)
+      undo()
+      undo = next
+    }
+    const repeat = () => again()
     const watch = (added: Element) => {
-      const again = (keep: Element[]) => {
-        // First the new ones, and then the old ones out, so that nothing blinks.
-        const next = hideOthers([box, ...keep])
-        undo()
-        undo = next
-      }
-      again([...sent.nodes, added])
-      return () => sent.watch.has(watch) && again([...sent.nodes])
+      again(added)
+      return () => sent.watch.has(watch) && again()
     }
     sent.watch.add(watch)
+    repeats.add(repeat)
     return () => {
+      repeats.delete(repeat)
       sent.watch.delete(watch)
       undo()
     }

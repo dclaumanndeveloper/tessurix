@@ -34,14 +34,15 @@ assert.deepEqual(
 const left = new Map([['a.tsx', "import { createTabsScope, Tabs } from '@radix-ui/react-tabs'"], ['b.tsx', "import * as T from '@radix-ui/react-tabs'\nconst a = T.Root"], ['c.tsx', "import * as T from '@radix-ui/react-tabs'\nconst { Root, ...others } = T"]])
 assert.deepEqual([[...ownPackages(left)], [...left.values()].some((text) => text.includes('tessurix'))], [[], false])
 
-// What opens over the page changes all together: Esc in a Select of the original would also close an own Dialog.
+// What opens over the page changes all together: Esc in a Drawer of the original would also close an own Dialog.
 const dialog = "import { Dialog } from '@radix-ui/react-dialog'\nimport { Slot } from '@radix-ui/react-slot'"
 const changed = (other) => [...ownPackages(new Map([['a.tsx', dialog], ['b.tsx', other]]))].sort()
 const slot = '@radix-ui/react-slot'
-assert.deepEqual(changed("import { Popover } from '@radix-ui/react-popover'"), ['@radix-ui/react-dialog', '@radix-ui/react-popover', slot])
-for (const other of ["import * as S from '@radix-ui/react-select'", "import { Drawer } from 'vaul'", "import { createPopoverScope } from '@radix-ui/react-popover'", "import { Tabs, Select } from 'radix-ui'"]) assert.deepEqual(changed(other), [slot], other)
+for (const slug of ['popover', 'select', 'dropdown-menu', 'toast']) assert.deepEqual(changed(`import * as P from '@radix-ui/react-${slug}'\nexport const A = P.Root`), ['@radix-ui/react-dialog', '@radix-ui/react-' + slug, slot].sort())
+assert.deepEqual(changed("import { Tabs, Select } from 'radix-ui'"), ['@radix-ui/react-dialog', slot, 'radix-ui'])
+for (const other of ["import * as L from '@radix-ui/react-dismissable-layer'", "import { Drawer } from 'vaul'", "import { createSelectScope } from '@radix-ui/react-select'", "import { Tabs, unstable_OneTimePasswordField } from 'radix-ui'"]) assert.deepEqual(changed(other), [slot], other)
 
-const packages = ['radix-ui', 'clsx', 'class-variance-authority', ...['slot', 'label', 'avatar', 'switch', 'checkbox', 'radio-group', 'accordion', 'progress', 'toggle-group', 'direction', 'dialog', 'alert-dialog', 'popover', 'tooltip', 'hover-card'].map((slug) => '@radix-ui/react-' + slug)]
+const packages = ['radix-ui', 'clsx', 'class-variance-authority', ...['slot', 'label', 'avatar', 'switch', 'checkbox', 'radio-group', 'accordion', 'progress', 'toggle-group', 'direction', 'dialog', 'alert-dialog', 'popover', 'tooltip', 'hover-card', 'dropdown-menu', 'context-menu', 'menubar', 'select', 'scroll-area', 'slider', 'toast', 'navigation-menu', 'form'].map((slug) => '@radix-ui/react-' + slug)]
 /** The first form of the components of shadcn/ui, with forwardRef. */
 const forwarded = (primitive, part, name, extra = '') => `const ${name} = React.forwardRef<React.ElementRef<typeof ${primitive}.${part}>, React.ComponentPropsWithoutRef<typeof ${primitive}.${part}>>(({ className, ...props }, ref) => <${primitive}.${part} ref={ref} className={cn("${name}", className)} {...props}>${extra || '{props.children}'}</${primitive}.${part}>)
 ${name}.displayName = ${primitive}.${part}.displayName`
@@ -176,11 +177,97 @@ export function Janelas() {
     <Popover><PopoverTrigger id="canto" style={{ position: "fixed", right: 0, bottom: 0 }}>Canto</PopoverTrigger><PopoverContent>No canto</PopoverContent></Popover>
   </div>
 }`,
+  'components/ui/menus.tsx': `"use client"
+import * as React from "react"
+import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu"
+import * as ContextMenuPrimitive from "@radix-ui/react-context-menu"
+import * as MenubarPrimitive from "@radix-ui/react-menubar"
+import * as NavigationMenuPrimitive from "@radix-ui/react-navigation-menu"
+import { cn } from "@/lib/utils"
+const DropdownMenu = DropdownMenuPrimitive.Root
+const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
+const DropdownMenuContent = React.forwardRef<React.ElementRef<typeof DropdownMenuPrimitive.Content>, React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>>(({ className, sideOffset = 4, ...props }, ref) => <DropdownMenuPrimitive.Portal><DropdownMenuPrimitive.Content ref={ref} sideOffset={sideOffset} className={cn("menu", className)} {...props} /></DropdownMenuPrimitive.Portal>)
+const DropdownMenuItem = React.forwardRef<React.ElementRef<typeof DropdownMenuPrimitive.Item>, React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Item> & { inset?: boolean }>(({ className, inset, ...props }, ref) => <DropdownMenuPrimitive.Item ref={ref} className={cn("item", inset && "recuo", className)} {...props} />)
+const DropdownMenuCheckboxItem = React.forwardRef<React.ElementRef<typeof DropdownMenuPrimitive.CheckboxItem>, React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.CheckboxItem>>(({ children, checked, ...props }, ref) => <DropdownMenuPrimitive.CheckboxItem ref={ref} checked={checked} {...props}><DropdownMenuPrimitive.ItemIndicator>+</DropdownMenuPrimitive.ItemIndicator>{children}</DropdownMenuPrimitive.CheckboxItem>)
+${forwarded('DropdownMenuPrimitive', 'SubContent', 'DropdownMenuSubContent')}
+const { Sub: DropdownMenuSub, SubTrigger: DropdownMenuSubTrigger, Label: DropdownMenuLabel, Separator: DropdownMenuSeparator, RadioGroup: DropdownMenuRadioGroup, RadioItem: DropdownMenuRadioItem } = DropdownMenuPrimitive
+const ContextMenu = ContextMenuPrimitive.Root
+const ContextMenuTrigger = ContextMenuPrimitive.Trigger
+const ContextMenuContent = (props: React.ComponentProps<typeof ContextMenuPrimitive.Content>) => <ContextMenuPrimitive.Portal><ContextMenuPrimitive.Content className="menu" {...props} /></ContextMenuPrimitive.Portal>
+const ContextMenuItem = ContextMenuPrimitive.Item
+${forwarded('MenubarPrimitive', 'Root', 'Menubar')}
+const MenubarMenu = ({ ...props }: React.ComponentProps<typeof MenubarPrimitive.Menu>) => <MenubarPrimitive.Menu {...props} />
+const MenubarTrigger = MenubarPrimitive.Trigger
+const MenubarContent = ({ align = "start", ...props }: React.ComponentProps<typeof MenubarPrimitive.Content>) => <MenubarPrimitive.Portal><MenubarPrimitive.Content className="menu" align={align} {...props} /></MenubarPrimitive.Portal>
+const MenubarItem = MenubarPrimitive.Item
+const NavigationMenu = React.forwardRef<React.ElementRef<typeof NavigationMenuPrimitive.Root>, React.ComponentPropsWithoutRef<typeof NavigationMenuPrimitive.Root>>(({ children, ...props }, ref) => <NavigationMenuPrimitive.Root ref={ref} {...props}>{children}<div><NavigationMenuPrimitive.Viewport className="vista" /></div></NavigationMenuPrimitive.Root>)
+const { List: NavigationMenuList, Item: NavigationMenuItem, Trigger: NavigationMenuTrigger, Content: NavigationMenuContent, Link: NavigationMenuLink } = NavigationMenuPrimitive
+export { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuRadioGroup, DropdownMenuRadioItem, ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, Menubar, MenubarMenu, MenubarTrigger, MenubarContent, MenubarItem, NavigationMenu, NavigationMenuList, NavigationMenuItem, NavigationMenuTrigger, NavigationMenuContent, NavigationMenuLink }`,
+  'components/ui/controles.tsx': `"use client"
+import * as React from "react"
+import * as SelectPrimitive from "@radix-ui/react-select"
+import * as SliderPrimitive from "@radix-ui/react-slider"
+import * as ScrollAreaPrimitive from "@radix-ui/react-scroll-area"
+import * as ToastPrimitives from "@radix-ui/react-toast"
+import * as FormPrimitive from "@radix-ui/react-form"
+import { Toolbar } from "radix-ui"
+import { cn } from "@/lib/utils"
+const Select = SelectPrimitive.Root
+const SelectValue = SelectPrimitive.Value
+const SelectTrigger = React.forwardRef<React.ElementRef<typeof SelectPrimitive.Trigger>, React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>>(({ className, children, ...props }, ref) => <SelectPrimitive.Trigger ref={ref} className={cn("campo", className)} {...props}>{children}<SelectPrimitive.Icon asChild><i>v</i></SelectPrimitive.Icon></SelectPrimitive.Trigger>)
+const SelectContent = React.forwardRef<React.ElementRef<typeof SelectPrimitive.Content>, React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content>>(({ className, children, position = "popper", ...props }, ref) => <SelectPrimitive.Portal><SelectPrimitive.Content ref={ref} className={cn("lista-aberta", className)} position={position} {...props}><SelectPrimitive.ScrollUpButton>cima</SelectPrimitive.ScrollUpButton><SelectPrimitive.Viewport>{children}</SelectPrimitive.Viewport><SelectPrimitive.ScrollDownButton>baixo</SelectPrimitive.ScrollDownButton></SelectPrimitive.Content></SelectPrimitive.Portal>)
+const SelectItem = React.forwardRef<React.ElementRef<typeof SelectPrimitive.Item>, React.ComponentPropsWithoutRef<typeof SelectPrimitive.Item>>(({ children, ...props }, ref) => <SelectPrimitive.Item ref={ref} className="item" {...props}><SelectPrimitive.ItemIndicator>*</SelectPrimitive.ItemIndicator><SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText></SelectPrimitive.Item>)
+const { Group: SelectGroup, Label: SelectLabel, Separator: SelectSeparator } = SelectPrimitive
+function Slider({ defaultValue, name, ...props }: React.ComponentProps<typeof SliderPrimitive.Root>) { return <SliderPrimitive.Root className="regua" defaultValue={defaultValue} name={name} {...props}><SliderPrimitive.Track className="trilho"><SliderPrimitive.Range className="cheia" /></SliderPrimitive.Track>{(defaultValue ?? [0]).map((_, i) => <SliderPrimitive.Thumb key={i} className="pino" aria-label={"Preco " + (i + 1)} />)}</SliderPrimitive.Root> }
+const ScrollArea = React.forwardRef<React.ElementRef<typeof ScrollAreaPrimitive.Root>, React.ComponentPropsWithoutRef<typeof ScrollAreaPrimitive.Root>>(({ children, ...props }, ref) => <ScrollAreaPrimitive.Root ref={ref} className="rolagem" {...props}><ScrollAreaPrimitive.Viewport className="dentro-rolagem">{children}</ScrollAreaPrimitive.Viewport><ScrollAreaPrimitive.ScrollAreaScrollbar orientation="vertical" className="barra"><ScrollAreaPrimitive.ScrollAreaThumb className="polegar" /></ScrollAreaPrimitive.ScrollAreaScrollbar><ScrollAreaPrimitive.Corner /></ScrollAreaPrimitive.Root>)
+const ToastProvider = ToastPrimitives.Provider
+${forwarded('ToastPrimitives', 'Viewport', 'ToastViewport')}
+${forwarded('ToastPrimitives', 'Root', 'Toast')}
+const { Title: ToastTitle, Description: ToastDescription, Action: ToastAction, Close: ToastClose } = ToastPrimitives
+const { Root: Form, Field: FormField, Label: FormLabel, Control: FormControl, Message: FormMessage, Submit: FormSubmit } = FormPrimitive
+export type ToastProps = React.ComponentPropsWithoutRef<typeof Toast>
+export type ToastActionElement = React.ReactElement<typeof ToastAction>
+export { Select, SelectValue, SelectTrigger, SelectContent, SelectItem, SelectGroup, SelectLabel, SelectSeparator, Slider, ScrollArea, ToastProvider, ToastViewport, Toast, ToastTitle, ToastDescription, ToastAction, ToastClose, Form, FormField, FormLabel, FormControl, FormMessage, FormSubmit, Toolbar }`,
+  'components/menus.tsx': `"use client"
+import { useState } from "react"
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/camadas"
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, Menubar, MenubarContent, MenubarItem, MenubarMenu, MenubarTrigger, NavigationMenu, NavigationMenuContent, NavigationMenuItem, NavigationMenuLink, NavigationMenuList, NavigationMenuTrigger } from "@/components/ui/menus"
+import { Form, FormControl, FormField, FormLabel, FormMessage, FormSubmit, ScrollArea, Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue, Slider, Toast, ToastAction, ToastClose, ToastDescription, ToastProvider, ToastTitle, ToastViewport, Toolbar } from "@/components/ui/controles"
+export function Menus() {
+  const [feito, faz] = useState("nada")
+  const [grade, mudaGrade] = useState(false)
+  const [tema, mudaTema] = useState("claro")
+  const [aviso, avisa] = useState(false)
+  return <ToastProvider duration={60000}>
+    <DropdownMenu><DropdownMenuTrigger>Conta</DropdownMenuTrigger><DropdownMenuContent>
+      <DropdownMenuLabel>Ana</DropdownMenuLabel><DropdownMenuSeparator />
+      <DropdownMenuItem onSelect={() => faz("perfil")}>Perfil</DropdownMenuItem><DropdownMenuItem disabled>Cobranca</DropdownMenuItem>
+      <DropdownMenuCheckboxItem checked={grade} onCheckedChange={mudaGrade}>Grade</DropdownMenuCheckboxItem>
+      <DropdownMenuRadioGroup value={tema} onValueChange={mudaTema}><DropdownMenuRadioItem value="claro">Claro</DropdownMenuRadioItem><DropdownMenuRadioItem value="escuro">Escuro</DropdownMenuRadioItem></DropdownMenuRadioGroup>
+      <DropdownMenuSub><DropdownMenuSubTrigger>Convidar</DropdownMenuSubTrigger><DropdownMenuSubContent><DropdownMenuItem onSelect={() => faz("email")}>Por email</DropdownMenuItem></DropdownMenuSubContent></DropdownMenuSub>
+    </DropdownMenuContent></DropdownMenu>
+    <output>{feito}</output>
+    <ContextMenu><ContextMenuTrigger className="solta">Area</ContextMenuTrigger><ContextMenuContent><ContextMenuItem onSelect={() => faz("copia")}>Copiar</ContextMenuItem></ContextMenuContent></ContextMenu>
+    <Menubar aria-label="Barra"><MenubarMenu><MenubarTrigger>Arquivo</MenubarTrigger><MenubarContent><MenubarItem>Novo</MenubarItem></MenubarContent></MenubarMenu><MenubarMenu><MenubarTrigger>Exibir</MenubarTrigger><MenubarContent><MenubarItem>Zoom</MenubarItem></MenubarContent></MenubarMenu></Menubar>
+    <NavigationMenu aria-label="Site"><NavigationMenuList><NavigationMenuItem><NavigationMenuTrigger>Produtos</NavigationMenuTrigger><NavigationMenuContent><NavigationMenuLink href="#mesa">Mesas</NavigationMenuLink></NavigationMenuContent></NavigationMenuItem><NavigationMenuItem><NavigationMenuLink href="#sobre" active>Sobre</NavigationMenuLink></NavigationMenuItem></NavigationMenuList></NavigationMenu>
+    <form id="dados" onSubmit={(e) => { e.preventDefault(); faz(new URLSearchParams(new FormData(e.currentTarget) as never).toString()) }}>
+      <Select name="fruta" defaultValue="uva"><SelectTrigger aria-label="Fruta"><SelectValue placeholder="Escolha" /></SelectTrigger><SelectContent><SelectGroup><SelectLabel>Doces</SelectLabel><SelectItem value="uva">Uva</SelectItem><SelectItem value="manga">Manga</SelectItem></SelectGroup><SelectSeparator /><SelectItem value="caju" disabled>Caju</SelectItem><SelectItem value="limao">Limao</SelectItem></SelectContent></Select>
+      <Slider name="preco" defaultValue={[20, 80]} step={10} minStepsBetweenThumbs={1} /><button>Mandar</button>
+    </form>
+    <Dialog><DialogTrigger>Filtro</DialogTrigger><DialogContent><DialogTitle>Filtro</DialogTitle><DialogDescription>Escolha um.</DialogDescription><Select><SelectTrigger aria-label="Cidade"><SelectValue placeholder="Cidade" /></SelectTrigger><SelectContent position="item-aligned"><SelectItem value="a">Recife</SelectItem><SelectItem value="b">Natal</SelectItem></SelectContent></Select></DialogContent></Dialog>
+    <Form aria-label="Cadastro" onSubmit={(e) => { e.preventDefault(); faz("cadastro") }}><FormField name="email"><FormLabel>Email</FormLabel><FormControl asChild><input type="email" required /></FormControl><FormMessage match="valueMissing">Falta o email</FormMessage><FormMessage match={(valor) => valor.endsWith("@x.test")}>Outro dominio</FormMessage></FormField><FormSubmit>Cadastrar</FormSubmit></Form>
+    <Toolbar.Root aria-label="Texto"><Toolbar.Button>Desfazer</Toolbar.Button><Toolbar.ToggleGroup type="multiple" aria-label="Estilo"><Toolbar.ToggleItem value="n">Negrito</Toolbar.ToggleItem></Toolbar.ToggleGroup><Toolbar.Link href="#ajuda">Ajuda</Toolbar.Link></Toolbar.Root>
+    <ScrollArea type="always"><div style={{ height: 1000 }}>Longo</div></ScrollArea>
+    <button onClick={() => avisa(true)}>Avisar</button>
+    <Toast open={aviso} onOpenChange={avisa}><ToastTitle>Salvo</ToastTitle><ToastDescription>Tudo certo</ToastDescription><ToastAction altText="Desfazer agora" onClick={() => faz("desfeito")}>Voltar</ToastAction><ToastClose aria-label="Fechar aviso">x</ToastClose></Toast><ToastViewport />
+  </ToastProvider>
+}`,
+  'app/menus/page.tsx': 'import { Menus } from "@/components/menus"\nexport default function Pagina() { return <main><Menus /></main> }',
   'app/camadas/page.tsx': 'import { Janelas } from "@/components/janelas"\nexport default function Camadas() { return <main><Janelas /></main> }',
   'app/layout.tsx': `import "./globals.css"
 export const metadata = { title: "Painel" }
 export default function Root({ children }: { children: React.ReactNode }) { return <html lang="pt-BR"><body>{children}</body></html> }`,
-  'app/globals.css': '.DialogOverlay{position:fixed;inset:0}.janela{position:fixed;top:100px;left:100px;width:300px;background:#fff}.janela[data-state=closed]{animation:some .2s}@keyframes some{to{opacity:0}}.solta{width:200px;height:80px}.dica{height:20px}.dentro{height:40px}.sanfona{overflow:hidden}.sanfona[data-state=open]{animation:abre .2s linear}.sanfona[data-state=closed]{animation:fecha .2s linear}@keyframes abre{from{height:0}to{height:var(--radix-accordion-content-height)}}@keyframes fecha{from{height:var(--radix-accordion-content-height)}to{height:0}}',
+  'app/globals.css': '.DialogOverlay{position:fixed;inset:0}.janela{position:fixed;top:100px;left:100px;width:300px;background:#fff}.janela[data-state=closed]{animation:some .2s}@keyframes some{to{opacity:0}}.solta{display:block;width:200px;height:80px}.menu,.lista-aberta{width:150px;background:#fff}.regua{position:relative;display:block;width:200px;height:20px}.trilho{position:relative;display:block;height:4px}.cheia{position:absolute;height:100%}.pino{display:block;width:10px;height:10px}.rolagem{width:200px;height:100px}.dentro-rolagem{height:100%}.barra{width:10px}.dica{height:20px}.dentro{height:40px}.sanfona{overflow:hidden}.sanfona[data-state=open]{animation:abre .2s linear}.sanfona[data-state=closed]{animation:fecha .2s linear}@keyframes abre{from{height:0}to{height:var(--radix-accordion-content-height)}}@keyframes fecha{from{height:var(--radix-accordion-content-height)}to{height:0}}',
   'app/page.tsx': `import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Tela } from "@/components/tela"
@@ -270,6 +357,177 @@ async function layers(address, log) {
   await page.waitForTimeout(50)
   await page.mouse.click(700, 100)
   await page.locator('.solta').waitFor({ state: 'detached' })
+  assert.deepEqual(errors, [], log())
+  await page.close()
+}
+/** The menus, the list of choices, the notices and the controls: the keyboard and what the screen reader sees. */
+async function menus(address, log) {
+  const errors = []
+  const page = await browser.newPage({ viewport: { width: 800, height: 900 } })
+  page.on('pageerror', (error) => errors.push(String(error)))
+  page.on('console', (message) => !/favicon/.test(message.location().url) && errors.push(message.text()))
+  const html = await (await fetch(address + '/menus')).text()
+  // Before the JavaScript arrives, the value already goes with the form.
+  assert.match(html, /<select [^>]*name="fruta"/)
+  await page.goto(address + '/menus')
+  await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length && Object.keys(document.querySelector('main button')).some((key) => key.startsWith('__react')))
+  const press = (key) => page.keyboard.press(key)
+  const at = (name) => page.waitForFunction((name) => (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent) === name, name)
+  const done = (text) => page.waitForFunction((text) => document.querySelector('output').textContent === text, text)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const gone = () => page.waitForFunction(() => !document.querySelector('.menu,.lista-aberta,.janela') && !document.querySelector('[data-radix-focus-guard]') && document.body.style.pointerEvents === '')
+
+  const account = button('Conta')
+  await account.focus()
+  await press('ArrowDown')
+  await at('Perfil')
+  assert.equal(
+    await page.getByRole('menu', { name: 'Conta' }).ariaSnapshot(),
+    `- menu "Conta":
+  - text: Ana
+  - separator
+  - menuitem "Perfil"
+  - menuitem "Cobranca" [disabled]
+  - menuitemcheckbox "Grade"
+  - group:
+    - menuitemradio "Claro" [checked]
+    - menuitemradio "Escuro"
+  - menuitem "Convidar"`,
+  )
+  // The disabled one is out of the way, and the letters find the others.
+  await press('ArrowDown')
+  await at('Grade')
+  await press('Enter')
+  await gone()
+  await at('Conta')
+  await press('Enter')
+  await at('Perfil')
+  assert.equal(await page.getByRole('menuitemcheckbox').getAttribute('aria-checked'), 'true')
+  await page.keyboard.type('es')
+  await at('Escuro')
+  await press('Tab')
+  await at('Escuro')
+  await press('ArrowDown')
+  await at('Convidar')
+  await press('ArrowRight')
+  await at('Por email')
+  await press('ArrowLeft')
+  await at('Convidar')
+  await press('ArrowRight')
+  await at('Por email')
+  await press('Enter')
+  await done('email')
+  await gone()
+  await at('Conta')
+
+  await page.locator('.solta').click({ button: 'right', position: { x: 30, y: 20 } })
+  const area = await page.locator('.solta').boundingBox()
+  await page.waitForFunction(() => document.querySelector('.menu')?.getBoundingClientRect().y >= 0)
+  const menu = await page.locator('.menu').boundingBox()
+  assert.deepEqual([menu.x, menu.y], [area.x + 32, area.y + 20])
+  await page.getByRole('menuitem', { name: 'Copiar' }).click()
+  await done('copia')
+  await gone()
+
+  // The arrows go from one menu of the bar to the next one, that opens too.
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'Arquivo' }).focus()
+  await press('ArrowDown')
+  await at('Novo')
+  await press('ArrowRight')
+  await at('Zoom')
+  await press('Escape')
+  await at('Exibir')
+  await gone()
+
+  assert.match(await page.getByRole('navigation', { name: 'Site' }).ariaSnapshot(), /list:\n.*listitem:\n.*button "Produtos"\n.*listitem:\n.*link "Sobre"/)
+  await button('Produtos').focus()
+  await press('Enter')
+  await press('Tab')
+  await at('Mesas')
+  await page.getByRole('button', { name: 'Produtos', expanded: true }).waitFor()
+  await press('Escape')
+  await at('Produtos')
+  await page.getByRole('button', { name: 'Produtos', expanded: false }).waitFor()
+
+  const fruit = page.getByRole('combobox', { name: 'Fruta' })
+  assert.equal(await fruit.locator('span').textContent(), 'Uva')
+  await fruit.focus()
+  await press('Enter')
+  await at('*Uva')
+  assert.equal(await page.getByRole('listbox').ariaSnapshot(), '- listbox:\n  - group "Doces":\n    - text: Doces\n    - option "Uva" [selected]\n    - option "Manga"\n  - option "Caju" [disabled]\n  - option "Limao"')
+  // The rest of the page waits, except for the notices.
+  assert.deepEqual([await account.count(), await page.getByRole('region', { name: 'Notifications (F8)' }).count()], [0, 1])
+  await press('End')
+  await at('Limao')
+  await press('ArrowUp')
+  await at('Manga')
+  await press('Enter')
+  await gone()
+  await at('Fruta')
+  assert.equal(await fruit.locator('span').textContent(), 'Manga')
+  // Closed, the letters choose.
+  await press('l')
+  await page.waitForFunction(() => document.querySelector('.campo span').textContent === 'Limao')
+  const thumb = page.getByRole('slider', { name: 'Preco 1' })
+  await thumb.focus()
+  await press('ArrowRight')
+  await press('ArrowUp')
+  assert.deepEqual(await thumb.evaluate((el) => ['aria-valuenow', 'aria-valuemin', 'aria-valuemax'].map((name) => el.getAttribute(name))), ['40', '0', '100'])
+  await button('Mandar').click()
+  await done('fruta=limao&preco%5B%5D=40&preco%5B%5D=80')
+
+  // One layer at a time, also with a list inside of a dialog.
+  await button('Filtro').click()
+  await at('Cidade')
+  await press('ArrowDown')
+  await at('Recife')
+  await press('Escape')
+  await at('Cidade')
+  assert.equal(await page.getByRole('dialog', { name: 'Filtro' }).count(), 1)
+  await page.getByRole('combobox', { name: 'Cidade' }).click()
+  await page.getByRole('option', { name: 'Natal' }).click()
+  await page.waitForFunction(() => document.querySelector('.janela .campo span').textContent === 'Natal')
+  await press('Escape')
+  await gone()
+
+  const email = page.getByRole('textbox', { name: 'Email' })
+  await button('Cadastrar').click()
+  await at('')
+  await page.waitForFunction(() => {
+    const field = document.activeElement
+    return field.hasAttribute('data-invalid') && document.getElementById(field.getAttribute('aria-describedby'))?.textContent === 'Falta o email'
+  })
+  await email.fill('ana@y.test')
+  await button('Cadastrar').click()
+  await done('cadastro')
+
+  // One stop of the Tab key.
+  await button('Desfazer').focus()
+  await press('ArrowRight')
+  await at('Negrito')
+  await press('Space')
+  await page.getByRole('button', { name: 'Negrito', pressed: true }).waitFor()
+  await press('ArrowRight')
+  await at('Ajuda')
+
+  await page.locator('.dentro-rolagem').evaluate((el) => (el.scrollTop = 450))
+  await page.waitForFunction(() => {
+    const [bar, thumb] = ['.barra', '.polegar'].map((name) => document.querySelector(name)?.getBoundingClientRect())
+    return thumb && Math.abs(thumb.y + thumb.height / 2 - bar.y - bar.height / 2) < 1
+  })
+
+  await button('Avisar').click()
+  const notices = page.getByRole('region', { name: 'Notifications (F8)' })
+  await notices.getByText('Tudo certo').waitFor()
+  // The text for the screen reader, that hears also what the button does.
+  await page.locator('[role=status]').filter({ hasText: 'Desfazer agora' }).waitFor({ state: 'attached' })
+  await press('F8')
+  await press('Tab')
+  await press('Tab')
+  await at('Voltar')
+  await press('Enter')
+  await done('desfeito')
+  await notices.getByText('Tudo certo').waitFor({ state: 'detached' })
   assert.deepEqual(errors, [], log())
   await page.close()
 }
@@ -420,6 +678,7 @@ try {
   await serve('start', async (address, log) => {
     await checked(address, log)
     await layers(address, log)
+    await menus(address, log)
   })
 } finally {
   await browser.close()

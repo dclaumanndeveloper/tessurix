@@ -62,6 +62,7 @@ const animations =
 const animationsOfPages =
   'AnimationDefinition AnimationGeneratorType AnimationOptions AnimationPlaybackControls AnimationPlaybackControlsWithThen AnimationScope AnimationSequence AnimationType At Axis BezierDefinition Box DOMKeyframesDefinition DragOptions DraggableProps DynamicOption Easing EasingDefinition EasingFunction EasingModifier ElementOrSelector EventInfo EventOptions FrameData GeneratorFactory InertiaOptions InterpolateOptions KeyframeGenerator LegacyAnimationControls MotionGlobalConfig MotionNodeOptions MotionStyle MotionValue MotionValueEventCallbacks MotionValueOptions ObjectTarget PanInfo Point PresenceContextProps PressOptions ReducedMotionConfig RepeatType ResolvedValues SequenceOptions SpringOptions StaggerOptions StaggerOrigin TapInfo Target TargetAndTransition TargetResolver TransformOptions TransformTemplate Transition ValueTransition Variant VariantLabels Variants ViewportOptions animate animateLayout anticipate attachFollow backIn backInOut backOut cancelFrame circIn circInOut circOut clamp createScopedAnimate cubicBezier delay distance distance2D easeIn easeInOut easeOut easingDefinitionToFunction followValue frame frameData hover inView inertia interpolate isDragActive isMotionValue keyframes mirrorEasing mix mixNumber motionValue noop pipe press progress resize resolveElements reverseEasing scroll scrollInfo spring springValue stagger steps time transform wrap'
 const adapter = { NuqsAdapter: [search, 'SearchProvider'] }
+const partsOfMenu = 'Trigger Portal Content Group Label Item CheckboxItem RadioGroup RadioItem ItemIndicator Separator Arrow Sub SubTrigger SubContent'
 /** The parts of Radix UI: the name of the component, its parts, the ones it calls unstable, and other names. */
 const primitives = {
   'accessible-icon': ['AccessibleIcon'],
@@ -71,20 +72,30 @@ const primitives = {
   avatar: ['Avatar', 'Image Fallback'],
   checkbox: ['Checkbox', 'Indicator', 'Provider Trigger BubbleInput', 'CheckedState'],
   collapsible: ['Collapsible', 'Trigger Content'],
+  'context-menu': ['ContextMenu', partsOfMenu],
   dialog: ['Dialog', 'Trigger Portal Overlay Content Title Description Close', '', 'WarningProvider'],
   direction: ['Direction', 'Provider', '', 'useDirection'],
+  'dropdown-menu': ['DropdownMenu', partsOfMenu],
+  form: ['Form', 'Field Label Control Message ValidityState Submit'],
   'hover-card': ['HoverCard', 'Trigger Portal Content Arrow'],
   label: ['Label'],
+  menubar: ['Menubar', 'Menu ' + partsOfMenu],
+  'navigation-menu': ['NavigationMenu', 'Sub List Item Trigger Link Indicator Content Viewport'],
   popover: ['Popover', 'Anchor Trigger Portal Content Title Description Close Arrow'],
   portal: ['Portal', 'Provider'],
   progress: ['Progress', 'Indicator'],
   'radio-group': ['RadioGroup', 'Item Indicator', 'ItemProvider ItemTrigger ItemBubbleInput'],
+  'scroll-area': ['ScrollArea', 'Viewport Content Scrollbar Thumb Corner'],
+  select: ['Select', 'Trigger Value Icon Portal Content Viewport Group Label Item ItemText ItemIndicator ScrollUpButton ScrollDownButton Separator Arrow', 'Provider BubbleInput', 'SelectSharedProps'],
   separator: ['Separator'],
+  slider: ['Slider', 'Track Range Thumb', 'ThumbProvider ThumbTrigger BubbleInput'],
   slot: ['Slot', '', '', 'Slottable createSlot createSlottable'],
   switch: ['Switch', 'Thumb', 'Provider Trigger BubbleInput'],
   tabs: ['Tabs', 'List Trigger Content'],
+  toast: ['Toast', 'Provider Viewport Title Description Action Close'],
   toggle: ['Toggle'],
   'toggle-group': ['ToggleGroup', 'Item', '', 'ToggleGroupSingleProps ToggleGroupMultipleProps'],
+  toolbar: ['Toolbar', 'Separator Button Link ToggleItem', '', 'ToggleGroup ToolbarToggleGroup ToolbarToggleGroupSingleProps ToolbarToggleGroupMultipleProps'],
   tooltip: ['Tooltip', 'Provider Trigger Portal Content Arrow'],
   'visually-hidden': ['VisuallyHidden', '', '', 'VISUALLY_HIDDEN_STYLES'],
 }
@@ -227,8 +238,8 @@ export function sharedPackages(base, dependencies) {
   return kept
 }
 /** What opens over the page. Esc, a press outside and the focus go to the last one that opened, and one package does not see the ones of another. */
-const layers = ['alert-dialog', 'dialog', 'hover-card', 'popover', 'tooltip'].map((slug) => '@radix-ui/react-' + slug)
-const otherLayers = /['"](@radix-ui\/react-(context-menu|dismissable-layer|dropdown-menu|focus-scope|menu|menubar|navigation-menu|select|toast)|vaul)['"]/
+const layers = ['alert-dialog', 'context-menu', 'dialog', 'dropdown-menu', 'hover-card', 'menubar', 'navigation-menu', 'popover', 'select', 'toast', 'tooltip'].map((slug) => '@radix-ui/react-' + slug)
+const otherLayers = /['"](@radix-ui\/react-(dismissable-layer|focus-scope|menu)|vaul)['"]/
 /** Changes the imports in the converted files. Returns the packages that nothing uses any more. kept: the ones that stay. */
 export function ownPackages(output, kept = new Set()) {
   const files = []
@@ -286,7 +297,7 @@ export function ownPackages(output, kept = new Set()) {
     }
     files.push({ path, text, changes })
   }
-  // A Select of the original inside of an own Dialog would close both.
+  // A Drawer of the original inside of an own Dialog would close both.
   if ([...layers, 'radix-ui'].some((name) => kept.has(name)) || [...output.values()].some((text) => typeof text === 'string' && otherLayers.test(text))) for (const name of [...layers, 'radix-ui']) kept.add(name)
   for (const group of together) if (group.some((name) => kept.has(name))) for (const name of group) kept.add(name)
   for (const { path, text, changes } of files) {

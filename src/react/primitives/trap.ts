@@ -5,7 +5,7 @@ import { pageOf, viewOf } from './layer.js'
 
 // ---------- What Tab reaches ----------
 const isRadio = (node: Element | null | undefined): node is HTMLInputElement => (node as HTMLInputElement | null | undefined)?.type === 'radio' && node?.tagName === 'INPUT'
-const canTab = (node: HTMLElement) => !(node as HTMLInputElement).disabled && !node.matches(':disabled') && !node.hidden && !(node.tagName === 'INPUT' && (node as HTMLInputElement).type === 'hidden') && node.tabIndex >= 0
+export const canTab = (node: HTMLElement) => !(node as HTMLInputElement).disabled && !node.matches(':disabled') && !node.hidden && !(node.tagName === 'INPUT' && (node as HTMLInputElement).type === 'hidden') && node.tabIndex >= 0
 export function isVisible(node: Element): boolean {
   if (node.checkVisibility) return node.checkVisibility({ checkVisibilityCSS: true })
   if (viewOf(node).getComputedStyle(node).visibility === 'hidden') return false
@@ -17,6 +17,15 @@ const sameGroup = (a: HTMLInputElement, b: HTMLInputElement) => a === b || (a.na
 const skipped = (node: Element) =>
   isRadio(node) && !node.checked && node.name !== '' && [...(node.getRootNode() as Document).querySelectorAll<HTMLInputElement>('input[type=radio]')].some((other) => other.checked && sameGroup(other, node) && canTab(other) && isVisible(other) && !other.closest('[inert]'))
 export const tabStops = (box: Element, also?: Element): HTMLElement[] => [...box.querySelectorAll<HTMLElement>('*')].filter((node) => node === also || (canTab(node) && !skipped(node)))
+/** The ones after it. From a radio, the others of its group are not the next stop. */
+export const stopsAfter = (stops: HTMLElement[], now: Element | null): HTMLElement[] => stops.slice(stops.indexOf(now as HTMLElement) + 1).filter((stop) => !(isRadio(now) && isRadio(stop) && !stop.checked && sameGroup(stop, now)))
+/** The first one that takes the focus. */
+export const focusOne = (nodes: HTMLElement[]): boolean =>
+  nodes.some((node) => {
+    const before = focused(node)
+    if (node !== before) node.focus()
+    return node === before || focused(node) !== before
+  })
 export function moveFocus(node: Element | null | undefined, { select = false, preventScroll = true }: { select?: boolean; preventScroll?: boolean } = {}): void {
   if (!node || !('focus' in node)) return
   const before = focused(node)
@@ -199,7 +208,7 @@ export function useTrap(node: HTMLElement | null, { loop = false, trapped = fals
       // From a radio, the next stop is out of its group.
       const all = tabStops(box, now)
       if (event.shiftKey) all.reverse()
-      const next = all.slice(all.indexOf(now) + 1).filter((stop) => isVisible(stop) && !(isRadio(now) && isRadio(stop) && !stop.checked && sameGroup(stop, now)))
+      const next = stopsAfter(all, now).filter(isVisible)
       if (!next[0]) ends = isRadio(now)
       else if (isRadio(next[0]) && next.every((stop) => isRadio(stop) && sameGroup(stop, next[0] as HTMLInputElement)) && all.filter((stop) => isRadio(stop) && sameGroup(stop, next[0] as HTMLInputElement)).length > next.length) {
         event.preventDefault()

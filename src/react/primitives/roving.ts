@@ -44,12 +44,18 @@ export interface RovingOptions {
   orientation?: Orientation | undefined
   dir?: Direction | undefined
   loop?: boolean | undefined
+  /** The item where Tab stops, when the component around also decides it. */
+  current?: readonly [string | null, (id: string | null) => void] | undefined
+  /** Whether the focus that arrives at the group goes to an item. */
+  enters?: (() => boolean) | undefined
+  preventScroll?: boolean | undefined
 }
 /** The props of the element of the group, and the function that draws around it. */
-export function useRoving({ orientation, dir, loop = false }: RovingOptions, own: Props): [Props, (...children: ReactNode[]) => ReactElement] {
+export function useRoving({ orientation, dir, loop = false, current: given, enters, preventScroll }: RovingOptions, own: Props): [Props, (...children: ReactNode[]) => ReactElement] {
   const root = useRef<HTMLElement>(null)
   const direction = useDirection(dir)
-  const [current, select] = useState<string | null>(null)
+  const mine = useState<string | null>(null)
+  const [current, select] = given ?? mine
   const [leaving, setLeaving] = useState(false)
   const [amount, setAmount] = useState(0)
   const [items] = useState(() => new Map<HTMLElement, Item>())
@@ -116,7 +122,7 @@ export function useRoving({ orientation, dir, loop = false }: RovingOptions, own
         return found
       },
     }
-  }, [items, stop])
+  }, [items, stop, select])
   const group = useMemo<Group>(() => ({ orientation, dir: direction, current, ...rest }), [orientation, direction, current, rest])
   const props = merge(
     {
@@ -134,10 +140,10 @@ export function useRoving({ orientation, dir, loop = false }: RovingOptions, own
         if (event.defaultPrevented) return
         const { target, currentTarget } = event
         const returned = left.current && !event.relatedTarget
-        if (target === currentTarget && !clicked.current && !leaving && !returned) {
+        if (target === currentTarget && !clicked.current && !leaving && !returned && enters?.() !== false) {
           const nodes = inOrder(items.keys()).filter((node) => items.get(node)?.focusable)
           const first = [nodes.find((node) => items.get(node)?.active), nodes.find((node) => items.get(node)?.id === current)].filter((node) => node !== undefined)
-          focusOne([...first, ...nodes])
+          focusOne([...first, ...nodes], preventScroll)
         }
         clicked.current = left.current = false
       },
@@ -155,12 +161,14 @@ export function useRoving({ orientation, dir, loop = false }: RovingOptions, own
 export interface RovingItemOptions {
   focusable: boolean
   active: boolean
+  id?: string | undefined
   onArrive?: ((intent: Intent) => void) | undefined
 }
 /** The props of one item of the group. */
-export function useRovingItem({ focusable, active, onArrive }: RovingItemOptions, own: Props): Props {
+export function useRovingItem({ focusable, active, id: given, onArrive }: RovingItemOptions, own: Props): Props {
   const group = useGroup('RovingFocusGroupItem')
-  const id = useId()
+  const auto = useId()
+  const id = given ?? auto
   const node = useRef<HTMLElement>(null)
   const { items, count } = group
   useLayoutEffect(() => {

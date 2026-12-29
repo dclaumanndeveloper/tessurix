@@ -1,5 +1,5 @@
 // A button that acts as a field: inside a form, a hidden input sends its value and its events.
-import { type ComponentPropsWithRef, createElement, type CSSProperties, type MouseEvent, type ReactElement, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { type ComponentPropsWithRef, createElement, type MouseEvent, type ReactElement, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { attribute, flush, on, type Props, useHydrated, useLast, useRefs } from './base.js'
 
 export type Checked = boolean | 'indeterminate'
@@ -49,7 +49,7 @@ export function useFieldset(element: Element | null): boolean {
   )
   return useSyncExternalStore(watch, () => fieldsets(element).some((set) => set.disabled), () => false)
 }
-function useSize(element: HTMLElement | null): CSSProperties | undefined {
+export function useSize(element: HTMLElement | null): { width: number; height: number } | undefined {
   const [size, setSize] = useState<{ width: number; height: number }>()
   useLayoutEffect(() => {
     if (!element) return
@@ -137,6 +137,33 @@ export function useReset({ button, input, form }: Field, run: () => void): void 
     if (owner instanceof HTMLFormElement) return onReset(owner, reset)
   }, [button, input, form, reset])
 }
+/** The browser changes the field after the event, and the page may have another value. */
+export function useAfterReset(input: HTMLInputElement | HTMLSelectElement | null, form: string | undefined, sync: () => void): void {
+  useEffect(() => {
+    const owner = input?.form
+    if (!owner) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = onReset(owner, () => {
+      queueMicrotask(sync)
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        timer = undefined
+        sync()
+      })
+    })
+    const submit = () => {
+      if (!timer) return
+      flush(() => {})
+      sync()
+    }
+    owner.addEventListener('submit', submit, true)
+    return () => {
+      stop()
+      clearTimeout(timer)
+      owner.removeEventListener('submit', submit, true)
+    }
+  }, [input, form, sync])
+}
 export type FieldInputProps = Omit<ComponentPropsWithRef<'input'>, 'checked'>
 /** The hidden input. onChange of the form and the validation of the browser come from it. */
 export function FieldInput({ field, type, ref, onClick, style, ...props }: FieldInputProps & { field: Field; type: 'checkbox' | 'radio' }): ReactElement {
@@ -176,31 +203,7 @@ export function FieldInput({ field, type, ref, onClick, style, ...props }: Field
   const sync = useLast(() => {
     if (input) input.checked = checked === true
   })
-  useEffect(() => {
-    const owner = input?.form
-    if (!owner) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    // The browser changes the input after the event, and the page may have another value.
-    const stop = onReset(owner, () => {
-      queueMicrotask(sync)
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        timer = undefined
-        sync()
-      })
-    })
-    const submit = () => {
-      if (!timer) return
-      flush(() => {})
-      sync()
-    }
-    owner.addEventListener('submit', submit, true)
-    return () => {
-      stop()
-      clearTimeout(timer)
-      owner.removeEventListener('submit', submit, true)
-    }
-  }, [input, form, sync])
+  useAfterReset(input, form, sync)
   return createElement('input', {
     type,
     'aria-hidden': true,
