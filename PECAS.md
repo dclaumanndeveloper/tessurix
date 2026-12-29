@@ -62,7 +62,7 @@ A política de segurança da página recebe os endereços do reCAPTCHA e do Turn
 
 Cada componente foi comparado com o original no servidor e no Chromium. Estas são as diferenças que ficaram:
 
-- **Servidor:** os hooks de `@uidotdev/usehooks`, de `react-use` e de `ahooks` que leem o navegador dão um valor inicial no servidor. Alguns originais dão erro.
+- **Servidor:** os hooks de `@uidotdev/usehooks`, de `react-use` e de `ahooks` que leem o navegador dão um valor inicial no servidor. Alguns originais dão erro. Os que leem o que está guardado, o tamanho da janela ou o endereço dão esse mesmo valor enquanto o React assume a página, e logo depois o do navegador. Assim, o React não reclama de um texto diferente.
 - `react-fast-marquee`: o texto já vem no HTML do servidor. No original, ele só aparece depois.
 - `react-spinners`: o `GridLoader` tem tempos fixos, e não sorteados, para o servidor e o navegador desenharem o mesmo.
 - `react-type-animation`: com um `splitter` próprio, apaga até a parte que muda, e não algumas letras a mais.

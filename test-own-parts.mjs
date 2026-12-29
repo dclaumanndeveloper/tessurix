@@ -316,6 +316,8 @@ try {
     await page.waitForSelector('#outra')
     assert.equal(await turns('carregando'), true)
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.rfm-marquee')).animationName), 'rfm-scroll')
+    // What the page kept is not what the server knows. React takes the page with the value of the server, and then shows it.
+    await page.waitForFunction(() => JSON.parse(document.querySelector('#horas').textContent)[2] === 2)
     assert.deepEqual(errors, [])
 
     // A policy that refuses the worker: the page draws by itself.

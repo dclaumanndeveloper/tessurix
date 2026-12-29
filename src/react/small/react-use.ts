@@ -1,7 +1,7 @@
 // The most used hooks of the react-use package.
 import { cloneElement, type DependencyList, type Dispatch, type EffectCallback, type ReactElement, type RefObject, type SetStateAction, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import equal from '../../small/fast-deep-equal.js'
-import { type Any, areaOf, inBrowser, listen, placeOf, readConnection, shallow, useBeforePaint, useCall, useDraw, useFrameState, useLast, userEvents, watchIdle, watchNetwork, watchPlace } from './hook-parts.js'
+import { type Any, areaOf, inBrowser, listen, placeOf, readConnection, shallow, useAfterServer, useBeforePaint, useCall, useDraw, useFrameState, useLast, userEvents, watchIdle, watchNetwork, watchPlace } from './hook-parts.js'
 
 export type IHookStateInitAction<S> = S | (() => S)
 export type IHookStateSetAction<S> = S | ((prevState: S) => S)
@@ -548,7 +548,7 @@ export function useWindowScroll(): { x: number; y: number } {
     read()
     return listen(window, 'scroll', read, { passive: true })
   }, [])
-  return state
+  return useAfterServer(state, () => ({ x: 0, y: 0 }))
 }
 export function useWindowSize({ initialWidth = Number.POSITIVE_INFINITY, initialHeight = Number.POSITIVE_INFINITY, onChange }: { initialWidth?: number; initialHeight?: number; onChange?: (width: number, height: number) => void } = {}): { width: number; height: number } {
   const [state, setState] = useFrameState({ width: inBrowser ? innerWidth : initialWidth, height: inBrowser ? innerHeight : initialHeight })
@@ -560,7 +560,7 @@ export function useWindowSize({ initialWidth = Number.POSITIVE_INFINITY, initial
       }),
     [],
   )
-  return state
+  return useAfterServer(state, () => ({ width: initialWidth, height: initialHeight }))
 }
 export type UseMeasureRect = Pick<DOMRectReadOnly, 'x' | 'y' | 'top' | 'left' | 'right' | 'bottom' | 'height' | 'width'>
 export type UseMeasureRef<E extends Element = Element> = (element: E | null) => void
@@ -588,7 +588,7 @@ export function useMedia(query: string, defaultState?: boolean): boolean {
     read()
     return listen(list, 'change', read)
   }, [query])
-  return state
+  return useAfterServer(state, () => defaultState ?? false)
 }
 export interface FullScreenOptions {
   video?: RefObject<(HTMLVideoElement & { webkitEnterFullscreen?: () => void; webkitExitFullscreen?: () => void }) | null>
@@ -738,13 +738,13 @@ function readPlace(trigger: string): LocationSensorState {
 export function useLocation(): LocationSensorState {
   const [state, setState] = useState(() => readPlace('load'))
   useEffect(() => watchMoves(({ type }) => setState(readPlace(type))), [])
-  return state
+  return useAfterServer(state, () => ({ trigger: 'load', length: 1 }))
 }
 export function useSearchParam(param: string): string | null {
   const read = () => (inBrowser ? new URLSearchParams(location.search).get(param) : null)
   const [value, setValue] = useState(read)
   useEffect(() => watchMoves(() => setValue(read())), [param])
-  return value
+  return useAfterServer(value, () => null)
 }
 export function useHash(): readonly [string, (newHash: string) => void] {
   const [hash, setHash] = useState(() => (inBrowser ? location.hash : ''))
@@ -755,7 +755,7 @@ export function useHash(): readonly [string, (newHash: string) => void] {
     },
     [hash],
   )
-  return [hash, set]
+  return [useAfterServer(hash, () => ''), set]
 }
 export interface IUseNetworkState extends Partial<ReturnType<typeof readConnection>> {
   online: boolean | undefined
@@ -769,7 +769,7 @@ const readNetwork = (before?: IUseNetworkState): IUseNetworkState => {
 export function useNetworkState(initialState?: IHookStateInitAction<IUseNetworkState>): IUseNetworkState {
   const [state, setState] = useState<IUseNetworkState>(initialState ?? (() => readNetwork()))
   useEffect(() => watchNetwork(() => setState(readNetwork)), [])
-  return state
+  return useAfterServer(state, () => (initialState ? state : { online: undefined, previous: undefined, since: undefined }))
 }
 export function useTitle(title: string, options: { restoreOnUnmount?: boolean } = {}): void {
   const before = useRef(inBrowser ? document.title : '')
@@ -816,7 +816,7 @@ export function useLocalStorage<T>(key: string, initialValue?: T, options?: Loca
       setState(undefined)
     } catch {}
   }, [key])
-  return [state, set, remove]
+  return [useAfterServer(state, () => initialValue), set, remove]
 }
 export function useSessionStorage<T>(key: string, initialValue?: T, raw?: boolean): [T, (value: T) => void] {
   const [state, setState] = useState<T>(() => {
@@ -831,7 +831,7 @@ export function useSessionStorage<T>(key: string, initialValue?: T, raw?: boolea
       areaOf('session')?.setItem(key, raw ? String(state) : JSON.stringify(state))
     } catch {}
   })
-  return [state, setState]
+  return [useAfterServer(state, () => initialValue as T), setState]
 }
 
 const locked = new Map<HTMLElement, { count: number; stop: () => void }>()

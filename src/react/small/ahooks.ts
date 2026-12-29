@@ -2,7 +2,7 @@
 import { type DependencyList, type Dispatch, type EffectCallback, type Key, type RefObject, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type DebouncedControls, debounce, throttle } from '../../helpers.js'
 import equal from '../../small/fast-deep-equal.js'
-import { type Any, areaOf, connection, inBrowser, listen, readConnection, sameList, useBeforePaint, useCall, useCalls, useDraw, useFrameState, useLast } from './hook-parts.js'
+import { type Any, areaOf, connection, inBrowser, listen, readConnection, sameList, useAfterServer, useBeforePaint, useCall, useCalls, useDraw, useFrameState, useLast } from './hook-parts.js'
 
 type TargetType = HTMLElement | Element | Window | Document
 export type BasicTarget<T extends TargetType = Element> = (() => T | undefined | null) | T | undefined | null | RefObject<T | undefined | null>
@@ -491,7 +491,7 @@ function useStorageState<T>(area: 'local' | 'session', key: string, options: Sto
     if (name === key && storageArea === areaOf(area)) put(read())
   })
   useEffect(() => (listenStorageChange ? listen(window, ['storage', SYNC_STORAGE_EVENT_NAME], sync) : undefined), [listenStorageChange])
-  return [state, set]
+  return [useAfterServer(state, other), set]
 }
 export const useLocalStorageState = <T>(key: string, options?: StorageStateOptions<T>): StorageState<T> => useStorageState('local', key, options)
 export const useSessionStorageState = <T>(key: string, options?: StorageStateOptions<T>): StorageState<T> => useStorageState('session', key, options)
@@ -683,7 +683,7 @@ export function useFullscreen(target: BasicTarget, { onExit, onEnter, pageFullsc
   const { className = 'ahooks-page-fullscreen', zIndex = 999999 } = typeof pageFullscreen === 'object' ? pageFullscreen : {}
   const [full, setFull] = useState(false)
   const last = useRef(false)
-  const isEnabled = inBrowser && document.fullscreenEnabled
+  const isEnabled = useAfterServer(inBrowser && document.fullscreenEnabled, () => false)
   const put = useCall((now: boolean) => {
     if (last.current === now) return
     last.current = now
@@ -722,7 +722,7 @@ export function useFullscreen(target: BasicTarget, { onExit, onEnter, pageFullsc
 export function useDocumentVisibility(): 'hidden' | 'visible' {
   const [state, setState] = useState<'hidden' | 'visible'>(() => (inBrowser ? document.visibilityState : 'visible'))
   useEffect(() => listen(document, 'visibilitychange', () => setState(document.visibilityState)), [])
-  return state
+  return useAfterServer(state, () => 'visible')
 }
 export interface NetworkState extends Partial<ReturnType<typeof readConnection>> {
   since?: Date | undefined
@@ -736,7 +736,7 @@ export function useNetwork(): NetworkState {
       for (const stop of stops) stop()
     }
   }, [])
-  return state
+  return useAfterServer(state, () => ({}))
 }
 export function useTitle(title: string, options: { restoreOnUnmount?: boolean } = {}): void {
   const before = useRef(inBrowser ? document.title : '')
@@ -859,7 +859,7 @@ const readSizes = (): ResponsiveInfo => Object.fromEntries(Object.entries(sizes)
 export function useResponsive(): ResponsiveInfo | undefined {
   const [state, setState] = useState<ResponsiveInfo | undefined>(() => (inBrowser ? readSizes() : undefined))
   useEffect(() => listen(window, 'resize', () => setState((now) => (equal(now, readSizes()) ? now : readSizes()))), [])
-  return state
+  return useAfterServer(state, () => undefined)
 }
 
 // Requests

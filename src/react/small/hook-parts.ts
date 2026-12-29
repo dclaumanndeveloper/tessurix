@@ -1,5 +1,5 @@
 // What the hooks of usehooks, react-use and ahooks have in common.
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
+import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 
 // biome-ignore lint/suspicious/noExplicitAny: the functions of the page may take anything.
 export type Any = any
@@ -13,6 +13,16 @@ export function listen(target: EventTarget | null | undefined, names: string | r
     for (const name of all) target?.removeEventListener(name, run, options)
   }
 }
+const never = () => () => {}
+/** While React takes the HTML of the server, the value has to be the one of the server. Right after, and in what only the browser draws, it is the real one. */
+export const useAfterServer = <T>(value: T, server: () => T): T =>
+  useSyncExternalStore(
+    never,
+    () => true,
+    () => false,
+  )
+    ? value
+    : server()
 /** The value of the last drawing, for what runs later. */
 export function useLast<T>(value: T): RefObject<T> {
   const last = useRef(value)
