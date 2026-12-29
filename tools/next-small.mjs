@@ -1,10 +1,10 @@
 // The packages with one function each. The code of each one is a module of small/, with the names of its package.
-const small = (name) => '@tessurix/runtime/small/' + name
-const inReact = (name) => '@tessurix/react/small/' + name
-const names = (place, list) => Object.fromEntries(list.split(' ').map((name) => [name, [place]]))
+export const small = (name) => '@tessurix/runtime/small/' + name
+export const inReact = (name) => '@tessurix/react/small/' + name
+export const names = (place, list) => Object.fromEntries(list.split(' ').map((name) => [name, [place]]))
 /** What the package gives without a name, and the names that go with it. */
-const main = (place, list) => ({ default: [place], ...(list && names(place, list)) })
-const each = (list, make) => Object.fromEntries(list.split(' ').flatMap(make))
+export const main = (place, list) => ({ default: [place], ...(list && names(place, list)) })
+export const each = (list, make) => Object.fromEntries(list.split(' ').flatMap(make))
 
 const classes = 'Argument ArgumentArray Mapping ReadonlyArgumentArray Value'
 const cases = 'camelCase capitalCase constantCase dotCase kebabCase noCase pascalCase pathCase sentenceCase snakeCase trainCase'
@@ -99,12 +99,14 @@ export const smallClassics = {
 }
 
 /** For import('…'): the packages with all of their names in one place. */
-export const smallWhole = Object.fromEntries(
-  Object.entries(smallOwn).flatMap(([spec, table]) => {
-    const [place, ...others] = new Set(Object.values(table).map(([place, name]) => (name ? undefined : place)))
-    return others.length || !place ? [] : [[spec, place]]
-  }),
-)
+export const wholeOfTable = (table) =>
+  Object.fromEntries(
+    Object.entries(table).flatMap(([spec, table]) => {
+      const [place, ...others] = new Set(Object.values(table).map(([place, name]) => (name ? undefined : place)))
+      return others.length || !place ? [] : [[spec, place]]
+    }),
+  )
+export const smallWhole = wholeOfTable(smallOwn)
 
 /** The first version with the names of today. */
 export const smallSince = { classnames: 2, 'tiny-invariant': 1, 'fast-deep-equal': 3, 'react-fast-compare': 3, mitt: 3, eventemitter3: 4, 'p-limit': 3, 'p-retry': 4, 'change-case': 5, 'pretty-bytes': 5, filesize: 10, 'idb-keyval': 5, ulid: 2, '@paralleldrive/cuid2': 2, nookies: 2, 'cookies-next': 2, 'universal-cookie': 7, 'react-cookie': 7, 'query-string': 7, qs: 6, 'copy-to-clipboard': 3, 'react-copy-to-clipboard': 5, 'file-saver': 2, 'reading-time': 1, 'timeago.js': 4, 'react-timeago': 7, 'currency.js': 2, 'lru-cache': 4, 'node-cache': 5, tinycolor2: 1 }

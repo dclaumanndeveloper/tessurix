@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { iconPackages } from './next-icons.mjs'
+import { partsClassics, partsOwn, partsSince, partsWhole } from './next-parts.mjs'
 import { smallClassics, smallOwn, smallSince, smallWhole } from './next-small.mjs'
 
 /** The TypeScript of the project where the command runs, so the CLI installs no package. */
@@ -281,6 +282,7 @@ export const own = {
   '@date-fns/tz/tzScan': same(zone, 'tzScan TZChange TZChangeInterval'),
   ...each('tz tzName tzOffset', (name) => [['@date-fns/tz/' + name, same(zone, name)]]),
   ...smallOwn,
+  ...partsOwn,
   '@ai-sdk/react': same(chat, 'Chat CreateUIMessage UIMessage UseChatHelpers UseChatOptions UseCompletionHelpers UseCompletionOptions UseObjectHelpers UseObjectOptions experimental_useObject useChat useCompletion useObject'),
 }
 /** What the screen takes from the AI SDK. The code of the server, with the models, stays with it. */
@@ -301,9 +303,10 @@ const classics = {
   'react-resizable-panels': [[/^\D*[23]\b/, classicPanels, panels + '-classic']],
   'react-window': [[/^\D*1\b/, classicWindow, windowed + '-classic']],
   ...smallClassics,
+  ...partsClassics,
 }
 /** The same names in one place, so import('…') changes too. */
-const whole = { ...smallWhole, '@tanstack/react-virtual': virtual, 'react-window': windowed, 'react-virtuoso': virtuoso, '@tanstack/react-table': table, 'react-resizable-panels': panels, cmdk: command, vaul, 'input-otp': otp, 'react-day-picker': calendar, 'react-day-picker/locale': calendar + '-locale', '@date-fns/tz': zone, sonner: toaster, 'react-hot-toast': hot, 'react-hot-toast/headless': hot, ...Object.fromEntries(Object.keys(dates).filter((spec) => !spec.startsWith('date-fns')).map((spec) => [spec, dates[spec].default[0]])), 'date-fns': date, 'date-fns/locale': languages, ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
+const whole = { ...smallWhole, ...partsWhole, '@tanstack/react-virtual': virtual, 'react-window': windowed, 'react-virtuoso': virtuoso, '@tanstack/react-table': table, 'react-resizable-panels': panels, cmdk: command, vaul, 'input-otp': otp, 'react-day-picker': calendar, 'react-day-picker/locale': calendar + '-locale', '@date-fns/tz': zone, sonner: toaster, 'react-hot-toast': hot, 'react-hot-toast/headless': hot, ...Object.fromEntries(Object.keys(dates).filter((spec) => !spec.startsWith('date-fns')).map((spec) => [spec, dates[spec].default[0]])), 'date-fns': date, 'date-fns/locale': languages, ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
 /** What only works together. */
 const together = [
   ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools'],
@@ -324,7 +327,7 @@ const together = [
   ['react-email', '@react-email/components', '@react-email/render', ...Object.keys(emailElements).map((name) => '@react-email/' + name)],
 ]
 /** The first version with the names of today. An older one stays in the project. */
-const since = { ...smallSince, ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'date-fns': 3, dayjs: 1, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, 'embla-carousel': 8, 'embla-carousel-react': 8, 'embla-carousel-autoplay': 8, 'react-resizable-panels': 2, '@tanstack/react-virtual': 3, '@tanstack/virtual-core': 3, 'react-window': 1, 'react-virtuoso': 4, '@tanstack/react-table': 8, '@tanstack/table-core': 8, cmdk: 1, vaul: 1, 'input-otp': 1, 'react-day-picker': 9, '@date-fns/tz': 1, sonner: 1, 'react-hot-toast': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
+const since = { ...smallSince, ...partsSince, ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'date-fns': 3, dayjs: 1, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, 'embla-carousel': 8, 'embla-carousel-react': 8, 'embla-carousel-autoplay': 8, 'react-resizable-panels': 2, '@tanstack/react-virtual': 3, '@tanstack/virtual-core': 3, 'react-window': 1, 'react-virtuoso': 4, '@tanstack/react-table': 8, '@tanstack/table-core': 8, cmdk: 1, vaul: 1, 'input-otp': 1, 'react-day-picker': 9, '@date-fns/tz': 1, sonner: 1, 'react-hot-toast': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
 /** The last version with these names. A newer one stays in the project. */
 const until = { '@tanstack/react-table': 8, '@tanstack/table-core': 8 }
 const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
@@ -348,6 +351,8 @@ export function sharedPackages(base, dependencies) {
     if (until[name] && !(Math.min(...(majors.length ? majors : [majorOf(base, name)])) <= until[name])) kept.add(name)
     // Its render() did not give a Promise yet.
     if (name === '@react-email/components' && /^\D*0\.0\.([01]?\d|2[0-5])$/.test(range)) kept.add(name)
+    // They had the property css, of Emotion.
+    if (name === 'react-spinners' && /^\D*0\.(\d|10)\b/.test(range)) kept.add(name)
     if (known.has(name)) continue
     if (partners.test(name)) kept.add('@tanstack/react-query')
     // Its other plugins and its other frameworks are made for its engine.
@@ -425,13 +430,14 @@ export const packagesIn = (text) => [...text.matchAll(new RegExp(`['"](${[...kno
 export function ownPackages(output, kept = new Set(), dependencies = {}) {
   const classicOf = (spec) => classics[spec]?.find(([version]) => version.test(dependencies[spec] ?? ''))
   const tableOf = (spec) => classicOf(spec)?.[1] ?? own[spec]
-  const wholeOf = (spec) => classicOf(spec)?.[2] ?? whole[spec]
+  const wholeOf = (spec) => (classicOf(spec) ? classicOf(spec)[2] : whole[spec])
   const files = []
   const seen = new Set()
   for (const [path, text] of output) {
     if (typeof text === 'string' && path.endsWith('.css')) {
       const changes = [...text.matchAll(/@import\s+(?:url\(\s*)?(['"])sonner\/dist\/styles\.css\1[^;]*;[ \t]*\n?/g)].map(({ index, 0: all }) => ({ name: 'sonner', start: index, end: index + all.length, line: '' }))
       for (const { index, 0: all, 1: before, 2: quote } of text.matchAll(/(@import\s+(?:url\(\s*)?)(['"])react-day-picker\/(?:src\/|dist\/)?style\.css\2/g)) changes.push({ name: 'react-day-picker', start: index + before.length, end: index + all.length, line: `${quote}${calendar}.css${quote}` })
+      for (const { index, 0: all, 1: before, 2: quote, 3: name, 4: sheet } of text.matchAll(/(@import\s+(?:url\(\s*)?)(['"])~?(react-loading-skeleton|react-tooltip)\/dist\/(?:react-)?(skeleton|tooltip)(?:\.min)?\.css\2/g)) changes.push({ name, start: index + before.length, end: index + all.length, line: `${quote}@tessurix/react/${sheet}.css${quote}` })
       if (changes.length) files.push({ path, text, changes })
     }
     if (typeof text !== 'string' || !/\.[cm]?[jt]sx?$/.test(path) || !named.test(text)) continue

@@ -143,14 +143,15 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     for (const slug of ['core', 'browser', 'server', 'navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'textarea', 'toaster', 'toaster-style', 'hot-toast', 'hot-toast-style', 'sheet', 'command', 'drawer', 'drawer-style', 'otp', 'calendar', 'calendar-dates', 'calendar-locale', 'drop', 'motion', 'drag', 'email', 'chat', 'carousel', 'panel-parts', 'panels', 'panels-classic', 'virtual', 'window', 'window-classic', 'virtuoso', 'table-classic', 'address', 'docs'])
       for (const path of ['src/react/' + slug + '.ts', 'dist/react/' + slug + '.js'])
         await put(path, (await readFile(path, 'utf8')).replaceAll('../runtime.js', '@tessurix/runtime').replaceAll('../session.js', '@tessurix/runtime/session').replaceAll(/\.\.\/(intl|theme|progress|store|search|query|query-tools|fields|resolvers|helpers|drop|motion|drag|email|chat|carousel|virtual|virtuoso|table-classic|docs|docs-parts|date|date-locale|date-zone)\.js/g, '@tessurix/runtime/$1').replaceAll('../node.js', '@tessurix/runtime/node'))
-    await copy('src/react/calendar.css')
+    const sheets = ['calendar', 'skeleton', 'tooltip']
+    for (const sheet of sheets) await copy(`src/react/${sheet}.css`)
     // The ones of Radix UI, each with the names of its package. base, roving and field are only for them.
     const primitives = (await readdir('src/react/primitives')).map((file) => file.slice(0, -3))
     for (const slug of primitives) for (const path of ['src/react/primitives/' + slug + '.ts', 'dist/react/primitives/' + slug + '.js']) await put(path, await readFile(path, 'utf8'))
-    for (const file of await readdir('src/react/small')) for (const path of ['src/react/small/' + file, 'dist/react/small/' + file.replace(/ts$/, 'js')]) await put(path, (await readFile(path, 'utf8')).replaceAll(/\.\.\/\.\.\/small\/([\w-]+)\.js/g, '@tessurix/runtime/small/$1'))
+    for (const file of await readdir('src/react/small')) for (const path of ['src/react/small/' + file, 'dist/react/small/' + file.replace(/ts$/, 'js')]) await put(path, (await readFile(path, 'utf8')).replaceAll(/\.\.\/\.\.\/(small\/[\w-]+|helpers)\.js/g, '@tessurix/runtime/$1'))
     const types = './src/react/browser.ts'
     spec.exports = {
-      './calendar.css': './src/react/calendar.css',
+      ...Object.fromEntries(sheets.map((sheet) => [`./${sheet}.css`, `./src/react/${sheet}.css`])),
       '.': { types, browser: './dist/react/browser.js', default: './dist/react/server.js' },
       ...Object.fromEntries(
         ['navigation', 'link', 'form', 'image', 'google', 'dynamic', 'error', 'actions', 'actions-server', 'session', 'intl', 'head', 'router', 'pages', 'pages-server', 'script', 'theme', 'progress', 'store', 'search', 'query', 'query-tools', 'swr', 'fields', 'resolvers', 'helpers', 'textarea', 'toaster', 'hot-toast', 'command', 'drawer', 'otp', 'calendar', 'calendar-locale', 'drop', 'motion', 'drag', 'email', 'chat', 'carousel', 'panels', 'panels-classic', 'virtual', 'window', 'window-classic', 'virtuoso', 'table-classic', 'docs'].map((slug) => [
@@ -222,7 +223,7 @@ export async function createApplication({origin,waitUntil}={}){
     await copy('tools/project.mjs')
     await copy('tools/test.mjs')
     for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze', 'extract-messages', 'bundler-syntax', 'exit-code', 'generate']) await copy('tools/' + file + '.mjs')
-    for (const file of ['migrate-next', 'migrate-next-write', 'next-adapter', 'next-auth', 'next-clerk', 'next-compiler', 'next-configs', 'next-docs', 'next-i18next', 'next-icons', 'next-csp', 'next-extras', 'next-generate', 'next-intl', 'next-loaders', 'next-own', 'next-small', 'next-pages', 'next-prisma', 'next-react', 'next-rules', 'next-source', 'next-tools']) await copy('tools/' + file + '.mjs')
+    for (const file of ['migrate-next', 'migrate-next-write', 'next-adapter', 'next-auth', 'next-clerk', 'next-compiler', 'next-configs', 'next-docs', 'next-i18next', 'next-icons', 'next-csp', 'next-extras', 'next-generate', 'next-intl', 'next-loaders', 'next-own', 'next-parts', 'next-small', 'next-pages', 'next-prisma', 'next-react', 'next-rules', 'next-source', 'next-tools']) await copy('tools/' + file + '.mjs')
     await copy('tools/icon-names.json')
     await copy('tools/radix-icon-names.json')
     for (const file of ['environment', 'embed']) await copy('tools/' + file + '.d.ts')

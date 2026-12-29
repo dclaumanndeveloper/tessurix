@@ -27,7 +27,7 @@ export interface Measurable {
   getBoundingClientRect(): DOMRect
 }
 
-interface Box {
+export interface Box {
   x: number
   y: number
   width: number
@@ -80,7 +80,7 @@ const cuts = (node: Element) => {
   return /auto|scroll|overlay|hidden|clip/.test(css.overflow + css.overflowX + css.overflowY) && css.display !== 'inline' && css.display !== 'contents'
 }
 /** The elements around that hide what goes out of them. */
-function clippers(node: Element): Element[] {
+export function clippers(node: Element): Element[] {
   if (onTop(node)) return []
   const all: Element[] = []
   let { position } = styleOf(node)
@@ -123,7 +123,7 @@ function scaleOf(node: HTMLElement) {
 }
 const zoomOf = (node: Element) => (node as Element & { currentCSSZoom?: number }).currentCSSZoom || 1
 /** The visible part of the window. */
-function screen(node: Element): Box {
+export function screen(node: Element): Box {
   const view = viewOf(node)
   const html = pageOf(node).documentElement
   const seen = view.visualViewport
@@ -132,7 +132,7 @@ function screen(node: Element): Box {
   if (bar > 0 && bar <= 25 && html.getBoundingClientRect().left + html.scrollLeft <= 0 && !/^(auto)?$/.test(styleOf(html).scrollbarGutter)) width -= bar
   return { x: seen?.offsetLeft ?? 0, y: seen?.offsetTop ?? 0, width, height: seen?.height ?? html.clientHeight }
 }
-function innerOf(node: Element): Box {
+export function innerOf(node: Element): Box {
   const [x, y] = scaleOf(node as HTMLElement)
   const rect = node.getBoundingClientRect()
   return { x: rect.left + node.clientLeft * x, y: rect.top + node.clientTop * y, width: node.clientWidth * x, height: node.clientHeight * y }
@@ -342,7 +342,7 @@ function onMove(node: Element, tell: () => void): () => void {
     watch?.disconnect()
   }
 }
-function follow(anchor: Measurable, box: HTMLElement, arrow: HTMLElement | null, always: boolean, tell: () => void): () => void {
+export function follow(anchor: Measurable, box: HTMLElement, arrow: HTMLElement | null, always: boolean, tell: () => void): () => void {
   const node = anchor instanceof Element ? anchor : null
   const targets = new Set([...(node ? scrollers(node) : []), ...scrollers(box)])
   for (const target of targets) for (const name of ['scroll', 'resize']) target.addEventListener(name, tell, { passive: true })

@@ -94,9 +94,58 @@ AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR
 ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+The names, the options and the behavior of the small components follow these
+packages, all under the MIT License: src/react/small/error-boundary.ts follows
+react-error-boundary, Copyright (c) 2020 Brian Vaughn;
+src/react/small/loading-skeleton.ts and src/react/skeleton.css follow
+react-loading-skeleton, Copyright 2023 David Tang; src/react/small/spinners.ts
+follows react-spinners, Copyright (c) 2017 David Hu; src/react/small/countup.ts
+and src/small/countup.ts follow react-countup, Copyright (c) 2018 Glenn Reyes,
+and countUp.js, by Jamie Perkins; src/react/small/type-animation.ts follows
+react-type-animation, Copyright (c) 2021 maxeth; src/react/small/marquee.ts
+follows react-fast-marquee, Copyright (c) 2020 justin-chu;
+src/react/small/infinite-scroll.ts and
+src/react/small/infinite-scroll-classic.ts follow
+react-infinite-scroll-component, Copyright (c) 2019
+react-infinite-scroll-component; src/react/small/otp-input.ts follows
+react-otp-input, Copyright (c) 2018 - 2023, Devfolio;
+src/react/small/use-measure.ts follows react-use-measure, Copyright (c)
+2019-2025 Poimandres; src/react/small/wrap-balancer.ts follows
+react-wrap-balancer, Copyright (c) 2022 Shu Ding; src/react/small/responsive.ts
+follows react-responsive, Copyright (c) 2024 Contra;
+src/react/small/idle-timer.ts and src/small/idle-timer.ts follow
+react-idle-timer, Copyright (c) 2022 Randy Lebeau; src/react/small/to-print.ts
+follows react-to-print, Copyright (c) 2024 Matthew Herbst, Gregory Nowakowski;
+src/react/small/remove-scroll.ts follows react-remove-scroll, Copyright (c) 2017
+Anton Korzunov; src/react/small/focus-trap.ts and src/small/focus-trap.ts follow
+focus-trap-react and focus-trap, Copyright (c) 2015-2016 David Clark;
+src/react/small/modal.ts follows react-modal, Copyright (c) 2017 Ryan Florence;
+src/react/small/tooltip.ts and src/react/tooltip.css follow react-tooltip,
+Copyright (c) 2022 ReactTooltip Team; src/react/small/usehooks.ts follows
+@uidotdev/usehooks, Copyright (c) 2023 ui.dev; src/react/small/ahooks.ts follows
+ahooks, by its contributors; src/react/small/scroll.ts follows react-scroll, by
+Joachim Karlsson and contributors; src/react/small/turnstile.ts follows
+@marsidev/react-turnstile, Copyright (c) 2022 Luis Marsiglia;
+src/react/small/recaptcha.ts follows react-google-recaptcha and
+react-async-script, Copyright (c) 2015-2017 Hugo Dozois;
+src/react/small/share.ts and src/react/small/share-icons.ts follow react-share,
+Copyright (c) 2015 Klaus Nygård; src/react/small/confetti.ts follows
+react-confetti, Copyright (c) 2016 Aaron Lampros. src/react/small/react-use.ts
+follows react-use, which its authors put in the public domain with the
+Unlicense.
+src/small/confetti.ts follows canvas-confetti, Copyright (c) 2020, Kiril Vatev,
+under the ISC License, whose text is above. src/react/small/helmet.ts follows
+react-helmet-async, by its contributors, under the Apache License, Version 2.0,
+and src/react/small/signature.ts follows react-signature-canvas and trim-canvas,
+Copyright (c) 2016 Anton Gilgur, under the same license, and signature_pad, by
+Szymon Nowak, under the MIT License. src/react/small/transition-group.ts follows
+react-transition-group, Copyright (c) 2018, React Community, forked from React,
+Copyright 2013-present, Facebook, Inc., under the BSD 3-Clause License below.
+The part of src/react/small/responsive.ts that compares a query with the values of a
+device follows css-mediaquery, Copyright 2014 Yahoo! Inc., under the same license.
 src/small/filesize.ts and src/small/filesize-classic.ts follow filesize,
 Copyright (c) 2026, Jason Mulligan, and src/small/qs.ts follows qs, Copyright (c)
-2014, Nathan LaFreniere and other contributors. Both are distributed under the
+2014, Nathan LaFreniere and other contributors. They are distributed under the
 BSD 3-Clause License:
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
