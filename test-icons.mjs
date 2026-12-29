@@ -7,6 +7,7 @@ import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 import { ownIcons } from './tools/next-icons.mjs'
 
 const { version } = JSON.parse(await readFile('src/icons/lucide.json', 'utf8'))
+const { version: radixVersion } = JSON.parse(await readFile('src/icons/radix.json', 'utf8'))
 
 const output = new Map([
   ['a.tsx', "import { Home, type LucideProps as P, Github } from 'lucide-react'\nimport Sino from 'lucide-react/dist/esm/icons/bell.js'\nexport { X as Fecha } from 'lucide-react'\nimport * as I from 'lucide-react'\nconst s = I.Sun\nconst t = () => import('lucide-react/icons/home')"],
@@ -15,14 +16,25 @@ const output = new Map([
   ['d.ts', "import * as I from 'lucide-react'\nI.Github"],
 ])
 const found = ownIcons(output, new Set(['a.tsx', 'c.mdx']))
-assert.deepEqual([found.used, [...found.left], found.gone], [true, ['Github'], false])
+assert.deepEqual([found.used, [...found.left], found.gone], [true, [['lucide-react', new Set(['Github'])], ['@radix-ui/react-icons', new Set()]], ['@radix-ui/react-icons']])
 assert.equal(output.get('a.tsx'), "import { Home, type LucideProps as P } from '@tessurix/icons'\nimport { Github } from 'lucide-react'\nimport { Bell as Sino } from '@tessurix/icons'\nexport { X as Fecha } from '@tessurix/icons'\nimport * as I from '@tessurix/icons'\nconst s = I.Sun\nconst t = () => import('@tessurix/icons').then((icons) => ({ default: icons.House }))")
 assert.equal(output.get('b.ts'), "import { LucideProvider, Icon } from '@tessurix/icons/react'\nimport { default as tudo } from '@tessurix/icons/react/dynamic'\nexport * from '@tessurix/icons/react'\ntype L = import('@tessurix/icons/react').LucideIcon")
 assert.equal(output.get('c.mdx'), "import { Sun } from '@tessurix/icons'\n\nTexto com import { Sun } from 'lucide-react' no meio.")
 assert.match(output.get('d.ts'), /'lucide-react'/)
+{
+  // The ones of Radix. A name that they do not have stays.
+  const radix = new Map([
+    ['a.tsx', "import { HomeIcon, Cross2Icon as X } from '@radix-ui/react-icons'\nimport * as R from '@radix-ui/react-icons'\nR.SunIcon"],
+    ['b.tsx', "import { MoonIcon, NadaIcon } from '@radix-ui/react-icons'\nimport type { IconProps } from '@radix-ui/react-icons'"],
+  ])
+  const { left, gone } = ownIcons(radix, new Set(['a.tsx']))
+  assert.deepEqual([[...left.get('@radix-ui/react-icons')], gone], [['NadaIcon'], ['lucide-react']])
+  assert.equal(radix.get('a.tsx'), "import { HomeIcon, Cross2Icon as X } from '@tessurix/icons/radix'\nimport * as R from '@tessurix/icons/radix'\nR.SunIcon")
+  assert.equal(radix.get('b.tsx'), "import { MoonIcon } from '@tessurix/icons/react/radix'\nimport { NadaIcon } from '@radix-ui/react-icons'\nimport type { IconProps } from '@tessurix/icons/react/radix'")
+}
 
 const { app, cli, put, build, serve, remove } = await installedApp('icones', {
-  '@tessurix/react': '', '@tessurix/icons': '', react: '^19', 'react-dom': '^19', '@types/react': '^19', '@types/react-dom': '^19', 'lucide-react': version,
+  '@tessurix/react': '', '@tessurix/icons': '', react: '^19', 'react-dom': '^19', '@types/react': '^19', '@types/react-dom': '^19', 'lucide-react': version, '@radix-ui/react-icons': radixVersion,
 })
 const browser = await launchBrowser()
 try {
@@ -56,6 +68,21 @@ for (const view of views) {
 }
 `)
   execFileSync(process.execPath, ['compara.mjs'], { cwd: app, stdio: 'inherit' })
+  await put('compara-radix.mjs', `import assert from 'node:assert/strict'
+import { createElement as c } from 'react'
+import { renderToStaticMarkup as html } from 'react-dom/server'
+import * as radix from '@radix-ui/react-icons'
+import * as react from '@tessurix/icons/react/radix'
+import * as own from '@tessurix/icons/radix'
+const names = Object.keys(radix).filter((name) => !/^(default|module\\.exports|__esModule)$/.test(name)).sort()
+assert(names.length > 300)
+assert.deepEqual(Object.keys(react).sort(), names)
+assert.deepEqual(Object.keys(own).sort(), names)
+// The attributes do not always come in the same order.
+const read = (text) => [...text.matchAll(/<(\\w+)([^>]*)>/g)].map(([, tag, attrs]) => [tag, (attrs.match(/[\\w:-]+="[^"]*"/g) ?? []).sort()])
+for (const name of names) for (const look of [{}, { color: 'red', width: 20, className: 'w-4', 'aria-label': 'x' }]) assert.deepEqual(read(html(c(react[name], look))), read(html(c(radix[name], look))), name)
+`)
+  execFileSync(process.execPath, ['compara-radix.mjs'], { cwd: app, stdio: 'inherit' })
 
   // Without React, the same HTML too, and signals in the look.
   await put('src/pages/index.tsx', `import { h, signal } from '@tessurix/runtime'
@@ -72,11 +99,14 @@ export default function Home() {
   await put('src/pages/servidor.server.tsx', `import { h } from '@tessurix/runtime'
 import { icons } from '@tessurix/icons'
 export default function Servidor() { return <main>{Object.entries(icons).map(([nome, Icone]) => <Icone data-nome={nome} />)}</main> }`)
+  await put('src/pages/radix.server.tsx', `import { h } from '@tessurix/runtime'
+import * as icons from '@tessurix/icons/radix'
+export default function Radix() { return <main>{Object.entries(icons).map(([nome, Icone]) => <Icone data-nome={nome} color="red" className="w-4" />)}</main> }`)
   const ran = build()
   assert.equal(ran.status, 0, ran.stdout + ran.stderr)
   const files = async (folder) => (await readdir(folder, { recursive: true, withFileTypes: true })).filter((item) => item.isFile()).map((item) => join(item.parentPath, item.name))
   await serve('start', async (address, log) => {
-    await put('lista.mjs', "import { createElement as c } from 'react'\nimport { renderToStaticMarkup as html } from 'react-dom/server'\nimport { House, icons } from 'lucide-react'\nconst a = { size: 48, absoluteStrokeWidth: true, className: 'a b', strokeLinecap: 'butt', 'aria-label': 'Casa', style: { color: 'red' } }\nconsole.log(JSON.stringify([html(c('p', null, c(House), c(House, a))), html(c('p', null, c(House, { size: 10, color: 'green' }), c(House, { size: 12, color: 'green' }))), Object.entries(icons).map(([nome, icone]) => html(c(icone, { 'data-nome': nome }))).join('')]))")
+    await put('lista.mjs', "import { createElement as c } from 'react'\nimport { renderToStaticMarkup as html } from 'react-dom/server'\nimport { House, icons } from 'lucide-react'\nimport * as radix from '@radix-ui/react-icons'\nconst a = { size: 48, absoluteStrokeWidth: true, className: 'a b', strokeLinecap: 'butt', 'aria-label': 'Casa', style: { color: 'red' } }\nconsole.log(JSON.stringify([html(c('p', null, c(House), c(House, a))), html(c('p', null, c(House, { size: 10, color: 'green' }), c(House, { size: 12, color: 'green' }))), Object.entries(icons).map(([nome, icone]) => html(c(icone, { 'data-nome': nome }))).join(''), Object.entries(radix).filter(([nome]) => /Icon$/.test(nome)).map(([nome, icone]) => html(c(icone, { 'data-nome': nome, color: 'red', className: 'w-4' }))).join('')]))")
     const wanted = JSON.parse(execFileSync(process.execPath, ['lista.mjs'], { cwd: app, encoding: 'utf8', maxBuffer: 9e6 }))
     const page = await browser.newPage()
     const errors = []
@@ -110,6 +140,12 @@ export default function Servidor() { return <main>{Object.entries(icons).map(([n
     const [here, there] = [await tree('main'), await tree(wanted[2])]
     assert(here.length > 2000)
     assert.deepEqual(here, there)
+    await page.goto(address + '/radix')
+    const [ours, theirs] = [await tree('main'), await tree(wanted[3])]
+    assert(ours.length > 300)
+    // The names of a module come in another order.
+    const byName = (list) => list.sort((a, b) => (a[2]['data-nome'] < b[2]['data-nome'] ? -1 : 1))
+    assert.deepEqual(byName(ours), byName(theirs))
     assert.deepEqual(errors, [], log())
     await page.close()
   })
@@ -148,7 +184,7 @@ export default function Home() {
     await mkdir(dirname(join(next, path)), { recursive: true })
     await writeFile(join(next, path), text)
   }
-  for (const path of ['index.tsx', 'servidor.server.tsx']) await rm(join(app, 'src/pages', path))
+  for (const path of ['index.tsx', 'servidor.server.tsx', 'radix.server.tsx']) await rm(join(app, 'src/pages', path))
   execFileSync(process.execPath, [cli, 'migrate-next', next, '--write', '.', '--force'], { cwd: app, stdio: 'inherit' })
   const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'))
   assert(pkg.dependencies['@tessurix/icons'])

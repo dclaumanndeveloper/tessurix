@@ -47,7 +47,8 @@ function joined(values: unknown[], run: (...values: unknown[]) => Primitive): Pr
     },
   }
 }
-const attribute = (name: string) => (/^(stroke|fill)[A-Z]|^vectorEffect$/.test(name) ? name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()) : name)
+/** strokeWidth -> stroke-width */
+export const attribute = (name: string) => (/^(stroke|fill|clip)[A-Z]|^vectorEffect$/.test(name) ? name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()) : name)
 
 function draw(icon: AnyIcon, { size, color, width, height, strokeWidth, absoluteStrokeWidth, nonScalingStroke, class: own, className, children, ...rest }: LucideProps): HTMLElement {
   const look = usual.use()

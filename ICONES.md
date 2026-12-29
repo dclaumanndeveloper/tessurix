@@ -78,6 +78,19 @@ import { DynamicIcon } from '@tessurix/icons/react/dynamic'
 <DynamicIcon name="house" size={20} fallback={() => <span />} />
 ```
 
+## Ícones do Radix
+
+Os 318 desenhos de `@radix-ui/react-icons`, com os mesmos nomes, estão em um endereço à parte:
+
+```tsx
+import { SunIcon } from '@tessurix/icons/radix'
+
+// Em um componente React
+import { SunIcon } from '@tessurix/icons/react/radix'
+```
+
+`color` pinta o desenho, e as outras propriedades vão para o `<svg>`. O tamanho é de 15 por 15: mude com `width` e `height` ou pelo CSS. Como no original, eles não recebem `aria-hidden` sozinhos.
+
 ## Ícones seus
 
 ```tsx
@@ -106,6 +119,8 @@ Os ícones que a página não usa ficam de fora. Medido com esbuild, minificado 
 - Em um projeto com `lucide-react` 0, alguns ícones mudam um pouco de desenho, porque foram refeitos no Lucide 1. O relatório também avisa.
 - `LucideProvider` em uma página do servidor só alcança os componentes React. Use `withIcons` para os outros.
 
+`@radix-ui/react-icons` também é trocado, do mesmo jeito.
+
 ## Atualizar os desenhos
 
 Para quem mantém o Tessurix:
@@ -118,4 +133,4 @@ Sem a versão, usa a mais nova. O comando baixa o Lucide do npm, confere a integ
 
 ## Licença
 
-O código é do Tessurix, com a licença Apache-2.0. Os desenhos são do Lucide, com a licença ISC, e em parte do Feather, com a licença MIT. Os dois textos vão no pacote, em `LICENSE-lucide.txt`.
+O código é do Tessurix, com a licença Apache-2.0. Os desenhos são do Lucide, com a licença ISC, e em parte do Feather, com a licença MIT. Os dois textos vão no pacote, em `LICENSE-lucide.txt`. Os desenhos do Radix têm a licença MIT, em `LICENSE-radix.txt`.

@@ -16,13 +16,14 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | sonner, react-hot-toast | Convertidos | [Avisos na tela](AVISOS.md), em React, e `sonner` e `toast`, com signals | Pronto |
 | react-toastify | Sim | [Avisos na tela](AVISOS.md) | Pronto, com outros nomes |
 | cmdk, vaul, input-otp, react-day-picker | Convertidos | [Comandos, gaveta, código e calendário](PAINEIS.md), em React, e `command`, `drawer`, `input-otp`, `calendar` e `date-picker`, com signals | Pronto |
-| embla-carousel, swiper | Sim. `import 'swiper/css'` também | `carousel` | Pronto |
-| react-resizable-panels | Sim | `resizable` | Pronto |
+| embla-carousel, embla-carousel-react, embla-carousel-autoplay | Convertidos. Os outros plugins continuam como pacotes | [Carrossel](CARROSSEL.md), com e sem React, e `carousel`, com signals | Pronto |
+| swiper | Sim. `import 'swiper/css'` também | `carousel` | Pronto, com outros nomes |
+| react-resizable-panels | Convertido, das versões 2 a 4. A grade e as abas da versão 4 continuam como pacote | [Painéis](CARROSSEL.md#painéis), em React, e `resizable`, com signals | Pronto |
 | react-select, downshift | Sim | `select` e `combobox` | Pronto |
 | Floating UI | Sim | O posicionamento de `popover`, `tooltip` e dos menus | Pronto nos componentes |
 | Recharts, Chart.js | Sim | `chart` | Pronto |
 | D3, Leaflet, three, react-three-fiber | Sim | Não | Não. São motores de desenho |
-| lucide-react | Convertido | [Ícones](ICONES.md), com os mesmos desenhos e nomes | Pronto |
+| lucide-react, @radix-ui/react-icons | Convertidos | [Ícones](ICONES.md), com os mesmos desenhos e nomes | Pronto |
 | Heroicons, Phosphor, Font Awesome | Sim | `import Icone from './icone.svg?component'` | Não. O valor é o desenho dos ícones |
 | Motion, auto-animate | Convertidos | [Animações](ANIMACOES.md) | Pronto |
 | react-spring | Sim | [Animações](ANIMACOES.md) | Pronto, com outros nomes |
@@ -70,7 +71,7 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 |---|---|---|---|
 | NextAuth (Auth.js) | Sim | [Login](LOGIN.md), com provedores, senha, link por e-mail e passkeys | Pronto |
 | Better Auth, iron-session, Clerk | Sim | [Login](LOGIN.md) | Pronto |
-| bcryptjs, jose, jsonwebtoken | Sim | O login já guarda senhas e assina sessões | Pronto |
+| bcryptjs, jose, jsonwebtoken | Sim | O [login](LOGIN.md) assina as sessões. A senha é conferida pelo código do projeto, com o bcryptjs ou com o `scrypt` do Node | Pronto para as sessões |
 | Prisma, Drizzle, Kysely, Knex, TypeORM, Mongoose | Sim | Não | Não. Um ORM é um produto à parte |
 | pg, mysql2, better-sqlite3, libsql, PGlite, MongoDB, ioredis, Upstash | Sim | Não | Não. São os clientes dos bancos |
 | Supabase, Firebase, firebase-admin | Sim | Não | Não. São serviços |

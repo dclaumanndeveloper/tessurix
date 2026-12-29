@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { iconPackages } from './next-icons.mjs'
 
 /** The TypeScript of the project where the command runs, so the CLI installs no package. */
 const ts = createRequire(join(process.cwd(), 'package.json'))('typescript')
@@ -19,6 +20,8 @@ const helpers = '@tessurix/react/helpers'
 const drop = '@tessurix/react/drop'
 const motion = '@tessurix/react/motion'
 const drag = '@tessurix/react/drag'
+const carousel = '@tessurix/runtime/carousel'
+const panels = '@tessurix/react/panels'
 const env = '@tessurix/runtime/env'
 const email = '@tessurix/react/email'
 const chat = '@tessurix/react/chat'
@@ -253,6 +256,11 @@ export const own = {
   'react-day-picker/locale': same(calendar + '-locale', dateLocales + ' DayPickerLocale DayPickerLocaleLabels Locale'),
   ...each(dateLocales, (name) => [['react-day-picker/locale/' + fileOfLocale(name), same(calendar + '-locale', name)]]),
   ...each('style src/style dist/style', (name) => [['react-day-picker/' + name + '.css', { '': [calendar + '.css'] }]]),
+  'embla-carousel': { default: [carousel, 'EmblaCarousel'], ...same(carousel, 'CreateOptionsType CreatePluginType EmblaCarouselType EmblaEventListType EmblaEventType EmblaOptionsType EmblaPluginType EmblaPluginsType EngineType OptionsHandlerType ScrollBodyType') },
+  'embla-carousel-react': { default: ['@tessurix/react/carousel', 'useEmblaCarousel'], ...same('@tessurix/react/carousel', 'EmblaViewportRefType UseEmblaCarouselType') },
+  'embla-carousel-autoplay': { default: [carousel + '-autoplay', 'Autoplay'], ...same(carousel + '-autoplay', 'AutoplayOptionsType AutoplayType') },
+  // The version 4. The names of the version 3 are in classicPanels.
+  'react-resizable-panels': same(panels, 'Group Panel Separator SeparatorOverlay isCoarsePointer useDefaultLayout useGroupCallbackRef useGroupRef useIsResizing usePanelCallbackRef usePanelRef useParentGroup useParentPanel GroupImperativeHandle GroupProps Layout LayoutChangedMeta LayoutStorage OnGroupLayoutChange OnGroupLayoutChanged OnPanelResize Orientation PanelImperativeHandle PanelProps PanelSize ParentGroup ParentPanel ResizePreviewMode SeparatorOverlayProps SeparatorProps SizeUnit SnapBehavior'),
   '@date-fns/tz': same(zone, 'TZDate TZDateMini constructFromSymbol tz tzName tzOffset tzScan TZChange TZChangeInterval TZNameFormat'),
   '@date-fns/tz/date': same(zone, 'TZDate TZDateMini'),
   '@date-fns/tz/date/mini': same(zone, 'TZDateMini'),
@@ -270,8 +278,10 @@ export const screenOfAi = {
 }
 /** import * as motion from 'motion/react-client': the name inside the own module. */
 export const bags = { 'motion/react-client': 'motion', 'framer-motion/client': 'motion', 'motion/react-m': 'm', 'framer-motion/m': 'm' }
+/** The versions 2 and 3 of react-resizable-panels. Panel is in both, with other sizes and another handle. */
+const classicPanels = same(panels + '-classic', 'DATA_ATTRIBUTES Panel PanelGroup PanelResizeHandle assert customizeGlobalCursorStyles disableGlobalCursorStyles enableGlobalCursorStyles getIntersectingRectangle getPanelElement getPanelElementsForGroup getPanelGroupElement getResizeHandleElement getResizeHandleElementIndex getResizeHandleElementsForGroup getResizeHandlePanelIds intersects setNonce usePanelGroupContext CustomCursorStyleConfig ImperativePanelGroupHandle ImperativePanelHandle PanelGroupOnLayout PanelGroupProps PanelGroupStorage PanelOnCollapse PanelOnExpand PanelOnResize PanelProps PanelResizeHandleOnDragging PanelResizeHandleProps PointerHitAreaMargins')
 /** The same names in one place, so import('…') changes too. */
-const whole = { cmdk: command, vaul, 'input-otp': otp, 'react-day-picker': calendar, 'react-day-picker/locale': calendar + '-locale', '@date-fns/tz': zone, sonner: toaster, 'react-hot-toast': hot, 'react-hot-toast/headless': hot, ...Object.fromEntries(Object.keys(dates).filter((spec) => !spec.startsWith('date-fns')).map((spec) => [spec, dates[spec].default[0]])), 'date-fns': date, 'date-fns/locale': languages, ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
+const whole = { 'react-resizable-panels': panels, cmdk: command, vaul, 'input-otp': otp, 'react-day-picker': calendar, 'react-day-picker/locale': calendar + '-locale', '@date-fns/tz': zone, sonner: toaster, 'react-hot-toast': hot, 'react-hot-toast/headless': hot, ...Object.fromEntries(Object.keys(dates).filter((spec) => !spec.startsWith('date-fns')).map((spec) => [spec, dates[spec].default[0]])), 'date-fns': date, 'date-fns/locale': languages, ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
 /** What only works together. */
 const together = [
   ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools'],
@@ -281,13 +291,14 @@ const together = [
   ['@ai-sdk/react'],
   // Another package that has it inside gives its dates to the project, and takes the ones of the project.
   ['dayjs'],
+  ['embla-carousel', 'embla-carousel-react', 'embla-carousel-autoplay'],
   // The list of the notices is only one.
   ['sonner'],
   ['react-hot-toast'],
   ['react-email', '@react-email/components', '@react-email/render', ...Object.keys(emailElements).map((name) => '@react-email/' + name)],
 ]
 /** The first version with the names of today. An older one stays in the project. */
-const since = { ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'date-fns': 3, dayjs: 1, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, cmdk: 1, vaul: 1, 'input-otp': 1, 'react-day-picker': 9, '@date-fns/tz': 1, sonner: 1, 'react-hot-toast': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
+const since = { ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'date-fns': 3, dayjs: 1, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, 'embla-carousel': 8, 'embla-carousel-react': 8, 'embla-carousel-autoplay': 8, 'react-resizable-panels': 2, cmdk: 1, vaul: 1, 'input-otp': 1, 'react-day-picker': 9, '@date-fns/tz': 1, sonner: 1, 'react-hot-toast': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
 const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
 const known = new Set(Object.keys(own).map(packageOf))
 const named = new RegExp(`['"\`](${[...known].join('|')})['"/]|TopLoader|resend`)
@@ -305,9 +316,11 @@ export function sharedPackages(base, dependencies) {
     if (name === '@react-email/components' && /^\D*0\.0\.([01]?\d|2[0-5])$/.test(range)) kept.add(name)
     if (known.has(name)) continue
     if (partners.test(name)) kept.add('@tanstack/react-query')
+    // Its other plugins and its other frameworks are made for its engine.
+    if (name.startsWith('embla-carousel-')) kept.add('embla-carousel')
     const file = join(base, 'node_modules', name, 'package.json')
     const { peerDependencies, dependencies: inner } = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
-    for (const peer of Object.keys(peerDependencies ?? {})) if ((known.has(peer) || peer === 'lucide-react') && !(name === 'resend' && peer === '@react-email/render')) kept.add(peer)
+    for (const peer of Object.keys(peerDependencies ?? {})) if ((known.has(peer) || iconPackages.includes(peer)) && !(name === 'resend' && peer === '@react-email/render')) kept.add(peer)
     for (const one of together.flat()) if (inner?.[one]) kept.add(one)
   }
   return kept
@@ -374,8 +387,11 @@ const otherLayers = /['"]@radix-ui\/react-(dismissable-layer|focus-scope|menu)['
 const opensCommand = (text) => /from ['"]cmdk['"]/.test(text) && /\.Dialog\b|\bCommandDialog\b/.test(text)
 /** The packages of the table that a file has in quotes. For the files that go along as they are. */
 export const packagesIn = (text) => [...text.matchAll(new RegExp(`['"](${[...known].join('|')})['"/]`, 'g'))].map(([, name]) => name)
-/** Changes the imports in the converted files. Returns the packages that nothing uses any more. kept: the ones that stay. */
-export function ownPackages(output, kept = new Set()) {
+/** Changes the imports in the converted files. Returns the packages that nothing uses any more. kept: the ones that stay. dependencies: of the package.json, for the names that changed with the version. */
+export function ownPackages(output, kept = new Set(), dependencies = {}) {
+  const isClassic = /^\D*[23]\b/.test(dependencies['react-resizable-panels'] ?? '')
+  const tableOf = (spec) => (isClassic && spec === 'react-resizable-panels' ? classicPanels : own[spec])
+  const wholeOf = (spec) => (isClassic && spec === 'react-resizable-panels' ? panels + '-classic' : whole[spec])
   const files = []
   const seen = new Set()
   for (const [path, text] of output) {
@@ -393,7 +409,7 @@ export function ownPackages(output, kept = new Set()) {
         const name = packageOf(spec)
         seen.add(name)
         // The code of a server component gets the request itself, and not only its answer.
-        const lines = linesOf(node, spec === 'swr' && /\.server\.tsx?$/.test(path) ? { ...own.swr, preload: [swr, 'preloadOnServer'] } : own[spec], spec)
+        const lines = linesOf(node, spec === 'swr' && /\.server\.tsx?$/.test(path) ? { ...own.swr, preload: [swr, 'preloadOnServer'] } : tableOf(spec), spec)
         if (lines) changes.push({ name, start: node.getStart(), end: node.end, line: lines.join('\n') })
         else kept.add(name)
         return
@@ -419,7 +435,7 @@ export function ownPackages(output, kept = new Set()) {
         const { parent } = node
         const name = packageOf(node.text)
         // declare module '…' { interface Register { … } }
-        const place = ts.isModuleDeclaration(parent) ? placeOf(parent, own[node.text]) : ts.isCallExpression(parent) && parent.expression.kind === ts.SyntaxKind.ImportKeyword ? whole[node.text] : undefined
+        const place = ts.isModuleDeclaration(parent) ? placeOf(parent, tableOf(node.text)) : ts.isCallExpression(parent) && parent.expression.kind === ts.SyntaxKind.ImportKeyword ? wholeOf(node.text) : undefined
         if (place) {
           seen.add(name)
           changes.push({ name, start: node.getStart(), end: node.end, line: `'${place}'` })
@@ -452,6 +468,8 @@ export function ownPackages(output, kept = new Set()) {
     if (next !== text) output.set(path, next)
   }
   const gone = new Set([...seen].filter((name) => !kept.has(name)))
+  // Some projects also have the engine in their package.json, and import only the hook.
+  if (gone.has('embla-carousel-react')) gone.add('embla-carousel')
   if (gone.has('@ai-sdk/react') && !kept.has('ai') && screens(output)) gone.add('ai')
   return gone
 }

@@ -96,8 +96,9 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `date-fns` 3 ou mais novo, com `date-fns/locale`, e `dayjs`, com os plugins e os idiomas | O código próprio, com os mesmos nomes: [Datas](DATAS.md). O pacote fica quando o projeto usa um idioma que não está aqui, `date-fns/fp` ou outro pacote que o pede |
 | `sonner`, `react-hot-toast` | Os módulos próprios, com os mesmos nomes, atributos e variáveis de CSS: [Avisos na tela](AVISOS.md). O pacote fica quando outra biblioteca também abre avisos com ele |
 | `cmdk`, `vaul`, `input-otp`, `react-day-picker` 9 ou mais novo, com o CSS e os idiomas, e `@date-fns/tz` | Os módulos próprios, com os mesmos nomes, atributos e classes: [Comandos, gaveta, código e calendário](PAINEIS.md). O guia diz quando o pacote fica |
+| `embla-carousel-react`, `embla-carousel` e `embla-carousel-autoplay` 8, e `react-resizable-panels` 2, 3 e 4 | Os módulos próprios, com os mesmos nomes e atributos: [Carrossel e painéis](CARROSSEL.md). O guia diz quando o pacote fica |
 | `@radix-ui/react-*`, `radix-ui` | Os módulos próprios, com os mesmos nomes: [Componentes do Radix UI](PRIMITIVAS.md) |
-| `lucide-react` | O pacote próprio, com os mesmos nomes e desenhos: [Ícones](ICONES.md). Um nome que não existe mais no Lucide continua no pacote original |
+| `lucide-react`, `@radix-ui/react-icons` | O pacote próprio, com os mesmos nomes e desenhos: [Ícones](ICONES.md). Um nome que não existe mais no Lucide continua no pacote original |
 | `motion`, `framer-motion`, `@formkit/auto-animate` | O módulo próprio, com os mesmos nomes: [Animações](ANIMACOES.md) |
 | `@dnd-kit/core`, `sortable`, `utilities`, `modifiers` | O módulo próprio, com os mesmos nomes: [Arrastar e soltar](ARRASTAR.md) |
 | `react-email`, `@react-email/components`, `@react-email/render` e os pacotes de cada elemento | O módulo próprio, com os mesmos nomes: [E-mails](EMAIL.md). No Resend, `react:` vira `html: await render(…)` |
