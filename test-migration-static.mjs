@@ -53,7 +53,8 @@ export function Passos({ children }: { children: React.ReactNode }) {
 }`,
   'components/agenda.tsx': `"use client"
 import { DayPicker } from "react-day-picker"
-export function Agenda() { return <DayPicker mode="single" defaultMonth={new Date(2025, 0, 1)} /> }`,
+import { hy } from "react-day-picker/locale"
+export function Agenda() { return <DayPicker locale={hy} mode="single" defaultMonth={new Date(2025, 0, 1)} /> }`,
   'components/remoto.tsx': `"use client"
 import { MDXRemote, type MDXRemoteSerializeResult } from "next-mdx-remote"
 export function Remoto({ source }: { source: MDXRemoteSerializeResult }) { return <div id="remoto"><MDXRemote {...source} /></div> }`,
@@ -74,6 +75,7 @@ try {
   assert.match(settings, /unsafe-eval/)
   assert.match(report, /unsafe-eval/)
   for (const path of ['sempre/index', 'zero/index', 'conta/_layout']) assert.match(await read(`src/pages/${path}.server.tsx`).catch(() => read(`src/pages/${path.replace('/index', '')}.server.tsx`)), /export const prerender = false/, path)
+  // A language that is not in Tessurix keeps the package, with its CSS.
   assert.match(await read('src/style.css'), /@import ['"]react-day-picker\/style\.css['"]/)
   assert.match(await read('content/ola.mdx'), /titulo: Olá/)
 
