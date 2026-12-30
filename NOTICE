@@ -100,6 +100,25 @@ src/small/redux-toolkit-*.ts files and src/react/small/redux-toolkit.ts follow
 Redux Toolkit, Copyright (c) 2018 Mark Erikson; and src/small/zustand-immer.ts
 follows zustand, Copyright (c) 2019 Paul Henschel.
 
+The fields follow these packages, all under the MIT License above:
+src/react/small/number-format.ts follows react-number-format, Copyright (c)
+2020-present Sudhanshu Yadav; src/react/small/colorful.ts and
+src/react/small/colorful-wide.ts follow react-colorful, Copyright (c)
+2020-present Vlad Shilov; src/small/imask.ts and src/react/small/imask.ts follow
+imask and react-imask, Copyright (c) 2016 uNmAnNeR; the
+src/react/small/datepicker*.ts files and src/react/datepicker.css follow
+react-datepicker, Copyright (c) 2014-2025 HackerOne Inc and individual
+contributors, and the part that finds the place follows Floating UI, Copyright (c)
+2021-present Floating UI contributors; and src/react/small/easy-crop.ts and
+src/react/easy-crop.css follow react-easy-crop, Copyright (c) 2022 Valentin
+Hervieu. How easy-crop.ts reads the wheel follows normalize-wheel, Copyright (c)
+2015, Facebook, Inc., under the BSD 3-Clause License below.
+src/react/small/formik.ts follows Formik, by Jared Palmer and contributors, under
+the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0. It
+was written again for Tessurix. src/react/small/image-crop.ts and
+src/react/image-crop.css follow react-image-crop, Copyright (c) 2015 Dominic
+Tobias, under the ISC License, whose text is below.
+
 src/small/idb-keyval.ts follows idb-keyval, Copyright 2016 Jake Archibald, under
 the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0. It
 was written again in TypeScript for Tessurix.

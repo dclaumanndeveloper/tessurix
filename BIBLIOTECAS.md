@@ -60,7 +60,9 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | tRPC, next-safe-action | Sim | `action`, `clientAction` e `callServer`, com tipos dos dois lados | Pronto |
 | nuqs | Convertido | [Estado no endereço](ESTADO.md) | Pronto |
 | React Hook Form | Convertido, com os resolvedores | [Formulários](FORMULARIOS.md) | Pronto |
-| TanStack Form, Formik | Sim | [Formulários](FORMULARIOS.md) | Pronto, com outros nomes |
+| Formik | Convertido | [Máscaras, cores, datas e recortes](CAMPOS.md) | Pronto |
+| TanStack Form | Sim | [Formulários](FORMULARIOS.md) | Pronto, com outros nomes |
+| react-number-format, IMask, react-colorful, react-datepicker, react-image-crop, react-easy-crop | Convertidos | [Máscaras, cores, datas e recortes](CAMPOS.md) | Pronto |
 | Zod, Valibot, Yup | Sim | Não | Não. Elas já funcionam com `Form` e com os [resolvedores](FORMULARIOS.md) |
 | TanStack Table | A versão 8, convertida. A 9 continua como pacote | [Tabelas](TABELAS.md), com e sem React, e `data-table`, com signals | Pronto |
 | TanStack Virtual, react-window, react-virtuoso | Convertidos | [Listas longas](TABELAS.md#lista-longa), em React, e `List` com altura virtual, com signals | Pronto |
