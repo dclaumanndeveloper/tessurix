@@ -24,6 +24,7 @@ const guides = [
   ['FUNCOES.md', 'Funções pequenas'],
   ['PECAS.md', 'Componentes pequenos'],
   ['LOJAS.md', 'Lojas e dados'],
+  ['CAMPOS.md', 'Máscaras, cores, datas e recortes'],
   ['DATAS.md', 'Datas'],
   ['AVISOS.md', 'Avisos na tela'],
   ['PAINEIS.md', 'Comandos, gaveta, código e calendário'],

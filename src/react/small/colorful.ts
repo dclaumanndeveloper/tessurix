@@ -1,6 +1,6 @@
 // The color pickers of the react-colorful package, for each way of writing a color.
 import { type ChangeEvent, type CSSProperties, createElement, type FocusEvent, Fragment, type HTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, memo, type MouseEvent as ReactMouse, type ReactElement, type ReactNode, type TouchEvent as ReactTouch, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { type ColorGamut, clamp, hueColor, hueGradient, type Okhsva, oklabaIn, oklabaOf, oklabaOut, oklabText, oklchaIn, oklchaOf, oklchaOut, oklchText, parseHue, round, squareLayers, toOklch } from './colorful-wide.ts'
+import { type ColorGamut, clamp, hueColor, hueGradient, type Okhsva, oklabaIn, oklabaOf, oklabaOut, oklabText, oklchaIn, oklchaOf, oklchaOut, oklchText, parseHue, round, squareLayers, toOklch } from './colorful-wide.js'
 
 export interface RgbColor {
   r: number
