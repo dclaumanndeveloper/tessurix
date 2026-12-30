@@ -33,7 +33,7 @@ function program(root, names, text) {
 }
 const start = (root, { args }, ...stdio) => spawn(process.execPath, args, { cwd: root, stdio: ['ignore', 'inherit', 'inherit', ...stdio], windowsHide: true })
 /** Ends the program with tessurix dev, also when a system stops it without a signal. */
-const together = 'data:text/javascript,' + encodeURIComponent("process.on('disconnect',()=>process.exit());process.channel?.unref()")
+export const together = 'data:text/javascript,' + encodeURIComponent("process.on('disconnect',()=>process.exit());process.channel?.unref();if(process.connected===false)process.exit()")
 
 export async function generate(root) {
   for (const { run } of generators(root)) {

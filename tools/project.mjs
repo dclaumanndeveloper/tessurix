@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto'
 import { copyOutput, note } from './dev-log.mjs'
 import { bundlerPlan } from './bundler-syntax.mjs'
 import { extractMessages } from './extract-messages.mjs'
-import { generate, watchGenerators } from './generate.mjs'
+import { generate, together, watchGenerators } from './generate.mjs'
 import { answerTools } from './dev-tools.mjs'
 import { environmentFiles, loadEnvironment } from './environment.mjs'
 import { kindOf, waitOf } from './project-tools.mjs'
@@ -545,8 +545,19 @@ async function checkTypes(report) {
   )
   const child = spawn(
     process.execPath,
-    [...(await typeChecker(types)), '-p', file, '--watch', '--preserveWatchOutput', '--pretty', 'false'],
-    { cwd: root, stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true },
+    [
+      '--import',
+      together,
+      ...(types.native ? ['--import', new URL('native-types.mjs', import.meta.url).href] : []),
+      ...(await typeChecker(types)),
+      '-p',
+      file,
+      '--watch',
+      '--preserveWatchOutput',
+      '--pretty',
+      'false',
+    ],
+    { cwd: root, stdio: ['ignore', 'pipe', 'inherit', 'ipc'], windowsHide: true },
   )
   let output = ''
   child.stdout.setEncoding('utf8').on('data', (data) => {
@@ -956,7 +967,8 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
     for (const id of [...builders.keys()]) endBuilder(id)
     for (const program of programs) program.kill()
     rmSync(join(base, 'dev.json'), { force: true })
-    checker.kill()
+    // On Windows, kill() would end the launcher of TypeScript 7 before it ends the compiler. The end of the channel ends both.
+    if (process.platform !== 'win32') checker.kill()
   })
   dirty = true
   css = false

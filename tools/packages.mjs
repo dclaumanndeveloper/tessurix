@@ -222,7 +222,7 @@ export async function createApplication({origin,waitUntil}={}){
   if (name === 'cli') {
     await copy('tools/project.mjs')
     await copy('tools/test.mjs')
-    for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze', 'extract-messages', 'bundler-syntax', 'exit-code', 'generate']) await copy('tools/' + file + '.mjs')
+    for (const file of ['certificate', 'environment', 'embed', 'dev-log', 'dev-tools', 'project-tools', 'analyze', 'extract-messages', 'bundler-syntax', 'exit-code', 'generate', 'native-types']) await copy('tools/' + file + '.mjs')
     for (const file of ['migrate-next', 'migrate-next-write', 'next-adapter', 'next-auth', 'next-clerk', 'next-compiler', 'next-configs', 'next-docs', 'next-i18next', 'next-icons', 'next-csp', 'next-extras', 'next-fields', 'next-generate', 'next-intl', 'next-loaders', 'next-own', 'next-parts', 'next-small', 'next-pages', 'next-prisma', 'next-react', 'next-rules', 'next-source', 'next-state', 'next-tools']) await copy('tools/' + file + '.mjs')
     for (const set of ['', 'radix-', 'heroicons-', 'tabler-', 'phosphor-']) await copy(`tools/${set}icon-names.json`)
     for (const file of ['environment', 'embed']) await copy('tools/' + file + '.d.ts')

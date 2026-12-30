@@ -143,6 +143,7 @@ if (report.at(-1).status === 'passed') {
     await node('test-one-react.mjs')
     await node('test-one-zod.mjs')
     await node('test-dev-pages.mjs')
+    await node('test-dev-end.mjs')
     await node('test-native-types.mjs')
     await node('test-client-tests.mjs')
     await node('test-own-env.mjs')
