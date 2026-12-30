@@ -41,7 +41,7 @@ pnpm dev
 | [Tabelas e listas longas](TABELAS.md) | O que o TanStack Table 8, o TanStack Virtual, o `react-window` e o `react-virtuoso` fazem, com código próprio |
 | [Datas](DATAS.md) | As contas, os formatos e os idiomas de `date-fns` e de Day.js, com código próprio |
 | [Componentes do Radix UI](PRIMITIVAS.md) | As peças do shadcn/ui em React, com código próprio |
-| [Ícones](ICONES.md) | Os desenhos do Lucide e do Radix como componentes, com e sem React |
+| [Ícones](ICONES.md) | Os desenhos do Lucide, do Radix, do Heroicons, do Tabler e do Phosphor como componentes, com e sem React |
 | [Animações](ANIMACOES.md) | Entrada e saída, gestos, molas, mudança de lugar, listas e rolagem |
 | [Arrastar e soltar](ARRASTAR.md) | Listas, quadros e áreas de soltar, com mouse, dedo e teclado |
 | [E-mails](EMAIL.md) | E-mails em TSX, com Tailwind, Markdown e versão em texto |

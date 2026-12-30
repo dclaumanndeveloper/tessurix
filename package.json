@@ -35,6 +35,7 @@
     "create:local": "node tools/local-app.mjs",
     "pack:artifacts": "node tools/packages.mjs",
     "icons:update": "node tools/icons.mjs",
+    "icons:sets": "node tools/icon-sets.mjs",
     "release:pack": "pnpm run build && node tools/packages.mjs",
     "test:release": "node test-release.mjs",
     "test:foundations": "node test-foundations.mjs",

@@ -1,33 +1,16 @@
 // pnpm icons:update [version]: the drawings and the names of the icons, from a version of lucide on npm.
 // The packages are only read as text. None of their code runs.
-import { createHash } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { unpack } from './npm-files.mjs'
 
-const registry = 'https://registry.npmjs.org/'
 const [asked = 'latest'] = process.argv.slice(2)
 if (!/^(latest|\d+\.\d+\.\d+)$/.test(asked)) throw Error('Informe uma versão do lucide, como 1.96.0')
 const temp = await mkdtemp(join(tmpdir(), 'tessurix-icons-'))
-async function get(address) {
-  if (!address.startsWith(registry)) throw Error('Endereço inesperado: ' + address)
-  const answer = await fetch(address, { signal: AbortSignal.timeout(60_000), redirect: 'error' })
-  if (!answer.ok) throw Error(address + ': HTTP ' + answer.status)
-  return answer
-}
-async function unpack(name, version) {
-  const { dist, version: found } = await (await get(registry + name + '/' + version)).json()
-  const bytes = Buffer.from(await (await get(dist.tarball)).arrayBuffer())
-  if ('sha512-' + createHash('sha512').update(bytes).digest('base64') !== dist.integrity) throw Error(name + ': o arquivo baixado não confere')
-  const folder = await mkdtemp(join(temp, name + '-'))
-  await writeFile(join(folder, 'package.tgz'), bytes)
-  execFileSync('tar', ['-xzf', 'package.tgz'], { cwd: folder })
-  return { version: found, folder: join(folder, 'package') }
-}
 try {
-  const { version, folder } = await unpack('lucide-react', asked)
-  const drawings = JSON.parse(await readFile(join((await unpack('lucide-static', version)).folder, 'icon-nodes.json'), 'utf8'))
+  const { version, folder } = await unpack(temp, 'lucide-react', asked)
+  const drawings = JSON.parse(await readFile(join((await unpack(temp, 'lucide-static', version)).folder, 'icon-nodes.json'), 'utf8'))
   const esm = join(folder, 'dist/esm')
   const icons = {}
   const names = new Map()

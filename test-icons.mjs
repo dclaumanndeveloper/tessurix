@@ -16,7 +16,7 @@ const output = new Map([
   ['d.ts', "import * as I from 'lucide-react'\nI.Github"],
 ])
 const found = ownIcons(output, new Set(['a.tsx', 'c.mdx']))
-assert.deepEqual([found.used, [...found.left], found.gone], [true, [['lucide-react', new Set(['Github'])], ['@radix-ui/react-icons', new Set()]], ['@radix-ui/react-icons']])
+assert.deepEqual([found.used, [...found.left].filter(([, names]) => names.size), found.gone.includes('lucide-react'), found.gone.includes('@radix-ui/react-icons')], [true, [['lucide-react', new Set(['Github'])]], false, true])
 assert.equal(output.get('a.tsx'), "import { Home, type LucideProps as P } from '@tessurix/icons'\nimport { Github } from 'lucide-react'\nimport { Bell as Sino } from '@tessurix/icons'\nexport { X as Fecha } from '@tessurix/icons'\nimport * as I from '@tessurix/icons'\nconst s = I.Sun\nconst t = () => import('@tessurix/icons').then((icons) => ({ default: icons.House }))")
 assert.equal(output.get('b.ts'), "import { LucideProvider, Icon } from '@tessurix/icons/react'\nimport { default as tudo } from '@tessurix/icons/react/dynamic'\nexport * from '@tessurix/icons/react'\ntype L = import('@tessurix/icons/react').LucideIcon")
 assert.equal(output.get('c.mdx'), "import { Sun } from '@tessurix/icons'\n\nTexto com import { Sun } from 'lucide-react' no meio.")
@@ -28,7 +28,7 @@ assert.match(output.get('d.ts'), /'lucide-react'/)
     ['b.tsx', "import { MoonIcon, NadaIcon } from '@radix-ui/react-icons'\nimport type { IconProps } from '@radix-ui/react-icons'"],
   ])
   const { left, gone } = ownIcons(radix, new Set(['a.tsx']))
-  assert.deepEqual([[...left.get('@radix-ui/react-icons')], gone], [['NadaIcon'], ['lucide-react']])
+  assert.deepEqual([[...left.get('@radix-ui/react-icons')], gone.includes('@radix-ui/react-icons')], [['NadaIcon'], false])
   assert.equal(radix.get('a.tsx'), "import { HomeIcon, Cross2Icon as X } from '@tessurix/icons/radix'\nimport * as R from '@tessurix/icons/radix'\nR.SunIcon")
   assert.equal(radix.get('b.tsx'), "import { MoonIcon } from '@tessurix/icons/react/radix'\nimport { NadaIcon } from '@radix-ui/react-icons'\nimport type { IconProps } from '@tessurix/icons/react/radix'")
 }
