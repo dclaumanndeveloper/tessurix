@@ -1,4 +1,4 @@
-// The packages of fields: react-number-format, react-colorful, imask, react-imask, react-datepicker, react-image-crop, react-easy-crop and formik. Their names, how a project of Next.js changes to them, and a page that uses them all.
+// The packages of fields: react-number-format, react-colorful, imask, react-imask, react-datepicker, react-image-crop, react-easy-crop, formik and TanStack Form. Their names, how a project of Next.js changes to them, and a page that uses them all.
 import assert from 'node:assert/strict'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
@@ -10,13 +10,19 @@ import { ownPackages, sharedPackages } from './tools/next-own.mjs'
 import { fieldsClassics, fieldsOwn, fieldsSince, sheetsOfFields } from './tools/next-fields.mjs'
 
 const placeOf = (place, kind) => place.replace('@tessurix/runtime/', kind + '/').replace('@tessurix/react/', kind + '/react/')
+/** The text of a module, with the ones that it gives whole. */
+const textOf = async (file) => {
+  const text = await readFile(file, 'utf8')
+  const others = [...text.matchAll(/^export (?:type )?\* from '(\.[^']+)\.js'/gm)].map(([, path]) => textOf(join(dirname(file), path) + '.ts'))
+  return [text, ...(await Promise.all(others))].join('\n')
+}
 const load = (place) => import(pathToFileURL(placeOf(place, 'dist') + '.js').href)
 {
   // Every name of the table is in its module, as a value or as a type.
   const tables = [...Object.values(fieldsOwn), ...Object.values(fieldsClassics).flatMap((list) => list.map(([, table]) => table))]
   const modules = new Map()
   for (const [name, [place, other]] of tables.flatMap((table) => Object.entries(table)).filter(([name]) => name)) {
-    if (!modules.has(place)) modules.set(place, { values: await load(place), text: await readFile(placeOf(place, 'src') + '.ts', 'utf8') })
+    if (!modules.has(place)) modules.set(place, { values: await load(place), text: await textOf(placeOf(place, 'src') + '.ts') })
     const { values, text } = modules.get(place)
     const wanted = other ?? name
     assert.ok(wanted in values || new RegExp(`^export (declare )?(type|interface|class) ${wanted}\\b|^export (type )?\\{[^}]*\\b${wanted}\\b`, 'm').test(text), `${place}: ${wanted}`)

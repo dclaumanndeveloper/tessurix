@@ -359,7 +359,11 @@ export function sharedPackages(base, dependencies) {
     if (name === '@react-email/components' && /^\D*0\.0\.([01]?\d|2[0-5])$/.test(range)) kept.add(name)
     // They had the property css, of Emotion.
     if (name === 'react-spinners' && /^\D*0\.(\d|10)\b/.test(range)) kept.add(name)
+    // Their Derived and Effect are gone since 0.9.
+    if (/^@tanstack\/(react-)?store$/.test(name) && /^\D*0\.[0-8]\b/.test(range)) kept.add(name)
     if (known.has(name)) continue
+    // They are made for its classes.
+    if (/^@tanstack\/(react-form-(start|remix)|[a-z]+-form-adapter)$/.test(name)) kept.add('@tanstack/react-form')
     if (partners.test(name)) kept.add('@tanstack/react-query')
     if (/^jotai-/.test(name)) kept.add('jotai')
     // Its other plugins and its other frameworks are made for its engine.
