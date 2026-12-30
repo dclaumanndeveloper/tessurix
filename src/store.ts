@@ -1,5 +1,6 @@
 // State shared by components that are far from each other, with its actions, and what may be added to it.
 import { effect, type Readable, signal } from './runtime.js'
+import type { DraftCreator } from './small/zustand-immer.js'
 
 type Change<T> = T | Partial<T> | ((state: T) => T | Partial<T>)
 /** replace: the new value takes the place of the whole state. action: name in the browser tools. */
@@ -15,8 +16,8 @@ export interface StoreApi<T> {
 type Nothing = {}
 /** Writes the state and its actions. X: what the functions around it add to the store. */
 export type Creator<T, X = Nothing, U = T> = ((set: SetState<T>, get: () => T, store: StoreApi<T>) => U) & { adds?: X }
-/** The same type, with the parameters of zustand. */
-export type StateCreator<T, _In = [], _Out = [], U = T> = Creator<T, Nothing, U>
+/** The same type, with the parameters of zustand. `[['zustand/immer', never]]` says that set() gives a draft. */
+export type StateCreator<T, In extends [string, unknown][] = [], _Out extends [string, unknown][] = [], U = T> = 'zustand/immer' extends In[number][0] ? DraftCreator<T, Nothing, U> : Creator<T, Nothing, U>
 export type Store<T, X = Nothing> = StoreApi<T> & X
 export type ExtractState<S> = S extends { getState: () => infer T } ? T : never
 

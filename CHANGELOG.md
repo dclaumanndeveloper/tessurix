@@ -26,6 +26,8 @@
 - `data-table` de `@tessurix/ui` usa esse código, e o pacote não instala mais `@tanstack/table-core`.
 - [Funções pequenas](FUNCOES.md): código próprio no lugar de 31 pacotes de uma função, como `classnames`, `p-limit`, `qs`, `nookies`, `cookies-next` e `lru-cache`, com os mesmos nomes. `qs` vai de 19,6 KB para 5,5 KB comprimidos, e `@paralleldrive/cuid2`, de 12,1 KB para 1,0 KB. `migrate-next` faz a troca, também nas versões mais antigas.
 - [Componentes pequenos](PECAS.md): código próprio no lugar de 29 pacotes de React, como `react-tooltip`, `react-modal`, `react-helmet-async`, `react-share`, `react-use` e `canvas-confetti`, com os mesmos nomes. Juntos, vão de 125,2 KB para 62,3 KB comprimidos. `migrate-next` faz a troca.
+- [Lojas e dados](LOJAS.md): código próprio no lugar de `@reduxjs/toolkit` 2, `redux`, `react-redux`, `reselect`, `jotai`, `immer`, `use-immer`, `superjson` e `lodash`, com os mesmos nomes e tipos. Cinco funções de `lodash` vão de 9,7 KB para 4,4 KB comprimidos, e uma mudança na loja do Redux Toolkit leva um terço a menos de tempo. `migrate-next` faz a troca. RTK Query ainda usa o pacote.
+- `migrate-next` troca `zustand` também em projetos com `zustand/middleware/immer`.
 - A política de segurança aceita o `<style href precedence>` que o React 19 escreve no HTML do servidor, quando o código é do projeto. Antes, o navegador o recusava, e o estilo só entrava com a página pronta.
 - Um `Dialog` de `@tessurix/react/primitives` sem `Trigger` devolve o foco para onde ele estava. No original, o foco se perde.
 

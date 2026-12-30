@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { iconPackages } from './next-icons.mjs'
 import { partsClassics, partsOwn, partsSince, partsWhole } from './next-parts.mjs'
+import { asNamespace, stateClassics, stateOwn, stateSince, stateTogether, stateWhole } from './next-state.mjs'
 import { smallClassics, smallOwn, smallSince, smallWhole } from './next-small.mjs'
 
 /** The TypeScript of the project where the command runs, so the CLI installs no package. */
@@ -283,6 +284,7 @@ export const own = {
   ...each('tz tzName tzOffset', (name) => [['@date-fns/tz/' + name, same(zone, name)]]),
   ...smallOwn,
   ...partsOwn,
+  ...stateOwn,
   '@ai-sdk/react': same(chat, 'Chat CreateUIMessage UIMessage UseChatHelpers UseChatOptions UseCompletionHelpers UseCompletionOptions UseObjectHelpers UseObjectOptions experimental_useObject useChat useCompletion useObject'),
 }
 /** What the screen takes from the AI SDK. The code of the server, with the models, stays with it. */
@@ -304,9 +306,10 @@ const classics = {
   'react-window': [[/^\D*1\b/, classicWindow, windowed + '-classic']],
   ...smallClassics,
   ...partsClassics,
+  ...stateClassics,
 }
 /** The same names in one place, so import('…') changes too. */
-const whole = { ...smallWhole, ...partsWhole, '@tanstack/react-virtual': virtual, 'react-window': windowed, 'react-virtuoso': virtuoso, '@tanstack/react-table': table, 'react-resizable-panels': panels, cmdk: command, vaul, 'input-otp': otp, 'react-day-picker': calendar, 'react-day-picker/locale': calendar + '-locale', '@date-fns/tz': zone, sonner: toaster, 'react-hot-toast': hot, 'react-hot-toast/headless': hot, ...Object.fromEntries(Object.keys(dates).filter((spec) => !spec.startsWith('date-fns')).map((spec) => [spec, dates[spec].default[0]])), 'date-fns': date, 'date-fns/locale': languages, ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
+const whole = { ...smallWhole, ...partsWhole, ...stateWhole, '@tanstack/react-virtual': virtual, 'react-window': windowed, 'react-virtuoso': virtuoso, '@tanstack/react-table': table, 'react-resizable-panels': panels, cmdk: command, vaul, 'input-otp': otp, 'react-day-picker': calendar, 'react-day-picker/locale': calendar + '-locale', '@date-fns/tz': zone, sonner: toaster, 'react-hot-toast': hot, 'react-hot-toast/headless': hot, ...Object.fromEntries(Object.keys(dates).filter((spec) => !spec.startsWith('date-fns')).map((spec) => [spec, dates[spec].default[0]])), 'date-fns': date, 'date-fns/locale': languages, ...Object.fromEntries(Object.keys(primitives).map((slug) => ['@radix-ui/react-' + slug, placeOfRadix(slug)])), '@ai-sdk/react': chat, '@tanstack/react-query-devtools': tools, 'react-hook-form': fields, 'motion/react': motion, 'framer-motion': motion, '@dnd-kit/core': drag, '@dnd-kit/sortable': drag, '@dnd-kit/utilities': drag, '@dnd-kit/modifiers': drag, 'react-email': email, '@react-email/components': email, '@react-email/render': email }
 /** What only works together. */
 const together = [
   ['@tanstack/react-query', '@tanstack/query-core', '@tanstack/react-query-devtools'],
@@ -327,7 +330,7 @@ const together = [
   ['react-email', '@react-email/components', '@react-email/render', ...Object.keys(emailElements).map((name) => '@react-email/' + name)],
 ]
 /** The first version with the names of today. An older one stays in the project. */
-const since = { ...smallSince, ...partsSince, ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'date-fns': 3, dayjs: 1, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, 'embla-carousel': 8, 'embla-carousel-react': 8, 'embla-carousel-autoplay': 8, 'react-resizable-panels': 2, '@tanstack/react-virtual': 3, '@tanstack/virtual-core': 3, 'react-window': 1, 'react-virtuoso': 4, '@tanstack/react-table': 8, '@tanstack/table-core': 8, cmdk: 1, vaul: 1, 'input-otp': 1, 'react-day-picker': 9, '@date-fns/tz': 1, sonner: 1, 'react-hot-toast': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
+const since = { ...smallSince, ...partsSince, ...stateSince, ...Object.fromEntries(Object.keys(radix).map((name) => [name, 1])), '@ai-sdk/react': 2, nanoid: 3, 'date-fns': 3, dayjs: 1, 'js-cookie': 3, slugify: 1, 'react-textarea-autosize': 8, 'embla-carousel': 8, 'embla-carousel-react': 8, 'embla-carousel-autoplay': 8, 'react-resizable-panels': 2, '@tanstack/react-virtual': 3, '@tanstack/virtual-core': 3, 'react-window': 1, 'react-virtuoso': 4, '@tanstack/react-table': 8, '@tanstack/table-core': 8, cmdk: 1, vaul: 1, 'input-otp': 1, 'react-day-picker': 9, '@date-fns/tz': 1, sonner: 1, 'react-hot-toast': 2, 'react-email': 6, '@react-email/render': 1, zustand: 5, nuqs: 2, '@tanstack/react-query': 5, '@tanstack/query-core': 5, swr: 2, 'react-hook-form': 7, 'usehooks-ts': 3, 'react-hotkeys-hook': 4, 'react-intersection-observer': 9, 'use-debounce': 6, 'react-dropzone': 12, 'framer-motion': 7, motion: 10, '@dnd-kit/core': 6, '@dnd-kit/sortable': 7, '@dnd-kit/utilities': 3, '@dnd-kit/modifiers': 6 }
 /** The last version with these names. A newer one stays in the project. */
 const until = { '@tanstack/react-table': 8, '@tanstack/table-core': 8 }
 const packageOf = (spec) => /^(@[^/]+\/)?[^/]*/.exec(spec)[0]
@@ -355,6 +358,7 @@ export function sharedPackages(base, dependencies) {
     if (name === 'react-spinners' && /^\D*0\.(\d|10)\b/.test(range)) kept.add(name)
     if (known.has(name)) continue
     if (partners.test(name)) kept.add('@tanstack/react-query')
+    if (/^jotai-/.test(name)) kept.add('jotai')
     // Its other plugins and its other frameworks are made for its engine.
     if (name.startsWith('embla-carousel-')) kept.add('embla-carousel')
     const file = join(base, 'node_modules', name, 'package.json')
@@ -501,7 +505,9 @@ export function ownPackages(output, kept = new Set(), dependencies = {}) {
     for (const name of layers) kept.add(name)
     if (texts.some(opensCommand)) kept.add('cmdk')
   }
-  for (const group of together) if (group.some((name) => kept.has(name))) for (const name of group) kept.add(name)
+  // The drafts of set() in a store of zustand are of the same immer.
+  const drafts = texts.some((text) => /['"]zustand\/middleware\/immer['"]/.test(text)) ? [['zustand', 'immer']] : []
+  for (const group of [...drafts, ...together, ...stateTogether, ...drafts]) if (group.some((name) => kept.has(name))) for (const name of group) kept.add(name)
   for (const { path, text, changes } of files) {
     let next = text
     for (const { name, start, end, line } of changes.sort((a, b) => b.start - a.start)) if (!kept.has(name)) next = next.slice(0, start) + line + next.slice(end)
@@ -510,6 +516,7 @@ export function ownPackages(output, kept = new Set(), dependencies = {}) {
   const gone = new Set([...seen].filter((name) => !kept.has(name)))
   // Some projects also have the engine in their package.json, and import only the hook.
   if (gone.has('embla-carousel-react')) gone.add('embla-carousel')
+  for (const group of [...drafts, ...stateTogether]) if (group.some((name) => gone.has(name))) for (const name of group) gone.add(name)
   if (gone.has('@ai-sdk/react') && !kept.has('ai') && screens(output)) gone.add('ai')
   return gone
 }
@@ -570,13 +577,25 @@ function placeOf({ body }, table) {
   const places = new Set(names.map((name) => (table?.[name]?.[1] ?? name) === name && table?.[name]?.[0]))
   return places.size === 1 ? [...places][0] || undefined : undefined
 }
+/** Says if a function or a block has its own thing with this name: `list.map((_, i) => i)`. */
+function shadows(node, name) {
+  const binds = (at) => (ts.isIdentifier(at) ? at.text === name : at.elements.some((one) => one.name && binds(one.name)))
+  if (ts.isFunctionLike(node)) return node.parameters.some((one) => binds(one.name))
+  if (ts.isCatchClause(node)) return !!node.variableDeclaration && binds(node.variableDeclaration.name)
+  const lists = ts.isBlock(node) ? node.statements.filter(ts.isVariableStatement).map((one) => one.declarationList) : (ts.isForStatement(node) || ts.isForOfStatement(node) || ts.isForInStatement(node)) && node.initializer && ts.isVariableDeclarationList(node.initializer) ? [node.initializer] : []
+  return lists.some((list) => list.declarations.some((one) => binds(one.name)))
+}
 /** The new lines of an import, or nothing when a name of it has no equivalent. */
 function linesOf(node, table, spec) {
   const places = new Map()
   const modules = []
   const bag = node.importClause?.namedBindings
-  if (bag && ts.isNamespaceImport(bag) && !node.importClause.name) {
-    const local = bag.name.text
+  // import _ from 'lodash', alone or with names.
+  const asBag = asNamespace.has(spec) && ts.isImportDeclaration(node) && node.importClause?.name
+  if (asBag || (bag && ts.isNamespaceImport(bag) && !node.importClause.name)) {
+    if (asBag && bag && !ts.isNamedImports(bag)) return
+    const named = asBag ? asBag : bag.name
+    const local = named.text
     // import * as dayjs from 'dayjs', of who does not have esModuleInterop.
     if (spec === 'dayjs') return [`import ${node.importClause.isTypeOnly ? 'type ' : ''}${local} from '${dayjs}'`]
     if (bags[spec]) return [`import { ${bags[spec] === local ? local : bags[spec] + ' as ' + local} } from '${motion}'`]
@@ -584,7 +603,8 @@ function linesOf(node, table, spec) {
     const used = new Set()
     let whole = true
     ;(function visit(at) {
-      if (ts.isIdentifier(at) && at.text === local && at !== bag.name) {
+      if (at !== node.getSourceFile() && shadows(at, local)) return
+      if (ts.isIdentifier(at) && at.text === local && at !== named) {
         const { parent } = at
         const name = ts.isPropertyAccessExpression(parent) && parent.expression === at ? parent.name.text : ts.isQualifiedName(parent) && parent.left === at ? parent.right.text : undefined
         if (name) used.add(name)
@@ -596,7 +616,11 @@ function linesOf(node, table, spec) {
       ts.forEachChild(at, visit)
     })(node.getSourceFile())
     const found = new Set([...used].map((name) => (table?.[name] && !table[name][1] ? table[name][0] : undefined)))
-    return whole && found.size === 1 && !found.has(undefined) ? [`import * as ${local} from '${[...found][0]}'`] : undefined
+    if (!whole || found.size !== 1 || found.has(undefined)) return
+    const line = `import ${node.importClause.isTypeOnly ? 'type ' : ''}* as ${local} from '${[...found][0]}'`
+    if (!asBag || !bag) return [line]
+    const others = bag.elements.map((el) => (table[(el.propertyName ?? el.name).text] ? el.getText() : undefined))
+    return others.includes(undefined) ? undefined : [line, `import { ${others.join(', ')} } from '${[...found][0]}'`]
   }
   const add = (from, local, type) => {
     const found = table?.[from]

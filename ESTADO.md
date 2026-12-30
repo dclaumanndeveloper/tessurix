@@ -12,7 +12,7 @@ Cada parte tem duas entradas. `@tessurix/runtime/…` usa sinais e não leva o R
 | `nextjs-toploader`, `nprogress` | `@tessurix/runtime/progress` | `@tessurix/react/progress` |
 | `clsx`, `class-variance-authority` | `@tessurix/runtime/classes` | `@tessurix/runtime/classes` |
 
-`migrate-next` troca esses pacotes sozinho e os tira do `package.json`. Se o projeto usa algo de um pacote que não existe aqui, como `zustand/middleware/immer`, o pacote continua no projeto inteiro. `nprogress` chamado direto pelo projeto não é trocado.
+`migrate-next` troca esses pacotes sozinho e os tira do `package.json`. Se o projeto usa algo de um pacote que não existe aqui, o pacote continua no projeto inteiro. `nprogress` chamado direto pelo projeto não é trocado.
 
 ## Estado compartilhado
 
@@ -56,6 +56,7 @@ Em React, `create` devolve a loja como um hook: `const itens = useLoja((loja) =>
 | `persist` | Guarda o estado em `localStorage`, ou em outro lugar com `createJSONStorage`. `version` e `migrate` tratam o que uma versão antiga guardou |
 | `subscribeWithSelector` | `subscribe(parte, aviso)` só avisa quando a parte muda |
 | `devtools` | Mostra cada mudança no Redux DevTools. Só funciona em desenvolvimento, a não ser com `enabled` |
+| `immer` | `set()` recebe um rascunho para mudar: `set((loja) => { loja.itens.push(item) })`. Vem de `@tessurix/runtime/small/zustand-immer` |
 | `combine`, `redux` | Tipos tirados do estado inicial, e estado que só muda por `dispatch` |
 | `shallow`, `useShallow` | Compara listas e objetos pelos itens |
 

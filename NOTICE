@@ -83,6 +83,23 @@ FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
 THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+The stores and the data functions follow these packages, all under the MIT
+License above: src/small/immer.ts follows immer, Copyright (c) 2017 Michel
+Weststrate; src/react/small/use-immer.ts follows use-immer, Copyright (c) 2018
+Michel Weststrate; src/small/jotai.ts, src/small/jotai-utils.ts,
+src/react/small/jotai.ts and src/react/small/jotai-utils.ts follow jotai,
+Copyright (c) 2020 Poimandres; src/small/superjson.ts follows superjson,
+Copyright (c) 2020 Simon Knott and superjson contributors; src/small/lodash.ts
+and the src/small/lodash-*.ts files follow lodash, Copyright OpenJS Foundation
+and other contributors, based on Underscore.js, copyright Jeremy Ashkenas,
+DocumentCloud and Investigative Reporters & Editors; src/small/redux.ts follows
+redux and redux-thunk, and src/react/small/react-redux.ts follows react-redux,
+Copyright (c) 2015-present Dan Abramov; src/small/reselect.ts follows reselect,
+Copyright (c) 2015-2018 Reselect Contributors; src/small/redux-toolkit.ts, the
+src/small/redux-toolkit-*.ts files and src/react/small/redux-toolkit.ts follow
+Redux Toolkit, Copyright (c) 2018 Mark Erikson; and src/small/zustand-immer.ts
+follows zustand, Copyright (c) 2019 Paul Henschel.
+
 src/small/idb-keyval.ts follows idb-keyval, Copyright 2016 Jake Archibald, under
 the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0. It
 was written again in TypeScript for Tessurix.
