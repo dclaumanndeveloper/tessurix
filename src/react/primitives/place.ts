@@ -44,30 +44,30 @@ interface Placed {
 }
 
 // ---------- The page around ----------
-const styleOf = (node: Element) => viewOf(node).getComputedStyle(node)
-const isLast = (node: Node) => /^(html|body|#document)$/i.test(node.nodeName)
-const up = (node: Node): Node => {
+export const styleOf = (node: Element) => viewOf(node).getComputedStyle(node)
+export const isLast = (node: Node) => /^(html|body|#document)$/i.test(node.nodeName)
+export const up = (node: Node): Node => {
   const next = (node as Element).assignedSlot ?? node.parentNode
   return next instanceof ShadowRoot ? next.host : (next ?? pageOf(node).documentElement)
 }
 const some = (value: string | undefined) => Boolean(value) && value !== 'none'
-const isWebKit = () => CSS.supports('-webkit-backdrop-filter', 'none')
+export const isWebKit = () => CSS.supports('-webkit-backdrop-filter', 'none')
 /** A fixed box inside of one of these is placed by it, and not by the window. */
-function holds(node: Element): boolean {
+export function holds(node: Element): boolean {
   const css = styleOf(node)
   return (
     [css.transform, css.translate, css.scale, css.rotate, css.perspective].some(some) || (!isWebKit() && (some(css.backdropFilter) || some(css.filter))) ||
     /transform|translate|scale|rotate|perspective|filter/.test(css.willChange) || /paint|layout|strict|content/.test(css.contain)
   )
 }
-const onTop = (node: Element) => {
+export const onTop = (node: Element) => {
   for (const query of [':popover-open', ':modal'])
     try {
       if (node.matches(query)) return true
     } catch {}
   return false
 }
-function holder(node: Element): HTMLElement | null {
+export function holder(node: Element): HTMLElement | null {
   if (onTop(node)) return null
   for (let next = up(node); !isLast(next); next = up(next)) {
     if (holds(next as Element)) return next as HTMLElement
@@ -104,7 +104,7 @@ function scrollers(node: Element): EventTarget[] {
   return all
 }
 /** The size without the scale of the elements around. */
-function sizeOf(node: HTMLElement) {
+export function sizeOf(node: HTMLElement) {
   const css = styleOf(node)
   let width = Number.parseFloat(css.width) || 0
   let height = Number.parseFloat(css.height) || 0
@@ -114,14 +114,14 @@ function sizeOf(node: HTMLElement) {
   if (other) [width, height] = [offsetWidth, offsetHeight]
   return { width, height, other }
 }
-function scaleOf(node: HTMLElement) {
+export function scaleOf(node: HTMLElement) {
   const rect = node.getBoundingClientRect()
   const { width, height, other } = sizeOf(node)
   const x = (other ? Math.round(rect.width) : rect.width) / width
   const y = (other ? Math.round(rect.height) : rect.height) / height
   return [Number.isFinite(x) && x ? x : 1, Number.isFinite(y) && y ? y : 1] as const
 }
-const zoomOf = (node: Element) => (node as Element & { currentCSSZoom?: number }).currentCSSZoom || 1
+export const zoomOf = (node: Element) => (node as Element & { currentCSSZoom?: number }).currentCSSZoom || 1
 /** The visible part of the window. */
 export function screen(node: Element): Box {
   const view = viewOf(node)
@@ -347,10 +347,16 @@ export function follow(anchor: Measurable, box: HTMLElement, arrow: HTMLElement 
   const targets = new Set([...(node ? scrollers(node) : []), ...scrollers(box)])
   for (const target of targets) for (const name of ['scroll', 'resize']) target.addEventListener(name, tell, { passive: true })
   let last = ''
+  let again = 0
   const sizes = new ResizeObserver(() => {
     const now = [node, box, arrow].map((one) => one && [one.getBoundingClientRect().width, one.getBoundingClientRect().height]).join()
-    if (now !== last) tell()
+    if (now === last) return
     last = now
+    // The new place may change the size of the box, and the browser calls that a loop: it is watched again after this frame.
+    sizes.unobserve(box)
+    cancelAnimationFrame(again)
+    again = requestAnimationFrame(() => sizes.observe(box))
+    tell()
   })
   if (node) sizes.observe(node)
   if (arrow) sizes.observe(arrow, { box: 'border-box' })
@@ -369,6 +375,7 @@ export function follow(anchor: Measurable, box: HTMLElement, arrow: HTMLElement 
   }
   return () => {
     for (const target of targets) for (const name of ['scroll', 'resize']) target.removeEventListener(name, tell)
+    cancelAnimationFrame(again)
     sizes.disconnect()
     still?.()
     cancelAnimationFrame(frame)
