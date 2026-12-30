@@ -131,6 +131,7 @@ if (report.at(-1).status === 'passed') {
     await node('test-own-functions.mjs')
     await node('test-own-state.mjs')
     await node('test-own-inputs.mjs')
+    await node('test-own-tanstack-form.mjs')
     await node('test-own-parts.mjs')
     await node('test-own-motion.mjs')
     await node('test-own-drag.mjs')
