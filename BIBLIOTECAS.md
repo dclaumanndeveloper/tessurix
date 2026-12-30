@@ -49,8 +49,10 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | uuid, nanoid, js-cookie, ms, slugify, dotenv | Convertidos | [Identificadores, cookies, texto e .env](MIUDOS.md) | Pronto |
 | classnames, p-limit, p-retry, qs, query-string, nookies, cookies-next, react-cookie, lru-cache, node-cache, idb-keyval, file-saver e mais 19 | Convertidos | [Funções pequenas](FUNCOES.md) | Pronto |
 | react-tooltip, react-modal, react-helmet-async, react-share, react-use, ahooks, react-scroll, canvas-confetti, react-spinners e mais 20 | Convertidos. De `react-use` e de `ahooks`, os hooks mais usados | [Componentes pequenos](PECAS.md) | Pronto |
-| Zustand | Convertido, menos com `immer` | [Estado compartilhado](ESTADO.md) | Pronto |
-| Jotai, Valtio, MobX, Redux Toolkit, Immer | Sim | `signal`, `computed`, `effect` e [lojas](ESTADO.md) | Pronto |
+| Zustand | Convertido | [Estado compartilhado](ESTADO.md) | Pronto |
+| Redux Toolkit, react-redux, reselect, Jotai, Immer | Convertidos. Com RTK Query, a família do Redux continua como pacote | [Lojas e dados](LOJAS.md) | Pronto |
+| Valtio, MobX | Sim | `signal`, `computed`, `effect` e [lojas](ESTADO.md) | Pronto |
+| lodash | Convertido, menos `_(lista)`, `_.chain` e `lodash/fp` | [Lojas e dados](LOJAS.md#lodash) | Pronto |
 | XState | Sim | Não | Não |
 | SWR, TanStack Query | Convertidos. TanStack Query continua quando outro pacote usa o mesmo cliente, como o tRPC | [Consultas](CONSULTAS.md) | Pronto |
 | Apollo, urql, graphql-request | Sim | Não | Não. São clientes de GraphQL |
@@ -65,7 +67,7 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | date-fns, Day.js | Convertidos | [Datas](DATAS.md) | Pronto |
 | Luxon, Moment | Sim | `getFormatter` e `useFormatter` | Pronto para mostrar datas. As contas continuam no pacote |
 | Socket.IO no navegador | Sim. A `csp` recebe também a origem `ws` | `EventSource` e rotas com fluxo | Não |
-| superjson | Sim | Datas, `Map`, `Set` e outros valores já passam às ilhas | Pronto |
+| superjson | Convertido | [Lojas e dados](LOJAS.md). Datas, `Map`, `Set` e outros valores já passam às ilhas | Pronto |
 
 ## Servidor
 

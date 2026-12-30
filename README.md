@@ -35,6 +35,7 @@ pnpm dev
 | [Identificadores, cookies, texto, .env e campos](MIUDOS.md) | `uuid`, `nanoid`, `js-cookie`, `ms`, `slugify`, `dotenv`, o campo que cresce e as classes de animação, com código próprio |
 | [Funções pequenas](FUNCOES.md) | `classnames`, `p-limit`, `qs`, `nookies`, `lru-cache` e mais 26 pacotes de uma função, com código próprio |
 | [Componentes pequenos](PECAS.md) | `react-tooltip`, `react-modal`, `react-share`, `react-use`, `canvas-confetti` e mais 24 pacotes de React, com código próprio |
+| [Lojas e dados](LOJAS.md) | Redux Toolkit, `react-redux`, Jotai, Immer, superjson e lodash, com código próprio |
 | [Avisos na tela](AVISOS.md) | Os avisos do `sonner` e do `react-hot-toast`, com código próprio |
 | [Comandos, gaveta, código e calendário](PAINEIS.md) | O que o shadcn/ui usa de `cmdk`, `vaul`, `input-otp` e `react-day-picker`, com código próprio |
 | [Carrossel e painéis](CARROSSEL.md) | O que o shadcn/ui usa do Embla e de `react-resizable-panels`, com código próprio |
