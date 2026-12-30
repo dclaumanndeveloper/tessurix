@@ -113,6 +113,13 @@ contributors, and the part that finds the place follows Floating UI, Copyright (
 src/react/easy-crop.css follow react-easy-crop, Copyright (c) 2022 Valentin
 Hervieu. How easy-crop.ts reads the wheel follows normalize-wheel, Copyright (c)
 2015, Facebook, Inc., under the BSD 3-Clause License below.
+The types in src/small/form-types.ts and src/react/small/form-types.ts come from
+TanStack Form, and src/small/form*.ts and src/react/small/form*.ts follow it;
+src/small/tanstack-store.ts and src/react/small/tanstack-store.ts follow TanStack
+Store, both Copyright (c) 2021-present Tanner Linsley; how a store finds what has
+to run again follows alien-signals, Copyright (c) 2024-present Johnson Chu; and
+src/small/form-data.ts follows decode-formdata, Copyright (c) 2023 Fabian Hiller. They
+are all under the MIT License above.
 src/react/small/formik.ts follows Formik, by Jared Palmer and contributors, under
 the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0. It
 was written again for Tessurix. src/react/small/image-crop.ts and
