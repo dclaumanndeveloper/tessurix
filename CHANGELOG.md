@@ -30,6 +30,7 @@
 - `migrate-next` troca `zustand` também em projetos com `zustand/middleware/immer`.
 - A política de segurança aceita o `<style href precedence>` que o React 19 escreve no HTML do servidor, quando o código é do projeto. Antes, o navegador o recusava, e o estilo só entrava com a página pronta.
 - Um `Dialog` de `@tessurix/react/primitives` sem `Trigger` devolve o foco para onde ele estava. No original, o foco se perde.
+- Correção: `tessurix dev` encerrado à força (`SIGKILL`, ou o fim do processo no Windows) deixava o `tsc --watch` rodando sozinho. A conferência de tipos agora termina junto, também com o TypeScript 7.
 
 ## 0.6.0-alpha.9
 
