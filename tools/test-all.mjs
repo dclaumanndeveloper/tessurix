@@ -133,6 +133,7 @@ if (report.at(-1).status === 'passed') {
     await node('test-own-motion.mjs')
     await node('test-own-drag.mjs')
     await node('test-icons.mjs')
+    await node('test-icon-sets.mjs')
     await node('test-globs.mjs')
     await node('test-configs.mjs')
     await node('test-build-mode.mjs')

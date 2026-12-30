@@ -23,8 +23,8 @@ As bibliotecas mais usadas em projetos Next.js, uma por uma: se funcionam no Tes
 | Floating UI | Sim | O posicionamento de `popover`, `tooltip` e dos menus | Pronto nos componentes |
 | Recharts, Chart.js | Sim | `chart` | Pronto |
 | D3, Leaflet, three, react-three-fiber | Sim | Não | Não. São motores de desenho |
-| lucide-react, @radix-ui/react-icons | Convertidos | [Ícones](ICONES.md), com os mesmos desenhos e nomes | Pronto |
-| Heroicons, Phosphor, Font Awesome | Sim | `import Icone from './icone.svg?component'` | Não. O valor é o desenho dos ícones |
+| lucide-react, @radix-ui/react-icons, @heroicons/react, @tabler/icons-react, @phosphor-icons/react, phosphor-react | Convertidos | [Ícones](ICONES.md), com os mesmos desenhos e nomes | Pronto |
+| Font Awesome, react-icons | Sim | `import Icone from './icone.svg?component'` | Não. O valor é o desenho dos ícones |
 | Motion, auto-animate | Convertidos | [Animações](ANIMACOES.md) | Pronto |
 | react-spring | Sim | [Animações](ANIMACOES.md) | Pronto, com outros nomes |
 | GSAP, lottie-react | Sim | [Animações](ANIMACOES.md) e transições entre páginas | Não. Continuam externos |

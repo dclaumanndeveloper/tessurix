@@ -26,6 +26,7 @@ for(const name of names){
  // The drawings of the icons have their own licenses.
  assert.equal(pkg.license,name==='@tessurix/icons'?'Apache-2.0 AND ISC AND MIT':'Apache-2.0')
  if(name==='@tessurix/icons')assert.match(get('LICENSE-lucide.txt'),/ISC License[\s\S]*Cole Bemis/)
+ if(name==='@tessurix/icons')for(const set of ['radix','heroicons','tabler','phosphor'])assert.match(get(`LICENSE-${set}.txt`),/MIT License/)
  assert.equal(pkg.author,'Diego Ramos Claumann')
  assert.equal(pkg.repository.url,'git+https://github.com/dclaumanndeveloper/tessurix.git')
  assert.equal(pkg.publishConfig.access,'public')

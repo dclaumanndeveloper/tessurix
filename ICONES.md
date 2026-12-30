@@ -1,6 +1,16 @@
 # Ícones
 
-`@tessurix/icons` traz os 2.212 desenhos do [Lucide](https://lucide.dev/icons) como componentes, com e sem React. Os nomes são os do `lucide-react`, incluindo os antigos: `House`, `HouseIcon`, `LucideHouse` e `Home` são o mesmo ícone.
+`@tessurix/icons` traz os desenhos de cinco conjuntos como componentes, com e sem React. Os nomes são os dos pacotes originais.
+
+| Conjunto | Desenhos | Tessurix | React |
+|---|---|---|---|
+| [Lucide](https://lucide.dev/icons) | 2.212 | `@tessurix/icons` | `@tessurix/icons/react` |
+| [Radix](#ícones-do-radix) | 318 | `@tessurix/icons/radix` | `@tessurix/icons/react/radix` |
+| [Heroicons](#heroicons) | 1.288 | `@tessurix/icons/heroicons/24/outline` | `@tessurix/icons/react/heroicons/24/outline` |
+| [Tabler](#tabler) | 7.096 | `@tessurix/icons/tabler` | `@tessurix/icons/react/tabler` |
+| [Phosphor](#phosphor) | 1.512, em 6 espessuras | `@tessurix/icons/phosphor` | `@tessurix/icons/react/phosphor` |
+
+O começo deste guia usa o Lucide. Nele valem também os nomes antigos: `House`, `HouseIcon`, `LucideHouse` e `Home` são o mesmo ícone.
 
 ```bash
 pnpm add @tessurix/icons@alpha
@@ -91,6 +101,56 @@ import { SunIcon } from '@tessurix/icons/react/radix'
 
 `color` pinta o desenho, e as outras propriedades vão para o `<svg>`. O tamanho é de 15 por 15: mude com `width` e `height` ou pelo CSS. Como no original, eles não recebem `aria-hidden` sozinhos.
 
+## Heroicons
+
+O endereço tem o tamanho e o estilo, como no original: `24/outline`, `24/solid`, `20/solid` e `16/solid`.
+
+```tsx
+import { BellIcon } from '@tessurix/icons/heroicons/24/outline'
+
+<BellIcon class="sino" title="Avisos" titleId="avisos" />
+```
+
+Os 460 desenhos da versão 1, com os nomes dela, estão em `heroicons/outline` e `heroicons/solid`.
+
+## Tabler
+
+```tsx
+import { IconHome, IconHomeFilled } from '@tessurix/icons/tabler'
+
+<IconHome size={20} stroke={1.5} color="crimson" />
+```
+
+`stroke` é a espessura da linha. `createReactComponent` cria um ícone seu, `icons` tem todos, e `tabler/icons-list` traz só os nomes. Para escolher pelo nome no navegador, `tabler/dynamic-imports` baixa só o grupo de 64 ícones que tem o pedido:
+
+```tsx
+import dynamicImports from '@tessurix/icons/react/tabler/dynamic-imports'
+
+const Casa = lazy(dynamicImports['home'])
+```
+
+## Phosphor
+
+```tsx
+import { House } from '@tessurix/icons/phosphor'
+
+<House size={32} weight="duotone" alt="Início" />
+```
+
+`weight` é `thin`, `light`, `regular`, `bold`, `fill` ou `duotone`, e `mirrored` vira o desenho para o outro lado. Sem `size`, o ícone tem o tamanho do texto. Para mudar o padrão de vários:
+
+```tsx
+// Tessurix: a tela é passada como função
+{withIcons({ size: 20, weight: 'bold' }, () => <House />)}
+
+// React
+<IconContext.Provider value={{ size: 20, weight: 'bold' }}><House /></IconContext.Provider>
+```
+
+Em React, `react/phosphor/ssr` tem os mesmos ícones sem ler o `IconContext`, e `IconBase` desenha um ícone seu.
+
+Nos três conjuntos, sem React, as propriedades aceitam um signal, inclusive `weight`.
+
 ## Ícones seus
 
 ```tsx
@@ -111,6 +171,19 @@ Os ícones que a página não usa ficam de fora. Medido com esbuild, minificado 
 | 10 | 2.659 bytes | 1.579 bytes | 1.716 bytes |
 | 20 | 3.528 bytes | 2.256 bytes | 2.395 bytes |
 
+Com os outros conjuntos, também em React:
+
+| Conjunto | Ícones | Original | `@tessurix/icons/react` | `@tessurix/icons` |
+|---|---|---|---|---|
+| Heroicons 2.2 | 1 | 444 bytes | 574 bytes | 691 bytes |
+| | 20 | 3.098 bytes | 2.659 bytes | 2.793 bytes |
+| Tabler 3.64 | 1 | 767 bytes | 573 bytes | 759 bytes |
+| | 20 | 2.281 bytes | 1.878 bytes | 2.072 bytes |
+| Phosphor 2.1 | 1 | 1.044 bytes | 1.094 bytes | 1.405 bytes |
+| | 20 | 16.848 bytes | 15.862 bytes | 16.167 bytes |
+
+No Phosphor, quase tudo é desenho: cada ícone leva as seis espessuras, como no original. Em uma página do servidor, vai só o HTML da espessura usada.
+
 ## Vindo do `lucide-react`
 
 `migrate-next` troca os imports sozinho, inclusive `lucide-react/icons/house` e `lucide-react/dynamic`. As páginas do servidor recebem a versão sem React, e os componentes de cliente, a versão com React. Um módulo sem JSX usado pelos dois lados, como a lista de itens de um menu, vira dois arquivos: `itens.ts` e `itens.react.ts`.
@@ -119,7 +192,15 @@ Os ícones que a página não usa ficam de fora. Medido com esbuild, minificado 
 - Em um projeto com `lucide-react` 0, alguns ícones mudam um pouco de desenho, porque foram refeitos no Lucide 1. O relatório também avisa.
 - `LucideProvider` em uma página do servidor só alcança os componentes React. Use `withIcons` para os outros.
 
-`@radix-ui/react-icons` também é trocado, do mesmo jeito.
+## Vindo dos outros conjuntos
+
+`migrate-next` troca do mesmo jeito `@radix-ui/react-icons`, `@heroicons/react` 1 e 2, `@tabler/icons-react`, `@tabler/icons` 1, `@phosphor-icons/react` e `phosphor-react`, inclusive os endereços de um ícone só, como `@heroicons/react/24/outline/HomeIcon`. Os arquivos `.svg` de `@tabler/icons` continuam nele.
+
+- O HTML é igual ao das versões atuais dos originais. Quem vem do Tabler 1 ou 2 ou do `phosphor-react` recebe os desenhos novos, e o relatório avisa. No Tabler, a classe `icon-tabler` agora é `tabler-icon`.
+- Os nomes que o `phosphor-react` tinha e o Phosphor 2 mudou, como `Activity`, são ligados ao desenho novo.
+- `IconContext`, `IconBase` e `SSRBase` do Phosphor só existem em React. Em uma página do servidor, use `withIcons`.
+- No editor, os nomes do Tabler e do Phosphor não mostram a prévia do desenho.
+- `__iconNode`, dos arquivos de um ícone só do Tabler, não existe aqui.
 
 ## Atualizar os desenhos
 
@@ -131,6 +212,8 @@ pnpm icons:update 1.96.0
 
 Sem a versão, usa a mais nova. O comando baixa o Lucide do npm, confere a integridade, lê os arquivos como texto, sem executar nada deles, e mostra o que é novo, o que foi redesenhado e os nomes que saíram.
 
+`pnpm icons:sets` faz o mesmo com o Heroicons, o Tabler e o Phosphor. Para um só, com uma versão: `pnpm icons:sets tabler 3.64.0`.
+
 ## Licença
 
-O código é do Tessurix, com a licença Apache-2.0. Os desenhos são do Lucide, com a licença ISC, e em parte do Feather, com a licença MIT. Os dois textos vão no pacote, em `LICENSE-lucide.txt`. Os desenhos do Radix têm a licença MIT, em `LICENSE-radix.txt`.
+O código é do Tessurix, com a licença Apache-2.0. Os desenhos são do Lucide, com a licença ISC, e em parte do Feather, com a licença MIT. Os dois textos vão no pacote, em `LICENSE-lucide.txt`. Os desenhos do Radix, do Heroicons, do Tabler e do Phosphor têm a licença MIT, nos arquivos `LICENSE-radix.txt`, `LICENSE-heroicons.txt`, `LICENSE-tabler.txt` e `LICENSE-phosphor.txt`.

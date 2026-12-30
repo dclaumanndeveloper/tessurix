@@ -101,7 +101,7 @@ Para apenas listar as rotas, use `pnpm exec tessurix migrate-next ../app-next`. 
 | `embla-carousel-react`, `embla-carousel` e `embla-carousel-autoplay` 8, e `react-resizable-panels` 2, 3 e 4 | Os módulos próprios, com os mesmos nomes e atributos: [Carrossel e painéis](CARROSSEL.md). O guia diz quando o pacote fica |
 | `@tanstack/react-table` 8, `@tanstack/react-virtual` 3, `react-window` 1 e 2, `react-virtuoso` 4 | Os módulos próprios, com os mesmos nomes e tipos: [Tabelas e listas longas](TABELAS.md). A versão 9 da tabela fica no pacote |
 | `@radix-ui/react-*`, `radix-ui` | Os módulos próprios, com os mesmos nomes: [Componentes do Radix UI](PRIMITIVAS.md) |
-| `lucide-react`, `@radix-ui/react-icons` | O pacote próprio, com os mesmos nomes e desenhos: [Ícones](ICONES.md). Um nome que não existe mais no Lucide continua no pacote original |
+| `lucide-react`, `@radix-ui/react-icons`, `@heroicons/react`, `@tabler/icons-react`, `@tabler/icons` 1, `@phosphor-icons/react`, `phosphor-react` | O pacote próprio, com os mesmos nomes e desenhos: [Ícones](ICONES.md). Um nome que o conjunto não tem mais continua no pacote original |
 | `motion`, `framer-motion`, `@formkit/auto-animate` | O módulo próprio, com os mesmos nomes: [Animações](ANIMACOES.md) |
 | `@dnd-kit/core`, `sortable`, `utilities`, `modifiers` | O módulo próprio, com os mesmos nomes: [Arrastar e soltar](ARRASTAR.md) |
 | `react-email`, `@react-email/components`, `@react-email/render` e os pacotes de cada elemento | O módulo próprio, com os mesmos nomes: [E-mails](EMAIL.md). No Resend, `react:` vira `html: await render(…)` |

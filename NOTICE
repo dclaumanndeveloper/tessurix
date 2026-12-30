@@ -38,6 +38,11 @@ react-resizable-panels, Copyright (c) 2018 Brian Vaughn. Both are distributed
 under the MIT License. The drawings in src/icons/radix.json, distributed in
 @tessurix/icons, come from Radix Icons, under the MIT License in
 src/icons/LICENSE-radix.txt.
+The drawings in src/icons/heroicons.json, tabler.json and phosphor.json,
+distributed in @tessurix/icons, come from Heroicons, Copyright (c) Tailwind
+Labs, Inc., Tabler Icons, Copyright (c) 2020-2026 Paweł Kuna, and Phosphor
+Icons, Copyright (c) 2020 Phosphor Icons, under the MIT License. The texts are
+in src/icons/LICENSE-heroicons.txt, LICENSE-tabler.txt and LICENSE-phosphor.txt.
 The same goes for these, all under the MIT License: src/table-classic.ts,
 src/table-classic-types.ts and src/react/table-classic.ts follow TanStack Table,
 Copyright (c) 2016 Tanner Linsley; src/virtual.ts and src/react/virtual.ts

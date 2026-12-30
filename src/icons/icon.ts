@@ -1,5 +1,6 @@
-import { type Attrs, type Binding, type Child, createContext, h, isBinding, type Primitive } from '../runtime.js'
+import { type Attrs, type Binding, type Child, createContext, h } from '../runtime.js'
 import { boxOf, classOf, type Drawing, type Icon as AnyIcon, iconFrom, type IconNode, isNamed, lineOf, type Look, type LucideIconData, partsOf } from './draw.js'
+import { attribute, joined } from './native.js'
 
 export type { IconNode, LucideIconData, LucideIconNode } from './draw.js'
 type Text = string | number | Binding
@@ -23,32 +24,6 @@ export type LucideIcon = (props: LucideProps) => HTMLElement
 const usual = /* @__PURE__ */ createContext<Look>({})
 /** The look of the icons that view draws: withIcons({ size: 16 }, () => <Menu />). A property of an icon wins. */
 export const withIcons = <R>(look: Look, view: () => R): R => usual.provide({ ...usual.use(), ...look }, view)
-
-/** The same as run(…values), again each time that one of them changes. */
-function joined(values: unknown[], run: (...values: unknown[]) => Primitive): Primitive | Binding {
-  if (!values.some(isBinding)) return run(...values)
-  return {
-    subscribe(render) {
-      const now = [...values]
-      let ready = false
-      const stops = values.map((value, at) =>
-        isBinding(value)
-          ? value.subscribe((next) => {
-              now[at] = next
-              if (ready) render(run(...now))
-            })
-          : undefined,
-      )
-      ready = true
-      render(run(...now))
-      return () => {
-        for (const stop of stops) stop?.()
-      }
-    },
-  }
-}
-/** strokeWidth -> stroke-width */
-export const attribute = (name: string) => (/^(stroke|fill|clip)[A-Z]|^vectorEffect$/.test(name) ? name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()) : name)
 
 function draw(icon: AnyIcon, { size, color, width, height, strokeWidth, absoluteStrokeWidth, nonScalingStroke, class: own, className, children, ...rest }: LucideProps): HTMLElement {
   const look = usual.use()
