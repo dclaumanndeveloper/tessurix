@@ -154,7 +154,8 @@ async function documentParts(route, props, meta = {}, regions, frames) {
   const parts = selected(route.tree ?? [], props.params ?? {})
   const places = regionsOf(route, props)
   frames ??= await framesOf(route, props, regions)
-  const css = page.stylesheet === false ? '' : stylesheetLink('/style.css')
+  const marker = page.criticalCss ? '<!--tx-critical:' + route.id + '-->' : ''
+  const css = page.stylesheet === false ? '' : marker + stylesheetLink('/style.css')
   const script = serverOnly ? '' : withAssets('/_tessurix/' + route.asset + '.js')
   const preload = script ? '<link rel="modulepreload"' + credentials() + ' href="' + script + '">' : ''
   let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"${rootAttributes(route.site?.html)}><head><meta charset="utf-8"><meta name="viewport" content="${escape(meta.viewport ?? viewportText())}">${meta.title === null ? '' : '<title>' + escape(meta.title ?? page.title ?? 'Tessurix') + '</title>'}${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${meta.fonts ?? ''}${preload}${boot()}</script></head><body><div id="tessurix"${basePath() ? ' data-base="' + basePath() + '"' : ''}>`
@@ -1526,6 +1527,7 @@ export async function loadRoutes(redis, waitUntil) {
     },
     scripts,
     assets,
+    criticalCss: new Map(pages.filter((r) => r.page.criticalCss !== undefined).map((r) => [r.id, r.page.criticalCss])),
     cdn,
     config,
     origins,

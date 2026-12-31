@@ -99,7 +99,7 @@ export function scriptHashes(sri, scripts = new Map()) {
   return { hash: "'sha256-" + createHash('sha256').update(text).digest('base64') + "'", html: '<script type="importmap">' + text + '</script>' }
 }
 /** map: result of scriptHashes(). */
-export function inlineStyles(enabled = true, map) {
+export function inlineStyles(enabled = true, map, pages = new Map()) {
   if (typeof enabled !== 'boolean') throw Error('inlineCss must be true or false')
   const parts = []
   if (enabled && !process.env.TESSURIX_DEV) {
@@ -126,6 +126,14 @@ export function inlineStyles(enabled = true, map) {
   const project = stylesheetLink('/style.css')
   const font = stylesheetLink('/_tessurix/fonts.css')
   const combined = stylesheetLink(combinedPath)
+  // Only CSS exported by the page may receive a hash. Never read CSS from the response.
+  const critical = new Map()
+  for (const [id, css] of pages) {
+    if (typeof css !== 'string' || !css.trim()) throw Error('criticalCss needs a non-empty CSS string')
+    if (!enabled || parts.length || process.env.TESSURIX_DEV) continue
+    const text = (css + (combine ? '\n' + fonts().css : '')).replace(/\r\n?/g, '\n')
+    if (text.length <= limit && portable(text)) critical.set(id, { text, hash: sha(text) })
+  }
   // Stored pages are sent many times.
   const saved = new Map()
   const place = (html) => {
@@ -142,12 +150,26 @@ export function inlineStyles(enabled = true, map) {
     sheet: parts.map((part) => part.html).sort((a, b) => b.length - a.length)[0],
     scripts: map ? [map.hash] : [],
     /** stored: the same text is sent again. Internal navigations keep the link, because the page already has the CSS. */
-    document(req, res, html, stored) {
+    document(req, res, html, stored, originalPolicy) {
+      const ownPolicy = critical.size && policyOf(res) === originalPolicy
       allowStyles(res, html)
       allowScripts(res, html)
       html = ownScripts(html, nonceOf(res))
       if (combine && typeof html === 'string' && html.includes(project) && html.includes(font))
         html = html.replace(project, () => combined).replace(font, '')
+      if (pages.size && typeof html === 'string') {
+        const marker = /<!--tx-critical:(\d+)-->/.exec(html)
+        if (marker) {
+          const sheet = critical.get(Number(marker[1]))
+          const link = combine ? combined : project
+          html = html.replace(marker[0], '')
+          if (ownPolicy && sheet && req.headers['sec-fetch-dest'] !== 'empty' && html.startsWith(link, marker.index)) {
+            allow(res, 'style-src', [sheet.hash])
+            const deferred = link.replace('rel="stylesheet"', 'data-tx-deferred rel="preload" as="style"')
+            html = html.replace(link, () => '<style data-tx-critical>' + sheet.text + '</style>' + deferred + '<noscript>' + link + '</noscript>')
+          }
+        }
+      }
       if ((!parts.length && !map) || typeof html !== 'string' || req.headers['sec-fetch-dest'] === 'empty') return html
       // headers() or a middleware may have written another policy.
       const policy = policyOf(res)

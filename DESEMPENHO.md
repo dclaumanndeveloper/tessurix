@@ -127,6 +127,33 @@ O arquivo separado continua em uso quando o CSS é maior, tem um `url()` relativ
 
 Quando as duas folhas ficam externas, o servidor entrega `/_tessurix-style.css` com o CSS do projeto seguido das fontes. O arquivo fica no mesmo diretório de `/style.css` para manter os endereços relativos. Os arquivos originais continuam disponíveis. Páginas com `stylesheet = false` recebem só as fontes. Sem fontes configuradas, o navegador continua usando `/style.css`. Em desenvolvimento as folhas ficam separadas para permitir a atualização ao editar.
 
+### CSS crítico por página
+
+Se a folha completa passa do limite, uma página de texto pode declarar as regras que precisa para exibir o conteúdo inicial. Em `src/pages/leitura.server.tsx`, por exemplo, exporte uma string com as mesmas regras que já estão em `src/style.css`.
+
+```tsx
+import { h } from '@tessurix/runtime'
+
+export const criticalCss = `
+  body { margin: 0; font: 18px/1.5 system-ui }
+  main { max-width: 38rem; margin: auto; padding: 24px }
+`
+
+export default function Leitura() {
+  return <main>Guia de leitura</main>
+}
+```
+
+O Tessurix usa o texto que você fornece. Inclua o layout, o tema, as medidas e as regras responsivas visíveis na primeira tela. Se faltar uma regra, a página pode mudar de posição quando a folha completa entrar. Confira o CLS e o LCP em diferentes larguras antes de ativar em outras páginas.
+
+Em produção, o HTML traz essas regras e as declarações das fontes com um hash na CSP. O navegador começa a baixar a folha completa com `preload`. O módulo de navegação ativa a folha e remove o trecho inicial quando ela estiver pronta. Sem JavaScript, o navegador aplica a folha completa por `noscript`. As navegações internas reutilizam a folha completa.
+
+A opção não substitui o CSS pequeno já embutido. O caminho habitual continua em uso no desenvolvimento, com `inlineCss = false`, com `stylesheet = false`, com outra CSP ou quando o trecho inicial contém `@import`, endereços relativos ou passa de 40 × 1024 caracteres com as fontes.
+
+### Medir com o Lighthouse
+
+Com Chrome e o comando `lighthouse` no PATH, rode `pnpm bench:critical`. O benchmark cria páginas de produção com o mesmo texto e 2.500 regras adicionais, alterna a ordem do Tessurix com e sem CSS crítico e do Next.js e grava as amostras em `critical-results.json`. São sete rodadas por página no perfil móvel padrão, com LCP, FCP e TBT em milissegundos e CLS sem unidade. Use `ROUNDS` para escolher outra quantidade, no mínimo três, e `LIGHTHOUSE` para indicar o executável.
+
 ## Desenvolvimento
 
 `tessurix dev` reaproveita os pacotes cujos arquivos não mudaram e verifica os tipos em outro processo. A página mostra a edição sem esperar por eles. **Um erro de tipo não segura mais a versão anterior:** ele aparece no terminal e em um painel no navegador até ser corrigido. `tessurix build` continua recusando o projeto.

@@ -211,6 +211,8 @@ await links([combined])
 await put('src/pages/_routes.server.ts', config.replace('typedRoutes = true', 'typedRoutes = false'))
 await put('src/pages/index.server.tsx', index.replace('</main>', '<Link href="/simples">Simples</Link></main>'))
 await put('src/pages/simples.server.tsx', rt('h,Link') + 'export const stylesheet=false;export default function Simple(){return <main><Link href="/">Voltar</Link></main>}')
+await put('src/pages/relativa.server.tsx', rt('h') + 'export const criticalCss="main{background:url(./foto.png)}";export default function Relative(){return <main>Foto</main>}')
+await put('src/pages/leitura.server.tsx', rt('h,Link') + 'export const criticalCss=":root{--project:yes}";export default function Reading(){return <main class="item99"><Link href="/guia">Guia</Link></main>}')
 const large = style + '\n:root{--project:yes}\n' + Array.from({ length: 2500 }, (_, i) => '.item' + i + '{margin:' + i + 'px}').join('')
 await put('src/style.css', large)
 await links([combined])
@@ -256,6 +258,43 @@ await serve('start', async (url) => {
     await check('yes')
     assert(await page.evaluate(() => globalThis.original === document.querySelector('[data-tx-combined]')))
     assert.deepEqual(requests, [combined, '/_tessurix/fonts.css'])
+    const relative = await (await fetch(url + '/relativa')).text()
+    assert(!relative.includes('data-tx-critical') && !relative.includes('data-tx-deferred'))
+    has(relative, '<link data-tx-combined rel="stylesheet"')
+    const response = await fetch(url + '/leitura')
+    const html = await response.text()
+    const [, initial] = /<style data-tx-critical>([\s\S]*?)<\/style>/.exec(html)
+    assert.equal(initial, ':root{--project:yes}\n' + fonts)
+    has(response.headers.get('content-security-policy'), "'sha256-" + createHash('sha256').update(initial).digest('base64') + "'")
+    has(html, '<noscript><link data-tx-combined rel="stylesheet" href="' + combined + '"></noscript>')
+    const inside = await (await fetch(url + '/leitura', { headers: { 'sec-fetch-dest': 'empty' } })).text()
+    assert(!inside.includes('data-tx-critical') && !inside.includes('data-tx-deferred'))
+    has(inside, '<link data-tx-combined rel="stylesheet"')
+    const reader = await browser.newPage()
+    const gate = Promise.withResolvers()
+    let count = 0
+    await reader.route('**' + combined, async (route) => {
+      count++
+      await gate.promise
+      await route.continue()
+    })
+    const color = () => reader.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--project').trim())
+    try {
+      await reader.goto(url + '/leitura', { waitUntil: 'commit' })
+      await reader.waitForSelector('main')
+      assert.equal(await color(), 'yes')
+      assert.equal(await reader.locator('style[data-tx-critical]').count(), 1)
+    } finally {
+      gate.resolve()
+    }
+    await reader.waitForSelector('style[data-tx-critical]', { state: 'detached' })
+    assert.equal(await color(), 'yes')
+    await reader.click('text=Guia')
+    await reader.waitForSelector('.titulo')
+    assert.equal(count, 1)
+    const plain = await browser.newPage({ javaScriptEnabled: false })
+    await plain.goto(url + '/leitura')
+    assert.equal(await plain.locator('.item99').evaluate((element) => getComputedStyle(element).marginTop), '99px')
   } finally {
     await browser.close()
   }

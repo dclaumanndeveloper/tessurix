@@ -77,7 +77,7 @@ export function createApp({
   const redirects = new Map(
     fixed(config.redirects).map(([a, b]) => [localPath(a), destination(b, router?.origins)]),
   )
-  const styles = inlineStyles(router ? config.inlineCss : false, scriptHashes(config.sri, router?.scripts))
+  const styles = inlineStyles(router ? config.inlineCss : false, scriptHashes(config.sri, router?.scripts), router?.criticalCss)
   const zip = compression(compress, styles.sheet)
   const policy = contentSecurityPolicy(config.csp, router?.origins, styles.hashes, router && assetPrefix(), styles.scripts)
   const session = auth({
@@ -133,7 +133,9 @@ export function createApp({
     res.setHeader('X-Content-Type-Options', 'nosniff')
     // Pages read it from props.nonce. Without "'nonce'" in the configuration there is none.
     const nonce = policy.nonce ? randomBytes(16).toString('base64') : undefined
-    res.setHeader('Content-Security-Policy', policy.header(nonce))
+    const originalPolicy = policy.header(nonce)
+    res.setHeader('Content-Security-Policy', originalPolicy)
+    const document = (html, stored) => styles.document(req, res, html, stored, originalPolicy)
     res.setHeader('Referrer-Policy', 'same-origin')
     res.setHeader('Cache-Control', 'no-store')
 
@@ -439,7 +441,7 @@ export function createApp({
           // The policy depends on what the first part has, and goes before it.
           const chunks = route.chunks(progressive)[Symbol.asyncIterator]()
           const opening = !progressive && req.method !== 'HEAD' ? await chunks.next() : undefined
-          if (opening && !opening.done) opening.value = styles.document(req, res, opening.value)
+          if (opening && !opening.done) opening.value = document(opening.value)
           const allowed = opening && laterCode(res)
           res.writeHead(route.status, { 'Content-Type': type + '; charset=utf-8' })
           const out = coder ?? res
@@ -468,12 +470,12 @@ export function createApp({
           return sent
         }
         if (share && route?.status === 200 && ['SSG', 'HIT'].includes(route.cache)) {
-          return cached('text/html; charset=utf-8', styles.document(req, res, route.body, true), age)
+          return cached('text/html; charset=utf-8', document(route.body, true), age)
         }
         // A stored page is the same text until it is refreshed.
         const stored = ['SSG', 'HIT', 'STALE'].includes(route?.cache)
         if (route) {
-          const body = styles.document(req, res, route.body, stored)
+          const body = document(route.body, stored)
           // The browser keeps a page that is the same for everyone, and asks if it changed. After the login nothing stays in it.
           if (stored && route.status === 200 && config.generateEtags !== false && !ctx.user && !res.hasHeader('Set-Cookie') && res.getHeader('Cache-Control') === 'no-store') {
             const tag = tagOf(body)
@@ -497,7 +499,7 @@ export function createApp({
         if (!demoAssets) {
           // Next.js also answers a missing address with a page. Images and handlers do not need one.
           const page = /^\/(api|_)|\.\w+$/.test(path) && !req.headers.accept?.includes('text/html') ? undefined : await routes?.lost?.(path, query, ctx.user, { ...context, ssoEnabled: session.ssoEnabled })
-          return page ? send('text/html', styles.document(req, res, page.body), 404) : res.writeHead(404).end()
+          return page ? send('text/html', document(page.body), 404) : res.writeHead(404).end()
         }
         const file = path === '/' ? '/index.html' : path
         if (
