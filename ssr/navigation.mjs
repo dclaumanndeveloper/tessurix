@@ -4,6 +4,16 @@ import './theme.mjs'
 import { vitals } from './vitals.mjs'
 import { snapshot, mountDev } from './hot.mjs'
 import { match } from './patterns.mjs'
+// Keep the initial rules until the full sheet is ready, including on a fast first navigation.
+const deferredStyle = document.head.querySelector('link[data-tx-deferred]')
+const stylesReady = deferredStyle && new Promise((resolve) => {
+  deferredStyle.onload = () => {
+    document.head.querySelector('style[data-tx-critical]')?.remove()
+    resolve(true)
+  }
+  deferredStyle.onerror = () => resolve(false)
+  deferredStyle.rel = 'stylesheet'
+})
 const base = __TX_BASE__
 const streamType = 'application/x-tessurix-stream'
 const assets = __TX_ASSETS__ + base
@@ -1300,6 +1310,10 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
         })
         if (seq !== version) return
       }
+    }
+    if (stylesReady) {
+      if (!(await stylesReady)) throw Error('Stylesheet failed to load')
+      if (seq !== version) return
     }
     const state = __TX_DEV__ && refresh ? snapshot(container) : undefined
     if (__TX_ACTIVITY__ && !same) back = returning(url)
