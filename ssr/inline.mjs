@@ -1,7 +1,7 @@
 // A small style sheet goes inside the document, so the first paint does not wait for another request.
 import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { withAssets, withVersion } from './base.mjs'
+import { combinedPath, stylesheetLink, withAssets, withVersion } from './base.mjs'
 import { fonts } from './fonts.mjs'
 
 /** Characters of CSS. A larger sheet costs more in each document than the request that it avoids. */
@@ -116,12 +116,16 @@ export function inlineStyles(enabled = true, map) {
       // The parser of HTML changes the line endings, and the hash is of what it reads.
       const text = css?.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
       if (!text || !portable(text)) continue
-      const link = '<link ' + (path === '/style.css' ? '' : 'data-tx-fonts ') + 'rel="stylesheet" href="' + withVersion(path) + '">'
+      const link = stylesheetLink(path)
       const hash = "'sha256-" + createHash('sha256').update(text).digest('base64') + "'"
       parts.push({ link, hash, size: text.length, html: '<style ' + attributes + '>' + text + '</style>' })
     }
     if (parts.reduce((sum, part) => sum + part.size, 0) > limit) parts.length = 0
   }
+  const combine = !parts.length && !process.env.TESSURIX_DEV && fonts().css
+  const project = stylesheetLink('/style.css')
+  const font = stylesheetLink('/_tessurix/fonts.css')
+  const combined = stylesheetLink(combinedPath)
   // Stored pages are sent many times.
   const saved = new Map()
   const place = (html) => {
@@ -142,6 +146,8 @@ export function inlineStyles(enabled = true, map) {
       allowStyles(res, html)
       allowScripts(res, html)
       html = ownScripts(html, nonceOf(res))
+      if (combine && typeof html === 'string' && html.includes(project) && html.includes(font))
+        html = html.replace(project, () => combined).replace(font, '')
       if ((!parts.length && !map) || typeof html !== 'string' || req.headers['sec-fetch-dest'] === 'empty') return html
       // headers() or a middleware may have written another policy.
       const policy = policyOf(res)

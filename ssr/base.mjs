@@ -36,11 +36,17 @@ export function setCrossOrigin(value) {
 }
 export const crossOrigin = () => globalThis[credentials]
 /** Versions of the files with a fixed name, filled by loadRoutes(). Pages made in the build do not know them yet. */
-export const versions = { '/style.css': 'tx-style', '/_tessurix/fonts.css': 'tx-fonts', '/_tessurix/navigation.js': 'tx-navigation' }
+// Keep the directory of style.css for relative url() and @import.
+export const combinedPath = '/_tessurix-style.css'
+export const versions = { [combinedPath]: 'tx-combined', '/style.css': 'tx-style', '/_tessurix/fonts.css': 'tx-fonts', '/_tessurix/navigation.js': 'tx-navigation' }
 const names = Object.fromEntries(Object.entries(versions).map(([path, name]) => [name, path]))
 export const withVersion = (path) => withAssets(path, versions[path])
+export function stylesheetLink(path) {
+  const mark = path === combinedPath ? ' data-tx-combined' : path === '/_tessurix/fonts.css' ? ' data-tx-fonts' : ''
+  return '<link' + mark + ' rel="stylesheet" href="' + withVersion(path) + '">'
+}
 export const fillVersions = (html) =>
-  assets ? html.replaceAll(/\?v=(tx-(?:style|fonts|navigation))(?=")/g, (_, name) => '?v=' + versions[names[name]]) : html
+  assets ? html.replaceAll(/\?v=(tx-(?:style|fonts|navigation|combined))(?=")/g, (_, name) => '?v=' + versions[names[name]]) : html
 /** /a becomes /loja/a. Other addresses do not change. */
 export const withBase = (url) => (base && /^\/(?![\\/])/.test(url) ? base + url.replace(/^\/(?=[?#]|$)/, '') : url)
 /** The same for an address that opens a page, which may end with a slash. */

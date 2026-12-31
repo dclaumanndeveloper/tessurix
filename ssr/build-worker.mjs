@@ -2,9 +2,9 @@
 import { createHash } from 'node:crypto'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { build } from 'esbuild'
-import { assetPrefix, pageUrl, withBase } from './base.mjs'
+import { assetPrefix, combinedPath, pageUrl, withBase } from './base.mjs'
 import { localPath } from './patterns.mjs'
-import { fonts } from './fonts.mjs'
+import { combinedCss, fonts } from './fonts.mjs'
 
 /** serviceWorker of _routes.server.ts: { register, precache }. */
 export function workerOptions(given = {}) {
@@ -25,6 +25,8 @@ async function manifest({ precache, scripts, assets, css, code }) {
   if (!assetPrefix()) {
     for (const [name, text] of scripts) list.push({ url: '/_tessurix/' + name, revision: name === 'navigation.js' ? hashOf(text) : null })
     list.push({ url: '/style.css', revision: hashOf(css) })
+    const combined = combinedCss(css)
+    if (combined) list.push({ url: combinedPath, revision: hashOf(combined) })
     if (fonts().css) list.push({ url: '/_tessurix/fonts.css', revision: hashOf(fonts().css) })
   }
   for (const [url, { hash }] of Object.entries(assets))

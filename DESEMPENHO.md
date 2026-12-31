@@ -121,9 +121,11 @@ Páginas, dados, scripts e estilos a partir de 1 KiB saem em Brotli ou gzip, con
 
 ## CSS na página
 
-Em produção, o CSS do projeto e o das fontes saem dentro do documento quando somam até 40 KiB sem compressão. O primeiro conteúdo aparece sem esperar por outro pedido. A CSP continua sem `'unsafe-inline'`: ela libera só o hash desse CSS. Nas navegações internas o servidor envia o link, porque a página já tem o CSS. Quando esse CSS é pelo menos metade de uma página gerada a cada pedido, o servidor o comprime uma vez só, ao iniciar, e emenda o resto em gzip. Nas outras páginas, ele comprime tudo em Brotli, que fica menor.
+Em produção, o CSS do projeto e o das fontes saem dentro do documento quando somam até 40 × 1024 caracteres. O primeiro conteúdo aparece sem esperar por outro pedido. A CSP continua sem `'unsafe-inline'`: ela libera só o hash desse CSS. Nas navegações internas o servidor envia o link, porque a página já tem o CSS. Quando esse CSS é pelo menos metade de uma página gerada a cada pedido, o servidor o comprime uma vez só, ao iniciar, e emenda o resto em gzip. Nas outras páginas, ele comprime tudo em Brotli, que fica menor.
 
 O arquivo separado continua em uso quando o CSS é maior, tem um `url()` relativo ou `@import`, ou quando `headers` ou o middleware escrevem outra `Content-Security-Policy`. Se um proxy troca a CSP depois do servidor, desligue com `export const inlineCss = false` em `_routes.server.ts`.
+
+Quando as duas folhas ficam externas, o servidor entrega `/_tessurix-style.css` com o CSS do projeto seguido das fontes. O arquivo fica no mesmo diretório de `/style.css` para manter os endereços relativos. Os arquivos originais continuam disponíveis. Páginas com `stylesheet = false` recebem só as fontes. Sem fontes configuradas, o navegador continua usando `/style.css`. Em desenvolvimento as folhas ficam separadas para permitir a atualização ao editar.
 
 ## Desenvolvimento
 
