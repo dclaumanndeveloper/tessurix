@@ -2,7 +2,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { combinedPath, stylesheetLink, withAssets, withVersion } from './base.mjs'
-import { routeCss } from './route-css.mjs'
+import { plainDocument, routeCss } from './route-css.mjs'
 import { fonts } from './fonts.mjs'
 
 /** Characters of CSS. A larger sheet costs more in each document than the request that it avoids. */
@@ -100,7 +100,12 @@ export function scriptHashes(sri, scripts = new Map()) {
   return { hash: "'sha256-" + createHash('sha256').update(text).digest('base64') + "'", html: '<script type="importmap">' + text + '</script>' }
 }
 /** map: result of scriptHashes(). */
-export function inlineStyles(enabled = true, map, pages = new Map()) {
+export function inlineStyles(enabled = true, map, pages = new Map(), reading) {
+  const simple = reading && !map && !process.env.TESSURIX_DEV && {
+    ...reading,
+    hash: sha(reading.code),
+    html: '<script type="module" data-tx-reading>' + reading.code + '</script>',
+  }
   if (typeof enabled !== 'boolean') throw Error('inlineCss must be true or false')
   const parts = []
   let automatic
@@ -160,7 +165,10 @@ export function inlineStyles(enabled = true, map, pages = new Map()) {
     scripts: map ? [map.hash] : [],
     /** stored: the same text is sent again. Internal navigations keep the link, because the page already has the CSS. */
     document(req, res, html, stored, originalPolicy) {
-      const ownPolicy = (automatic || critical.size) && policyOf(res) === originalPolicy
+      const ownPolicy = (simple || automatic || critical.size) && policyOf(res) === originalPolicy
+      const readOnly = simple && ownPolicy && !nonceOf(res) && typeof html === 'string' &&
+        req.headers['sec-fetch-dest'] !== 'empty' && html.includes(simple.tag) && plainDocument(html) &&
+        !/<(?:a|area|form|button|input|select|textarea|iframe)\b| data-blur\b| data-tx-(?:loading|style|code|stream)\b/i.test(html)
       allowStyles(res, html)
       allowScripts(res, html)
       html = ownScripts(html, nonceOf(res))
@@ -181,6 +189,11 @@ export function inlineStyles(enabled = true, map, pages = new Map()) {
             html = html.replace(link, () => '<style data-tx-critical>' + sheet.text + '</style>' + deferred + fallback)
           }
         }
+      }
+      // A manual critical sheet needs navigation.js to apply the preload.
+      if (readOnly && !html.includes('data-tx-deferred rel="preload"')) {
+        allow(res, 'script-src', [simple.hash])
+        html = html.replace(simple.tag, () => simple.html)
       }
       if ((!parts.length && !map) || typeof html !== 'string' || req.headers['sec-fetch-dest'] === 'empty') return html
       // headers() or a middleware may have written another policy.

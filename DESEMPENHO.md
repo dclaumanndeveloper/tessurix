@@ -127,6 +127,12 @@ O arquivo separado continua em uso quando o CSS da página ainda passa do limite
 
 Quando as duas folhas ficam externas, o servidor entrega `/_tessurix-style.css` com o CSS do projeto seguido das fontes. O arquivo fica no mesmo diretório de `/style.css` para manter os endereços relativos. Os arquivos originais continuam disponíveis. Páginas com `stylesheet = false` recebem só as fontes. Sem fontes configuradas, o navegador continua usando `/style.css`. Em desenvolvimento as folhas ficam separadas para permitir a atualização ao editar.
 
+### JavaScript em páginas de leitura
+
+Ao abrir diretamente uma página de produção sem links, formulários, ilhas ou scripts adicionais, o navegador pode receber no HTML apenas o módulo que restaura o tema e acompanha a conexão. O servidor inclui o hash do módulo na CSP. Isso aumenta um pouco o HTML e evita o pedido de `/_tessurix/navigation.js`. Os bytes do módulo se repetem em cada abertura direta, mesmo com o cache aquecido.
+
+A navegação interna mantém o módulo completo já carregado. O Tessurix também mantém a inicialização completa no desenvolvimento, com service worker, instrumentação do cliente, `assetPrefix`, `crossOrigin`, mapa de integridade, nonce, CSP personalizada ou CSS crítico manual com folha pendente. Se um proxy altera a CSP depois do servidor, preserve os hashes enviados.
+
 ### CSS automático por rota
 
 Em produção, quando a folha completa passa do limite, o servidor procura regras de classes simples que não aparecem no HTML da rota. Por exemplo, pode retirar `.produto{padding:1rem}` de uma página de leitura. Uma lista como `.produto,.livro` fica inteira se qualquer uma das classes aparecer. O servidor mantém a ordem das regras, os seletores complexos, as variáveis, as animações e as fontes. Uma palavra no texto também pode fazer a regra ficar.
@@ -160,7 +166,7 @@ A opção não substitui o CSS pequeno já embutido. O caminho habitual continua
 
 ### Medir com o Lighthouse
 
-Com Chrome e o comando `lighthouse` no PATH, rode `pnpm bench:critical`. O benchmark cria páginas de produção com o mesmo texto e 2.500 regras adicionais, alterna a ordem do Tessurix com folha completa, CSS manual, CSS automático e do Next.js e grava as amostras em `critical-results.json`. São sete rodadas por página no perfil móvel padrão, com LCP, FCP e TBT em milissegundos e CLS sem unidade. A coluna `cssBytes` conta os bytes transferidos em pedidos de CSS separados. O CSS embutido faz parte do HTML. Use `ROUNDS` para escolher outra quantidade, no mínimo três, e `LIGHTHOUSE` para indicar o executável.
+Com Chrome e o comando `lighthouse` no PATH, rode `pnpm bench:critical`. O benchmark cria páginas de produção com o mesmo texto e 2.500 regras adicionais, alterna a ordem do Tessurix com folha completa, CSS manual, CSS automático e do Next.js e grava as amostras em `critical-results.json`. São sete rodadas por página no perfil móvel padrão, com LCP, FCP e TBT em milissegundos e CLS sem unidade. A coluna `cssBytes` conta os bytes transferidos em pedidos de CSS separados. A coluna `jsBytes` conta os pedidos de scripts em bytes e `totalBytes` soma todas as transferências, inclusive o HTML com CSS e JavaScript embutidos. Use `ROUNDS` para escolher outra quantidade, no mínimo três, e `LIGHTHOUSE` para indicar o executável.
 
 ## Desenvolvimento
 

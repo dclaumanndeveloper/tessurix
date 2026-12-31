@@ -1274,6 +1274,21 @@ await writeFile('.tessurix/chunks.json', JSON.stringify(chunks))
 await writeFile('.tessurix/maps.json', JSON.stringify(sourceMaps))
 await writeFile('.tessurix/draft', secret, { mode: 0o600 })
 await writeFile('.tessurix/navigation.js', scripts.get('navigation'))
+// Documents without client work still restore the theme and track connectivity.
+// Keep the code in the build, never in the HTML supplied by the application.
+let reading = ''
+if (!hooks && !worker && !process.env.TESSURIX_DEV_ID) {
+  const result = await build({
+    stdin: { contents: "import './ssr/theme.mjs'; import './ssr/connection.mjs'; performance.mark('tessurix:boot')", resolveDir: process.cwd() },
+    define: { __TX_BASE__: JSON.stringify(basePath()) },
+    bundle: true,
+    format: 'esm',
+    ...compact,
+    write: false,
+  })
+  reading = result.outputFiles[0].text
+}
+await writeFile('.tessurix/reading.js', reading)
 await writeFile('.tessurix/routes.json', JSON.stringify(routes, null, 2))
 if (compileOnly) await writeFile('.tessurix/compiled.json', JSON.stringify({ routes, assets: { ...assets, ...drawings } }))
 if (analysis) await writeFile('.tessurix/analysis.json', JSON.stringify(analysis.report(routes, islands)))

@@ -905,6 +905,9 @@ export async function loadRoutes(redis, waitUntil) {
   await loadFonts()
   const version = (body) => createHash('sha256').update(body).digest('hex').slice(0, 12)
   versions['/_tessurix/navigation.js'] = version(scripts.get('/_tessurix/navigation.js'))
+  const reading = await readFile('.tessurix/reading.js', 'utf8').catch((error) => {
+    if (error.code !== 'ENOENT') throw error
+  })
   const style = await readFile('dist/style.css')
   const combined = combinedCss(style)
   if (combined) versions[combinedPath] = version(combined)
@@ -1441,6 +1444,7 @@ export async function loadRoutes(redis, waitUntil) {
   release
     .update(await readFile('.tessurix/assets.json'))
     .update(await readFile('.tessurix/navigation.js'))
+    .update(reading ?? '')
     .update(await readFile('dist/style.css'))
   const fixedLabels = new Map()
   for (const r of [...apis, ...pages])
@@ -1527,6 +1531,7 @@ export async function loadRoutes(redis, waitUntil) {
     },
     scripts,
     assets,
+    reading: reading && !config.assetPrefix && !config.crossOrigin && { code: reading, tag: boot() + '</script>' },
     criticalCss: new Map(pages.filter((r) => r.page.criticalCss !== undefined).map((r) => [r.id, r.page.criticalCss])),
     cdn,
     config,
