@@ -28,8 +28,8 @@ import { installFetch, locate, memoryOf, oneRender } from './fetch.mjs'
 import { installIntl, prepareIntl, textsOf } from './intl.mjs'
 import { withoutVisitor } from './request.mjs'
 import { complete, escape, styleText } from './renderer.mjs'
-import { basePath, crossOrigin, fillVersions, pageUrl, setAssets, setCrossOrigin, setBase, setSlash, versions, withAssets, withVersion } from './base.mjs'
-import { fonts, loadFonts } from './fonts.mjs'
+import { basePath, combinedPath, crossOrigin, fillVersions, pageUrl, setAssets, setCrossOrigin, setBase, setSlash, stylesheetLink, versions, withAssets, withVersion } from './base.mjs'
+import { combinedCss, fonts, loadFonts } from './fonts.mjs'
 import { selected, withProps } from './slots.mjs'
 import { control } from './control.mjs'
 import { anonymous, attempt, digest, drawShell, fillHoles, holeMark, holeView, pack, unread, withData, withFill } from './shell.mjs'
@@ -154,7 +154,7 @@ async function documentParts(route, props, meta = {}, regions, frames) {
   const parts = selected(route.tree ?? [], props.params ?? {})
   const places = regionsOf(route, props)
   frames ??= await framesOf(route, props, regions)
-  const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="' + withVersion('/style.css') + '">'
+  const css = page.stylesheet === false ? '' : stylesheetLink('/style.css')
   const script = serverOnly ? '' : withAssets('/_tessurix/' + route.asset + '.js')
   const preload = script ? '<link rel="modulepreload"' + credentials() + ' href="' + script + '">' : ''
   let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"${rootAttributes(route.site?.html)}><head><meta charset="utf-8"><meta name="viewport" content="${escape(meta.viewport ?? viewportText())}">${meta.title === null ? '' : '<title>' + escape(meta.title ?? page.title ?? 'Tessurix') + '</title>'}${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${meta.fonts ?? ''}${preload}${boot()}</script></head><body><div id="tessurix"${basePath() ? ' data-base="' + basePath() + '"' : ''}>`
@@ -904,7 +904,10 @@ export async function loadRoutes(redis, waitUntil) {
   await loadFonts()
   const version = (body) => createHash('sha256').update(body).digest('hex').slice(0, 12)
   versions['/_tessurix/navigation.js'] = version(scripts.get('/_tessurix/navigation.js'))
-  versions['/style.css'] = version(await readFile('dist/style.css'))
+  const style = await readFile('dist/style.css')
+  const combined = combinedCss(style)
+  if (combined) versions[combinedPath] = version(combined)
+  versions['/style.css'] = version(style)
   versions['/_tessurix/fonts.css'] = version(fonts().css)
   const rules = await compileRules(config)
   const outer = await compileRules(config, true)
@@ -942,6 +945,7 @@ export async function loadRoutes(redis, waitUntil) {
   }
   pages.forEach(placed)
   const assets = resources(config, pages, JSON.parse(await readFile('.tessurix/assets.json', 'utf8')))
+  if (combined) assets.set(combinedPath, { type: 'text/css; charset=utf-8', body: combined })
   setManifest(routes.some((r) => r.meta === 'manifest'))
   for (const { meta, segments, file } of routes)
     if (meta) {

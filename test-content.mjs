@@ -206,6 +206,61 @@ await put('src/style.css', style + '\n.relativo{background:url(foto.png)}\n')
 await links(['/style.css'])
 await put('src/style.css', style)
 await put('src/pages/_routes.server.ts', config.replace('typedRoutes = true', 'inlineCss = false'))
-await links(['/style.css', '/_tessurix/fonts.css'])
+const combined = '/_tessurix-style.css'
+await links([combined])
+await put('src/pages/_routes.server.ts', config.replace('typedRoutes = true', 'typedRoutes = false'))
+await put('src/pages/index.server.tsx', index.replace('</main>', '<Link href="/simples">Simples</Link></main>'))
+await put('src/pages/simples.server.tsx', rt('h,Link') + 'export const stylesheet=false;export default function Simple(){return <main><Link href="/">Voltar</Link></main>}')
+const large = style + '\n:root{--project:yes}\n' + Array.from({ length: 2500 }, (_, i) => '.item' + i + '{margin:' + i + 'px}').join('')
+await put('src/style.css', large)
+await links([combined])
+await serve('start', async (url) => {
+  const css = async (path) => {
+    const response = await fetch(url + path)
+    assert.equal(response.status, 200)
+    return response.text()
+  }
+  const project = await css('/style.css')
+  const fonts = await css('/_tessurix/fonts.css')
+  assert(project.length > 40 * 1024)
+  assert.equal(await css(combined), project + '\n' + fonts)
+  const simple = await (await fetch(url + '/simples')).text()
+  has(simple, 'href="/_tessurix/fonts.css"')
+  assert(!simple.includes(combined) && !simple.includes('href="/style.css"'))
+  const browser = await launchBrowser()
+  try {
+    const page = await browser.newPage()
+    const requests = []
+    page.on('request', (request) => {
+      if (request.resourceType() === 'stylesheet') requests.push(new URL(request.url()).pathname)
+    })
+    await page.goto(url)
+    await page.evaluate(() => (globalThis.original = document.querySelector('[data-tx-combined]')))
+    const check = async (value) => {
+      const [project, family] = await page.evaluate(() => {
+        const style = getComputedStyle(document.documentElement)
+        return [style.getPropertyValue('--project').trim(), style.getPropertyValue('--texto')]
+      })
+      assert.equal(project, value)
+      has(family, 'Inter Tight')
+    }
+    await check('yes')
+    await page.click('text=Simples')
+    await page.waitForSelector('text=Voltar')
+    await check('')
+    await page.click('text=Voltar')
+    await page.waitForSelector('text=Simples')
+    await check('yes')
+    await page.click('text=Guia')
+    await page.waitForSelector('.titulo')
+    await check('yes')
+    assert(await page.evaluate(() => globalThis.original === document.querySelector('[data-tx-combined]')))
+    assert.deepEqual(requests, [combined, '/_tessurix/fonts.css'])
+  } finally {
+    await browser.close()
+  }
+})
+await put('src/pages/_routes.server.ts', 'export const typedRoutes = false')
+await links(['/style.css'])
 await remove()
 console.log('OK content: MDX pages and texts, Google fonts served by the site, and typed addresses')

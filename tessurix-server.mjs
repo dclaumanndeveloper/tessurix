@@ -384,7 +384,7 @@ export function createApp({
         const builtin = path === '/login' || path === '/conta' || path.startsWith('/_tessurix/')
         const routes = router ?? (builtin ? await (builtins ??= loadRoutes(store)) : null)
         // A CDN keeps a file while its version is in the address. Browsers ask for scripts and fonts of another origin with CORS.
-        const shared = router && assetPrefix() && (path.startsWith('/_tessurix/') || path === '/style.css')
+        const shared = router && assetPrefix() && (path.startsWith('/_tessurix/') || Object.hasOwn(versions, path))
         if (shared) res.setHeader('Access-Control-Allow-Origin', '*')
         const kept = shared && Object.hasOwn(versions, path) && query === 'v=' + versions[path] ? 31536000 : 0
         let asset = routes?.assets?.get(path) ?? (/[^\w./-]/.test(path) ? routes?.assets?.get(canonicalPath(path)) : undefined)

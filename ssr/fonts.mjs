@@ -8,6 +8,7 @@ import { withAssets, withBase } from './base.mjs'
 
 let ready = { css: '', preload: [] }
 export const fonts = () => ready
+export const combinedCss = (style) => ready.css && !process.env.TESSURIX_DEV ? style + '\n' + ready.css : ''
 export async function loadFonts() {
   ready = JSON.parse(await readFile('.tessurix/fonts.json', 'utf8'))
 }

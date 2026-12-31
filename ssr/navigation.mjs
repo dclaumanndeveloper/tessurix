@@ -1280,6 +1280,27 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
     if (!next || seq !== version || (next.dataset.base ?? '') !== base) throw Error()
     // The scripts of a page that answers its own form already ran.
     if (!(submitted && provided) && (needsLoad(outlets(next)[1]) || [...next.querySelectorAll('[data-tx-region]')].some(needsLoad))) throw Error('Scripts need a full load')
+    // A page without project styles needs only the fonts. Load the other sheet
+    // before the swap and keep both in the document for the return trip.
+    const bundle = 'link[data-tx-combined]'
+    const incoming = doc.head.querySelector(bundle)
+    const switching = incoming || document.head.querySelector(bundle)
+    const wanted = incoming ? bundle : 'link[data-tx-fonts]'
+    if (switching && !document.head.querySelector(wanted)) {
+      const link = doc.head.querySelector(wanted)
+      if (link) {
+        link.media = 'not all'
+        await new Promise((resolve, reject) => {
+          link.onload = resolve
+          link.onerror = () => {
+            link.remove()
+            reject(Error('Stylesheet failed to load'))
+          }
+          document.head.append(link)
+        })
+        if (seq !== version) return
+      }
+    }
     const state = __TX_DEV__ && refresh ? snapshot(container) : undefined
     if (__TX_ACTIVITY__ && !same) back = returning(url)
     const waiting = same && !refresh ? waitingRegions(next) : []
@@ -1368,6 +1389,11 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
     moving.clear()
     carry(back?.fields ?? typed, next)
     const change = () => {
+      if (switching)
+        for (const link of document.head.querySelectorAll('link[data-tx-combined],link[data-tx-fonts]')) {
+          const media = link.matches(wanted) ? '' : 'not all'
+          if (link.media !== media) link.media = media
+        }
       hide?.()
       for (const [hole, old] of waiting) hole.replaceChildren(...old.childNodes)
       swap(next)
@@ -1406,7 +1432,7 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
     document.dispatchEvent(new CustomEvent('tessurix:navigated', { detail: { url } }))
     const kept = refocus?.()
     // The CSS may be a link or be written in the document. It is the same in every page, so the current one stays.
-    for (const sheet of ['link[rel=stylesheet]:not([data-tx-head],[data-tx-fonts]),style[data-tx-css]', '[data-tx-fonts]']) {
+    if (!switching) for (const sheet of ['link[rel=stylesheet]:not([data-tx-head],[data-tx-fonts]),style[data-tx-css]', '[data-tx-fonts]']) {
       const next = doc.querySelector(sheet)
       const current = document.querySelector(sheet)
       if (next && !current) document.head.append(next)
@@ -1797,7 +1823,7 @@ if (__TX_DEV__) {
       if (__TX_INDICATOR__) showRoute(route, building)
       showError(error, types)
       if (version === id) return
-      const style = document.querySelector('link[rel=stylesheet]')
+      const style = document.querySelector('link[rel=stylesheet]:not([data-tx-fonts],[data-tx-head])')
       if (style) {
         const next = style.cloneNode()
         next.href = base + '/style.css?v=' + encodeURIComponent(id)
