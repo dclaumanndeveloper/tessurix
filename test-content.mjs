@@ -3,11 +3,18 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { routeCss } from './ssr/route-css.mjs'
 import { fallback, googleAddress } from './ssr/fonts.mjs'
 import { fontMirror, installedApp, launchBrowser } from './tools/installed-app.mjs'
 
 const rt = (names) => `import {${names}} from '@tessurix/runtime'\n`
 const has = (text, part) => assert(text.includes(part), part + '\n' + text)
+// Preserve rule boundaries, cascade order, escaped selectors, strings and nested conditions.
+const extract = routeCss('@layer theme{.unused{color:red}.kept,.other{content:"}{"}@media print{.gone{margin:0}.kept{margin:3px}}}.complex:hover{color:red}.x\\:y{display:flex}/* } */')
+const documentFor = (body) => '<html><head><script type="module"></script></head><body data-tx-page="">' + body + '</body></html>'
+assert.equal(extract(documentFor('<p class="kept">'), String), '@layer theme{.kept,.other{content:"}{"}@media print{.kept{margin:3px}}}.complex:hover{color:red}.x\\:y{display:flex}/* } */')
+for (const body of ['<p class="ke&#112;t">', '<div data-tx-island>', '<script></script>', '<template>']) assert.equal(extract(documentFor(body), String), undefined)
+assert.equal(routeCss('.bad{color:red'), undefined)
 assert.equal(
   googleAddress({ family: 'Open Sans', weight: ['700', 400], style: ['italic', 'normal'], display: 'swap' }).split('?')[1],
   'family=Open+Sans:ital,wght@0,400;0,700;1,400;1,700&display=swap',
@@ -213,6 +220,9 @@ await put('src/pages/index.server.tsx', index.replace('</main>', '<Link href="/s
 await put('src/pages/simples.server.tsx', rt('h,Link') + 'export const stylesheet=false;export default function Simple(){return <main><Link href="/">Voltar</Link></main>}')
 await put('src/pages/relativa.server.tsx', rt('h') + 'export const criticalCss="main{background:url(./foto.png)}";export default function Relative(){return <main>Foto</main>}')
 await put('src/pages/leitura.server.tsx', rt('h,Link') + 'export const criticalCss=":root{--project:yes}";export default function Reading(){return <main class="item99"><Link href="/guia">Guia</Link></main>}')
+await put('src/pages/um.server.tsx', rt('h,Link') + 'export default function One(){return <main class="item31"><Link href="/dois" prefetch="none">Seguinte</Link></main>}')
+await put('src/pages/dois.server.tsx', rt('h,Link') + 'export default function Two(){return <main class="item77"><Link href="/um" prefetch="intent">Anterior</Link></main>}')
+await put('src/pages/inteira.server.tsx', rt('h') + 'export const criticalCss=false;export default function Full(){return <main>Inteira</main>}')
 const large = style + '\n:root{--project:yes}\n' + Array.from({ length: 2500 }, (_, i) => '.item' + i + '{margin:' + i + 'px}').join('')
 await put('src/style.css', large)
 await links([combined])
@@ -258,6 +268,55 @@ await serve('start', async (url) => {
     await check('yes')
     assert(await page.evaluate(() => globalThis.original === document.querySelector('[data-tx-combined]')))
     assert.deepEqual(requests, [combined, '/_tessurix/fonts.css'])
+    const first = await fetch(url + '/um')
+    const [, subset] = /<style data-tx-critical>([\s\S]*?)<\/style>/.exec(await first.text())
+    assert(subset.length <= 40 * 1024 && subset.endsWith(fonts))
+    has(subset, '.item31{')
+    assert(!subset.includes('.item77{'))
+    has(first.headers.get('content-security-policy'), "'sha256-" + createHash('sha256').update(subset).digest('base64') + "'")
+    const other = await (await fetch(url + '/dois')).text()
+    has(other, '.item77{')
+    assert(!other.includes('.item31{'))
+    const whole = await (await fetch(url + '/inteira')).text()
+    has(whole, '<link data-tx-combined rel="stylesheet"')
+    assert(!whole.includes('data-tx-critical'))
+    const tab = await browser.newPage()
+    const blocked = Promise.withResolvers()
+    let downloads = 0
+    await tab.route('**' + combined, async (route) => {
+      downloads++
+      await blocked.promise
+      await route.continue()
+    })
+    const margin = () => tab.locator('main').evaluate((item) => getComputedStyle(item).marginTop)
+    try {
+      await tab.goto(url + '/um')
+      assert.equal(await margin(), '31px')
+      assert.equal(downloads, 0)
+      await tab.evaluate(() => (globalThis.same = true))
+      await tab.hover('text=Seguinte')
+      assert.equal(downloads, 0)
+      await Promise.all([tab.waitForRequest('**' + combined), tab.click('text=Seguinte')])
+      assert.equal(await margin(), '31px')
+    } finally {
+      blocked.resolve()
+    }
+    await tab.waitForSelector('.item77')
+    assert.equal(await margin(), '77px')
+    assert(await tab.evaluate(() => globalThis.same))
+    assert.equal(await tab.locator('style[data-tx-critical]').count(), 0)
+    await tab.goBack()
+    await tab.waitForSelector('.item31')
+    assert.equal(downloads, 1)
+    const intent = await browser.newPage()
+    await intent.goto(url + '/dois')
+    assert.equal(await intent.locator('style[data-tx-critical]').count(), 1)
+    await Promise.all([intent.waitForRequest('**' + combined), intent.hover('text=Anterior')])
+    await intent.waitForSelector('style[data-tx-critical]', { state: 'detached' })
+    assert.equal(await intent.locator('main').evaluate((item) => getComputedStyle(item).marginTop), '77px')
+    const noScript = await browser.newPage({ javaScriptEnabled: false })
+    await noScript.goto(url + '/um')
+    assert.equal(await noScript.locator('main').evaluate((item) => getComputedStyle(item).marginTop), '31px')
     const relative = await (await fetch(url + '/relativa')).text()
     assert(!relative.includes('data-tx-critical') && !relative.includes('data-tx-deferred'))
     has(relative, '<link data-tx-combined rel="stylesheet"')

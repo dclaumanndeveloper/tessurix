@@ -154,7 +154,7 @@ async function documentParts(route, props, meta = {}, regions, frames) {
   const parts = selected(route.tree ?? [], props.params ?? {})
   const places = regionsOf(route, props)
   frames ??= await framesOf(route, props, regions)
-  const marker = page.criticalCss ? '<!--tx-critical:' + route.id + '-->' : ''
+  const marker = page.criticalCss !== undefined ? '<!--tx-critical:' + route.id + '-->' : ''
   const css = page.stylesheet === false ? '' : marker + stylesheetLink('/style.css')
   const script = serverOnly ? '' : withAssets('/_tessurix/' + route.asset + '.js')
   const preload = script ? '<link rel="modulepreload"' + credentials() + ' href="' + script + '">' : ''
