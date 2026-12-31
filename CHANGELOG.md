@@ -2,6 +2,7 @@
 
 ## Próxima versão
 
+- Páginas de servidor sem ilhas ou scripts extras podem receber automaticamente o CSS da rota no HTML. Quando a seleção cabe no limite, a folha completa só é baixada quando há intenção de navegar ou começa a primeira navegação interna. Use `export const criticalCss = false` na página para desligar a seleção automática.
 - Páginas com folhas grandes podem exportar `criticalCss` para exibir o conteúdo inicial enquanto a folha completa é baixada. O comando `pnpm bench:critical` compara as duas formas com o Next.js no Lighthouse móvel.
 - Em produção, quando o CSS do projeto e o das fontes ficam fora do HTML, o navegador pede uma única folha de estilos. Páginas com `stylesheet = false` continuam recebendo só as fontes.
 - `tessurix build` guarda no cache o TypeScript já compilado pelo Node, e cada processo do build o carrega em um terço do tempo. Em um projeto com 70 páginas e rotas, o build com um componente mudado foi de 3,5 s para 3,1 s.

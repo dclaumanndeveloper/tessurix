@@ -6,7 +6,7 @@ import { snapshot, mountDev } from './hot.mjs'
 import { match } from './patterns.mjs'
 // Keep the initial rules until the full sheet is ready, including on a fast first navigation.
 const deferredStyle = document.head.querySelector('link[data-tx-deferred]')
-const stylesReady = deferredStyle && new Promise((resolve) => {
+const loadStyles = () => new Promise((resolve) => {
   deferredStyle.onload = () => {
     document.head.querySelector('style[data-tx-critical]')?.remove()
     resolve(true)
@@ -14,6 +14,7 @@ const stylesReady = deferredStyle && new Promise((resolve) => {
   deferredStyle.onerror = () => resolve(false)
   deferredStyle.rel = 'stylesheet'
 })
+let stylesReady = deferredStyle?.rel === 'preload' ? loadStyles() : undefined
 const base = __TX_BASE__
 const streamType = 'application/x-tessurix-stream'
 const assets = __TX_ASSETS__ + base
@@ -483,11 +484,18 @@ async function* follow({ edition, html }, have, url, asked) {
   for await (const block of fragments(response.body)) if (!have.has(/^<template data-tx-mine="([^"]+)"/.exec(block)?.[1])) yield block
 }
 const hints = new Map()
-function hint(link) {
+function hint(link, intent = false) {
   if (!link) return
   // The fields of a form are not known yet: only the part of the page that does not depend on them.
   if (link.localName === 'form') prepare(plain(new URL(link.getAttribute('action'), location.href)))
-  else prepare(new URL(link.href), depths[link.dataset.prefetch])
+  else {
+    const url = new URL(link.href)
+    prepare(url, depths[link.dataset.prefetch])
+    // A visible link alone should not cost a stylesheet on a text page.
+    if (intent && deferredStyle && !stylesReady && !foreign(url) && !url.hash && url.href !== location.href &&
+      !connection.offline && !navigator.connection?.saveData && !navigator.connection?.effectiveType?.includes('2g'))
+      stylesReady = loadStyles()
+  }
 }
 const depths = { full: 1, prefetch: 1, navigation: 2 }
 function prepare(url, full = 0, ended) {
@@ -540,7 +548,7 @@ function prepare(url, full = 0, ended) {
   }, 5000)
 }
 for (const name of ['pointerover', 'focusin', 'touchstart'])
-  document.addEventListener(name, (e) => hint(e.target.closest?.('a:is([data-prefetch=intent],[data-prefetch=auto])')), {
+  document.addEventListener(name, (e) => hint(e.target.closest?.('a:is([data-prefetch=intent],[data-prefetch=auto])'), true), {
     passive: true,
   })
 const observer =
@@ -1206,6 +1214,8 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
   pending?.abort()
   pending = new AbortController()
   const seq = ++version
+  // Fetch in parallel with the next document, once even for competing navigations.
+  if (deferredStyle) stylesReady ??= loadStyles()
   if (overlay) {
     const restore = overlay.from === url.href
     dismiss()
