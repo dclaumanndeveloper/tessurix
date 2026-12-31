@@ -1,3 +1,9 @@
+// A complete server document with only the framework script.
+export const plainDocument = (html) =>
+  html.includes(' data-tx-page=""') && html.endsWith('</html>') &&
+  !/data-tx-(?:island|region|defer|late)| data-regions=|<template\b/i.test(html) &&
+  html.match(/<script\b/gi)?.length === 1
+
 // Index the sheet once. Only a whole rule with plain class selectors can be
 // omitted. Keep the original bytes of everything else, including layer order.
 export function routeCss(css) {
@@ -47,9 +53,7 @@ export function routeCss(css) {
   // can keep an extra rule, but cannot remove one used by the page.
   const saved = new Map()
   return (html, prepare) => {
-    if (!html.includes(' data-tx-page=""') || !html.endsWith('</html>') ||
-      /data-tx-(?:island|region|defer|late)| data-regions=|<template\b|\sclass\s*=\s*["'][^"']*&/i.test(html) ||
-      html.match(/<script\b/gi)?.length !== 1) return
+    if (!plainDocument(html) || /\sclass\s*=\s*["'][^"']*&/i.test(html)) return
     const found = new Set()
     for (const [name] of html.matchAll(/[\w-]+/g)) if (names.has(name)) found.add(name)
     const key = [...found].sort().join(' ')

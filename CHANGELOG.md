@@ -2,6 +2,7 @@
 
 ## Próxima versão
 
+- Páginas de leitura sem links, formulários ou ilhas podem abrir em produção sem baixar o módulo de navegação. O HTML inclui um módulo menor que restaura o tema e acompanha a conexão.
 - Páginas de servidor sem ilhas ou scripts extras podem receber automaticamente o CSS da rota no HTML. Quando a seleção cabe no limite, a folha completa só é baixada quando há intenção de navegar ou começa a primeira navegação interna. Use `export const criticalCss = false` na página para desligar a seleção automática.
 - Páginas com folhas grandes podem exportar `criticalCss` para exibir o conteúdo inicial enquanto a folha completa é baixada. O comando `pnpm bench:critical` compara as duas formas com o Next.js no Lighthouse móvel.
 - Em produção, quando o CSS do projeto e o das fontes ficam fora do HTML, o navegador pede uma única folha de estilos. Páginas com `stylesheet = false` continuam recebendo só as fontes.

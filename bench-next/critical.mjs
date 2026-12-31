@@ -60,10 +60,16 @@ try {
         assert(!runtimeError, runtimeError?.message)
         const [LCP, FCP, TBT, CLS] = ['largest-contentful-paint', 'first-contentful-paint', 'total-blocking-time', 'cumulative-layout-shift'].map((key) => audits[key].numericValue)
         assert([LCP, FCP, TBT, CLS].every(Number.isFinite))
-        const sheets = audits['network-requests'].details.items.filter((item) => item.resourceType === 'Stylesheet' || item.mimeType === 'text/css')
+        const requests = audits['network-requests'].details.items
+        const jsBytes = requests.filter((item) => item.resourceType === 'Script').reduce((sum, item) => sum + item.transferSize, 0)
+        const totalBytes = requests.reduce((sum, item) => sum + item.transferSize, 0)
+        const sheets = requests.filter((item) => item.resourceType === 'Stylesheet' || item.mimeType === 'text/css')
         const cssBytes = sheets.reduce((sum, item) => sum + item.transferSize, 0)
-        if (name === 'automatic') assert.equal(sheets.length, 0)
-        const row = { name, round: i + 1, LCP, FCP, TBT, CLS, cssBytes }
+        if (name === 'automatic') {
+          assert.equal(sheets.length, 0)
+          assert.equal(jsBytes, 0)
+        }
+        const row = { name, round: i + 1, LCP, FCP, TBT, CLS, cssBytes, jsBytes, totalBytes }
         console.log(row)
         samples.push(row)
       }
@@ -73,7 +79,7 @@ try {
       const values = samples.filter((sample) => sample.name === name).map((sample) => sample[key]).sort((a, b) => a - b)
       return (values[Math.floor(rounds / 2)] + values[Math.floor((rounds - 1) / 2)]) / 2
     }
-    console.table(order.map((name) => ({ name, LCP: median(name, 'LCP'), FCP: median(name, 'FCP'), TBT: median(name, 'TBT'), CLS: median(name, 'CLS'), cssBytes: median(name, 'cssBytes') })))
+    console.table(order.map((name) => ({ name, LCP: median(name, 'LCP'), FCP: median(name, 'FCP'), TBT: median(name, 'TBT'), CLS: median(name, 'CLS'), cssBytes: median(name, 'cssBytes'), jsBytes: median(name, 'jsBytes'), totalBytes: median(name, 'totalBytes') })))
     await writeFile('critical-results.json', JSON.stringify({ version, node: process.version, rounds, samples }, null, 2) + '\n')
   })
 } finally {
