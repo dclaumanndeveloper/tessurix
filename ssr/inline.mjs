@@ -201,11 +201,15 @@ export function inlineStyles(enabled = true, map, pages = new Map(), reading) {
       if (nonceOf(res)) stored = false
       if (policy && ![...parts, ...(map ? [map] : [])].every((part) => policy.includes(part.hash))) return html
       if (!stored) return place(html)
-      let page = saved.get(html)
-      if (!page) {
+      const key = sha(html)
+      let page = saved.get(key)
+      if (page) {
+        saved.delete(key)
+        saved.set(key, page)
+      } else {
         page = place(html)
-        if (saved.size >= 256) saved.clear()
-        saved.set(html, page)
+        if (saved.size >= 256) saved.delete(saved.keys().next().value)
+        saved.set(key, page)
       }
       return page
     },

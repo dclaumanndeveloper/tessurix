@@ -1,6 +1,6 @@
 // Development: when a file changes, the page is drawn again with the answers that its fetch() already had.
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { requests } from './request.mjs'
 
@@ -35,4 +35,10 @@ async function save(file, response) {
   const headers = [...response.headers].filter(([name]) => !['content-encoding', 'content-length', 'transfer-encoding'].includes(name))
   await mkdir(join(file, '..'), { recursive: true })
   await writeFile(file, JSON.stringify({ url: response.url, statusText: response.statusText, headers, body: body.toString('base64') }), { mode: 0o600 })
+  const dir = join(file, '..')
+  const names = (await readdir(dir)).filter((name) => name.endsWith('.json'))
+  if (names.length > 200) {
+    const dated = (await Promise.all(names.map(async (name) => ({ name, at: (await stat(join(dir, name)).catch(() => undefined))?.mtimeMs ?? 0 })))).sort((a, b) => a.at - b.at)
+    for (const item of dated.slice(0, dated.length - 200)) await rm(join(dir, item.name), { force: true }).catch(() => {})
+  }
 }

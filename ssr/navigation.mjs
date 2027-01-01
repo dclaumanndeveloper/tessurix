@@ -565,7 +565,7 @@ function waitingRegions(next) {
 const parked = new Map()
 const limit = 3
 /** Elements with their own scroll, which the browser forgets when they leave. */
-const scrolled = new Map()
+const scrolled = new WeakMap()
 if (__TX_ACTIVITY__)
   document.addEventListener(
     'scroll',
@@ -604,7 +604,7 @@ function park(outlet) {
     life: pageLife,
     owned: [...owners].filter(([el]) => inside(el)),
     islands: [...live.keys()].filter(inside),
-    scrolled: [...scrolled].filter(([el]) => inside(el)),
+    scrolled: [...outlet.querySelectorAll('*')].flatMap((el) => (scrolled.has(el) ? [[el, scrolled.get(el)]] : [])),
     // The regions of a layout that stays belong to the address too.
     alone: ![...container.querySelectorAll('[data-tx-region]')].some((el) => !inside(el)),
     head: [...document.head.querySelectorAll('[data-tx-head]')],

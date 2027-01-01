@@ -251,6 +251,7 @@ export const {handlers,middleware}=createAuth({secret:'x'.repeat(40),providers:[
     const kept = await get(base, '/rede', { 'accept-language': 'fr' })
     for (const { headers } of [answer, kept]) assert.doesNotMatch(headers.get('cache-control') ?? '', /s-maxage|public/)
     has(kept.headers.get('vary'), 'Accept-Language')
+    has(kept.headers.get('vary'), 'Sec-Fetch-Dest')
     await shows(base, '/sobre', 'Sobre en', { cookie: 'locale=en' })
     await shows(base, '/item/9', 'Item 9 pt-BR', { ...french, cookie: 'locale=pt-BR' })
     await shows(base, '/item/9', 'Item 9 fr', { ...french, cookie: 'locale=xx', 'sec-fetch-site': 'same-origin' })

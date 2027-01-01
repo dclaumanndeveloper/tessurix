@@ -83,6 +83,7 @@ async function levels(route, props) {
     const generated = await generateMetadata?.(props, above(list))
     const extra = unknownMetadata(generated)
     if (extra && !warned.has(extra)) {
+      if (warned.size >= 500) warned.delete(warned.values().next().value)
       warned.add(extra)
       console.warn('[tessurix] Unknown metadata key: ' + extra)
     }

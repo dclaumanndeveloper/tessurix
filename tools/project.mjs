@@ -826,7 +826,8 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
       },
     )
     upstream.on('error', () => {
-      res.statusCode = 502
+      if (res.destroyed) return
+      if (!res.headersSent) res.statusCode = 502
       res.end()
     })
     req.pipe(upstream)

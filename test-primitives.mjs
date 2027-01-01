@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import axe from 'axe-core'
 import { ownPackages, partsOfRadix } from './tools/next-own.mjs'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 
@@ -274,13 +275,24 @@ export function Menus() {
   'app/layout.tsx': `import "./globals.css"
 export const metadata = { title: "Painel" }
 export default function Root({ children }: { children: React.ReactNode }) { return <html lang="pt-BR"><body>{children}</body></html> }`,
-  'app/globals.css': '.DialogOverlay{position:fixed;inset:0}.janela{position:fixed;top:100px;left:100px;width:300px;background:#fff}.janela[data-state=closed]{animation:some .2s}@keyframes some{to{opacity:0}}.solta{display:block;width:200px;height:80px}.menu,.lista-aberta{width:150px;background:#fff}.regua{position:relative;display:block;width:200px;height:20px}.trilho{position:relative;display:block;height:4px}.cheia{position:absolute;height:100%}.pino{display:block;width:10px;height:10px}.rolagem{width:200px;height:100px}.dentro-rolagem{height:100%}.barra{width:10px}.dica{height:20px}.dentro{height:40px}.sanfona{overflow:hidden}.sanfona[data-state=open]{animation:abre .2s linear}.sanfona[data-state=closed]{animation:fecha .2s linear}@keyframes abre{from{height:0}to{height:var(--radix-accordion-content-height)}}@keyframes fecha{from{height:var(--radix-accordion-content-height)}to{height:0}}',
+  'app/globals.css': 'button,a{display:inline-block;min-width:24px;min-height:24px}.DialogOverlay{position:fixed;inset:0}.janela{position:fixed;top:100px;left:100px;width:300px;background:#fff}.janela[data-state=closed]{animation:some .2s}@keyframes some{to{opacity:0}}.solta{display:block;width:200px;height:80px}.menu,.lista-aberta{width:150px;background:#fff}.regua{position:relative;display:block;width:200px;height:20px}.trilho{position:relative;display:block;height:4px}.cheia{position:absolute;height:100%}.pino{display:block;width:24px;height:24px}.rolagem{width:200px;height:100px}.dentro-rolagem{height:100%}.barra{width:10px}.dica{height:20px}.dentro{height:40px}.sanfona{overflow:hidden}.sanfona[data-state=open]{animation:abre .2s linear}.sanfona[data-state=closed]{animation:fecha .2s linear}@keyframes abre{from{height:0}to{height:var(--radix-accordion-content-height)}}@keyframes fecha{from{height:var(--radix-accordion-content-height)}to{height:0}}',
   'app/page.tsx': `import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Tela } from "@/components/tela"
 export default function Home() { return <main><Button asChild variant="link" className="x"><Link href="/outra">Outra</Link></Button><Tela /></main> }`,
   'app/outra/page.tsx': 'export default function Outra() { return <h1>Outra</h1> }',
   'public/foto.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>',
+}
+async function checkAxe(page, label) {
+  await page.evaluate(axe.source)
+  const violations = await page.evaluate(async () =>
+    (
+      await window.axe.run(document, {
+        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] },
+      })
+    ).violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length, target: v.nodes[0]?.target, summary: v.nodes[0]?.failureSummary?.slice(0, 140) })),
+  )
+  assert.deepEqual(violations, [], label + ': ' + JSON.stringify(violations))
 }
 /** What opens over the page: who has the focus, what the screen reader sees and where each one is. */
 async function layers(address, log) {
@@ -299,11 +311,13 @@ async function layers(address, log) {
   // Closed forceMount modals must not lock scroll, block pointer events, hide siblings, or insert focus guards.
   assert.deepEqual(await page.evaluate(() => [document.body.style.pointerEvents, document.body.hasAttribute('data-scroll-locked'), getComputedStyle(document.body).overflow, document.querySelectorAll('[aria-hidden="true"],[data-radix-focus-guard]').length]), ['', false, 'visible', 0])
   assert.equal(await page.locator('[data-testid="closed-dialog-overlay"]').count(), 1)
+  await checkAxe(page, 'camadas-idle')
   await button('Editar').click()
   await at('Nome')
   const dialog = page.getByRole('dialog', { name: 'Perfil' })
   assert.match(await dialog.ariaSnapshot(), /heading "Perfil" \[level=2\]\n.*paragraph: Mude o nome\.\n.*textbox "Nome"\n.*button "Cor"\n.*button "Fechar"/)
   assert.equal(await dialog.evaluate((el) => document.getElementById(el.getAttribute('aria-describedby')).textContent), 'Mude o nome.')
+  await checkAxe(page, 'camadas-dialog')
   // The page behind: out of the screen reader, of the mouse and of the scroll.
   assert.equal(await main.evaluate((el) => el.closest('[aria-hidden=true]') !== null), true)
   assert.equal(await page.getByRole('button', { name: 'Apagar' }).count(), 0)
@@ -381,6 +395,7 @@ async function menus(address, log) {
   assert.match(html, /<select [^>]*name="fruta"/)
   await page.goto(address + '/menus')
   await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length && Object.keys(document.querySelector('main button')).some((key) => key.startsWith('__react')))
+  await checkAxe(page, 'menus-idle')
   const press = (key) => page.keyboard.press(key)
   const at = (name) => page.waitForFunction((name) => (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent) === name, name)
   const done = (text) => page.waitForFunction((text) => document.querySelector('output').textContent === text, text)
@@ -555,6 +570,7 @@ async function checked(address, log) {
   await page.goto(address)
   await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length)
   await page.locator('[data-ref=ok]').waitFor()
+  await checkAxe(page, 'home-idle')
   assert.equal(
     (await page.locator('main').ariaSnapshot()).replace('- main:\n', '').replaceAll(/^ {2}/gm, ''),
     `- link "Outra":

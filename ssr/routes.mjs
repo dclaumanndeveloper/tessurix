@@ -1040,10 +1040,21 @@ export async function loadRoutes(redis, waitUntil) {
       .then(() => instrumentation?.onRequestError?.(error, { id: '', method: 'GET', route: name, path, headers: {}, type: 'render', revalidate: 'stale' }))
       .catch(() => {})
   }
+  const release = createHash('sha256')
+    .update(JSON.stringify(manifest))
+    .update(JSON.stringify(config.site ?? {}))
+  for (const r of routes)
+    if (r.kind !== 'island' && !r.pending) release.update(await readFile('.tessurix/' + r.id + '.mjs'))
+  release
+    .update(await readFile('.tessurix/assets.json'))
+    .update(await readFile('.tessurix/navigation.js'))
+    .update(reading ?? '')
+    .update(await readFile('dist/style.css'))
+  const id = release.digest('hex').slice(0, 16)
   const data = installCache(dataCache({ redis, namespace, waitUntil, release: () => id, maxBytes: size, failed: (key, error) => lateFailure('cache("' + key + '") refresh failed; retaining the last value', error, 'cache("' + key + '")') }))
-  let id = ''
   const cache = new Map(),
     pending = new Map()
+  let dynamicCount = 0
   const key = (type, value) => tagKey(namespace, type, value)
   const usedKey = (route, path) =>
     'tessurix:used:' + createHash('sha256').update(JSON.stringify([namespace, route.digest, path])).digest('hex')
@@ -1224,15 +1235,23 @@ export async function loadRoutes(redis, waitUntil) {
       begun,
       indirect: route.dynamic || !!route.shells || tags.length > 0 || seen.size > 0 || !ttl,
     }
-    if ((route.dynamic || route.shells) && cache.size >= 512) {
+    if ((route.dynamic || route.shells) && dynamicCount >= 512) {
       for (const [k, v] of cache)
         if (v.route.dynamic || v.route.shells) {
           cache.delete(k)
+          dynamicCount--
           break
         }
     }
     // A version that started before the one in place is older.
-    if ((cache.get(path)?.begun ?? 0) < begun) cache.set(path, entry)
+    const prev = cache.get(path)
+    if ((prev?.begun ?? 0) < begun) {
+      const wasDynamic = !!(prev?.route.dynamic || prev?.route.shells)
+      const isDynamic = !!(entry.route.dynamic || entry.route.shells)
+      cache.set(path, entry)
+      if (isDynamic && !wasDynamic) dynamicCount++
+      else if (!isDynamic && wasDynamic) dynamicCount--
+    }
     return entry
   }
   for (const route of pages)
@@ -1254,7 +1273,7 @@ export async function loadRoutes(redis, waitUntil) {
     let epoch = '',
       hard = '',
       until = entry?.until
-    if (redis && (entry?.indirect ?? true)) {
+    if (redis) {
       const own = labels(route, params)
       const seen = used(route, path)
       if (redis.status === 'ready') {
@@ -1437,21 +1456,10 @@ export async function loadRoutes(redis, waitUntil) {
       },
     }
   }
-  const release = createHash('sha256')
-    .update(JSON.stringify(manifest))
-    .update(JSON.stringify(config.site ?? {}))
-  for (const r of routes)
-    if (r.kind !== 'island' && !r.pending) release.update(await readFile('.tessurix/' + r.id + '.mjs'))
-  release
-    .update(await readFile('.tessurix/assets.json'))
-    .update(await readFile('.tessurix/navigation.js'))
-    .update(reading ?? '')
-    .update(await readFile('dist/style.css'))
   const fixedLabels = new Map()
   for (const r of [...apis, ...pages])
     if (!r.segments.some((x) => x.startsWith(':')))
       fixedLabels.set('/' + r.segments.join('/'), '/' + r.segments.join('/'))
-  id = release.digest('hex').slice(0, 16)
   const editions = new Map()
   /** Development: builds the page and puts it in the place of the empty one. */
   const open = (route) =>
@@ -1598,7 +1606,7 @@ export async function loadRoutes(redis, waitUntil) {
     const { early } = context
     if (early && live) return
     const fixed = live ? undefined : cache.get(path)
-    if (fixed?.route.static && !fixed.indirect && !early) return { status: 200, ...(await fixed.get()) }
+    if (fixed?.route.static && !fixed.indirect && !redis && !early) return { status: 200, ...(await fixed.get()) }
     for (const route of pages) {
       const params = match(route.segments, path)
       if (!params) continue

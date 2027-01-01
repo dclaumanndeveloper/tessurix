@@ -11,6 +11,8 @@ export interface Flow {
   c: string
   u: string
   e: number
+  /** User ID when started by a recently authenticated session for account linking. */
+  uId?: string
 }
 const loopback = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/
 /** Addresses that carry codes and secrets use HTTPS, except the ones of this machine. */

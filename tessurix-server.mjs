@@ -61,8 +61,11 @@ export function createApp({
   /** The same page is sent many times. */
   const tagOf = (body) => {
     let tag = tags.get(body)
-    if (!tag) {
-      if (tags.size >= 256) tags.clear()
+    if (tag) {
+      tags.delete(body)
+      tags.set(body, tag)
+    } else {
+      if (tags.size >= 256) tags.delete(tags.keys().next().value)
       tags.set(body, (tag = '"' + createHash('sha256').update(body).digest('hex') + '"'))
     }
     return tag
@@ -225,6 +228,7 @@ export function createApp({
       req,
       // For @tessurix/runtime/node.
       res,
+      signal: trace.signal,
       // For @tessurix/runtime/auth, which writes addresses and cookies.
       origin: siteOf(req, origin),
       get sent() {
@@ -304,7 +308,7 @@ export function createApp({
           !Object.hasOwn(api, path) &&
           !router?.api?.(path) &&
           !router?.middleware?.matches(path)
-        if (age) res.setHeader('Vary', 'Cookie, Authorization' + (place?.varies ? ', Accept-Language' : ''))
+        if (age) res.setHeader('Vary', 'Cookie, Authorization, Sec-Fetch-Dest' + (place?.varies ? ', Accept-Language' : ''))
         // What a link shows before the click: the shared part, or also the data of this visitor that the browser may keep.
         const early = ['shell', 'full', 'navigation'].includes(req.headers['x-tessurix-prefetch']) && req.method === 'GET' ? req.headers['x-tessurix-prefetch'] : undefined
         const nothing = () => res.writeHead(204, { 'Cache-Control': 'no-store' }).end()
@@ -457,26 +461,48 @@ export function createApp({
           const allowed = opening && laterCode(res)
           res.writeHead(route.status, { 'Content-Type': type + '; charset=utf-8' })
           const out = coder ?? res
-          const sent = coder && pipe(coder, res).catch(() => {})
+          const sent = coder && pipe(coder, res).catch((err) => {
+            if (!res.destroyed) trace.record('stream', err)
+          })
+          const closed = new AbortController()
+          const onClose = () => closed.abort()
+          res.once('close', onClose)
           if (req.method !== 'HEAD') {
             let skip = same && progressive
             try {
               for (let next = opening ?? (await chunks.next()); !next.done; next = await chunks.next()) {
                 const chunk = next.value
-                if (res.destroyed) return
+                if (res.destroyed) {
+                  coder?.destroy()
+                  return
+                }
                 if (skip) {
                   skip = false
                   await held
                   continue
                 }
                 const data = progressive ? JSON.stringify(chunk) + '\n' : next === opening ? chunk : allowed(chunk)
-                if (!out.write(data)) await once(out, 'drain', { signal: AbortSignal.timeout(15000) })
+                if (!out.write(data)) {
+                  try {
+                    await once(out, 'drain', { signal: AbortSignal.any([closed.signal, AbortSignal.timeout(15000)]) })
+                  } catch (error) {
+                    if (res.destroyed || closed.signal.aborted) {
+                      coder?.destroy()
+                      return
+                    }
+                    throw error
+                  }
+                }
                 if (partly) await held
               }
             } finally {
+              res.off('close', onClose)
               await chunks.return?.()
+              if (res.destroyed) coder?.destroy()
             }
             if (progressive) out.write('null\n')
+          } else {
+            res.off('close', onClose)
           }
           out.end()
           return sent
@@ -495,7 +521,7 @@ export function createApp({
             res.setHeader('ETag', (zip.enabled('text/html') ? 'W/' : '') + tag)
             if (unchanged(tag)) return res.writeHead(304).end()
           }
-          return send('text/html', body, route.status, stored ? body : undefined)
+          return send('text/html', body, route.status, stored ? tagOf(body) : undefined)
         }
         if (Object.hasOwn(pages, path)) {
           const { title, body } = await pages[path](new URLSearchParams(query))

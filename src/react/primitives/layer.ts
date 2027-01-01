@@ -237,7 +237,8 @@ export function useLayer(node: HTMLElement | null, { block = false, defer = fals
   useEffect(
     () => () => {
       if (!node) return
-      layers.splice(layers.indexOf(node), 1)
+      const index = layers.indexOf(node)
+      if (index >= 0) layers.splice(index, 1)
       parents.delete(node)
       tellAll()
     },

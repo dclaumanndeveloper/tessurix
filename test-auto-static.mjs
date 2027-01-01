@@ -57,7 +57,7 @@ const Caixa = async ({ cor, className, children }: { cor?: string; className?: s
 async function falha(source: string, blockJS = false) { try { await compileMDX({ source, options: { blockJS } }); return 'passou' } catch (error) { return (error as Error).message } }
 export default async function P() {
   const { content, frontmatter } = await compileMDX<{ titulo: string; nota: number[] }>({ source: texto, components: { Caixa, Contador, h2: ({ children }: { children?: Child }) => <h2 id="um">{children}</h2> }, options: { blockJS: false, parseFrontmatter: true, scope: { soma: (n: number) => n + 1 }, mdxOptions: { remarkPlugins: [gfm] } } })
-  const erros = [await falha('ok\\n\\n<b'), await falha('{process.env.HOME}'), await falha("{''['constructor']}"), await falha('{[].at[1 + 1](2)}'), await falha('{1 + 1}')]
+  const erros = [await falha('ok\\n\\n<b'), await falha('{process.env.HOME}'), await falha("{''['constructor']}"), await falha('{[].at[1 + 1](2)}'), await falha("{(() => {})['cons' + 'tructor']}"), await (async () => { try { await compileMDX({ source: 'ok', options: { blockJS: false, scope: { 'a=1,b': 1 } } }); return 'passou' } catch (error) { return (error as Error).message } })(), await falha('{1 + 1}')]
   return <main><h1>{frontmatter.titulo + frontmatter.nota.length}</h1>{content}<MDXRemote source={'a {1+1} b <Caixa cor={"x"} {...props}>c</Caixa>\\n\\nexport const y = 1'} components={{ Caixa }} /><pre>{JSON.stringify(erros)}</pre></main>
 }
 `,
@@ -113,7 +113,7 @@ try {
     for (const part of ['<h1>Olá2</h1>', '<h2 id="um">Um</h2>', '<td>Olá 3</td>', '<div class="c" style="color:red"><strong>b</strong></div>', 'id="contador">3<', '<p>a  b <div>c</div></p>']) assert(mdx.includes(part), part + '\n' + mdx)
     const errors = JSON.parse(/<pre>(.*?)<\/pre>/s.exec(mdx)[1])
     assert.match(errors[0], /^MDX:3:\d+ /)
-    assert.deepEqual(errors.slice(1), ['MDX process is not allowed in the text', 'MDX .constructor is not allowed in the text', 'MDX A call to a computed name is not allowed in the text', 'passou'])
+    assert.deepEqual(errors.slice(1), ['MDX process is not allowed in the text', 'MDX .constructor is not allowed in the text', 'MDX A call to a computed name is not allowed in the text', 'MDX A computed property is not allowed in the text', 'Invalid scope key in compileMDX(): a=1,b', 'passou'])
 
     const browser = await launchBrowser()
     try {

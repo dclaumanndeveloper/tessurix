@@ -119,7 +119,7 @@ async function sendStored(ctx, page, stored, router) {
     if (known) return res.writeHead(304).end()
   }
   if (req.method === 'HEAD' || !bytes.length) return res.writeHead(status).end()
-  const data = ctx.zip ? await ctx.zip.body(req, res, type, bytes, answer.text) : bytes
+  const data = ctx.zip ? await ctx.zip.body(req, res, type, bytes, hash) : bytes
   if (!res.headersSent && !res.destroyed) res.writeHead(status).end(data)
 }
 export async function endpoint(ctx, entry, origin, router) {

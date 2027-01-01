@@ -350,7 +350,7 @@ export function createAuth(config: AuthConfig): Auth {
     return typeof answer === 'string' ? local(answer, at.origin) : undefined
   }
   /** Finds or creates the account, and opens the session. Returns the path that comes next. */
-  async function enter(at: Visitor, provider: RemoteProvider, data: ProviderUser, account: Account, profile: Profile, next: string): Promise<string> {
+  async function enter(at: Visitor, provider: RemoteProvider, data: ProviderUser, account: Account, profile: Profile, next: string, flow?: Flow): Promise<string> {
     const { emailVerified = false, ...person } = data
     if (!person.id || person.id === 'undefined') throw Error('The profile has no id')
     account.providerAccountId = String(person.id)
@@ -364,7 +364,8 @@ export function createAuth(config: AuthConfig): Auth {
       const here = (await auth())?.user
       if (owner) user = owner
       else if (here) {
-        // Who is already inside adds one more way to enter.
+        // Only link when the OAuth flow was started by this same, recently authenticated user.
+        if (!flow?.uId || flow.uId !== here.id) throw new AuthError('AccountNotLinked')
         user = here
         link = true
       } else {
@@ -476,6 +477,21 @@ export function createAuth(config: AuthConfig): Auth {
     await openSession(at, user, account, undefined, isNew)
     return isNew && pages.newUser ? inLanguage(pages.newUser, next) : next
   }
+  // Fallback single-use challenge store when the adapter does not provide verification tokens.
+  const passkeyChallenges = new Map<string, number>()
+  async function recentSessionUser(at: Visitor, windowMs = 900_000): Promise<string | undefined> {
+    if (strategy === 'jwt') {
+      const saved = readToken(at)
+      return saved && Date.now() - saved.i <= windowMs ? saved.t.sub : undefined
+    }
+    const value = readCookie(at, at.session)
+    if (!value) return undefined
+    const found = await adapter!.getSessionAndUser!(hashOf(value))
+    if (!found) return undefined
+    const expires = new Date(found.session.expires).getTime()
+    const issuedAt = expires - maxAge
+    return expires > Date.now() && Date.now() - issuedAt <= windowMs ? found.user.id : undefined
+  }
   // ---- passkeys
   interface Asked {
     /** Challenge, operation, end and, when it creates, the person. */
@@ -514,7 +530,21 @@ export function createAuth(config: AuthConfig): Auth {
         excludeCredentials: saved.map(({ credentialID, transports }) => ({ type: 'public-key', id: Buffer.from(credentialID, 'base64').toString('base64url'), ...(transports && { transports: transports.split(',') }) })),
       }
     }
-    writeCookie(at, at.passkey, seal({ ...asked, c: hashOf(provider.id + asked.c) } satisfies Asked, 'passkey', secrets()), asked.e)
+    const challengeHash = hashOf(provider.id + asked.c)
+    if (adapter?.createVerificationToken && adapter?.useVerificationToken) {
+      await adapter.createVerificationToken({ identifier: 'passkey:' + provider.id, token: challengeHash, expires: new Date(asked.e) })
+    } else {
+      const now = Date.now()
+      if (passkeyChallenges.size >= 10_000) {
+        for (const [k, exp] of passkeyChallenges) if (exp <= now) passkeyChallenges.delete(k)
+        for (const k of passkeyChallenges.keys()) {
+          if (passkeyChallenges.size < 10_000) break
+          passkeyChallenges.delete(k)
+        }
+      }
+      passkeyChallenges.set(challengeHash, asked.e)
+    }
+    writeCookie(at, at.passkey, seal({ ...asked, c: challengeHash } satisfies Asked, 'passkey', secrets()), asked.e)
     return { ok: true, options }
   }
   async function byPasskey(at: Visitor, provider: PasskeyProvider, given: Record<string, string>, next: string): Promise<string> {
@@ -526,6 +556,14 @@ export function createAuth(config: AuthConfig): Auth {
       const answer = JSON.parse(text(given.answer)) as PasskeyAnswer
       const challenge = text((JSON.parse(Buffer.from(text(answer.response?.clientDataJSON), 'base64url').toString()) as { challenge?: unknown }).challenge)
       if (!same(hashOf(provider.id + challenge), asked.c)) throw Error('Another challenge')
+      if (adapter?.createVerificationToken && adapter?.useVerificationToken) {
+        const used = await adapter.useVerificationToken({ identifier: 'passkey:' + provider.id, token: asked.c })
+        if (!used || !(new Date(used.expires).getTime() > Date.now())) throw Error('The challenge was already used')
+      } else {
+        const until = passkeyChallenges.get(asked.c)
+        passkeyChallenges.delete(asked.c)
+        if (!until || !(until > Date.now())) throw Error('The challenge was already used')
+      }
       const expected = { challenge, origin: at.origin }
       const account = (id: string): Account => ({ type: 'webauthn', provider: provider.id, providerAccountId: id })
       if (asked.a === 'use') {
@@ -575,7 +613,8 @@ export function createAuth(config: AuthConfig): Auth {
     if (provider.type === 'email') return sendLink(at, provider, given, next)
     if (provider.type === 'passkey') return byPasskey(at, provider, given, next)
     const flow = await begin(provider, callbackOf(at, provider), next)
-    writeCookie(at, at.flow, seal(flow, 'flow', secrets()), flow.e)
+    const linkUserId = adapter ? await recentSessionUser(at) : undefined
+    writeCookie(at, at.flow, seal({ ...flow, ...(linkUserId && { uId: linkUserId }) }, 'flow', secrets()), flow.e)
     return flow.u
   }
   const flowOf = (at: Visitor) => {
@@ -624,7 +663,7 @@ export function createAuth(config: AuthConfig): Auth {
         } catch {}
       }
       const account: Account = { ...tokens, type: provider.type, provider: provider.id, providerAccountId: '' }
-      return see(await enter(at, provider, await provider.profile(profile, tokens), account, profile, next))
+      return see(await enter(at, provider, await provider.profile(profile, tokens), account, profile, next, flow))
     } catch (error) {
       return see(refused(failure(error, 'OAuthCallbackError'), next))
     }

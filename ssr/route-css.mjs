@@ -57,7 +57,12 @@ export function routeCss(css) {
     const found = new Set()
     for (const [name] of html.matchAll(/[\w-]+/g)) if (names.has(name)) found.add(name)
     const key = [...found].sort().join(' ')
-    if (saved.has(key)) return saved.get(key)
+    if (saved.has(key)) {
+      const sheet = saved.get(key)
+      saved.delete(key)
+      saved.set(key, sheet)
+      return sheet
+    }
     let text = ''
     let at = 0
     for (const rule of rules) {
@@ -66,7 +71,7 @@ export function routeCss(css) {
       at = rule.end
     }
     const sheet = prepare(text + css.slice(at))
-    if (saved.size >= 128) saved.clear()
+    if (saved.size >= 128) saved.delete(saved.keys().next().value)
     saved.set(key, sheet)
     return sheet
   }

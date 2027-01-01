@@ -263,6 +263,24 @@ try {
     }
     assert.equal(await use(), true)
     for (const change of ['origin', 'type', 'flags', 'signature', 'challenge', 'again']) assert.equal(await use(change), false, change)
+    // Replaying a captured passkey cookie with a counter=0 assertion must be refused server-side.
+    await go('/api/banco', { method: 'POST', body: '0' })
+    const replayed = await (async () => {
+      await tab.evaluate(() => fetch('/api/chaves/signout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }))
+      const challengeRes = await tab.evaluate(async () => {
+        const res = await fetch('/api/chaves/passkey/passkey', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tessurix-auth': '1' }, body: JSON.stringify({ action: 'use' }) })
+        const { options } = await res.json()
+        const answer = (await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options) })).toJSON()
+        return JSON.stringify(answer)
+      })
+      const capturedCookie = (await context.cookies()).find((c) => c.name === 'tessurix.passkey')
+      const headers = { cookie: capturedCookie.name + '=' + capturedCookie.value, 'x-tessurix-auth': '1', 'content-type': 'application/json', origin: site }
+      const firstTry = await fetch(site + '/api/chaves/signin/passkey', { method: 'POST', headers, body: JSON.stringify({ answer: challengeRes }) }).then((r) => r.json())
+      await go('/api/banco', { method: 'POST', body: '0' })
+      const secondTry = await fetch(site + '/api/chaves/signin/passkey', { method: 'POST', headers, body: JSON.stringify({ answer: challengeRes }) }).then((r) => r.json())
+      return [firstTry.ok, secondTry.ok, secondTry.error]
+    })()
+    assert.deepEqual(replayed, [true, false, 'PasskeyError'], JSON.stringify(replayed))
     // Without the finger or the PIN there is no answer.
     await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false })
     await tab.goto(site + '/chaves')
