@@ -87,7 +87,7 @@ const Panel = ({ onOpenAutoFocus, onCloseAutoFocus, onEscapeKeyDown, onPointerDo
   const [layer, aroundLayer] = useLayer(
     node,
     {
-      block: modal,
+      block: modal && open,
       defer: true,
       onEscapeKeyDown,
       onPointerDownOutside: modal ? on(onPointerDownOutside, (event) => void (byMenu.current = isMenuPress(event.detail.originalEvent)), true) : onPointerDownOutside,
@@ -125,13 +125,14 @@ const Panel = ({ onOpenAutoFocus, onCloseAutoFocus, onEscapeKeyDown, onPointerDo
   return withBranches(branches, aroundTrap(aroundLayer(createElement(popper.Content, { ...trap, ref: useRefs(trap.ref, setNode) }))))
 }
 const Modal = (props: Props) => {
+  const { open } = usePopover('PopoverContent')
   const box = useRef<HTMLElement>(null)
   const [guarded, setGuarded] = useState<HTMLElement | null>(null)
   const [sent, around] = useSent()
   const branches = useBranches()
-  const extra = useScrollLock(() => [box.current, ...branches.nodes])
-  useGuards(guarded)
-  useHideOthers(box, sent, true)
+  const extra = useScrollLock(() => [box.current, ...branches.nodes], { active: open })
+  useGuards(open ? guarded : null)
+  useHideOthers(box, sent, open)
   return around(createElement(Panel, { ...props, branches, extra, ref: useRefs(props.ref, box, setGuarded) }))
 }
 export const PopoverContent: Part<PopoverContentProps> = /* @__PURE__ */ part('PopoverContent', ({ forceMount, ...props }) => {

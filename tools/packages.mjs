@@ -45,7 +45,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
     version,
     engines,
     type: 'module',
-    license: pkg.license,author:pkg.author,repository:pkg.repository,homepage:pkg.homepage,bugs:pkg.bugs,
+    license: name === 'server' ? 'Apache-2.0 AND OFL-1.1' : pkg.license,author:pkg.author,repository:pkg.repository,homepage:pkg.homepage,bugs:pkg.bugs,
     description:'Tessurix · '+name+' · TypeScript, TSX, SSR and file-based routing',
     publishConfig: { access: 'public',tag:'alpha' },
   }
@@ -59,7 +59,7 @@ for (const name of [...packages, ...optional, 'create-tessurix']) {
   }
   await copy('LICENSE')
   await copy('NOTICE')
-  await put('README.md','# '+spec.name+'\n\nTessurix '+version+' · prévia pública em preparação. Node 22.18+, 24 ou 26 e pnpm 11.3.0.\n\nApós a publicação, execute `pnpm create tessurix@alpha meu-app`, entre na pasta e execute `pnpm install` e `pnpm dev`.\n\n[Guia e limitações]('+pkg.homepage+') · Apache-2.0\n')
+  await put('README.md','# '+spec.name+'\n\nTessurix '+version+' · prévia pública em preparação. Node 22.18+, 24 ou 26 e pnpm 11.3.0.\n\nApós a publicação, execute `pnpm create tessurix@alpha meu-app`, entre na pasta e execute `pnpm install` e `pnpm dev`.\n\n[Guia e limitações]('+pkg.homepage+') · '+spec.license+'\n')
   if (name === 'runtime') {
     await copy('src/runtime.ts')
     await copy('dist/runtime.js')

@@ -61,6 +61,18 @@ try {
   assert.match(commands, /^pnpm add .*@tessurix\/server@alpha/m)
   assert.match(right(['upgrade', '--revision', '0.9.0', '--dry-run']), /@tessurix\/cli@0\.9\.0/)
   for (const bad of ['1;ls', '$(ls)', 'a b']) assert.match(run(['upgrade', '--revision', bad, '--dry-run']).error, /Versão inválida/)
+  {
+    const pkgFile = join(app, 'package.json')
+    const savedPkg = await readFile(pkgFile, 'utf8')
+    try {
+      const evil = JSON.parse(savedPkg)
+      evil.dependencies['@tessurix/cli&echo_pwn'] = '0.1.0'
+      await writeFile(pkgFile, JSON.stringify(evil, null, 2))
+      assert.match(run(['upgrade', '--dry-run']).error, /Nome de pacote @tessurix inválido/)
+    } finally {
+      await writeFile(pkgFile, savedPkg)
+    }
+  }
 
   // JavaScript of each page, without a new version of the site.
   const data = JSON.parse(right(['analyze', '--json']))

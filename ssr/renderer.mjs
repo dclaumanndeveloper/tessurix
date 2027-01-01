@@ -848,12 +848,12 @@ function placeOf(text) {
   return '["/","",{},[],{}]'
 }
 /** The value that an action returned, ready to send, with its elements as HTML. */
-export async function answered(value, place) {
+export async function answered(value, place, actionPath) {
   if (value === undefined) return
   const jobs = []
   const draw = async (node, tag) => {
     // Two answers in the same page never have the same identifiers.
-    const at = { scope: 'a' + crypto.randomUUID().slice(0, 8), text: placeOf(place) }
+    const at = { scope: 'a' + crypto.randomUUID().slice(0, 8), text: placeOf(place), ...(actionPath && { actionPath }) }
     const view = () => settle(h(Fragment, null, node))
     const tree = await (globalThis[rendering] ? globalThis[rendering].run(at, view) : view())
     tag.v = await complete(render(tree, at))

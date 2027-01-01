@@ -176,7 +176,7 @@ export function createApp({
       moved = place.moved
       if (place.cookie) res.appendHeader('Set-Cookie', place.cookie)
     }
-    if (bare && !config.skipTrailingSlashRedirect && !moved && !external && router && target === undefined && ['GET', 'HEAD'].includes(req.method) && !router.api?.(original) && router.known(original))
+    if (bare && !config.skipTrailingSlashRedirect && !moved && !external && router && target === undefined && ['GET', 'HEAD'].includes(req.method) && /^\/(?![/\\])/.test(original) && !original.includes('\\') && !router.api?.(original) && router.known(original))
       moved = { status: 308, location: original + (query ? '?' + query : '') }
     // One address per page. No route ends with a slash, so this never hides one.
     if (!moved && !external && router && target === undefined && ['GET', 'HEAD'].includes(req.method) && /^\/(?![/\\]).*[^/]\/$/.test(original)) {
@@ -259,7 +259,19 @@ export function createApp({
         res.setHeader('Retry-After', '1')
         return res.writeHead(503).end()
       }
-      if (moved) return res.writeHead(moved.status, { Location: moved.location }).end()
+      if (moved) {
+        let unsafe = typeof moved.location !== 'string' || /^\/[/\\]|[\r\n]/.test(moved.location)
+        if (!unsafe) {
+          try {
+            const decoded = decodeURIComponent(moved.location)
+            unsafe = /^\/[/\\]|[\r\n]/.test(decoded)
+          } catch {
+            unsafe = true
+          }
+        }
+        if (unsafe) return res.writeHead(400).end()
+        return res.writeHead(moved.status, { Location: moved.location }).end()
+      }
       if (target !== undefined) {
         try {
           localPath(target)

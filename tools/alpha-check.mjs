@@ -23,8 +23,10 @@ for(const name of names){
  const pkg=JSON.parse(get('package.json'))
  assert.equal(pkg.name,name)
  assert.equal(pkg.version,version)
- // The drawings of the icons have their own licenses.
- assert.equal(pkg.license,name==='@tessurix/icons'?'Apache-2.0 AND ISC AND MIT':'Apache-2.0')
+ // The drawings of the icons and the bundled Inter font have their own licenses.
+ const expectedLicense=name==='@tessurix/icons'?'Apache-2.0 AND ISC AND MIT':name==='@tessurix/server'?'Apache-2.0 AND OFL-1.1':'Apache-2.0'
+ assert.equal(pkg.license,expectedLicense)
+ if(name==='@tessurix/server')assert.match(get('ssr/inter-LICENSE.txt'),/SIL OPEN FONT LICENSE/i)
  if(name==='@tessurix/icons')assert.match(get('LICENSE-lucide.txt'),/ISC License[\s\S]*Cole Bemis/)
  if(name==='@tessurix/icons')for(const set of ['radix','heroicons','tabler','phosphor'])assert.match(get(`LICENSE-${set}.txt`),/MIT License/)
  assert.equal(pkg.author,'Diego Ramos Claumann')

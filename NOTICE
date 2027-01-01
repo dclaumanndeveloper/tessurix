@@ -3,8 +3,9 @@ Copyright 2026 Diego Ramos Claumann
 
 Tessurix is licensed under the Apache License, Version 2.0.
 Third-party dependencies retain their respective licenses.
-The optional Inter font in the example application is distributed under
-the SIL Open Font License, included in public/fonts/inter-LICENSE.txt.
+The optional Inter font in the example application and the copy bundled in
+@tessurix/server (ssr/inter.woff2) are distributed under the SIL Open Font
+License, included in public/fonts/inter-LICENSE.txt and ssr/inter-LICENSE.txt.
 The drawings in src/icons/lucide.json, distributed in @tessurix/icons, come from
 Lucide, under the ISC License, and in part from Feather, Copyright Cole Bemis,
 under the MIT License. Both texts are in src/icons/LICENSE-lucide.txt.

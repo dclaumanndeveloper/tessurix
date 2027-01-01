@@ -1,9 +1,20 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+
+function runNpm(args, options) {
+  if (process.platform !== 'win32') return execFileSync('npm', args, options)
+  for (const dir of [process.env.APPDATA && join(process.env.APPDATA, 'npm'), dirname(process.execPath)]) {
+    if (!dir) continue
+    const cli = join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js')
+    if (existsSync(cli)) return execFileSync(process.execPath, [cli, ...args], options)
+  }
+  throw Error('npm-cli.js not found. Verify Node.js and npm installation.')
+}
 
 export const names = [
   '@tessurix/runtime', '@tessurix/compiler', '@tessurix/server',
@@ -21,9 +32,21 @@ export function authorize(env, version) {
   assert(env.ACTIONS_ID_TOKEN_REQUEST_URL, 'GitHub OIDC unavailable')
 }
 
-export async function artifacts(dir, version) {
+export function checkNpmVersion(rawVersion) {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(String(rawVersion ?? '').trim())
+  assert(match, 'Invalid npm version: ' + rawVersion)
+  const [major, minor] = match.slice(1).map(Number)
+  assert(major > 11 || (major === 11 && minor >= 21), 'npm >= 11.21.0 required, got ' + rawVersion)
+}
+
+export async function artifacts(dir, version, expectedManifestSha256 = process.env.TESSURIX_MANIFEST_SHA256) {
   assert.match(version, alpha)
-  const report = JSON.parse(await readFile(join(dir, 'alpha-packages.json'), 'utf8'))
+  const raw = await readFile(join(dir, 'alpha-packages.json'))
+  if (expectedManifestSha256) {
+    const actual = createHash('sha256').update(raw).digest('hex')
+    assert.equal(actual, expectedManifestSha256.trim().toLowerCase(), 'Manifest digest mismatch')
+  }
+  const report = JSON.parse(raw.toString('utf8'))
   assert.equal(report.version, version)
   assert.deepEqual(report.packages.map(p => p.name), names)
   return Promise.all(report.packages.map(async ({ name, filename, sha256, version: packed }) => {
@@ -117,17 +140,23 @@ if (import.meta.main) {
   const { version, private: isPrivate } = JSON.parse(await readFile('package.json', 'utf8'))
   assert(isPrivate)
   const live = process.argv[2] === '--publish'
-  if (live) authorize(process.env, version)
+  if (live) {
+    authorize(process.env, version)
+    checkNpmVersion(runNpm(['--version'], { encoding: 'utf8' }))
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      assert(process.env.TESSURIX_MANIFEST_SHA256, 'TESSURIX_MANIFEST_SHA256 is required in GitHub Actions')
+    }
+  }
   const files = await artifacts('.tessurix/npm', version)
   // npm accepts a trusted publisher only for a package that exists. Finds it before the first upload.
   if (live) for (const { name } of files) assert((await lookup(name)).versions, name + ' is not on npm yet. See "Nome novo no npm" in LANCAMENTO.md')
   const pending = live ? await plan(files) : files
-  const upload = pkg => execFileSync('npm', [
+  const upload = pkg => runNpm([
     'publish', pkg.file, '--registry', registry, '--access', 'public', '--tag', 'alpha',
     '--ignore-scripts', ...(live ? ['--provenance'] : ['--dry-run', '--offline']),
   ], { stdio: 'inherit' })
   await release(pending, upload, live ? confirm : () => {})
-  if (live) await promote(files, pkg => execFileSync('npm', [
+  if (live) await promote(files, pkg => runNpm([
     'dist-tag', 'add', pkg.name + '@' + pkg.version, 'latest', '--registry', registry,
   ], { stdio: 'inherit' }))
   console.log(live ? 'Published or verified' : 'Dry run completed', version)

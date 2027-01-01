@@ -160,14 +160,20 @@ const Tooltip = ({ dica, children, ...props }: React.ComponentProps<typeof Toolt
 const HoverCard = HoverCardPrimitive.Root
 const HoverCardTrigger = HoverCardPrimitive.Trigger
 ${forwarded('HoverCardPrimitive', 'Content', 'HoverCardContent')}
-export { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription, AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogAction, AlertDialogCancel, Popover, PopoverTrigger, PopoverContent, Tooltip, HoverCard, HoverCardTrigger, HoverCardContent }`,
+export { Dialog, DialogTrigger, DialogOverlay, DialogContent, DialogTitle, DialogDescription, AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogAction, AlertDialogCancel, Popover, PopoverTrigger, PopoverContent, Tooltip, HoverCard, HoverCardTrigger, HoverCardContent }`,
   'components/janelas.tsx': `"use client"
 import { useState } from "react"
+import * as DialogRaw from "@radix-ui/react-dialog"
+import * as DropdownMenuRaw from "@radix-ui/react-dropdown-menu"
+import * as PopoverRaw from "@radix-ui/react-popover"
 import { Button } from "@/components/ui/button"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger, Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger, HoverCard, HoverCardContent, HoverCardTrigger, Popover, PopoverContent, PopoverTrigger, Tooltip } from "@/components/ui/camadas"
 export function Janelas() {
   const [apagado, apaga] = useState("nada")
   return <div style={{ height: 2000 }}>
+    <Dialog modal open={false}><DialogRaw.Portal forceMount><DialogRaw.Overlay forceMount hidden data-testid="closed-dialog-overlay" /></DialogRaw.Portal></Dialog>
+    <Popover modal open={false}><PopoverRaw.Portal forceMount><PopoverRaw.Content forceMount hidden aria-label="FechadoPopover">FechadoPopover</PopoverRaw.Content></PopoverRaw.Portal></Popover>
+    <DropdownMenuRaw.Root modal open={false}><DropdownMenuRaw.Portal forceMount><DropdownMenuRaw.Content forceMount hidden aria-label="FechadoMenu">FechadoMenu</DropdownMenuRaw.Content></DropdownMenuRaw.Portal></DropdownMenuRaw.Root>
     <Dialog><DialogTrigger asChild><Button>Editar</Button></DialogTrigger><DialogContent><DialogTitle>Perfil</DialogTitle><DialogDescription>Mude o nome.</DialogDescription><input aria-label="Nome" />
       <Popover><PopoverTrigger>Cor</PopoverTrigger><PopoverContent aria-label="Cores"><button>Azul</button></PopoverContent></Popover>
     </DialogContent></Dialog>
@@ -290,6 +296,9 @@ async function layers(address, log) {
   const main = page.locator('main')
 
   await page.waitForFunction(() => Object.keys(document.querySelector('main button')).some((key) => key.startsWith('__react')))
+  // Closed forceMount modals must not lock scroll, block pointer events, hide siblings, or insert focus guards.
+  assert.deepEqual(await page.evaluate(() => [document.body.style.pointerEvents, document.body.hasAttribute('data-scroll-locked'), getComputedStyle(document.body).overflow, document.querySelectorAll('[aria-hidden="true"],[data-radix-focus-guard]').length]), ['', false, 'visible', 0])
+  assert.equal(await page.locator('[data-testid="closed-dialog-overlay"]').count(), 1)
   await button('Editar').click()
   await at('Nome')
   const dialog = page.getByRole('dialog', { name: 'Perfil' })

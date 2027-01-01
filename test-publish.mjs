@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { artifacts, authorize, confirm, names, plan, promote, release } from './tools/publish-alpha.mjs'
+import { artifacts, authorize, checkNpmVersion, confirm, names, plan, promote, release } from './tools/publish-alpha.mjs'
 
 const version = '0.6.0-alpha.10'
 const env = {
@@ -24,13 +25,21 @@ test('only the matching repository, tag, push and OIDC context can publish', () 
   ]) assert.throws(() => authorize({ ...env, ...change }, version))
 })
 
-test('only the seven validated archives are eligible, generator last', async () => {
+test('only the eight validated archives are eligible, generator last', async () => {
   const root = JSON.parse(await readFile('package.json'))
-  const files = await artifacts('.tessurix/npm', root.version)
+  const raw = await readFile('.tessurix/npm/alpha-packages.json')
+  const digest = createHash('sha256').update(raw).digest('hex')
+  const files = await artifacts('.tessurix/npm', root.version, digest)
   assert.equal(files.length, 8)
   assert.equal(files.at(-1).name, 'create-tessurix')
   assert.deepEqual(await plan(files, async () => ({})), files)
+  await assert.rejects(artifacts('.tessurix/npm', root.version, '0'.repeat(64)), /Manifest digest mismatch/)
   await assert.rejects(artifacts('.tessurix/npm', '0.6.0'))
+})
+
+test('require npm >= 11.21.0 before publishing', () => {
+  for (const ok of ['11.21.0', '11.22.1', '12.0.0']) checkNpmVersion(ok)
+  for (const old of ['11.20.9', '10.9.0', 'invalid']) assert.throws(() => checkNpmVersion(old))
 })
 
 test('reject tampering before any upload', async (t) => {

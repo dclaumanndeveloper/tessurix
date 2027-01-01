@@ -15,6 +15,7 @@ const hmr = Symbol.for('tessurix.hmr')
 const made = new AsyncLocalStorage()
 globalThis[Symbol.for('tessurix.rendering')] = {
   at: () => made.getStore()?.at,
+  actionPath: () => made.getStore()?.at?.actionPath ?? made.getStore()?.actionPath,
   /** A layout knows the parts of the address below it. */
   run: (at, view) => made.run({ ...made.getStore(), at }, view),
   /** The result of a function for the same arguments, once in each render. An error is also the same. */
@@ -42,9 +43,11 @@ globalThis[Symbol.for('tessurix.rendering')] = {
   },
 }
 /** Tells the components of this render where they are. */
-export function locate(at) {
+export function locate(at, actionPath) {
   const store = made.getStore()
-  if (store) store.at = at
+  if (!store) return
+  store.at = at
+  if (actionPath !== undefined) store.actionPath = actionPath
 }
 /** The same GET of one render runs once. What answers in parts keeps the same memory until the end. intl: texts that it already has. */
 export async function oneRender(run, intl = { all: new Map() }) {

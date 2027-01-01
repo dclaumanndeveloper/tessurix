@@ -1,6 +1,12 @@
 # Histórico do Tessurix
 
-## Próxima versão
+## 0.6.0-alpha.10
+
+- Segurança: `formAction()` e `clientAction()` vinculam o token ao caminho canônico da rota e rejeitam tokens sem selo, impedindo que uma ação protegida seja chamada por outra rota.
+- Segurança: o roteamento de idiomas e o servidor rejeitam redirecionamentos protocol-relative (`//` e `/\`).
+- Segurança: `tessurix upgrade` valida estritamente os nomes `@tessurix/*` antes de chamar o gerenciador de pacotes no Windows.
+- Correção: modais fechados com `forceMount` em `Popover`, `DropdownMenu`/`ContextMenu` e `DialogOverlay` não travam mais rolagem, cliques ou leitores de tela.
+- Licença e entrega: `@tessurix/server` passa a declarar `Apache-2.0 AND OFL-1.1` pela fonte Inter embutida (`ssr/inter.woff2` e `ssr/inter-LICENSE.txt`); o workflow de release valida o digest SHA-256 do manifesto fora de banda e exige `npm >= 11.21.0`; e `test:tooling` inclui as 12 suítes que faltavam.
 
 - Páginas de leitura sem links, formulários ou ilhas podem abrir em produção sem baixar o módulo de navegação. O HTML inclui um módulo menor que restaura o tema e acompanha a conexão.
 - Páginas de servidor sem ilhas ou scripts extras podem receber automaticamente o CSS da rota no HTML. Quando a seleção cabe no limite, a folha completa só é baixada quando há intenção de navegar ou começa a primeira navegação interna. Use `export const criticalCss = false` na página para desligar a seleção automática.

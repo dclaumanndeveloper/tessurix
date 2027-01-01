@@ -227,7 +227,7 @@ const withoutMarks = (html) => html.replace(/<!--tx-region:[\w-]+-->/g, '')
 /** regions: receives the parts of the page that are sent later. Without it, the page is complete.
  * frame: the document, when it is known. */
 async function output(route, props, regions, frame) {
-  locate(at(props, 'p'))
+  locate(at(props, 'p'), memoryOf()?.actionPath ?? canonicalPath(props.path ?? '/'))
   // The layouts may read it before the metadata is ready.
   props.locale ??= language(route.site, props.params)
   await prepareIntl(route, props)
@@ -358,6 +358,7 @@ async function shellOf(route, params, path) {
   let contexts
   const { why, failed, values, parts, holes, shapes, data, fill, tags, life } = await drawShell(() => {
     contexts = memoryOf()?.contexts
+    locate(at(here, 'p'), canonicalPath(path))
     return pageParts(route, anonymous(here, route.nonce), here)
   }, intl)
   // A failure may pass, such as a database that was away.
@@ -1557,7 +1558,7 @@ export async function loadRoutes(redis, waitUntil) {
         const params = match(route.segments, path)
         if (!params) continue
         const { actions } = route.page
-        const action = actions && Object.hasOwn(actions, name) ? actions[name] : openedAction(name)
+        const action = actions && Object.hasOwn(actions, name) ? actions[name] : openedAction(name, canonicalPath(path))
         return { path, name, params, action }
       }
     },
@@ -1580,7 +1581,7 @@ export async function loadRoutes(redis, waitUntil) {
     const { segments, tree, page, View } = route.intercepts[i]
     const params = match(segments, path)
     const props = { params, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
-    locate(at(props, 'i'))
+    locate(at(props, 'i'), canonicalPath(path))
     try {
       const { title, locale } = await metadata({ site: route.site, page, segments }, props)
       const view = await route.settle(await View(props))
@@ -1607,7 +1608,7 @@ export async function loadRoutes(redis, waitUntil) {
       // The shared part is all that the project allows before the click.
       if (early && ['prefetch', 'navigation'].includes(staticLevel(route))) context = { ...context, early: 'shell' }
       const props = { locale, params, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
-      locate(at(props, 'p'))
+      locate(at(props, 'p'), canonicalPath(path))
       try {
         if (route.files && !route.shells && !live) {
           const result = await serveStatic(route, params).catch((error) => {
@@ -1658,7 +1659,7 @@ export async function loadRoutes(redis, waitUntil) {
       if (unknown) {
         const props = { params: {}, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
         await prepareIntl(unknown, props)
-        locate(at(props, 'p'))
+        locate(at(props, 'p'), canonicalPath(path))
         const [head, tail] = await documentParts(unknown, props, await metadata(unknown, props))
         return { status: 404, body: head + await complete(unknown.render(await unknown.settle(await unknown.page.default(props)), at(props, 'p'))) + tail }
       }

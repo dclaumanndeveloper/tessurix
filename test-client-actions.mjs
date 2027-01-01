@@ -1,5 +1,6 @@
 // clientAction(): functions of the server in the props of islands, and the values that JSON does not have.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
@@ -150,6 +151,12 @@ try {
     assert.equal((await call(leave, ['x'], { origin: 'https://fora.example' })).status, 403)
     assert.equal((await call(props.acoes.fechada.v, [])).status, 403)
     assert.equal((await call(props.guardar.v.replace(/^(.{40})(.)/, (_, start, letter) => start + (letter === 'A' ? 'B' : 'A')), ['a'])).status, 404)
+    // A valid token from '/' cannot be replayed on '/outra', and bare unsigned tokens are refused.
+    const replay = new FormData()
+    replay.append('call', JSON.stringify({ args: ['x'] }))
+    assert.equal((await fetch(base + '/outra?_action=' + leave, { method: 'POST', body: replay, headers: { origin: base, 'x-tessurix-action': '1', 'x-tessurix-call': '1' } })).status, 404)
+    const bareId = createHash('sha256').update('sair').digest('hex').slice(0, 24)
+    assert.equal((await call('tx-' + bareId, ['x'])).status, 404)
     for (const bad of ['{', '{"args":1}', '{"args":[{"$":"Action","v":"x"}]}', '{"args":' + '['.repeat(200000) + '}']) assert.equal((await call(leave, bad)).status, 400)
     const browser = await launchBrowser()
     try {

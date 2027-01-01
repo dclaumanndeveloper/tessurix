@@ -195,8 +195,18 @@ export function localeRouter(i18n, kindOf) {
     },
     /** What the server does with an address: { moved, cookie, rest }, or { path, locale, rest }. */
     read(path, search, req, secure) {
+      const safeLocal = (value) => {
+        if (!/^\/(?![/\\])/.test(value) || value.includes('\\')) return false
+        try {
+          const decoded = decodeURIComponent(value)
+          return /^\/(?![/\\])/.test(decoded) && !decoded.includes('\\')
+        } catch {
+          return false
+        }
+      }
       const plain = ['GET', 'HEAD'].includes(req.method)
       const { locale: named, exact, rest: seen } = splitLocale(i18n, path)
+      if (!safeLocal(seen)) return { path, rest: seen }
       const { host } = hostOf(req)
       const first = chosen(req)
       const rest = enter(seen, named ? [named] : [first, ...i18n.locales])
@@ -207,6 +217,7 @@ export function localeRouter(i18n, kindOf) {
         const own = outside(i18n, locale, rest)
         // Without a prefix, another domain would not know the language that this address asked for.
         const local = (bare(locale) && !(never && origin) ? own : written(i18n, locale, own)) + (search ? '?' + search : '')
+        if (!origin && !safeLocal(local)) return { path, rest }
         return { moved: { status, location: origin ? origin + pageUrl(local) : local }, locale, rest }
       }
       if (named) {
@@ -216,7 +227,7 @@ export function localeRouter(i18n, kindOf) {
           return { ...go(named), cookie: (never || rest === '/') && detect && !ahead ? remember(named, secure) : undefined }
         }
         // A page outside of [locale], which a link wrote with the language.
-        if (plain && !reserved(rest) && !isFile(rest) && pathOf(named, rest) === rest) return { moved: { status: 307, location: rest + (search ? '?' + search : '') }, locale: named, rest }
+        if (plain && safeLocal(rest) && !reserved(rest) && !isFile(rest) && pathOf(named, rest) === rest) return { moved: { status: 307, location: rest + (search ? '?' + search : '') }, locale: named, rest }
         return plain && !(exact && right(named)) ? go(named, 308) : { path: join(named, rest), locale: named, rest }
       }
       if (pathOf(first, rest) === rest) return { path, rest }
