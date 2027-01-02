@@ -187,9 +187,13 @@ try {
     // ---- the form that comes from another site
     const mal = { origin: 'https://mal.example' }
     const answer = await post('/api/auth/callback/apple', { code: 'x', state: 'y', outro: 'z', email: 'a' }, mal)
-    assert.deepEqual([answer.status, answer.headers.get('location'), answer.headers.getSetCookie()], [303, '/api/auth/callback/apple?code=x&state=y', []])
+    const ticketLocation = answer.headers.get('location') ?? ''
+    assert.deepEqual([answer.status, answer.headers.getSetCookie(), answer.headers.get('cache-control')], [303, [], 'no-store'])
+    assert.match(ticketLocation, /^\/api\/auth\/callback\/apple\?ticket=[\w-]+$/)
+    assert.equal(/[&?](code|state|outro|email)=/.test(ticketLocation), false)
     for (const path of ['/api/auth/callback/line', '/api/auth/signin/apple', '/api/auth/signout', '/api/auth/callback/apple/']) assert.notEqual((await post(path, {}, mal)).status, 303, path)
-    assert.match((await go('/api/auth/callback/apple?code=x&state=y')).headers.get('location'), /OAuthCallbackError/)
+    assert.match((await go(ticketLocation)).headers.get('location'), /OAuthCallbackError/)
+    assert.match((await go(ticketLocation)).headers.get('location'), /OAuthCallbackError/)
 
     // ---- Apple in the browser
     const context = await browser.newContext()
@@ -226,6 +230,9 @@ try {
     await shows('#fim', 'PasskeyError')
     await tab.getByRole('button', { name: 'sair' }).click()
     await shows('#quem', 'unauthenticated')
+    // Unauthenticated passkey creation challenge must not enumerate existing accounts.
+    const askExisting = await post('/api/chaves/passkey/passkey', { action: 'create', email: 'bia@exemplo.com' })
+    assert.deepEqual([askExisting.status, askExisting.headers.get('cache-control')], [200, 'no-store'])
     await tab.getByRole('button', { name: 'criar' }).click()
     await shows('#fim', 'AccountNotLinked')
     await tab.getByRole('button', { name: 'entrar' }).click()

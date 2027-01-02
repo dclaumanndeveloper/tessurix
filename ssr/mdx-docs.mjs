@@ -2,9 +2,9 @@
  * What a documentation needs from each .mdx: the values at its start, the headings with their addresses, the text for the search and
  * the code in colors. In package.json, with "mdx": { "docs": true }. The texts of src/pages stay as they are.
  */
-import { readFile } from 'node:fs/promises'
+import { readFile, realpath } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { dirname, resolve } from 'node:path'
+import { dirname, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { pictureOf } from './project.mjs'
 
@@ -101,33 +101,45 @@ const tabs = (items, group) => element('CodeBlockTabs', { defaultValue: items[0]
 ])
 const kinds = { note: 'info', info: 'info', tip: 'info', warn: 'warn', warning: 'warn', caution: 'warn', danger: 'error', error: 'error', important: 'info', success: 'success', idea: 'idea' }
 /** <include>arquivo.mdx</include>, before the other plugins. found.files receives what was read. */
-export function remarkInclude(found, parse) {
+export function remarkInclude(found, parse, root = process.env.TESSURIX_ROOT ?? process.cwd()) {
+  const basePromise = realpath(resolve(root)).catch(() => resolve(root))
   async function include(tree, folder, depth) {
+    const baseDir = await basePromise
     const work = []
     walk(tree, (node, parent) => {
       if (!/^mdxJsx(Flow|Text)Element$/.test(node.type) || node.name !== 'include') return
       work.push(async () => {
         const [target, section] = textOf(node).trim().split('#')
+        if (!target || target.includes('\0')) throw Error('<include>: o arquivo ' + target + ' não é permitido')
         const file = resolve(folder, target)
-        let text
+        let real
         try {
-          text = await readFile(file, 'utf8')
+          real = await realpath(file)
         } catch {
           throw Error('<include>: o arquivo ' + target + ' não existe')
         }
-        found.files.push(file)
+        if (real !== baseDir && !real.startsWith(baseDir + sep)) throw Error('<include>: o arquivo ' + target + ' não é permitido')
+        const parts = relative(baseDir, real).split(/[\\/]+/)
+        if (parts.some((seg) => seg === '.git' || /^\.env(?:\.|$)/i.test(seg))) throw Error('<include>: o arquivo ' + target + ' não é permitido')
+        let text
+        try {
+          text = await readFile(real, 'utf8')
+        } catch {
+          throw Error('<include>: o arquivo ' + target + ' não existe')
+        }
+        found.files.push(real)
         const lang = attribute(node, 'lang')
         let nodes
-        if (lang || !/\.mdx?$/.test(file)) {
+        if (lang || !/\.mdx?$/.test(real)) {
           const region = section && new RegExp('#region\\s+' + section.replace(/[^\w-]/g, '') + '\\b.*\\n([\\s\\S]*?)\\n.*#endregion').exec(text)
-          nodes = [{ type: 'code', lang: lang ?? /\.(\w+)$/.exec(file)?.[1], meta: attribute(node, 'meta'), value: (region ? region[1] : text).replace(/\s+$/, '') }]
+          nodes = [{ type: 'code', lang: lang ?? /\.(\w+)$/.exec(real)?.[1], meta: attribute(node, 'meta'), value: (region ? region[1] : text).replace(/\s+$/, '') }]
         } else {
           if (depth > 8) throw Error('<include>: os arquivos incluem uns aos outros')
           const inside = parse(text.replace(frontmatter, ''))
           walk(inside, (item) => {
-            if (item.type === 'image') item.data = { txPath: file }
+            if (item.type === 'image') item.data = { txPath: real }
           })
-          await include(inside, dirname(file), depth + 1)
+          await include(inside, dirname(real), depth + 1)
           nodes = inside.children
           if (section) {
             const own = nodes.find((item) => item.name === 'section' && attribute(item, 'id') === section)

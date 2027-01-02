@@ -345,7 +345,15 @@ function onMove(node: Element, tell: () => void): () => void {
 export function follow(anchor: Measurable, box: HTMLElement, arrow: HTMLElement | null, always: boolean, tell: () => void): () => void {
   const node = anchor instanceof Element ? anchor : null
   const targets = new Set([...(node ? scrollers(node) : []), ...scrollers(box)])
-  for (const target of targets) for (const name of ['scroll', 'resize']) target.addEventListener(name, tell, { passive: true })
+  let pending = 0
+  const scheduled = () => {
+    if (pending) return
+    pending = requestAnimationFrame(() => {
+      pending = 0
+      tell()
+    })
+  }
+  for (const target of targets) for (const name of ['scroll', 'resize']) target.addEventListener(name, scheduled, { passive: true })
   let last = ''
   let again = 0
   const sizes = new ResizeObserver(() => {
@@ -374,7 +382,8 @@ export function follow(anchor: Measurable, box: HTMLElement, arrow: HTMLElement 
     look()
   }
   return () => {
-    for (const target of targets) for (const name of ['scroll', 'resize']) target.removeEventListener(name, tell)
+    for (const target of targets) for (const name of ['scroll', 'resize']) target.removeEventListener(name, scheduled)
+    cancelAnimationFrame(pending)
     cancelAnimationFrame(again)
     sizes.disconnect()
     still?.()

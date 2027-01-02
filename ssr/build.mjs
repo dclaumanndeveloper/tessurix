@@ -1231,7 +1231,12 @@ for (const [path, source] of sources) {
 }
 await serverFiles(waiting)
 await typed
-for (const make of making) await make()
+let nextMake = 0
+await Promise.all(
+  Array.from({ length: Math.min(4, making.length) }, async () => {
+    while (nextMake < making.length) await making[nextMake++]()
+  }),
+)
 const exposed = packageActions.module([...scripts.values(), ...Object.values(chunks)].map(String))
 if (exposed) {
   const id = routes.length

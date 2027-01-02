@@ -7,11 +7,13 @@ type Tag = ReactElement<Props, string>
 type Entry = [name: string, attributes: [string, string][], text: string]
 
 const names: Record<string, string> = { className: 'class', htmlFor: 'for', httpEquiv: 'http-equiv', charSet: 'charset', hrefLang: 'hreflang', crossOrigin: 'crossorigin', referrerPolicy: 'referrerpolicy', fetchPriority: 'fetchpriority', noModule: 'nomodule', itemProp: 'itemprop', imageSrcSet: 'imagesrcset', imageSizes: 'imagesizes' }
+const allowedTags = new Set(['title', 'base', 'link', 'meta', 'style', 'script', 'noscript'])
+const validAttr = (key: string) => /^[a-z][a-z0-9-]*$/i.test(key) && !/^on/i.test(key)
 const text = (node: ReactNode): string => (Array.isArray(node) ? node.map(text).join('') : typeof node === 'string' || typeof node === 'number' ? String(node) : '')
 function flat(node: ReactNode): Tag[] {
   if (Array.isArray(node)) return node.flatMap(flat)
   if (!isValidElement<Props>(node)) return []
-  return node.type === Fragment ? flat(node.props.children) : typeof node.type === 'string' ? [node as Tag] : []
+  return node.type === Fragment ? flat(node.props.children) : typeof node.type === 'string' && allowedTags.has(node.type) ? [node as Tag] : []
 }
 /** The last element with the same key, name or meaning wins. */
 function unique(tags: Tag[]): Entry[] {
@@ -33,7 +35,8 @@ function unique(tags: Tag[]): Entry[] {
       type,
       Object.entries(rest)
         .filter(([, value]) => value != null && value !== false && typeof value !== 'function')
-        .map(([name, value]) => [names[name] ?? name, value === true ? '' : String(value)]),
+        .map(([name, value]) => [names[name] ?? name, value === true ? '' : String(value)] as [string, string])
+        .filter(([attrName]) => validAttr(attrName)),
       dangerouslySetInnerHTML?.__html ?? text(children),
     ])
 }
@@ -106,5 +109,8 @@ export function headsOf(heads: ReactNode[]): string {
     const open = '<' + name + ' data-tx-head ' + own + attributes.map(([key, value]) => ' ' + key + '="' + escape(value) + '"').join('') + '>'
     return [name, about?.[1] ?? (attributes.some(([key]) => key === 'charset') ? 'charset' : ''), name === 'title' ? '<title>' + inside + '</title>' : open + (/^(meta|link|base)$/.test(name) ? '' : inside + '</' + name + '>')]
   })
-  return '<template data-tx-heads="' + escape(JSON.stringify(list)) + '"></template>'
+  const json = JSON.stringify(list)
+  const sign = Reflect.get(globalThis, Symbol.for('tessurix.sign')) as ((code: string, mark?: string) => unknown) | undefined
+  const mark = sign ? String(sign('heads\0' + json) ?? '') : ''
+  return '<template data-tx-heads="' + escape(json) + '"' + (mark ? ' data-tx-code="' + mark + '"' : '') + '></template>'
 }

@@ -254,16 +254,27 @@ async function output(route, props, regions, frame) {
   liftHeads(whole)
   return regions?.length || regions?.head ? streamed(whole) : whole.join('')
 }
+const headAllowed = new Set(['title', 'base', 'link', 'meta', 'style', 'script', 'noscript'])
 /** What Head of @tessurix/react received inside the page goes to the head of the document. */
 function liftHeads(parts) {
   if (!parts.some((part) => part.includes('<template data-tx-heads="'))) return
+  const sign = globalThis[Symbol.for('tessurix.sign')]
   const list = []
   for (const [i, part] of parts.entries())
-    parts[i] = part.replace(/<template data-tx-heads="([^"]*)"><\/template>/g, (_, json) => {
-      list.push(...JSON.parse(json.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code))))
+    parts[i] = part.replace(/<template data-tx-heads="([^"]*)"(?: data-tx-code="([\w-]*)")?><\/template>/g, (_, json, mark) => {
+      const raw = json.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code))
+      if (sign && !(mark && sign('heads\0' + raw, mark))) return ''
+      try {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed))
+          for (const item of parsed)
+            if (Array.isArray(item) && typeof item[0] === 'string' && headAllowed.has(item[0]) && typeof item[1] === 'string' && typeof item[2] === 'string')
+              list.push(item)
+      } catch {}
       return ''
     })
   const end = parts[0].indexOf('</head>')
+  if (end < 0) return
   let head = parts[0].slice(0, end)
   for (const [name, about, html] of list) {
     if (name === 'title') head = head.replace(/<title>[^<]*<\/title>|$/, () => html)

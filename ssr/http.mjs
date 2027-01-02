@@ -137,12 +137,21 @@ export async function endpoint(ctx, entry, origin, router) {
   }
   if (
     !['GET', 'HEAD', 'OPTIONS'].includes(method) &&
-    req.headers.origin &&
-    !fromSite(req, origin, router) &&
     // Set by createAuth(), for the address where a provider delivers a form.
     !handler[Symbol.for('tessurix.anyOrigin')]?.(ctx.path)
-  )
-    return send('text/plain', 'Forbidden', 403)
+  ) {
+    if (req.headers['sec-fetch-site'] === 'cross-site') return send('text/plain', 'Forbidden', 403)
+    if (req.headers.origin && !fromSite(req, origin, router)) return send('text/plain', 'Forbidden', 403)
+    if (!req.headers.origin && req.headers.referer) {
+      let refOrigin
+      try {
+        refOrigin = new URL(req.headers.referer).origin
+      } catch {
+        return send('text/plain', 'Forbidden', 403)
+      }
+      if (!fromSite({ headers: { origin: refOrigin, host: req.headers.host } }, origin, router)) return send('text/plain', 'Forbidden', 403)
+    }
+  }
   if (entry.stored && !requests.get()?.draft?.isEnabled && (method === 'GET' || (method === 'HEAD' && !page.HEAD))) {
     ctx.trace.type = 'route'
     const stored = await entry.stored()

@@ -22,7 +22,7 @@ function collapse(root: HTMLElement) {
 }
 export function menuTree(items: MenuItem[], bar = false, prefix = 'tx-menu'): Child {
   return items.map((it, i) => {
-    if (it.kind === 'separator') return <span role="separator" class="border-t" />
+    if (it.kind === 'separator') return <hr class="border-t" />
     if (it.kind === 'label') return <strong role="presentation">{it.label}</strong>
     const sub = it.items
     const subId = sub ? `${prefix}-${i}` : undefined
@@ -37,6 +37,7 @@ export function menuTree(items: MenuItem[], bar = false, prefix = 'tx-menu'): Ch
         ?.focus()
     }
     return [
+      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: dynamic role is menuitemcheckbox/menuitemradio when checked/group is set
       <button
         type="button"
         class="tx-btn ghost"
@@ -143,6 +144,7 @@ export function menuView({ id, label, items }: MenuProps, context = false) {
       ?.focus()
   }
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: handles contextmenu trigger delegation
     <div
       class="tx-anchor"
       onContextMenu={(e) => {

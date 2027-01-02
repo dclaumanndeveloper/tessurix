@@ -1,5 +1,6 @@
 import { h, type Child } from '../runtime.js'
 import { uiComponent } from '../runtime.js'
+let registered = false
 function renderChart({
   title,
   values,
@@ -41,9 +42,29 @@ function renderChart({
         if (scale?.ticks) scale.ticks.color = ink
       chart.update('none')
     }
-    import('chart.js/auto')
-      .then(({ default: Chart }) => {
+    import('chart.js')
+      .then(({ ArcElement, BarController, BarElement, CategoryScale, Chart, Filler, Legend, LinearScale, LineController, LineElement, PieController, PointElement, PolarAreaController, RadarController, RadialLinearScale, Tooltip }) => {
         if (!active) return
+        if (!registered) {
+          Chart.register(
+            BarController,
+            BarElement,
+            LineController,
+            LineElement,
+            PointElement,
+            Filler,
+            PieController,
+            ArcElement,
+            RadarController,
+            PolarAreaController,
+            CategoryScale,
+            LinearScale,
+            RadialLinearScale,
+            Legend,
+            Tooltip,
+          )
+          registered = true
+        }
         const colors = ['#7652e6', '#15867a', '#d25638', '#ba7500', '#557cda', '#b64786']
         const circular = type === 'pie' || type === 'radial'
         const ink = getComputedStyle(container).color
@@ -94,7 +115,7 @@ function renderChart({
       {plot??<div class="tx-plot" ref={setup} />}
       <details class="tx-disclosure">
         <summary>Dados do gráfico</summary>
-        <div class="tx-scroll" role="region" aria-label={title} tabindex={0}>
+        <section class="tx-scroll" aria-label={title} tabindex={0}>
           <table class="tx-table">
             <caption>{title}</caption>
             <thead>
@@ -116,7 +137,7 @@ function renderChart({
               ))}
             </tbody>
           </table>
-        </div>
+        </section>
       </details>
     </figure>
   )

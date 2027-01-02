@@ -10,9 +10,9 @@ function renderScrollArea({
   orientation?: 'vertical' | 'horizontal' | 'both'
 }) {
   return (
-    <div tabindex={0} role="region" aria-label={label} class="tx-scroll" data-axis={orientation}>
+    <section tabindex={0} aria-label={label} class="tx-scroll" data-axis={orientation}>
       {children}
-    </div>
+    </section>
   )
 }
 export const ScrollArea = uiComponent('scroll-area', renderScrollArea)

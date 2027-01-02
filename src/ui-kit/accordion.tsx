@@ -14,6 +14,7 @@ const renderAccordion = ({
   onChange?: (open: number[]) => void
 }) => {
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: delegates keyboard navigation across native details/summary children
     <div
       class="tx-stack"
       ref={(el) => {
@@ -56,6 +57,7 @@ const renderAccordion = ({
           class="tx-disclosure"
           open={multiple ? defaultOpen.includes(i) : defaultOpen[0] === i}
         >
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: prevents toggling disabled summary */}
           <summary
             tabindex={it.disabled ? -1 : 0}
             aria-disabled={it.disabled}

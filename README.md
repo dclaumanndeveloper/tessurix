@@ -4,7 +4,7 @@ Framework TypeScript com TSX, renderização no servidor, módulos ES e atualiza
 
 Para incidentes de segurança, siga a [política de relato privado](SECURITY.md).
 
-## Prévia 0.6.0-alpha.10
+## Prévia 0.6.0-alpha.11
 
 Para criar um projeto, use Node 22.18 ou mais novo, 24 ou 26:
 

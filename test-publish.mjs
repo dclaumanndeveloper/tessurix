@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { artifacts, authorize, checkNpmVersion, confirm, names, plan, promote, release } from './tools/publish-alpha.mjs'
 
-const version = '0.6.0-alpha.10'
+const version = '0.6.0-alpha.11'
 const env = {
   GITHUB_REPOSITORY: 'dclaumanndeveloper/tessurix',
   GITHUB_EVENT_NAME: 'push',
@@ -67,7 +67,7 @@ test('resume only byte-identical uploads, avoid alpha downgrade and stop on regi
   assert.equal(reads, 2)
   await assert.rejects(confirm(cli, lookup, async () => {}), /not confirmed/)
   await assert.rejects(plan([{ ...runtime, integrity: 'changed' }], lookup), /different archive/)
-  await assert.rejects(plan([cli], async () => ({ 'dist-tags': { alpha: '0.6.0-alpha.11' } })), /downgrade/)
+  await assert.rejects(plan([cli], async () => ({ 'dist-tags': { alpha: '0.6.0-alpha.12' } })), /downgrade/)
   await assert.rejects(plan([cli], async () => { throw Error('offline') }), /offline/)
 })
 

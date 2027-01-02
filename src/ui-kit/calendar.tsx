@@ -175,6 +175,7 @@ function renderCalendar({
     }
   }
   return (
+    // biome-ignore lint/a11y/useSemanticElements: calendar widget container, not a form fieldset
     <div role="group" aria-label={label} class="tx-stack" ref={setup}>
       <div class="tx-row justify-between">
         <button type="button" class="tx-btn ghost" data-move="-1" aria-label="Mês anterior">

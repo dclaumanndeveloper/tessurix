@@ -393,6 +393,7 @@ async function menus(address, log) {
   const html = await (await fetch(address + '/menus')).text()
   // Before the JavaScript arrives, the value already goes with the form.
   assert.match(html, /<select [^>]*name="fruta"/)
+  assert.match(html, /<select [^>]*name="fruta"[\s\S]*?<option[^>]*value="uva"/)
   await page.goto(address + '/menus')
   await page.waitForFunction(() => performance.getEntriesByName('tessurix:boot').length && Object.keys(document.querySelector('main button')).some((key) => key.startsWith('__react')))
   await checkAxe(page, 'menus-idle')

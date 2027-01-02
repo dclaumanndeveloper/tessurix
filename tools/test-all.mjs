@@ -32,6 +32,14 @@ async function hung(name, child) {
       process.kill(pid, 'SIGKILL')
     } catch {}
 }
+function killTree(name, child) {
+  console.error('PAROU: ' + name + ' passou de ' + limit / 60_000 + ' minutos')
+  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+  else
+    try {
+      child.kill('SIGKILL')
+    } catch {}
+}
 async function test(name, command, args, enabled = true) {
   if (!enabled) {
     report.push({ name, status: 'unsupported' })
@@ -43,9 +51,9 @@ async function test(name, command, args, enabled = true) {
   if (linux) mkdirSync(reports, { recursive: true })
   const options = [process.env.NODE_OPTIONS, linux && '--report-on-signal --report-directory=' + JSON.stringify(reports)].filter(Boolean).join(' ')
   const child = spawn(command, args, { stdio: 'inherit', windowsHide: true, env: { ...process.env, ...(options && { NODE_OPTIONS: options }) } })
-  const timer = linux && setTimeout(() => hung(name, child), limit)
+  const timer = setTimeout(() => (linux ? hung(name, child) : killTree(name, child)), limit)
   const code = await new Promise((done) => child.once('error', () => done(1)).once('exit', done))
-  if (timer) clearTimeout(timer)
+  clearTimeout(timer)
   report.push({ name, status: code === 0 ? 'passed' : 'failed' })
 }
 function node(file, ...args) {

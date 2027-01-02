@@ -14,6 +14,7 @@ function renderInputGroup({
   orientation?: 'horizontal' | 'vertical'
 }) {
   return (
+    // biome-ignore lint/a11y/useSemanticElements: styled input adornment container, not a fieldset
     <div
       role="group"
       aria-label={label}

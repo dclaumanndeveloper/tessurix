@@ -65,13 +65,27 @@ Após aprovação das verificações do Linux e do Windows, o job `publish` baix
 
 Em caso de falha parcial, corrija a configuração e use **Re-run failed jobs** na mesma execução enquanto os artefatos estiverem disponíveis (14 dias). O job pula versões idênticas já publicadas com a tag correta e tenta atualizar `latest` novamente. Se houver divergência de conteúdo ou uma versão mais nova em `alpha`, ele interrompe o processo. Não mova a tag Git nem tente sobrescrever uma versão publicada.
 
+### Rollback e depreciação no npm
+
+Se uma versão publicada apresentar regressão grave, aponte as tags `alpha` e `latest` para a versão estável anterior nos oito pacotes:
+
+```sh
+prev=0.6.0-alpha.9
+for pkg in @tessurix/runtime @tessurix/compiler @tessurix/server @tessurix/ui @tessurix/cli @tessurix/react @tessurix/icons create-tessurix; do
+  npm dist-tag add "$pkg@$prev" alpha
+  npm dist-tag add "$pkg@$prev" latest
+done
+```
+
+Para sinalizar a versão problemática aos consumidores sem quebrar builds fixados, execute `npm deprecate "$pkg@$bad" "Regressão conhecida; use $prev ou superior"` nos oito pacotes.
+
 ## Alpha público
 
 1. A licença Apache-2.0, o titular Diego Ramos Claumann e a distribuição pública com a tag alpha estão configurados. A raiz e os projetos gerados permanecem privados. O GitHub Private Vulnerability Reporting foi verificado como habilitado. Veja [SECURITY.md](SECURITY.md). Revise a atribuição de ativos de terceiros.
 2. Confirmar controle de @tessurix no npm e direito de publicação de create-tessurix. O repositório GitHub e o escopo npm são independentes. Usar conta protegida por 2FA ou publicação confiável configurada. Não registrar credenciais no projeto.
 3. Revisar arquivos e licenças antes de enviar código ao GitHub. Evitar credenciais, perfis de teste, relatórios com caminhos locais, artefatos e arquivos .env. A URL do repositório já consta nos oito manifestos.
 4. Executar pnpm install --frozen-lockfile, pnpm test:all, pnpm alpha:check e conferir os pacotes gerados em .tessurix/packs.json. Reproduzir a instalação em diretórios limpos e nos ambientes de CI. Resolver falhas intermitentes antes de anunciar suporte. Atestar origem dos artefatos e registrar versão e hashes.
-5. Com autorização, publicar os pacotes públicos @tessurix/runtime, @tessurix/compiler, @tessurix/server, @tessurix/ui e @tessurix/cli na mesma versão. Publicar create-tessurix por último. Usar a tag alpha e conferir as tags resultantes. Não publicar a raiz. A versão de cada pacote publicada no npm é imutável.
+5. Com autorização, publicar os pacotes públicos @tessurix/runtime, @tessurix/compiler, @tessurix/server, @tessurix/ui, @tessurix/cli, @tessurix/react e @tessurix/icons na mesma versão. Publicar create-tessurix por último. Usar a tag alpha e conferir as tags resultantes. Não publicar a raiz. A versão de cada pacote publicada no npm é imutável.
 6. Em uma pasta limpa, testar os comandos abaixo separadamente depois que a tag existir. O gerador cria o projeto e imprime os comandos de instalação. O gerenciador padrão do projeto continua sendo pnpm.
 
 ```sh

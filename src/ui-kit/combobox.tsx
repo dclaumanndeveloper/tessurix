@@ -233,6 +233,7 @@ function renderCombobox({
               {o.group}
             </div>
           ),
+          // biome-ignore lint/a11y/useFocusableInteractive: managed via aria-activedescendant on combobox input
           <div
             data-index={i}
             id={id + '-' + i}

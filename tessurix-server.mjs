@@ -102,6 +102,12 @@ export function createApp({
   let builtins
   const later = background(router?.waitUntil)
   const test = process.env.TESSURIX_DEV || config.exposeTestingApi === true ? pauses() : undefined
+  const baseHeaders = {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'same-origin',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+    'X-Frame-Options': 'DENY',
+  }
   const server = createServer((req, res) => {
     const [whole, search] = req.url.split(/\?(.*)/s)
     if (test && whole === '/_tessurix/instant') return test.answer(req, res, search)
@@ -110,14 +116,14 @@ export function createApp({
       const query = new URLSearchParams(search)
       for (const [key, value] of outer.headers(whole, req, query)) res.setHeader(key, value)
       const moved = outer.redirect(whole, req, query)
-      if (moved) return res.writeHead(moved.status, { 'X-Content-Type-Options': 'nosniff', Location: moved.location }).end()
+      if (moved) return res.writeHead(moved.status, { ...baseHeaders, Location: moved.location }).end()
       const external = outer.rewrite(whole, req, query, () => undefined)?.external
       if (external) return ops.traced(req, res, (req, res) => answer(req, res, external))
     }
     // The probes of the machine and the image service of Vercel do not know the base.
     if (basePath() && !/^\/(_tessurix\/(live|ready)|_vercel\/image)(\?|$)/.test(req.url)) {
       const url = insideBase(req.url)
-      if (url === undefined) return res.writeHead(404, { 'X-Content-Type-Options': 'nosniff' }).end()
+      if (url === undefined) return res.writeHead(404, baseHeaders).end()
       req.url = url
     }
     if (basePath() || trailingSlash()) prefixLocations(res)
@@ -140,6 +146,10 @@ export function createApp({
     res.setHeader('Content-Security-Policy', originalPolicy)
     const document = (html, stored) => styles.document(req, res, html, stored, originalPolicy)
     res.setHeader('Referrer-Policy', 'same-origin')
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+    if (/(?:^|;\s*)frame-ancestors\s+'none'(?:\s*;|$)/i.test(originalPolicy)) res.setHeader('X-Frame-Options', 'DENY')
+    if (origin?.startsWith('https:') || req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https')
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
     res.setHeader('Cache-Control', 'no-store')
 
     let [original, query] = req.url.split(/\?(.*)/s)

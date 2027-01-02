@@ -130,8 +130,16 @@ loaded()
 const tagged = new Set()
 function googleTags() {
   for (const mark of document.querySelectorAll('script[data-google]')) {
-    const { kind, id, layer, debug, data } = JSON.parse(mark.dataset.google)
+    let parsed
+    try {
+      parsed = JSON.parse(mark.dataset.google)
+    } catch {
+      mark.removeAttribute('data-google')
+      continue
+    }
+    const { kind, id, layer, debug, data } = parsed ?? {}
     mark.removeAttribute('data-google')
+    if ((kind !== 'ga' && kind !== 'gtm') || typeof layer !== 'string' || !/^[a-zA-Z_$][\w$]*$/.test(layer) || /^(?:__proto__|constructor|prototype)$/.test(layer)) continue
     const { src } = mark.dataset
     if (tagged.has(src)) continue
     ;(globalThis[Symbol.for('tessurix.google')] ??= {})[kind] = layer
@@ -156,6 +164,14 @@ googleTags()
 document.addEventListener('click', (event) => {
   const link = event.target.closest?.('a[data-video]')
   if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  let videoUrl
+  try {
+    const u = new URL(link.dataset.video, location.href)
+    if (u.protocol !== 'https:' || (u.hostname !== 'www.youtube.com' && u.hostname !== 'www.youtube-nocookie.com') || !u.pathname.startsWith('/embed/')) return
+    videoUrl = u.href
+  } catch {
+    return
+  }
   event.preventDefault()
   const frame = document.createElement('iframe')
   frame.title = link.getAttribute('aria-label')
@@ -163,7 +179,7 @@ document.addEventListener('click', (event) => {
   frame.allowFullscreen = true
   frame.referrerPolicy = 'strict-origin-when-cross-origin'
   frame.style.cssText = link.style.cssText + ';border:0'
-  frame.src = link.dataset.video
+  frame.src = videoUrl
   link.replaceWith(frame)
   frame.focus()
 })
@@ -175,9 +191,16 @@ function lazyScripts() {
     if (mark.nonce) script.nonce = mark.nonce
     const { src } = mark.dataset
     mark.remove()
-    if (src && [...document.scripts].some((el) => el.getAttribute('src') === src)) continue
-    if (src) script.src = src
-    else script.textContent = mark.textContent
+    if (src) {
+      try {
+        const u = new URL(src, location.href)
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') continue
+      } catch {
+        continue
+      }
+      if ([...document.scripts].some((el) => el.getAttribute('src') === src)) continue
+      script.src = src
+    } else script.textContent = mark.textContent
     document.head.append(script)
   }
 }

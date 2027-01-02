@@ -835,7 +835,10 @@ const SelectBubbleInput: Part<SelectBubbleInputProps> = /* @__PURE__ */ part('Se
     style: { ...VISUALLY_HIDDEN_STYLES, ...style } as CSSProperties,
     ref: useRefs(ref, node, setSelect),
     defaultValue: value,
-    children: [isEmpty(given) && !options.some((option) => option.props.value === '') ? createElement('option', { key: '', value: '' }) : null, options],
+    children:
+      options.length === 0 && value !== undefined && value !== ''
+        ? [createElement('option', { key: value, value }, value)]
+        : [isEmpty(given) && !options.some((option) => option.props.value === '') ? createElement('option', { key: '', value: '' }) : null, options],
   })
 })
 

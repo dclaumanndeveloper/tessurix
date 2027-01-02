@@ -232,6 +232,7 @@ interface Waiting {
   /** When it goes to the address. */
   due: number
   path: string
+  nav: number
   done: Promise<URLSearchParams>
   finish: (search: URLSearchParams) => void
 }
@@ -240,16 +241,26 @@ interface Queue {
   watchers: Set<() => void>
   timer?: ReturnType<typeof setTimeout> | undefined
   last: number
+  nav: number
   defaults: Options
   process?: ((search: URLSearchParams) => URLSearchParams) | undefined
 }
 // The islands of a page may have their own copy of this file. All of them share one queue.
 const slot = Symbol.for('tessurix.search')
 export const searchQueue = (): Queue => {
-  const fresh = (): Queue => ({ waiting: new Map(), watchers: new Set(), last: 0, defaults: {} })
+  const fresh = (): Queue => ({ waiting: new Map(), watchers: new Set(), last: 0, nav: 0, defaults: {} })
   if (typeof document === 'undefined') return fresh()
   const shared = globalThis as { [slot]?: Queue }
-  return (shared[slot] ??= fresh())
+  if (!shared[slot]) {
+    const q = fresh()
+    const bump = () => {
+      q.nav++
+    }
+    document.addEventListener('tessurix:navigated', bump)
+    if (typeof window !== 'undefined') window.addEventListener('popstate', bump)
+    shared[slot] = q
+  }
+  return shared[slot]
 }
 const tell = (own: Queue) => {
   for (const watcher of [...own.watchers]) watcher()
@@ -275,7 +286,7 @@ export function writeSearch(changes: [key: string, texts: string[] | null, optio
     const wait = Math.max(timeMs, 50)
     const due = method === 'debounce' ? now + timeMs : Math.min(before?.due ?? Number.POSITIVE_INFINITY, Math.max(now, own.last + wait))
     const { promise: done, resolve: finish } = before ? { promise: before.done, resolve: before.finish } : promised()
-    own.waiting.set(key, { texts, options, due, path: location.pathname, done, finish })
+    own.waiting.set(key, { texts, options, due, path: location.pathname, nav: own.nav, done, finish })
     return done
   })
   tell(own)
@@ -298,12 +309,15 @@ function flush(own: Queue) {
   let search = new URLSearchParams(location.search)
   const ready = [...own.waiting].filter(([, item]) => item.due <= now)
   // Another page opened meanwhile, and the change was for the one before.
-  const here = ready.filter(([, item]) => item.path === location.pathname)
+  const expectedPath = location.pathname
+  const expectedNav = own.nav
+  const here = ready.filter(([, item]) => item.path === expectedPath && item.nav === expectedNav)
   for (const [key, item] of here) place(search, key, item.texts)
   if (own.process) search = own.process(search)
   const has = (test: (options: Options) => unknown) => here.some(([, item]) => test(item.options))
   const text = queryText(search)
   const move = () => {
+    if (own.nav !== expectedNav || location.pathname !== expectedPath) return
     if (text !== location.search) navigate(location.pathname + text + location.hash, { shallow: true, locale: false, replace: !has((options) => options.history === 'push'), scroll: has((options) => options.scroll) } as Parameters<typeof navigate>[1])
     // The address already changed, so the visitor may go on typing while the server answers.
     if (has((options) => options.shallow === false)) navigate()
@@ -314,9 +328,10 @@ function flush(own: Queue) {
     if (around) around(move)
     else move()
   }
+  const hereSet = new Set(here.map(([key]) => key))
   for (const [key, item] of ready) {
     own.waiting.delete(key)
-    item.finish(new URLSearchParams(location.search))
+    item.finish(new URLSearchParams(hereSet.has(key) ? search : location.search))
   }
   tell(own)
   plan(own)

@@ -106,6 +106,7 @@ function renderResizable({
       {panels.map((p, i) => [
         <div>{p}</div>,
         i < panels.length - 1 && (
+          // biome-ignore lint/a11y/useSemanticElements: interactive resize handle with role=separator and aria-value*
           <span
             role="separator"
             aria-label={'Tamanho do painel ' + (i + 1)}

@@ -25,21 +25,6 @@
     {
       "includes": ["src/docs.css", "src/animate.css"],
       "linter": { "rules": { "style": { "noDescendingSpecificity": "off" } } }
-    },
-    {
-      "includes": ["src/ui-kit/**"],
-      "linter": {
-        "rules": {
-          "a11y": {
-            "useSemanticElements": "off",
-            "noStaticElementInteractions": "off",
-            "useFocusableInteractive": "off",
-            "useAriaPropsSupportedByRole": "off",
-            "useAriaPropsForRole": "off",
-            "noLabelWithoutControl": "off"
-          }
-        }
-      }
     }
   ]
 }
