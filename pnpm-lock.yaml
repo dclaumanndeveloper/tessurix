@@ -37,8 +37,8 @@ importers:
         specifier: 2.6.12
         version: 2.6.12
       '@guidepup/virtual-screen-reader':
-        specifier: ^0.33.0
-        version: 0.33.0
+        specifier: ^0.37.1
+        version: 0.37.1
       '@tailwindcss/cli':
         specifier: ^4.3.5
         version: 4.3.5
@@ -357,9 +357,9 @@ packages:
   '@fontsource/inter@5.3.2':
     resolution: {integrity: sha512-I+pXQo1WKffhFiryhbijhnUhoTYAy5WXaAXrRWe7VzMFEKUyQEnSrbNB3IogsYpw1rD0RUNm5SzrV5CCuBMQ7w==}
 
-  '@guidepup/virtual-screen-reader@0.33.0':
-    resolution: {integrity: sha512-CXMkIx19oFZ7BS7TcvDibXn6A2RsEs8nVX9IijHW7HQ0qTGHgc2WErkaMi12YPQi1Zypxr36NfRYWgBxUNvMtQ==}
-    engines: {node: '>=20'}
+  '@guidepup/virtual-screen-reader@0.37.1':
+    resolution: {integrity: sha512-mzgbND+SreZNm8WyxYHHcWtafvFY+2rxWH4w47r5qJB1ELwx1Hwwo/NCvtROpvA2IxH39E5UfpueduHmrTcueQ==}
+    engines: {node: '>=24'}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -1308,8 +1308,8 @@ packages:
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
 
-  html-aria@0.5.3:
-    resolution: {integrity: sha512-2SkCacsjXJu0e6D5vLSHlLs7KEdPZ7pIJqLh9EFedPqrAaywthe7jJWQ+PjEyB7bpmWMMOsBJuV4WlYd9WRiug==}
+  html-aria@0.6.0:
+    resolution: {integrity: sha512-fuOWM1Qioo25xqjoPDT35bb8LIAtwGL66Vx+BzoK6r6iS+bhNbUTQtofHGQjH6i18vu3cjo4vHTaXLZyKlVGWg==}
 
   html-encoding-sniffer@7.0.0:
     resolution: {integrity: sha512-UikN5yr7xsCDAq87Or5or0PAlD3HJJOKVzM05az588WnpDJ4Ux7a2A53Qi6gofGg2/EtvF/H4hCi/TXfCW4Y6w==}
@@ -1964,12 +1964,12 @@ snapshots:
 
   '@fontsource/inter@5.3.2': {}
 
-  '@guidepup/virtual-screen-reader@0.33.0':
+  '@guidepup/virtual-screen-reader@0.37.1':
     dependencies:
       '@testing-library/dom': 10.4.2
       '@testing-library/user-event': 14.6.15(@testing-library/dom@10.4.2)
       dom-accessibility-api: 0.7.1
-      html-aria: 0.5.3
+      html-aria: 0.6.0
 
   '@img/colour@1.1.0': {}
 
@@ -2723,7 +2723,7 @@ snapshots:
 
   graceful-fs@4.2.12: {}
 
-  html-aria@0.5.3: {}
+  html-aria@0.6.0: {}
 
   html-encoding-sniffer@7.0.0:
     dependencies:

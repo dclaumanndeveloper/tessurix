@@ -1,7 +1,7 @@
 {
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
-    "@guidepup/virtual-screen-reader": "^0.33.0",
+    "@guidepup/virtual-screen-reader": "^0.37.1",
     "@tailwindcss/cli": "^4.3.5",
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
