@@ -187,7 +187,7 @@ function wait(job) {
   return '<!--tx-wait:' + id + '-->'
 }
 /** The HTML of render(), with the parts that arrive later. */
-export async function complete(html) {
+export async function complete(html, keep = false) {
   if (typeof html !== 'string' || !html.includes('<!--tx-wait:')) return html
   const parts = html.split(/<!--tx-wait:([\w-]+)-->/)
   const jobs = globalThis[waits]
@@ -196,11 +196,11 @@ export async function complete(html) {
       parts.map((part, i) => {
         if (!(i % 2)) return part
         const entry = jobs?.get(part)
-        if (entry) {
+        if (entry && !keep) {
           clearTimeout(entry.timer)
           jobs.delete(part)
         }
-        return Promise.resolve(entry?.job).then(complete)
+        return Promise.resolve(entry?.job).then((value) => complete(value, keep))
       }),
     )
   ).join('')
@@ -208,7 +208,7 @@ export async function complete(html) {
 async function lateChildren(html, slots) {
   const at = globalThis[place]
   const { context } = at
-  await complete(html)
+  await complete(html, true)
   const previous = globalThis[place]
   const before = at.context
   globalThis[place] = Object.assign(at, { context })

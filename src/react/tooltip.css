@@ -20,13 +20,4 @@
 .styles-module_warning__SCK0X{background-color:var(--rt-color-warning);color:var(--rt-color-white)}
 .styles-module_error__JvumD{background-color:var(--rt-color-error);color:var(--rt-color-white)}
 .styles-module_info__BWdHW{background-color:var(--rt-color-info);color:var(--rt-color-white)}
-@media (prefers-reduced-motion: reduce) {
-  :where(:root) {
-    --rt-transition-show-delay: 0s;
-    --rt-transition-closing-delay: 0s;
-  }
-  .core-styles-module_show__Nt9eE,
-  .core-styles-module_closing__sGnxF {
-    transition-duration: 0.01ms;
-  }
-}
+@media(prefers-reduced-motion:reduce){:where(:root){--rt-transition-show-delay:0s;--rt-transition-closing-delay:0s}.core-styles-module_show__Nt9eE,.core-styles-module_closing__sGnxF{transition-duration:.01ms}}
