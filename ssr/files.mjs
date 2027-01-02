@@ -35,6 +35,7 @@ export async function serverFiles(project = true) {
     }),
     '.tessurix/routes.json',
     '.tessurix/navigation.js',
+    '.tessurix/reading.js',
     ...(project ? ['runtime.js', 'style.css'] : ['runtime.js', 'style.css', 'index.html', 'main.js', 'ui.js', 'pages/index.js']).map(
       (f) => 'dist/' + f,
     ),

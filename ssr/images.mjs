@@ -2,6 +2,8 @@ import { existsSync, rmSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { request as httpRequest } from 'node:http'
+import { request as httpsRequest } from 'node:https'
 import { BlockList, isIP } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -128,19 +130,30 @@ const known = new Map()
 async function fontFile(data) {
   const bytes = Buffer.isBuffer(data) ? data : data instanceof Uint8Array ? Buffer.from(data) : Buffer.from(new Uint8Array(data))
   const hash = createHash('sha256').update(bytes).digest('hex')
-  if (!known.has(hash))
-    known.set(
-      hash,
-      (async () => {
-        const info = fontInfo(bytes)
-        const file = join(await folder(), 'fonts', hash + '.ttf')
-        await writeFile(file, sfnt(bytes))
-        return { ...info, file }
-      })().catch((error) => {
-        known.delete(hash)
-        throw error
-      }),
-    )
+  if (known.has(hash)) {
+    const entry = known.get(hash)
+    known.delete(hash)
+    known.set(hash, entry)
+    return entry
+  }
+  if (known.size >= 64) {
+    const oldest = known.keys().next().value
+    const evicted = known.get(oldest)
+    known.delete(oldest)
+    evicted?.then(({ file }) => rm(file, { force: true }).catch(() => {}), () => {})
+  }
+  known.set(
+    hash,
+    (async () => {
+      const info = fontInfo(bytes)
+      const file = join(await folder(), 'fonts', hash + '.ttf')
+      await writeFile(file, sfnt(bytes))
+      return { ...info, file }
+    })().catch((error) => {
+      known.delete(hash)
+      throw error
+    }),
+  )
   return known.get(hash)
 }
 let standardFonts
@@ -155,7 +168,12 @@ const standards = () =>
 const widths = new Map()
 async function measured(text, { family, weight, italic, file }) {
   const key = [file, family, weight, italic, text].join('|')
-  if (widths.has(key)) return widths.get(key)
+  if (widths.has(key)) {
+    const value = widths.get(key)
+    widths.delete(key)
+    widths.set(key, value)
+    return value
+  }
   // The marks at the ends keep the spaces and the margins of the letters in the count.
   const [full, empty] = await Promise.all(
     ['|' + text + '|', '||'].map(async (part) => {
@@ -164,25 +182,24 @@ async function measured(text, { family, weight, italic, file }) {
       return (await image.raw().toBuffer({ resolveWithObject: true })).info.width
     }),
   )
-  if (widths.size > 20000) widths.clear()
+  if (widths.size >= 20000) widths.delete(widths.keys().next().value)
   widths.set(key, (full - empty) / 200)
   return widths.get(key)
 }
 const most = 10 * 1024 * 1024
-async function picture(address) {
+async function picture(address, { allowSVG = false } = {}) {
   let data
-  if (address.startsWith('data:')) data = Buffer.from(await (await fetch(address)).arrayBuffer())
-  else if (/^https?:\/\//.test(address)) {
-    const res = await fetch(address, { signal: AbortSignal.timeout(10000) })
-    if (!res.ok) throw Error('HTTP ' + res.status + ' for the image ' + address)
-    const parts = []
-    let size = 0
-    for await (const part of res.body) {
-      size += part.length
-      if (size > most) throw Error('Image larger than 10 MB: ' + address)
-      parts.push(part)
-    }
-    data = Buffer.concat(parts)
+  if (address.startsWith('data:')) {
+    if (address.length > Math.ceil(most * 1.4)) throw Error('Image larger than 10 MB: data:')
+    data = Buffer.from(await (await fetch(address)).arrayBuffer())
+    if (data.length > most) throw Error('Image larger than 10 MB: data:')
+  } else if (/^https?:\/\//.test(address)) {
+    const { data: fetched } = await download(
+      new URL(address),
+      { maxBytes: most, maxRedirects: 3, allowLocalIP: false, allowSVG },
+      { own: false, named: false },
+    )
+    data = fetched
   } else {
     // A file of public/, with the address that the page uses.
     const assets = JSON.parse(await readFile('.tessurix/assets.json', 'utf8'))
@@ -242,9 +259,9 @@ async function emojiPictures(element, set) {
     const plain = text.includes('\u200d') || (set !== 'twemoji' && text.includes('\u20e3')) ? text : text.replaceAll('\ufe0f', '')
     const address = String(source([...plain].map((letter) => letter.codePointAt(0).toString(16)).join('-'), text))
     if (!emojiFiles.has(address)) {
-      if (emojiFiles.size > 500) emojiFiles.clear()
+      if (emojiFiles.size >= 500) emojiFiles.delete(emojiFiles.keys().next().value)
       const limit = new Promise((_, reject) => setTimeout(() => reject(Error('timeout')), 5000).unref())
-      emojiFiles.set(address, Promise.race([picture(address), limit]).catch((error) => {
+      emojiFiles.set(address, Promise.race([picture(address, { allowSVG: true }), limit]).catch((error) => {
         console.warn('[tessurix] No picture for the emoji ' + text + ' in ' + address + ': ' + (error.cause?.message ?? error.message))
         // Another image tries again later.
         setTimeout(() => emojiFiles.delete(address), 60000).unref()
@@ -381,48 +398,94 @@ const refuse = (status, message) => Object.assign(Error(message), { txStatus: st
 const inner = new BlockList()
 for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]])
   inner.addSubnet(net, bits, 'ipv4')
-for (const [net, bits] of [['::', 127], ['64:ff9b::', 96], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8]]) inner.addSubnet(net, bits, 'ipv6')
-async function reachesInside({ hostname }) {
-  const host = hostname.replace(/^\[|\]$/g, '')
-  // Without an answer, the download fails with its own message.
-  const list = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true }).catch(() => [])
-  return list.some(({ address, family }) => inner.check(address, family === 6 ? 'ipv6' : 'ipv4'))
+for (const [net, bits] of [['::', 127], ['::ffff:0:0', 96], ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['100::', 64], ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8]]) inner.addSubnet(net, bits, 'ipv6')
+const isPrivate = (address, family) => inner.check(address, family === 6 ? 'ipv6' : 'ipv4')
+function pinnedGet(url, { allowPrivate, privateStatus, headers, timeoutMs }) {
+  if (!/^https?:$/.test(url.protocol)) return Promise.reject(refuse(502, 'Image origin answered with another protocol'))
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  const literal = isIP(host)
+  if (literal && !allowPrivate && isPrivate(host, literal)) return Promise.reject(refuse(privateStatus, 'Image in a private network'))
+  const send = url.protocol === 'https:' ? httpsRequest : httpRequest
+  return new Promise((resolve, reject) => {
+    const req = send(
+      url,
+      {
+        method: 'GET',
+        agent: false,
+        headers,
+        signal: AbortSignal.timeout(timeoutMs),
+        lookup(hostname, options, callback) {
+          lookup(hostname, { all: true, verbatim: true }).then(
+            (list) => {
+              if (!list.length) return callback(refuse(502, 'Image origin unavailable'))
+              if (!allowPrivate && list.some(({ address, family }) => isPrivate(address, family)))
+                return callback(refuse(privateStatus, 'Image in a private network'))
+              if (options?.all) return callback(null, list)
+              callback(null, list[0].address, list[0].family)
+            },
+            () => callback(refuse(502, 'Image origin unavailable')),
+          )
+        },
+      },
+      (res) => {
+        resolve({
+          status: res.statusCode ?? 0,
+          headers: {
+            get(name) {
+              const value = res.headers[name.toLowerCase()]
+              return Array.isArray(value) ? value[0] : (value ?? null)
+            },
+          },
+          body: res,
+        })
+      },
+    )
+    req.on('error', reject)
+    req.end()
+  })
 }
 /** own: an image of this site. named: a private address that the project wrote. */
-async function download(url, { maxBytes, maxRedirects, allowLocalIP, allowSVG }, { own, named }) {
+async function download(url, { maxBytes, maxRedirects, allowLocalIP, allowSVG }, { own, named, allow }) {
   let response
   for (let left = own ? 0 : maxRedirects, first = true; ; left--, first = false) {
-    if (!own && !allowLocalIP && !(first && named) && (await reachesInside(url))) throw refuse(first ? 400 : 502, 'Image in a private network')
     try {
-      response = await fetch(url, {
-        redirect: 'manual',
+      response = await pinnedGet(url, {
+        allowPrivate: own || allowLocalIP || (first && named),
+        privateStatus: first ? 400 : 502,
         headers: { accept: 'image/webp,image/avif,image/*;q=0.8' },
-        signal: AbortSignal.timeout(10000),
+        timeoutMs: 10000,
       })
     } catch (error) {
+      if (error.txStatus) throw error
       throw Object.assign(refuse(502, 'Image origin unavailable'), { cause: error })
     }
     const to = [301, 302, 303, 307, 308].includes(response.status) && response.headers.get('location')
     if (!to || left < 1 || !URL.canParse(to, url)) break
-    await response.body?.cancel().catch(() => {})
-    url = new URL(to, url)
-    if (!/^https?:$/.test(url.protocol)) throw refuse(502, 'Image origin answered with another protocol')
+    response.body.destroy()
+    const nextUrl = new URL(to, url)
+    if (!/^https?:$/.test(nextUrl.protocol)) throw refuse(502, 'Image origin answered with another protocol')
+    if (allow && nextUrl.origin !== url.origin && !allow.some(({ test }) => test.test(nextUrl.href)))
+      throw refuse(502, 'Image redirect target is not allowed')
+    url = nextUrl
   }
   const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? ''
-  const cancel = () => response.body?.cancel().catch(() => {})
+  const cancel = () => response.body.destroy()
   if (response.status !== 200) {
-    await cancel()
+    cancel()
     throw refuse(response.status === 404 ? 404 : 502, 'Image origin answered ' + response.status)
   }
   if (!/^image\/(png|jpe?g|webp|avif|gif)$/.test(type) && !(allowSVG && type === 'image/svg+xml')) {
-    await cancel()
+    cancel()
     throw refuse(415, 'Unsupported remote image type: ' + type)
   }
   const chunks = []
   let size = 0
   try {
     for await (const chunk of response.body) {
-      if ((size += chunk.length) > maxBytes) throw refuse(413, 'Remote image is larger than images.maxBytes')
+      if ((size += chunk.length) > maxBytes) {
+        cancel()
+        throw refuse(413, 'Remote image is larger than images.maxBytes')
+      }
       chunks.push(chunk)
     }
   } catch (error) {
@@ -513,7 +576,7 @@ export function remoteImages(settings, folder) {
       throw refuse(400, 'Image is not allowed')
     if (local) url.pathname = withBase(url.pathname)
     return cache([width, quality, avif, address].join(' '), settings.maxAge, async () => {
-      const { type, data, age: given } = await download(url, settings, { own: local, named: found.named })
+      const { type, data, age: given } = await download(url, settings, { own: local, named: found.named, allow })
       const age = Math.max(settings.maxAge, given)
       if (type === 'image/svg+xml') return { type, body: data, age }
       let image, info

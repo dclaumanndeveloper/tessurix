@@ -7,6 +7,28 @@ import { pathToFileURL } from 'node:url'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 import { ownPackages, sharedPackages } from './tools/next-own.mjs'
 import { stateClassics, stateOwn, stateSince } from './tools/next-state.mjs'
+import { createStore, persist } from './dist/store.js'
+
+{
+  // persist() handles QuotaExceededError without crashing state updates.
+  const store = createStore()(
+    persist(
+      (set) => ({ count: 0, inc: () => set((s) => ({ count: s.count + 1 })) }),
+      {
+        name: 'quota-test',
+        storage: {
+          getItem: () => null,
+          setItem: () => {
+            throw new DOMException('quota exceeded', 'QuotaExceededError')
+          },
+          removeItem: () => {},
+        },
+      },
+    ),
+  )
+  store.getState().inc()
+  assert.equal(store.getState().count, 1)
+}
 
 const placeOf = (place, kind) => place.replace('@tessurix/runtime/', kind + '/').replace('@tessurix/react/', kind + '/react/')
 const load = (place) => import(pathToFileURL(placeOf(place, 'dist') + '.js').href)

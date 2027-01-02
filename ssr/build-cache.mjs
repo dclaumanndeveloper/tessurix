@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
@@ -173,8 +173,14 @@ export async function bundler(folder, settings = [], names = []) {
     }
     // A file outside the disk cannot be checked, so its bundle is always built.
     if (entry.inputs.every(([, hash]) => hash)) {
-      await writeFile(store + '.tmp', JSON.stringify(entry))
-      await rename(store + '.tmp', store)
+      const tmp = store + '.' + process.pid + '.' + randomUUID() + '.tmp'
+      try {
+        await writeFile(tmp, JSON.stringify(entry))
+        await rename(tmp, store)
+      } catch (error) {
+        await rm(tmp, { force: true }).catch(() => {})
+        throw error
+      }
     }
     return result
   }

@@ -80,6 +80,11 @@ try {
     const fr = (await shows(base, '/fr/sobre', 'Sobre fr /fr/sobre')).html
     has(fr, '<html lang="fr"', '<b id="idioma">fr</b>', 'href="/fr"', 'id="sobre" href="/fr/sobre"', 'href="/fr/sobre?a=1#b"', 'action="/fr/busca"', 'id="rl" href="/fr/item/3"', 'href="/sobre">Cru', 'href="/crua"', '<em id="ilha">fr</em>', '<i id="react">fr</i>')
     await goes(base, '/en/sobre?x=1', '/sobre?x=1')
+    for (const bad of ['/en//evil.com/phish', '/en/%5Cevil.com/phish', '/en/\\evil.com/phish', '/pt//evil.com/phish']) {
+      const answer = await get(base, bad)
+      assert.equal(answer.headers.get('location'), null, bad)
+      assert.equal(answer.status, 404, bad)
+    }
     await goes(base, '/FR/sobre', '/fr/sobre', {}, 308)
     await goes(base, '/pt-br/sobre', '/pt-BR/sobre', {}, 308)
     await shows(base, '/item/9', 'Item 9 en')
@@ -246,6 +251,7 @@ export const {handlers,middleware}=createAuth({secret:'x'.repeat(40),providers:[
     const kept = await get(base, '/rede', { 'accept-language': 'fr' })
     for (const { headers } of [answer, kept]) assert.doesNotMatch(headers.get('cache-control') ?? '', /s-maxage|public/)
     has(kept.headers.get('vary'), 'Accept-Language')
+    has(kept.headers.get('vary'), 'Sec-Fetch-Dest')
     await shows(base, '/sobre', 'Sobre en', { cookie: 'locale=en' })
     await shows(base, '/item/9', 'Item 9 pt-BR', { ...french, cookie: 'locale=pt-BR' })
     await shows(base, '/item/9', 'Item 9 fr', { ...french, cookie: 'locale=xx', 'sec-fetch-site': 'same-origin' })

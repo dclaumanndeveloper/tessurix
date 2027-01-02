@@ -23,6 +23,7 @@ function renderCollapsible({
         return () => el.removeEventListener('toggle', listen)
       }}
     >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: prevents toggling disabled summary */}
       <summary
         aria-disabled={disabled}
         tabindex={disabled ? -1 : 0}

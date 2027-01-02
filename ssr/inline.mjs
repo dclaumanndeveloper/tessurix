@@ -1,7 +1,8 @@
 // A small style sheet goes inside the document, so the first paint does not wait for another request.
 import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { withAssets, withVersion } from './base.mjs'
+import { combinedPath, stylesheetLink, withAssets, withVersion } from './base.mjs'
+import { plainDocument, routeCss } from './route-css.mjs'
 import { fonts } from './fonts.mjs'
 
 /** Characters of CSS. A larger sheet costs more in each document than the request that it avoids. */
@@ -99,9 +100,15 @@ export function scriptHashes(sri, scripts = new Map()) {
   return { hash: "'sha256-" + createHash('sha256').update(text).digest('base64') + "'", html: '<script type="importmap">' + text + '</script>' }
 }
 /** map: result of scriptHashes(). */
-export function inlineStyles(enabled = true, map) {
+export function inlineStyles(enabled = true, map, pages = new Map(), reading) {
+  const simple = reading && !map && !process.env.TESSURIX_DEV && {
+    ...reading,
+    hash: sha(reading.code),
+    html: '<script type="module" data-tx-reading>' + reading.code + '</script>',
+  }
   if (typeof enabled !== 'boolean') throw Error('inlineCss must be true or false')
   const parts = []
+  let automatic
   if (enabled && !process.env.TESSURIX_DEV) {
     let style = ''
     try {
@@ -116,11 +123,30 @@ export function inlineStyles(enabled = true, map) {
       // The parser of HTML changes the line endings, and the hash is of what it reads.
       const text = css?.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
       if (!text || !portable(text)) continue
-      const link = '<link ' + (path === '/style.css' ? '' : 'data-tx-fonts ') + 'rel="stylesheet" href="' + withVersion(path) + '">'
+      const link = stylesheetLink(path)
       const hash = "'sha256-" + createHash('sha256').update(text).digest('base64') + "'"
       parts.push({ link, hash, size: text.length, html: '<style ' + attributes + '>' + text + '</style>' })
     }
-    if (parts.reduce((sum, part) => sum + part.size, 0) > limit) parts.length = 0
+    if (parts.reduce((sum, part) => sum + part.size, 0) > limit) {
+      if (parts.length === (fonts().css ? 2 : 1) && portable(style)) automatic = routeCss(style)
+      parts.length = 0
+    }
+  }
+  const combine = !parts.length && !process.env.TESSURIX_DEV && fonts().css
+  const project = stylesheetLink('/style.css')
+  const font = stylesheetLink('/_tessurix/fonts.css')
+  const combined = stylesheetLink(combinedPath)
+  // Only CSS exported by the page may receive a hash. Never read CSS from the response.
+  const critical = new Map()
+  const prepare = (css) => {
+    const text = (css + (combine ? '\n' + fonts().css : '')).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+    if (text.length <= limit && portable(text)) return { text, hash: sha(text) }
+  }
+  for (const [id, css] of pages) {
+    if (css === false) continue
+    if (typeof css !== 'string' || !css.trim()) throw Error('criticalCss needs a non-empty CSS string')
+    if (!enabled || parts.length || process.env.TESSURIX_DEV) continue
+    critical.set(id, prepare(css))
   }
   // Stored pages are sent many times.
   const saved = new Map()
@@ -138,21 +164,52 @@ export function inlineStyles(enabled = true, map) {
     sheet: parts.map((part) => part.html).sort((a, b) => b.length - a.length)[0],
     scripts: map ? [map.hash] : [],
     /** stored: the same text is sent again. Internal navigations keep the link, because the page already has the CSS. */
-    document(req, res, html, stored) {
+    document(req, res, html, stored, originalPolicy) {
+      const ownPolicy = (simple || automatic || critical.size) && policyOf(res) === originalPolicy
+      const readOnly = simple && ownPolicy && !nonceOf(res) && typeof html === 'string' &&
+        req.headers['sec-fetch-dest'] !== 'empty' && html.includes(simple.tag) && plainDocument(html) &&
+        !/<(?:a|area|form|button|input|select|textarea|iframe)\b| data-blur\b| data-tx-(?:loading|style|code|stream)\b/i.test(html)
       allowStyles(res, html)
       allowScripts(res, html)
       html = ownScripts(html, nonceOf(res))
+      if (combine && typeof html === 'string' && html.includes(project) && html.includes(font))
+        html = html.replace(project, () => combined).replace(font, '')
+      if ((automatic || pages.size) && typeof html === 'string') {
+        const marker = pages.size && /<!--tx-critical:(\d+)-->/.exec(html)
+        const link = combine ? combined : project
+        if (marker) html = html.replace(marker[0], '')
+        if (ownPolicy && req.headers['sec-fetch-dest'] !== 'empty' && html.includes(link)) {
+          const sheet = marker ? critical.get(Number(marker[1])) : automatic?.(html, prepare)
+          if (sheet) {
+            allow(res, 'style-src', [sheet.hash])
+            // The automatic subset covers the whole document. Only another page needs the rest.
+            const rel = marker ? 'rel="preload" as="style"' : 'rel="tx-stylesheet"'
+            const deferred = link.replace('rel="stylesheet"', 'data-tx-deferred ' + rel)
+            const fallback = marker ? '<noscript>' + link + '</noscript>' : ''
+            html = html.replace(link, () => '<style data-tx-critical>' + sheet.text + '</style>' + deferred + fallback)
+          }
+        }
+      }
+      // A manual critical sheet needs navigation.js to apply the preload.
+      if (readOnly && !html.includes('data-tx-deferred rel="preload"')) {
+        allow(res, 'script-src', [simple.hash])
+        html = html.replace(simple.tag, () => simple.html)
+      }
       if ((!parts.length && !map) || typeof html !== 'string' || req.headers['sec-fetch-dest'] === 'empty') return html
       // headers() or a middleware may have written another policy.
       const policy = policyOf(res)
       if (nonceOf(res)) stored = false
       if (policy && ![...parts, ...(map ? [map] : [])].every((part) => policy.includes(part.hash))) return html
       if (!stored) return place(html)
-      let page = saved.get(html)
-      if (!page) {
+      const key = sha(html)
+      let page = saved.get(key)
+      if (page) {
+        saved.delete(key)
+        saved.set(key, page)
+      } else {
         page = place(html)
-        if (saved.size >= 256) saved.clear()
-        saved.set(html, page)
+        if (saved.size >= 256) saved.delete(saved.keys().next().value)
+        saved.set(key, page)
       }
       return page
     },

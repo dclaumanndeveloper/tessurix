@@ -28,10 +28,17 @@ export async function info(root) {
   return Object.entries(rows).filter(([, value]) => value).map(([name, value]) => name + ': ' + value).join('\n')
 }
 const managers = { 'pnpm-lock.yaml': 'pnpm', 'yarn.lock': 'yarn', 'bun.lock': 'bun', 'package-lock.json': 'npm' }
+const validOwnPackage = /^@tessurix\/[a-z0-9-]+$/
 /** The commands that put every package of Tessurix in the same version. */
 export async function upgrade(root, revision) {
   const pkg = await json(join(root, 'package.json'))
-  const own = (list = {}) => Object.keys(list).filter((name) => name.startsWith('@tessurix/'))
+  const own = (list = {}) =>
+    Object.keys(list)
+      .filter((name) => name.startsWith('@tessurix/'))
+      .map((name) => {
+        if (!validOwnPackage.test(name)) throw Error('Nome de pacote @tessurix inválido: ' + name)
+        return name
+      })
   const names = own(all(pkg))
   if (!names.length) throw Error('Este projeto não usa pacotes @tessurix')
   const channel = revision ?? (/-(\w+)/.exec((await installed(root, names[0])) ?? '')?.[1] || 'latest')

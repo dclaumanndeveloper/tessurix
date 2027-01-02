@@ -265,7 +265,7 @@ const browser = await launchBrowser()
 await serve('start', async (base) => {
   const html = await (await fetch(base + '/notas')).text()
   const at = (id) => new RegExp('<form[^>]*' + id + '[^>]*>').exec(html)[0].match(/action="([^"]+)"/)[1]
-  assert.match(html, /<form action="\?_action=tx-[a-f0-9]{24}" method="post" enctype="multipart\/form-data"/)
+  assert.match(html, /<form action="\?_action=tx-[a-f0-9]{24}-[\w-]{38,}" method="post" enctype="multipart\/form-data"/)
   assert.doesNotMatch(html, /\?_action=[^"]*ana/)
   const post = (action, texto = 'x', headers = {}) => {
     const body = new FormData()
@@ -315,6 +315,8 @@ await serve('start', async (base) => {
 {
   const { openedAction, setActionKeys } = await import('./ssr/form-actions.mjs')
   const { formAction } = await import('./ssr/renderer.mjs')
+  const { oneRender, locate } = await import('./ssr/fetch.mjs')
+  const { createHash } = await import('node:crypto')
   const seen = []
   const form = formAction((...values) => seen.push(values), { key: 'unidade', authorize: () => true })
   const sent = () => String(form.with('a', { b: [1] })).slice('?_action='.length)
@@ -331,6 +333,16 @@ await serve('start', async (base) => {
   assert.equal(openedAction('criar'), undefined)
   assert.throws(() => String(form.with('x'.repeat(5000))), /4 KB/)
   assert.throws(() => formAction(() => {}, { key: 'sem' }), /authorize/)
+  // Route binding: tokens generated during SSR are sealed even without args and bound to the canonical route path.
+  const boundToken = await oneRender(() => {
+    locate({ scope: 'p', text: '[]' }, '/admin')
+    return String(form).slice('?_action='.length)
+  })
+  assert.match(boundToken, /^tx-[a-f0-9]{24}-/)
+  assert.ok(openedAction(boundToken, '/admin'))
+  assert.equal(openedAction(boundToken, '/'), undefined)
+  const bareUnitId = createHash('sha256').update('unidade').digest('hex').slice(0, 24)
+  assert.equal(openedAction('tx-' + bareUnitId, '/admin'), undefined)
 }
 await remove()
 console.log('OK server API: requests, answers, cookies, middleware, revalidatePath, tags and forms')

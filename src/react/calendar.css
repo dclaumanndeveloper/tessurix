@@ -347,3 +347,19 @@
 .rdp-caption_before_exit {
   animation: rdp-fade_out var(--rdp-animation_duration) var(--rdp-animation_timing) forwards;
 }
+@media (prefers-reduced-motion: reduce) {
+  .rdp-root {
+    --rdp-animation_duration: 0.01ms;
+  }
+  .rdp-weeks_before_enter,
+  .rdp-weeks_before_exit,
+  .rdp-weeks_after_enter,
+  .rdp-weeks_after_exit,
+  .rdp-caption_after_enter,
+  .rdp-caption_before_enter,
+  .rdp-caption_after_exit,
+  .rdp-caption_before_exit {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

@@ -39,7 +39,8 @@ redis.call('DEL',KEYS[2])
 return 1`
 
 const expire =
-  "redis.call('DEL',KEYS[2]);redis.call('HSET',KEYS[1],'body',ARGV[1],'created',0);return redis.call('EXPIRE',KEYS[1],ARGV[2])"
+  "redis.call('DEL',KEYS[2]);if redis.call('EXISTS',KEYS[1])==1 then redis.call('HSET',KEYS[1],'created',0) else redis.call('HSET',KEYS[1],'body',ARGV[1],'created',0) end;return redis.call('EXPIRE',KEYS[1],ARGV[2])"
+export const unlock = "if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end"
 
 const joined = async (stream) => {
   const parts = []
@@ -109,13 +110,24 @@ export function handlerStore(given) {
   const write = (key, value, seconds) =>
     limit(() => handler.set(key, typeof value === 'string' ? Buffer.from(value) : value, { ttl: Math.max(1, Math.ceil(seconds)) }))
   const mget = (...keys) => Promise.all(keys.map(get))
-  // The storage may keep a lock for longer than asked, so it says when it ends.
-  const claim = async (key, token, ms) => {
-    const [, until] = (await get(key))?.split(' ') ?? []
-    if (Number(until) > Date.now()) return null
-    await write(key, token + ' ' + (Date.now() + ms), ms / 1000)
-    return 'OK'
+  const queues = new Map()
+  const serial = (key, run) => {
+    const prev = queues.get(key) ?? Promise.resolve()
+    const next = prev.then(run, run)
+    queues.set(key, next)
+    next.finally(() => {
+      if (queues.get(key) === next) queues.delete(key)
+    })
+    return next
   }
+  // The storage may keep a lock for longer than asked, so it says when it ends.
+  const claim = (key, token, ms) =>
+    serial(key, async () => {
+      const [, until] = (await get(key))?.split(' ') ?? []
+      if (Number(until) > Date.now()) return null
+      await write(key, token + ' ' + (Date.now() + ms), ms / 1000)
+      return 'OK'
+    })
   const free = (key) => write(key, '- 0', 1)
   const members = async (key) => JSON.parse((await get(key)) ?? '[]')
   const page = async (key) => JSON.parse((await get(key)) ?? 'null')
@@ -148,13 +160,23 @@ export function handlerStore(given) {
     pipeline: () => chain({ mget, smembers: members }),
     multi: () =>
       chain({
-        sadd: async (key, ...values) => write(key, JSON.stringify([...new Set([...(await members(key)), ...values])]), 86400 * 30),
+        sadd: (key, ...values) => serial(key, async () => write(key, JSON.stringify([...new Set([...(await members(key)), ...values])]), 86400 * 30)),
         expire: () => 1,
       }),
-    async eval(script, _, key, lock, ...args) {
+    async eval(script, _numKeys, key, ...rest) {
+      if (script === unlock) {
+        const [token] = rest
+        return serial(key, async () => {
+          if ((await get(key))?.split(' ')[0] !== token) return 0
+          await free(key)
+          return 1
+        })
+      }
+      const [lock, ...args] = rest
       if (script === expire) {
         await free(lock)
-        return write(key, JSON.stringify([args[0], 0]), args[1])
+        const existing = await page(key)
+        return write(key, JSON.stringify([existing ? existing[0] : args[0], 0]), args[1])
       }
       if (script === publish) {
         const [token, body, seconds] = args
@@ -189,10 +211,12 @@ export function sharedPage(
   // Start the clock before I/O so the round trip never extends the Redis TTL.
   let fresh,
     deadline = 0,
+    version = 0,
     pending
   const fallback = () => ({ body: fresh?.body ?? initial, cache: 'BYPASS' })
   async function read(start) {
     const token = randomUUID()
+    const gen = version
     try {
       const [body, cache, claimed, remaining] = await redis.eval(
         readOrClaim,
@@ -206,9 +230,12 @@ export function sharedPage(
         retention,
       )
       if (cache === 'HIT') {
-        fresh = Object.freeze({ body, cache })
-        deadline = start + Math.min(1000, localMs, remaining)
-        return fresh
+        const entry = Object.freeze({ body, cache })
+        if (gen === version) {
+          fresh = entry
+          deadline = start + Math.min(1000, localMs, remaining)
+        }
+        return entry
       }
       if (claimed) {
         const refresh = Promise.resolve()
@@ -238,15 +265,20 @@ export function sharedPage(
   }
 
   get.invalidate = async () => {
+    version++
+    fresh = undefined
+    deadline = 0
     if (pending) await pending
     await redis.eval(
       expire,
       2,
       key,
       lock,
-      fresh?.body ?? initial,
+      initial,
       retention,
     )
+    version++
+    fresh = undefined
     deadline = 0
   }
   return get

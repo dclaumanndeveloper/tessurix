@@ -61,8 +61,11 @@ export function createApp({
   /** The same page is sent many times. */
   const tagOf = (body) => {
     let tag = tags.get(body)
-    if (!tag) {
-      if (tags.size >= 256) tags.clear()
+    if (tag) {
+      tags.delete(body)
+      tags.set(body, tag)
+    } else {
+      if (tags.size >= 256) tags.delete(tags.keys().next().value)
       tags.set(body, (tag = '"' + createHash('sha256').update(body).digest('hex') + '"'))
     }
     return tag
@@ -77,7 +80,7 @@ export function createApp({
   const redirects = new Map(
     fixed(config.redirects).map(([a, b]) => [localPath(a), destination(b, router?.origins)]),
   )
-  const styles = inlineStyles(router ? config.inlineCss : false, scriptHashes(config.sri, router?.scripts))
+  const styles = inlineStyles(router ? config.inlineCss : false, scriptHashes(config.sri, router?.scripts), router?.criticalCss, router?.reading)
   const zip = compression(compress, styles.sheet)
   const policy = contentSecurityPolicy(config.csp, router?.origins, styles.hashes, router && assetPrefix(), styles.scripts)
   const session = auth({
@@ -99,6 +102,12 @@ export function createApp({
   let builtins
   const later = background(router?.waitUntil)
   const test = process.env.TESSURIX_DEV || config.exposeTestingApi === true ? pauses() : undefined
+  const baseHeaders = {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'same-origin',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+    'X-Frame-Options': 'DENY',
+  }
   const server = createServer((req, res) => {
     const [whole, search] = req.url.split(/\?(.*)/s)
     if (test && whole === '/_tessurix/instant') return test.answer(req, res, search)
@@ -107,14 +116,14 @@ export function createApp({
       const query = new URLSearchParams(search)
       for (const [key, value] of outer.headers(whole, req, query)) res.setHeader(key, value)
       const moved = outer.redirect(whole, req, query)
-      if (moved) return res.writeHead(moved.status, { 'X-Content-Type-Options': 'nosniff', Location: moved.location }).end()
+      if (moved) return res.writeHead(moved.status, { ...baseHeaders, Location: moved.location }).end()
       const external = outer.rewrite(whole, req, query, () => undefined)?.external
       if (external) return ops.traced(req, res, (req, res) => answer(req, res, external))
     }
     // The probes of the machine and the image service of Vercel do not know the base.
     if (basePath() && !/^\/(_tessurix\/(live|ready)|_vercel\/image)(\?|$)/.test(req.url)) {
       const url = insideBase(req.url)
-      if (url === undefined) return res.writeHead(404, { 'X-Content-Type-Options': 'nosniff' }).end()
+      if (url === undefined) return res.writeHead(404, baseHeaders).end()
       req.url = url
     }
     if (basePath() || trailingSlash()) prefixLocations(res)
@@ -133,8 +142,14 @@ export function createApp({
     res.setHeader('X-Content-Type-Options', 'nosniff')
     // Pages read it from props.nonce. Without "'nonce'" in the configuration there is none.
     const nonce = policy.nonce ? randomBytes(16).toString('base64') : undefined
-    res.setHeader('Content-Security-Policy', policy.header(nonce))
+    const originalPolicy = policy.header(nonce)
+    res.setHeader('Content-Security-Policy', originalPolicy)
+    const document = (html, stored) => styles.document(req, res, html, stored, originalPolicy)
     res.setHeader('Referrer-Policy', 'same-origin')
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+    if (/(?:^|;\s*)frame-ancestors\s+'none'(?:\s*;|$)/i.test(originalPolicy)) res.setHeader('X-Frame-Options', 'DENY')
+    if (origin?.startsWith('https:') || req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https')
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
     res.setHeader('Cache-Control', 'no-store')
 
     let [original, query] = req.url.split(/\?(.*)/s)
@@ -174,7 +189,7 @@ export function createApp({
       moved = place.moved
       if (place.cookie) res.appendHeader('Set-Cookie', place.cookie)
     }
-    if (bare && !config.skipTrailingSlashRedirect && !moved && !external && router && target === undefined && ['GET', 'HEAD'].includes(req.method) && !router.api?.(original) && router.known(original))
+    if (bare && !config.skipTrailingSlashRedirect && !moved && !external && router && target === undefined && ['GET', 'HEAD'].includes(req.method) && /^\/(?![/\\])/.test(original) && !original.includes('\\') && !router.api?.(original) && router.known(original))
       moved = { status: 308, location: original + (query ? '?' + query : '') }
     // One address per page. No route ends with a slash, so this never hides one.
     if (!moved && !external && router && target === undefined && ['GET', 'HEAD'].includes(req.method) && /^\/(?![/\\]).*[^/]\/$/.test(original)) {
@@ -223,6 +238,7 @@ export function createApp({
       req,
       // For @tessurix/runtime/node.
       res,
+      signal: trace.signal,
       // For @tessurix/runtime/auth, which writes addresses and cookies.
       origin: siteOf(req, origin),
       get sent() {
@@ -257,7 +273,19 @@ export function createApp({
         res.setHeader('Retry-After', '1')
         return res.writeHead(503).end()
       }
-      if (moved) return res.writeHead(moved.status, { Location: moved.location }).end()
+      if (moved) {
+        let unsafe = typeof moved.location !== 'string' || /^\/[/\\]|[\r\n]/.test(moved.location)
+        if (!unsafe) {
+          try {
+            const decoded = decodeURIComponent(moved.location)
+            unsafe = /^\/[/\\]|[\r\n]/.test(decoded)
+          } catch {
+            unsafe = true
+          }
+        }
+        if (unsafe) return res.writeHead(400).end()
+        return res.writeHead(moved.status, { Location: moved.location }).end()
+      }
       if (target !== undefined) {
         try {
           localPath(target)
@@ -290,7 +318,7 @@ export function createApp({
           !Object.hasOwn(api, path) &&
           !router?.api?.(path) &&
           !router?.middleware?.matches(path)
-        if (age) res.setHeader('Vary', 'Cookie, Authorization' + (place?.varies ? ', Accept-Language' : ''))
+        if (age) res.setHeader('Vary', 'Cookie, Authorization, Sec-Fetch-Dest' + (place?.varies ? ', Accept-Language' : ''))
         // What a link shows before the click: the shared part, or also the data of this visitor that the browser may keep.
         const early = ['shell', 'full', 'navigation'].includes(req.headers['x-tessurix-prefetch']) && req.method === 'GET' ? req.headers['x-tessurix-prefetch'] : undefined
         const nothing = () => res.writeHead(204, { 'Cache-Control': 'no-store' }).end()
@@ -384,7 +412,7 @@ export function createApp({
         const builtin = path === '/login' || path === '/conta' || path.startsWith('/_tessurix/')
         const routes = router ?? (builtin ? await (builtins ??= loadRoutes(store)) : null)
         // A CDN keeps a file while its version is in the address. Browsers ask for scripts and fonts of another origin with CORS.
-        const shared = router && assetPrefix() && (path.startsWith('/_tessurix/') || path === '/style.css')
+        const shared = router && assetPrefix() && (path.startsWith('/_tessurix/') || Object.hasOwn(versions, path))
         if (shared) res.setHeader('Access-Control-Allow-Origin', '*')
         const kept = shared && Object.hasOwn(versions, path) && query === 'v=' + versions[path] ? 31536000 : 0
         let asset = routes?.assets?.get(path) ?? (/[^\w./-]/.test(path) ? routes?.assets?.get(canonicalPath(path)) : undefined)
@@ -439,41 +467,63 @@ export function createApp({
           // The policy depends on what the first part has, and goes before it.
           const chunks = route.chunks(progressive)[Symbol.asyncIterator]()
           const opening = !progressive && req.method !== 'HEAD' ? await chunks.next() : undefined
-          if (opening && !opening.done) opening.value = styles.document(req, res, opening.value)
+          if (opening && !opening.done) opening.value = document(opening.value)
           const allowed = opening && laterCode(res)
           res.writeHead(route.status, { 'Content-Type': type + '; charset=utf-8' })
           const out = coder ?? res
-          const sent = coder && pipe(coder, res).catch(() => {})
+          const sent = coder && pipe(coder, res).catch((err) => {
+            if (!res.destroyed) trace.record('stream', err)
+          })
+          const closed = new AbortController()
+          const onClose = () => closed.abort()
+          res.once('close', onClose)
           if (req.method !== 'HEAD') {
             let skip = same && progressive
             try {
               for (let next = opening ?? (await chunks.next()); !next.done; next = await chunks.next()) {
                 const chunk = next.value
-                if (res.destroyed) return
+                if (res.destroyed) {
+                  coder?.destroy()
+                  return
+                }
                 if (skip) {
                   skip = false
                   await held
                   continue
                 }
                 const data = progressive ? JSON.stringify(chunk) + '\n' : next === opening ? chunk : allowed(chunk)
-                if (!out.write(data)) await once(out, 'drain', { signal: AbortSignal.timeout(15000) })
+                if (!out.write(data)) {
+                  try {
+                    await once(out, 'drain', { signal: AbortSignal.any([closed.signal, AbortSignal.timeout(15000)]) })
+                  } catch (error) {
+                    if (res.destroyed || closed.signal.aborted) {
+                      coder?.destroy()
+                      return
+                    }
+                    throw error
+                  }
+                }
                 if (partly) await held
               }
             } finally {
+              res.off('close', onClose)
               await chunks.return?.()
+              if (res.destroyed) coder?.destroy()
             }
             if (progressive) out.write('null\n')
+          } else {
+            res.off('close', onClose)
           }
           out.end()
           return sent
         }
         if (share && route?.status === 200 && ['SSG', 'HIT'].includes(route.cache)) {
-          return cached('text/html; charset=utf-8', styles.document(req, res, route.body, true), age)
+          return cached('text/html; charset=utf-8', document(route.body, true), age)
         }
         // A stored page is the same text until it is refreshed.
         const stored = ['SSG', 'HIT', 'STALE'].includes(route?.cache)
         if (route) {
-          const body = styles.document(req, res, route.body, stored)
+          const body = document(route.body, stored)
           // The browser keeps a page that is the same for everyone, and asks if it changed. After the login nothing stays in it.
           if (stored && route.status === 200 && config.generateEtags !== false && !ctx.user && !res.hasHeader('Set-Cookie') && res.getHeader('Cache-Control') === 'no-store') {
             const tag = tagOf(body)
@@ -481,7 +531,7 @@ export function createApp({
             res.setHeader('ETag', (zip.enabled('text/html') ? 'W/' : '') + tag)
             if (unchanged(tag)) return res.writeHead(304).end()
           }
-          return send('text/html', body, route.status, stored ? body : undefined)
+          return send('text/html', body, route.status, stored ? tagOf(body) : undefined)
         }
         if (Object.hasOwn(pages, path)) {
           const { title, body } = await pages[path](new URLSearchParams(query))
@@ -497,7 +547,7 @@ export function createApp({
         if (!demoAssets) {
           // Next.js also answers a missing address with a page. Images and handlers do not need one.
           const page = /^\/(api|_)|\.\w+$/.test(path) && !req.headers.accept?.includes('text/html') ? undefined : await routes?.lost?.(path, query, ctx.user, { ...context, ssoEnabled: session.ssoEnabled })
-          return page ? send('text/html', styles.document(req, res, page.body), 404) : res.writeHead(404).end()
+          return page ? send('text/html', document(page.body), 404) : res.writeHead(404).end()
         }
         const file = path === '/' ? '/index.html' : path
         if (

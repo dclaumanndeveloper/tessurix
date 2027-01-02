@@ -140,6 +140,7 @@ function renderCarousel({
     >
       <div aria-live="polite">
         {slides.map((s, i) => (
+          // biome-ignore lint/a11y/useSemanticElements: WAI-ARIA carousel slide pattern
           <div
             role="group"
             aria-roledescription="slide"

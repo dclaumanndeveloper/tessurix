@@ -1,12 +1,15 @@
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 import {randomBytes} from 'node:crypto'
-import {writeFile} from 'node:fs/promises'
+import {mkdir,rm,writeFile} from 'node:fs/promises'
+import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
 import {generateKeyPair,exportJWK,SignJWT} from 'jose'
 import {calculatePKCECodeChallenge} from 'openid-client'
 import {accountFor,auth,newSecret,factor} from './ssr/auth.mjs'
+import {remarkInclude} from './ssr/mdx-docs.mjs'
+import {invertBy,unset} from './dist/small/lodash-object.js'
 import {createApp} from './tessurix-server.mjs'
 
 process.env.NODE_ENV='test'
@@ -94,6 +97,25 @@ const base=await listen(server)
 let browser
 try{
   check((await fetch(base+'/painel')).status===401,'Rota adicional protegida pelo framework')
+  const loginPage=await fetch(base+'/login')
+  check(loginPage.headers.get('x-frame-options')==='DENY','Header X-Frame-Options DENY')
+  check((loginPage.headers.get('permissions-policy')??'').includes('camera=()'),'Header Permissions-Policy restritivo')
+  check(loginPage.headers.get('x-content-type-options')==='nosniff','Header X-Content-Type-Options nosniff')
+  check(unset(JSON.parse('{"__proto__":{},"a":{}}'),['a','__proto__','toString'])===false && typeof ({}).toString==='function','unset bloqueia __proto__ em passos intermediarios')
+  check(Object.getPrototypeOf(invertBy({a:'__proto__'}))===Object.prototype,'invertBy protege prototipo')
+  const docsRoot=resolve('.tessurix-mdx-test-tmp')
+  await mkdir(resolve(docsRoot,'docs'),{recursive:true})
+  await writeFile(resolve(docsRoot,'.env'),'SECRET=1\n')
+  try{
+    const runInclude=async(target)=>{
+      const tree={type:'root',children:[{type:'mdxJsxFlowElement',name:'include',attributes:[],children:[{type:'text',value:target}]}]}
+      const plugin=remarkInclude({files:[]},()=>({type:'root',children:[]}),docsRoot)
+      await plugin(tree,{path:resolve(docsRoot,'docs/index.mdx'),data:{}})
+    }
+    await assert.rejects(()=>runInclude('../../package.json'),/não é permitido/)
+    await assert.rejects(()=>runInclude('../.env'),/não é permitido/)
+    check(true,'remarkInclude bloqueia traversal fora da raiz e .env')
+  }finally{await rm(docsRoot,{recursive:true,force:true})}
   const manual={redirect:'manual'}
   for(scenario of ['state','nonce','audience','issuer','signature','weak','unlinked','valid']){
     const start=await fetch(base+'/auth/sso',manual)

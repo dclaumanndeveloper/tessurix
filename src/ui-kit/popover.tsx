@@ -24,6 +24,7 @@ function renderPopover({
       >
         {trigger}
       </button>
+      {/* biome-ignore lint/a11y/useSemanticElements: popover panel container, not a form fieldset */}
       <div
         id={id}
         popover="auto"

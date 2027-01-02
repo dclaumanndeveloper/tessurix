@@ -122,7 +122,9 @@ if (draws) {
     if (existsSync('public/fonts')) await cp('public/fonts', fn + '/public/fonts', { recursive: true })
   } else {
     const later = manifest.filter((r) => r.drawsLater).map((r) => '/' + r.segments.join('/'))
-    console.warn('Imagens desenhadas sob demanda precisam do build em Linux x64, como o da Vercel.' + (later.length ? ' Sem imagem neste pacote: ' + later.join(', ') : ''))
+    const message = 'Imagens desenhadas sob demanda precisam do build em Linux x64 (ou passe --allow-missing-sharp para empacotar sem sharp).' + (later.length ? ' Sem imagem neste pacote: ' + later.join(', ') : '')
+    if (!process.argv.includes('--allow-missing-sharp') && process.env.TESSURIX_ALLOW_MISSING_SHARP !== '1') throw Error(message)
+    console.warn(message)
   }
 }
 // Each different maxDuration or region is another function, with the same files.

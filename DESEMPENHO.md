@@ -121,9 +121,52 @@ Páginas, dados, scripts e estilos a partir de 1 KiB saem em Brotli ou gzip, con
 
 ## CSS na página
 
-Em produção, o CSS do projeto e o das fontes saem dentro do documento quando somam até 40 KiB sem compressão. O primeiro conteúdo aparece sem esperar por outro pedido. A CSP continua sem `'unsafe-inline'`: ela libera só o hash desse CSS. Nas navegações internas o servidor envia o link, porque a página já tem o CSS. Quando esse CSS é pelo menos metade de uma página gerada a cada pedido, o servidor o comprime uma vez só, ao iniciar, e emenda o resto em gzip. Nas outras páginas, ele comprime tudo em Brotli, que fica menor.
+Em produção, o CSS do projeto e o das fontes saem dentro do documento quando somam até 40 × 1024 caracteres. O primeiro conteúdo aparece sem esperar por outro pedido. A CSP continua sem `'unsafe-inline'`: ela libera só o hash desse CSS. Nas navegações internas o servidor envia o link, porque a página já tem o CSS. Quando esse CSS é pelo menos metade de uma página gerada a cada pedido, o servidor o comprime uma vez só, ao iniciar, e emenda o resto em gzip. Nas outras páginas, ele comprime tudo em Brotli, que fica menor.
 
-O arquivo separado continua em uso quando o CSS é maior, tem um `url()` relativo ou `@import`, ou quando `headers` ou o middleware escrevem outra `Content-Security-Policy`. Se um proxy troca a CSP depois do servidor, desligue com `export const inlineCss = false` em `_routes.server.ts`.
+O arquivo separado continua em uso quando o CSS da página ainda passa do limite, tem um `url()` relativo ou `@import`, ou quando `headers` ou o middleware escrevem outra `Content-Security-Policy`. Se um proxy troca a CSP depois do servidor, desligue com `export const inlineCss = false` em `_routes.server.ts`.
+
+Quando as duas folhas ficam externas, o servidor entrega `/_tessurix-style.css` com o CSS do projeto seguido das fontes. O arquivo fica no mesmo diretório de `/style.css` para manter os endereços relativos. Os arquivos originais continuam disponíveis. Páginas com `stylesheet = false` recebem só as fontes. Sem fontes configuradas, o navegador continua usando `/style.css`. Em desenvolvimento as folhas ficam separadas para permitir a atualização ao editar.
+
+### JavaScript em páginas de leitura
+
+Ao abrir diretamente uma página de produção sem links, formulários, ilhas ou scripts adicionais, o navegador pode receber no HTML apenas o módulo que restaura o tema e acompanha a conexão. O servidor inclui o hash do módulo na CSP. Isso aumenta um pouco o HTML e evita o pedido de `/_tessurix/navigation.js`. Os bytes do módulo se repetem em cada abertura direta, mesmo com o cache aquecido.
+
+A navegação interna mantém o módulo completo já carregado. O Tessurix também mantém a inicialização completa no desenvolvimento, com service worker, instrumentação do cliente, `assetPrefix`, `crossOrigin`, mapa de integridade, nonce, CSP personalizada ou CSS crítico manual com folha pendente. Se um proxy altera a CSP depois do servidor, preserve os hashes enviados.
+
+### CSS automático por rota
+
+Em produção, quando a folha completa passa do limite, o servidor procura regras de classes simples que não aparecem no HTML da rota. Por exemplo, pode retirar `.produto{padding:1rem}` de uma página de leitura. Uma lista como `.produto,.livro` fica inteira se qualquer uma das classes aparecer. O servidor mantém a ordem das regras, os seletores complexos, as variáveis, as animações e as fontes. Uma palavra no texto também pode fazer a regra ficar.
+
+Se o resultado couber em 40 × 1024 caracteres com as fontes, a página recebe esse CSS no HTML, com o hash na CSP. Isso vale para todo o documento, inclusive abaixo da primeira tela e sem JavaScript. A folha completa é pedida quando o visitante aponta, toca ou dá foco a um link interno com prefetch por intenção. A antecipação respeita a economia de dados e redes 2G. Sem antecipação, o pedido começa na primeira navegação interna, em paralelo com o próximo documento. A troca espera a folha carregar, o que pode atrasar esse primeiro clique em uma rede lenta. As visitas seguintes reutilizam a folha.
+
+O cálculo usa o HTML completo de páginas renderizadas no servidor. Páginas com ilhas, scripts adicionais, regiões independentes ou streaming mantêm o carregamento habitual. O mesmo vale no desenvolvimento, com outra CSP, com endereços relativos, com `@import` ou com `inlineCss = false`. Se código externo acrescenta classes depois que a página abre, use `export const criticalCss = false` nessa página para manter a folha completa.
+
+### CSS crítico manual
+
+Se a folha completa passa do limite, uma página de texto pode declarar as regras que precisa para exibir o conteúdo inicial. Em `src/pages/leitura.server.tsx`, por exemplo, exporte uma string com as mesmas regras que já estão em `src/style.css`.
+
+```tsx
+import { h } from '@tessurix/runtime'
+
+export const criticalCss = `
+  body { margin: 0; font: 18px/1.5 system-ui }
+  main { max-width: 38rem; margin: auto; padding: 24px }
+`
+
+export default function Leitura() {
+  return <main>Guia de leitura</main>
+}
+```
+
+O Tessurix usa o texto que você fornece. Inclua o layout, o tema, as medidas e as regras responsivas visíveis na primeira tela. Se faltar uma regra, a página pode mudar de posição quando a folha completa entrar. Confira o CLS e o LCP em diferentes larguras antes de ativar em outras páginas.
+
+Em produção, o HTML traz essas regras e as declarações das fontes com um hash na CSP. O navegador começa a baixar a folha completa com `preload`. O módulo de navegação ativa a folha e remove o trecho inicial quando ela estiver pronta. Sem JavaScript, o navegador aplica a folha completa por `noscript`. As navegações internas reutilizam a folha completa.
+
+A opção não substitui o CSS pequeno já embutido. O caminho habitual continua em uso no desenvolvimento, com `inlineCss = false`, com `stylesheet = false`, com outra CSP ou quando o trecho inicial contém `@import`, endereços relativos ou passa de 40 × 1024 caracteres com as fontes.
+
+### Medir com o Lighthouse
+
+Com Chrome e o comando `lighthouse` no PATH, rode `pnpm bench:critical`. O benchmark cria páginas de produção com o mesmo texto e 2.500 regras adicionais, alterna a ordem do Tessurix com folha completa, CSS manual, CSS automático e do Next.js e grava as amostras em `critical-results.json`. São sete rodadas por página no perfil móvel padrão, com LCP, FCP e TBT em milissegundos e CLS sem unidade. A coluna `cssBytes` conta os bytes transferidos em pedidos de CSS separados. A coluna `jsBytes` conta os pedidos de scripts em bytes e `totalBytes` soma todas as transferências, inclusive o HTML com CSS e JavaScript embutidos. Use `ROUNDS` para escolher outra quantidade, no mínimo três, e `LIGHTHOUSE` para indicar o executável.
 
 ## Desenvolvimento
 

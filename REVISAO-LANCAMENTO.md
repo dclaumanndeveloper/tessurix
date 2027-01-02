@@ -1,5 +1,7 @@
 # Tessurix · revisão de lançamento
 
+> **Nota histórica:** Este documento é um registro de pré-alfa anterior à criação do histórico Git, do CI, da licença Apache-2.0 e da distribuição em 8 pacotes. Para o estado atual de lançamento e suporte, consulte [LANCAMENTO.md](LANCAMENTO.md) e [SUPORTE.md](SUPORTE.md).
+
 ## Decisão
 
 Recomendo manter como prévia de desenvolvimento. O objetivo inicial viável é oferecer uma alternativa para novas aplicações TypeScript com SSR. Migrar projetos do App Router sem reescrever componentes ou rotas exigiria compatibilidade adicional. A revisão considera o diretório local sem histórico Git. A autoria das diferenças não pode ser determinada por timestamps.

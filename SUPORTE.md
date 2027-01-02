@@ -32,7 +32,7 @@ Somente a versão mais recente recebe correções. Não há prazo de atendimento
 | Node 20, 23 e 25 | Sem suporte |
 | Vercel | Funções em Node 24 |
 | Chromium, Firefox e WebKit | Testes automáticos |
-| Safari e VoiceOver nativos | Sem verificação |
+| Safari nativo (macOS) | Testes automáticos via SafariDriver no CI (VoiceOver requer verificação manual) |
 
 Uma versão do Node deixa de ser aceita na primeira versão menor do Tessurix após o fim do suporte dela. Use pnpm 11.3.0.
 

@@ -331,7 +331,7 @@ const events =
       for (const [name, run] of listeners) removeEventListener(name, run)
     }
   }
-const tab = new Device(() => onServer || document.visibilityState !== 'hidden', events(['visibilitychange', undefined]))
+const tab = new Device(() => onServer || document.visibilityState !== 'hidden', events(['visibilitychange', undefined], ['focus', undefined]))
 const net = new Device(() => true, events(['online', true], ['offline', false]))
 const looking = () => tab.is()
 export const focusManager = { isFocused: looking, setFocused: (on: boolean | undefined): void => tab.put(on), onFocus: (): void => tab.tell(), subscribe: tab.subscribe.bind(tab), setEventListener: tab.setEventListener.bind(tab) }
@@ -373,6 +373,8 @@ function startJob<T>({ run, first, retry = serverNow() ? 0 : 3, retryDelay = (co
   let done = false
   let again = true
   let check: (() => void) | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let stopWait: (() => void) | undefined
   let resolve!: (value: T) => void
   let reject!: (error: unknown) => void
   const promise = new Promise<T>((yes, no) => {
@@ -382,6 +384,12 @@ function startJob<T>({ run, first, retry = serverNow() ? 0 : 3, retryDelay = (co
   const finish = (end: () => void) => {
     if (done) return
     done = true
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    stopWait?.()
+    stopWait = undefined
     check?.()
     end()
   }
@@ -408,7 +416,15 @@ function startJob<T>({ run, first, retry = serverNow() ? 0 : 3, retryDelay = (co
         const more = typeof retry === 'function' ? retry(count, error) : retry === true || (retry !== false && count < retry)
         if (!again || !more) return finish(() => reject(error))
         failed(++count, error)
-        await new Promise((go) => setTimeout(go, wait))
+        await new Promise<void>((go) => {
+          stopWait = go
+          timer = setTimeout(() => {
+            timer = undefined
+            stopWait = undefined
+            go()
+          }, wait)
+        })
+        if (done) return
         await until(() => looking() && (mode === 'always' || net.is()) && allowed())
         if (!again) return finish(() => reject(error))
       }
@@ -950,7 +966,7 @@ export class QueryObserver<T = unknown, E = DefaultError> extends Watched<(resul
     this.#result = next
     if (before && !this.#changed(before, next)) return
     if (this.hasListeners()) this.#timers()
-    for (const listener of [...this.listeners]) later(() => listener(next))
+    for (const listener of [...this.listeners]) later(() => this.listeners.has(listener) && listener(next))
   }
   #changed(before: object, next: object): boolean {
     const rule = this.options.notifyOnChangeProps
@@ -1198,7 +1214,7 @@ export class MutationObserver<T = unknown, E = DefaultError, V = void, C = unkno
       void apart(() => (end === 'success' ? call.onSuccess?.(data as T, variables as V, context, about) : call.onError?.(error as E, variables as V, context, about)))
       void apart(() => call.onSettled?.(data, error, variables as V, context, about))
     }
-    for (const listener of [...this.listeners]) later(() => listener(next))
+    for (const listener of [...this.listeners]) later(() => this.listeners.has(listener) && listener(next))
   }
 }
 
@@ -1392,7 +1408,11 @@ export class QueryClient {
     if (this.#mounted++ === 0) this.#stop = [tab.subscribe(wake('focus')), net.subscribe(wake('online'))]
   }
   unmount(): void {
-    if (--this.#mounted === 0) for (const stop of this.#stop) stop()
+    if (this.#mounted === 0) return
+    if (--this.#mounted === 0) {
+      for (const stop of this.#stop) stop()
+      this.#stop = []
+    }
   }
   async wake(why: 'focus' | 'online'): Promise<void> {
     if (net.is()) await this.#mutations.resumePausedMutations()

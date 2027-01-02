@@ -448,7 +448,7 @@ function renderDataTable({
           </label>
         ))}
       </details>
-      <div class="tx-scroll" tabindex={0} role="region" aria-label={caption}>
+      <section class="tx-scroll" tabindex={0} aria-label={caption}>
         <table class="tx-table">
           <caption>{caption}</caption>
           <thead>
@@ -496,7 +496,7 @@ function renderDataTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </section>
       <output aria-live="polite" />
       <div class="tx-row">
         <button type="button" data-prev="true" class="tx-btn outline">

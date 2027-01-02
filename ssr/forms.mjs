@@ -2,7 +2,7 @@ import { control } from './control.mjs'
 import { fromSite, toSite } from './origins.mjs'
 import { revalidated } from './request.mjs'
 import { received } from '../dist/runtime.js'
-import { destination } from './patterns.mjs'
+import { canonicalPath, destination } from './patterns.mjs'
 const megabyte = 1024 * 1024
 const secret = /pass|senha|secret|token|cvv|cvc/i
 /** Standard Schema and Zod errors carry a list of issues with a path. */
@@ -88,7 +88,7 @@ export async function submit(ctx, form, { origin, router, context, query, ssoEna
       const value = await action.call(args)
       const changed = await revalidated()
       // Cookies may change what the page shows.
-      return reply({ value: await action.answered(value, call.place), refresh: changed || res.hasHeader('Set-Cookie') })
+      return reply({ value: await action.answered(value, call.place, canonicalPath(form.path)), refresh: changed || res.hasHeader('Set-Cookie') })
     }
     for (const [key, value] of data)
       if (typeof value === 'string' && !secret.test(key)) state.values[key] = value

@@ -1,9 +1,21 @@
 import { follow as followStyle } from 'tessurix:styles'
 import * as hooks from 'tessurix:instrumentation'
 import './theme.mjs'
+import { ask, connection, lost, online } from './connection.mjs'
 import { vitals } from './vitals.mjs'
 import { snapshot, mountDev } from './hot.mjs'
 import { match } from './patterns.mjs'
+// Keep the initial rules until the full sheet is ready, including on a fast first navigation.
+const deferredStyle = document.head.querySelector('link[data-tx-deferred]')
+const loadStyles = () => new Promise((resolve) => {
+  deferredStyle.onload = () => {
+    document.head.querySelector('style[data-tx-critical]')?.remove()
+    resolve(true)
+  }
+  deferredStyle.onerror = () => resolve(false)
+  deferredStyle.rel = 'stylesheet'
+})
+let stylesReady = deferredStyle?.rel === 'preload' ? loadStyles() : undefined
 const base = __TX_BASE__
 const streamType = 'application/x-tessurix-stream'
 const assets = __TX_ASSETS__ + base
@@ -17,68 +29,6 @@ const foreign = (url) => url.origin !== location.origin || /^\/(api|auth)\/|^$/.
 // @tessurix/react: Strict Mode runs only in development.
 if (__TX_DEV__ && __TX_STRICT__) globalThis[Symbol.for('tessurix.strict')] = true
 if (hooks.reportWebVitals) vitals(hooks.reportWebVitals)
-/** Read by useOffline(). The attribute lets the CSS of the page react without any code. */
-const connection = (globalThis[Symbol.for('tessurix.connection')] = { offline: false, online })
-function setOffline(value) {
-  if (connection.offline === value) return
-  connection.offline = value
-  document.documentElement.toggleAttribute('data-offline', value)
-  document.dispatchEvent(new CustomEvent('tessurix:connection'))
-}
-const lost = () => navigator.onLine === false
-/** Any answer proves that the server is there, even a 404 of a static hosting. */
-const reachable = () =>
-  !lost() &&
-  fetch(base + '/_tessurix/live', { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(5000) }).then(
-    () => true,
-    () => false,
-  )
-const pause = (ms, signal) =>
-  new Promise((resolve, reject) => {
-    const done = () => {
-      clearTimeout(timer)
-      removeEventListener('online', done)
-      signal?.removeEventListener('abort', done)
-      if (signal?.aborted) reject(signal.reason)
-      else resolve()
-    }
-    const timer = setTimeout(done, ms)
-    addEventListener('online', done)
-    signal?.addEventListener('abort', done)
-  })
-let watching
-/** One check for everyone that waits. It ends when the server answers again. */
-const connected = () =>
-  (watching ??= (async () => {
-    setOffline(true)
-    for (let wait = 1000; !(await reachable()); wait = Math.min(wait * 2, 15000)) await pause(wait)
-    setOffline(false)
-    watching = undefined
-  })())
-async function online(signal) {
-  const stop = new AbortController()
-  const gone = new Promise((_, reject) => {
-    if (signal?.aborted) reject(signal.reason)
-    signal?.addEventListener('abort', () => reject(signal.reason), { signal: stop.signal })
-  })
-  try {
-    await Promise.race([connected(), gone])
-  } finally {
-    stop.abort()
-  }
-}
-/** A page asked without a connection arrives when it returns, instead of the error page of the browser. */
-async function ask(url, options) {
-  for (;;)
-    try {
-      return await fetch(url, options)
-    } catch (error) {
-      if (options.signal?.aborted || (await reachable())) throw error
-      await online(options.signal)
-    }
-}
-addEventListener('offline', () => void connected())
-if (lost()) void connected()
 /** staleTimes: pages that were already open, by address, with the time each one arrived. */
 const kept = new Map()
 const lives = __TX_STALE__
@@ -180,8 +130,16 @@ loaded()
 const tagged = new Set()
 function googleTags() {
   for (const mark of document.querySelectorAll('script[data-google]')) {
-    const { kind, id, layer, debug, data } = JSON.parse(mark.dataset.google)
+    let parsed
+    try {
+      parsed = JSON.parse(mark.dataset.google)
+    } catch {
+      mark.removeAttribute('data-google')
+      continue
+    }
+    const { kind, id, layer, debug, data } = parsed ?? {}
     mark.removeAttribute('data-google')
+    if ((kind !== 'ga' && kind !== 'gtm') || typeof layer !== 'string' || !/^[a-zA-Z_$][\w$]*$/.test(layer) || /^(?:__proto__|constructor|prototype)$/.test(layer)) continue
     const { src } = mark.dataset
     if (tagged.has(src)) continue
     ;(globalThis[Symbol.for('tessurix.google')] ??= {})[kind] = layer
@@ -206,6 +164,14 @@ googleTags()
 document.addEventListener('click', (event) => {
   const link = event.target.closest?.('a[data-video]')
   if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  let videoUrl
+  try {
+    const u = new URL(link.dataset.video, location.href)
+    if (u.protocol !== 'https:' || (u.hostname !== 'www.youtube.com' && u.hostname !== 'www.youtube-nocookie.com') || !u.pathname.startsWith('/embed/')) return
+    videoUrl = u.href
+  } catch {
+    return
+  }
   event.preventDefault()
   const frame = document.createElement('iframe')
   frame.title = link.getAttribute('aria-label')
@@ -213,7 +179,7 @@ document.addEventListener('click', (event) => {
   frame.allowFullscreen = true
   frame.referrerPolicy = 'strict-origin-when-cross-origin'
   frame.style.cssText = link.style.cssText + ';border:0'
-  frame.src = link.dataset.video
+  frame.src = videoUrl
   link.replaceWith(frame)
   frame.focus()
 })
@@ -225,9 +191,16 @@ function lazyScripts() {
     if (mark.nonce) script.nonce = mark.nonce
     const { src } = mark.dataset
     mark.remove()
-    if (src && [...document.scripts].some((el) => el.getAttribute('src') === src)) continue
-    if (src) script.src = src
-    else script.textContent = mark.textContent
+    if (src) {
+      try {
+        const u = new URL(src, location.href)
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') continue
+      } catch {
+        continue
+      }
+      if ([...document.scripts].some((el) => el.getAttribute('src') === src)) continue
+      script.src = src
+    } else script.textContent = mark.textContent
     document.head.append(script)
   }
 }
@@ -473,11 +446,18 @@ async function* follow({ edition, html }, have, url, asked) {
   for await (const block of fragments(response.body)) if (!have.has(/^<template data-tx-mine="([^"]+)"/.exec(block)?.[1])) yield block
 }
 const hints = new Map()
-function hint(link) {
+function hint(link, intent = false) {
   if (!link) return
   // The fields of a form are not known yet: only the part of the page that does not depend on them.
   if (link.localName === 'form') prepare(plain(new URL(link.getAttribute('action'), location.href)))
-  else prepare(new URL(link.href), depths[link.dataset.prefetch])
+  else {
+    const url = new URL(link.href)
+    prepare(url, depths[link.dataset.prefetch])
+    // A visible link alone should not cost a stylesheet on a text page.
+    if (intent && deferredStyle && !stylesReady && !foreign(url) && !url.hash && url.href !== location.href &&
+      !connection.offline && !navigator.connection?.saveData && !navigator.connection?.effectiveType?.includes('2g'))
+      stylesReady = loadStyles()
+  }
 }
 const depths = { full: 1, prefetch: 1, navigation: 2 }
 function prepare(url, full = 0, ended) {
@@ -530,7 +510,7 @@ function prepare(url, full = 0, ended) {
   }, 5000)
 }
 for (const name of ['pointerover', 'focusin', 'touchstart'])
-  document.addEventListener(name, (e) => hint(e.target.closest?.('a:is([data-prefetch=intent],[data-prefetch=auto])')), {
+  document.addEventListener(name, (e) => hint(e.target.closest?.('a:is([data-prefetch=intent],[data-prefetch=auto])'), true), {
     passive: true,
   })
 const observer =
@@ -608,7 +588,7 @@ function waitingRegions(next) {
 const parked = new Map()
 const limit = 3
 /** Elements with their own scroll, which the browser forgets when they leave. */
-const scrolled = new Map()
+const scrolled = new WeakMap()
 if (__TX_ACTIVITY__)
   document.addEventListener(
     'scroll',
@@ -647,7 +627,7 @@ function park(outlet) {
     life: pageLife,
     owned: [...owners].filter(([el]) => inside(el)),
     islands: [...live.keys()].filter(inside),
-    scrolled: [...scrolled].filter(([el]) => inside(el)),
+    scrolled: [...outlet.querySelectorAll('*')].flatMap((el) => (scrolled.has(el) ? [[el, scrolled.get(el)]] : [])),
     // The regions of a layout that stays belong to the address too.
     alone: ![...container.querySelectorAll('[data-tx-region]')].some((el) => !inside(el)),
     head: [...document.head.querySelectorAll('[data-tx-head]')],
@@ -1196,6 +1176,8 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
   pending?.abort()
   pending = new AbortController()
   const seq = ++version
+  // Fetch in parallel with the next document, once even for competing navigations.
+  if (deferredStyle) stylesReady ??= loadStyles()
   if (overlay) {
     const restore = overlay.from === url.href
     dismiss()
@@ -1280,6 +1262,31 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
     if (!next || seq !== version || (next.dataset.base ?? '') !== base) throw Error()
     // The scripts of a page that answers its own form already ran.
     if (!(submitted && provided) && (needsLoad(outlets(next)[1]) || [...next.querySelectorAll('[data-tx-region]')].some(needsLoad))) throw Error('Scripts need a full load')
+    // A page without project styles needs only the fonts. Load the other sheet
+    // before the swap and keep both in the document for the return trip.
+    const bundle = 'link[data-tx-combined]'
+    const incoming = doc.head.querySelector(bundle)
+    const switching = incoming || document.head.querySelector(bundle)
+    const wanted = incoming ? bundle : 'link[data-tx-fonts]'
+    if (switching && !document.head.querySelector(wanted)) {
+      const link = doc.head.querySelector(wanted)
+      if (link) {
+        link.media = 'not all'
+        await new Promise((resolve, reject) => {
+          link.onload = resolve
+          link.onerror = () => {
+            link.remove()
+            reject(Error('Stylesheet failed to load'))
+          }
+          document.head.append(link)
+        })
+        if (seq !== version) return
+      }
+    }
+    if (stylesReady) {
+      if (!(await stylesReady)) throw Error('Stylesheet failed to load')
+      if (seq !== version) return
+    }
     const state = __TX_DEV__ && refresh ? snapshot(container) : undefined
     if (__TX_ACTIVITY__ && !same) back = returning(url)
     const waiting = same && !refresh ? waitingRegions(next) : []
@@ -1368,6 +1375,11 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
     moving.clear()
     carry(back?.fields ?? typed, next)
     const change = () => {
+      if (switching)
+        for (const link of document.head.querySelectorAll('link[data-tx-combined],link[data-tx-fonts]')) {
+          const media = link.matches(wanted) ? '' : 'not all'
+          if (link.media !== media) link.media = media
+        }
       hide?.()
       for (const [hole, old] of waiting) hole.replaceChildren(...old.childNodes)
       swap(next)
@@ -1406,7 +1418,7 @@ async function openPage(url, pop = false, provided, refresh = false, submitted =
     document.dispatchEvent(new CustomEvent('tessurix:navigated', { detail: { url } }))
     const kept = refocus?.()
     // The CSS may be a link or be written in the document. It is the same in every page, so the current one stays.
-    for (const sheet of ['link[rel=stylesheet]:not([data-tx-head],[data-tx-fonts]),style[data-tx-css]', '[data-tx-fonts]']) {
+    if (!switching) for (const sheet of ['link[rel=stylesheet]:not([data-tx-head],[data-tx-fonts]),style[data-tx-css]', '[data-tx-fonts]']) {
       const next = doc.querySelector(sheet)
       const current = document.querySelector(sheet)
       if (next && !current) document.head.append(next)
@@ -1797,7 +1809,7 @@ if (__TX_DEV__) {
       if (__TX_INDICATOR__) showRoute(route, building)
       showError(error, types)
       if (version === id) return
-      const style = document.querySelector('link[rel=stylesheet]')
+      const style = document.querySelector('link[rel=stylesheet]:not([data-tx-fonts],[data-tx-head])')
       if (style) {
         const next = style.cloneNode()
         next.href = base + '/style.css?v=' + encodeURIComponent(id)

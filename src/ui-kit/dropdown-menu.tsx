@@ -20,11 +20,12 @@ function collapse(root: HTMLElement) {
   for (const child of root.querySelectorAll<HTMLElement>('[role=menu]')) child.hidden = true
   for (const btn of root.querySelectorAll('[aria-expanded]')) btn.setAttribute('aria-expanded', 'false')
 }
-export function menuTree(items: MenuItem[], bar = false): Child {
+export function menuTree(items: MenuItem[], bar = false, prefix = 'tx-menu'): Child {
   return items.map((it, i) => {
-    if (it.kind === 'separator') return <span role="separator" class="border-t" />
+    if (it.kind === 'separator') return <hr class="border-t" />
     if (it.kind === 'label') return <strong role="presentation">{it.label}</strong>
     const sub = it.items
+    const subId = sub ? `${prefix}-${i}` : undefined
     function open(btn: HTMLElement, last = false) {
       collapse(btn.parentElement!)
       if (!sub) return
@@ -36,6 +37,7 @@ export function menuTree(items: MenuItem[], bar = false): Child {
         ?.focus()
     }
     return [
+      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: dynamic role is menuitemcheckbox/menuitemradio when checked/group is set
       <button
         type="button"
         class="tx-btn ghost"
@@ -46,6 +48,7 @@ export function menuTree(items: MenuItem[], bar = false): Child {
         aria-checked={it.group ? !!it.checked : it.checked}
         aria-haspopup={sub ? 'menu' : undefined}
         aria-expanded={sub ? false : undefined}
+        aria-controls={subId}
         onFocus={(e) => {
           const b = e.currentTarget as HTMLElement
           if (bar) for (const x of nodes(b.parentElement!)) x.tabIndex = x === b ? 0 : -1
@@ -116,8 +119,8 @@ export function menuTree(items: MenuItem[], bar = false): Child {
         {sub && <span aria-hidden="true">›</span>}
       </button>,
       sub && (
-        <div hidden role="menu" class="tx-panel tx-stack" aria-label={it.label}>
-          {menuTree(sub)}
+        <div hidden role="menu" id={subId} class="tx-panel tx-stack" aria-label={it.label}>
+          {menuTree(sub, false, subId)}
         </div>
       ),
     ]
@@ -132,6 +135,7 @@ function closeTree(btn: HTMLElement) {
   } else root.querySelector<HTMLElement>(':scope > [tabindex="0"]')?.focus()
 }
 export function menuView({ id, label, items }: MenuProps, context = false) {
+  let skipClick = false
   function show(trigger: HTMLElement, last = false) {
     const panel = trigger.nextElementSibling as HTMLElement
     panel.showPopover()
@@ -140,6 +144,7 @@ export function menuView({ id, label, items }: MenuProps, context = false) {
       ?.focus()
   }
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: handles contextmenu trigger delegation
     <div
       class="tx-anchor"
       onContextMenu={(e) => {
@@ -155,8 +160,26 @@ export function menuView({ id, label, items }: MenuProps, context = false) {
         aria-haspopup="menu"
         aria-expanded="false"
         aria-controls={id}
-        onClick={(e) => show(e.currentTarget as HTMLElement)}
+        onPointerDown={(e) => {
+          const panel = (e.currentTarget as HTMLElement).nextElementSibling as HTMLElement
+          skipClick = panel.matches(':popover-open')
+        }}
+        onClick={(e) => {
+          const btn = e.currentTarget as HTMLElement
+          const panel = btn.nextElementSibling as HTMLElement
+          if (skipClick) {
+            skipClick = false
+            return
+          }
+          if (panel.matches(':popover-open')) {
+            collapse(panel)
+            panel.hidePopover()
+            return
+          }
+          show(btn)
+        }}
         onKeyDown={(e) => {
+          skipClick = false
           if (
             ['ArrowDown', 'ArrowUp'].includes(e.key) ||
             (context && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')))
@@ -184,7 +207,7 @@ export function menuView({ id, label, items }: MenuProps, context = false) {
           return () => el.removeEventListener('toggle', sync)
         }}
       >
-        {menuTree(items)}
+        {menuTree(items, false, id)}
       </div>
     </div>
   )

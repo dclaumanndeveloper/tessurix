@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { describe } from './errors.mjs'
 import { watching } from './logging.mjs'
 
-export const version = '0.6.0-alpha.9'
+export const version = '0.6.0-alpha.12'
 const bounds = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 15000, Infinity]
 export function operations({ router, store, logger, requests, timeoutMs = 30000, maxActive = 1024 }) {
   if (
@@ -80,8 +80,14 @@ export function operations({ router, store, logger, requests, timeoutMs = 30000,
         ? reason
         : 'server'
     }
+    const abort = new AbortController()
+    const onClose = () => {
+      if (!res.writableFinished) abort.abort(Error('Client closed'))
+    }
+    res.once('close', onClose)
     const timer = setTimeout(() => {
       if (res.writableFinished || res.destroyed) return
+      abort.abort(Error('Request timeout'))
       record('timeout')
       if (res.headersSent) return res.destroy()
       res.setHeader('Cache-Control', 'no-store')
@@ -93,6 +99,7 @@ export function operations({ router, store, logger, requests, timeoutMs = 30000,
       if (ended) return
       ended = true
       clearTimeout(timer)
+      res.off('close', onClose)
       active--
       const status = res.writableFinished ? res.statusCode : 499
       if (status === 499) record('aborted')
@@ -158,7 +165,7 @@ export function operations({ router, store, logger, requests, timeoutMs = 30000,
       if (process.env.TESSURIX_ERRORS !== 'off')
         console.error('[tessurix] ' + id + ' after() ' + route + '\n' + describe(error))
     }
-    return Object.assign(trace, { record, background, reject: draining || active > maxActive })
+    return Object.assign(trace, { record, background, signal: abort.signal, reject: draining || active > maxActive })
   }
   function snapshot() {
     const routes = Object.fromEntries(buckets)

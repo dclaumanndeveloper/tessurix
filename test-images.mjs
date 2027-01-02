@@ -54,7 +54,10 @@ try {
   assert.equal(made, 1)
   const old = new Date(Date.now() - 60000)
   for (const name of await readdir(folder)) await utimes(join(folder, name), old, old)
-  for (const key of ['b', 'c', 'd']) await second(key, 60, make)
+  for (const key of ['b', 'c', 'd']) {
+    await sleep(20)
+    await second(key, 60, make)
+  }
   const third = imageDisk(folder, 3000)
   assert.equal(await third.read('a'), undefined)
   assert.equal((await third.read('d')).value.body[0], 4)
@@ -79,6 +82,7 @@ const other = createServer((req, res) => {
   const png = () => res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=200000' }).end(photo)
   if (req.url === '/f/a.png') return png()
   if (req.url === '/f/vai.png') return res.writeHead(302, { location: '/fim/a.png' }).end()
+  if (req.url === '/f/fora.png') return res.writeHead(302, { location: 'https://other-host.example/x.png' }).end()
   if (req.url === '/fim/a.png') return png()
   if (req.url === '/f/volta.png') return res.writeHead(302, { location: '/f/volta.png' }).end()
   if (req.url === '/f/x.svg') return res.writeHead(200, { 'content-type': 'image/svg+xml' }).end('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>')
@@ -150,7 +154,7 @@ try {
     assert.equal(seen.length, before)
   })
   // Without the permission, a private address only goes when the project wrote it, and never by a redirect.
-  await settings(`{remote:['${origin}/f/','http://*.0.0.1:${other.address().port}/'],maxDiskBytes:0,widths:[320],sharp:{concurrency:1,cache:false,sequentialRead:true,timeout:5}}`)
+  await settings(`{remote:['${origin}/f/','http://*.0.0.1:${other.address().port}/','https://nonexistent.invalid/'],maxDiskBytes:0,widths:[320],sharp:{concurrency:1,cache:false,sequentialRead:true,timeout:5}}`)
   await put('src/image-loader.ts', `export default ({src,width,quality}:{src:string;width:number;quality?:number|undefined})=>'https://img.example'+src+'?w='+width+'&q='+(quality??75)\n`)
   await put('src/pages/galeria.server.tsx', rt('h,Image') + `import Ilha from './ilha.client.js'\nexport default ()=><main><Image src="/perto.png" alt="" width={200} height={100}/><Ilha/></main>\n`)
   await put('src/pages/ilha.client.tsx', rt('h,Image') + `export default function Ilha(){return <Image src="/perto.png" alt="" width={200} height={100} quality={50}/>}\n`)
@@ -159,6 +163,8 @@ try {
     const at = (url) => fetch(base + '/_tessurix/image?w=320&url=' + encodeURIComponent(url)).then((r) => r.status)
     assert.equal(await at(origin + '/f/a.png'), 200)
     assert.equal(await at(origin + '/f/vai.png'), 502)
+    assert.equal(await at(origin + '/f/fora.png'), 502)
+    assert.equal(await at('https://nonexistent.invalid/x.png'), 502)
     assert.equal(await at(origin + '/fim/a.png'), 400)
     const html = await (await fetch(base + '/galeria')).text()
     assert.match(html, /srcset="https:\/\/img\.example\/perto\.png\?w=320&amp;q=75 320w"/i)

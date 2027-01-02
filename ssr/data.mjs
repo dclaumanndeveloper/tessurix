@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { deserialize, serialize } from 'node:v8'
 import { alone } from './fetch.mjs'
 import { forever, requests, withoutVisitor } from './request.mjs'
+import { unlock } from './store.mjs'
 
 const digest = (text) => createHash('sha256').update(text).digest('hex')
 const slot = Symbol.for('tessurix.cache')
@@ -303,13 +304,18 @@ export function dataCache({
   }
   async function refresh(id, options, run) {
     if (redis) {
-      const claimed = await redis.set('tessurix:data:' + id + ':lock', randomUUID(), 'PX', 15000, 'NX')
+      const lockKey = 'tessurix:data:' + id + ':lock'
+      const token = randomUUID()
+      const claimed = await redis.set(lockKey, token, 'PX', 15000, 'NX')
       if (!claimed) return
-      // Another process may have finished between the read and the lock.
-      const saved = await lookup(id, true, options.revalidate).catch(() => undefined)
-      if (!saved || now() - saved.created >= (saved.life ?? options).revalidate || until(saved) < Infinity) await share(id, options, run)
+      try {
+        // Another process may have finished between the read and the lock.
+        const saved = await lookup(id, true, options.revalidate).catch(() => undefined)
+        if (!saved || now() - saved.created >= (saved.life ?? options).revalidate || until(saved) < Infinity) await share(id, options, run)
+      } finally {
+        await redis.eval(unlock, 1, lockKey, token).catch(() => {})
+      }
     } else await share(id, options, run)
-    if (redis) await redis.del('tessurix:data:' + id + ':lock')
   }
   const lifetime = ({ life, revalidate, stale }) => {
     const given = { revalidate: seconds(revalidate, 'revalidate'), stale: seconds(stale ?? revalidate, 'stale') }
@@ -429,7 +435,9 @@ export function dataCache({
     job.promise = reader
       .run(around, run)
       .then((value) => ({ payload: serialize(value), life: around.life, tags: [...found], tokens: [], clock: job.clock }))
-      .finally(() => running.delete(id))
+      .finally(() => {
+        if (running.get(id) === job) running.delete(id)
+      })
     running.set(id, job)
     return job.promise
   }

@@ -51,9 +51,16 @@ export function unset(object: Any, path: PropertyPath): boolean {
   if (object == null) return true
   const steps = pathOf(path, object).map(toKey)
   if (!steps.length) return true
-  if (steps.some((key, at) => (key === '__proto__' && !ownsKey(object, key)) || ((key === 'constructor' || key === 'prototype') && at < steps.length - 1))) return false
-  const parent = steps.length < 2 ? object : valueAt(object, steps.slice(0, -1))
-  return parent == null || Reflect.deleteProperty(Object(parent), steps.at(-1))
+  let cur: Any = object
+  for (let i = 0; i < steps.length - 1; i++) {
+    const key = steps[i]!
+    if (key === 'constructor' || key === 'prototype' || (key === '__proto__' && !ownsKey(cur, key))) return false
+    if (cur == null) return true
+    cur = cur[key]
+  }
+  const last = steps.at(-1)!
+  if (last === '__proto__' && !ownsKey(cur, last)) return false
+  return cur == null || Reflect.deleteProperty(Object(cur), last)
 }
 
 // Choosing keys
@@ -304,7 +311,7 @@ export function invertBy(object: Any, iteratee?: Any): Any {
     let value = call(object[key])
     if (value != null && typeof value.toString !== 'function') value = Object.prototype.toString.call(value)
     if (ownsKey(result, value)) result[value].push(key)
-    else result[value] = [key]
+    else put(result, value, [key])
   }
   return result
 }

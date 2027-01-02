@@ -181,21 +181,34 @@ const waits = Symbol.for('tessurix.waits')
 function wait(job) {
   const jobs = (globalThis[waits] ??= new Map())
   const id = crypto.randomUUID()
-  jobs.set(id, job)
-  const forget = () => setTimeout(() => jobs.delete(id), 60_000).unref?.()
-  job.then(forget, forget)
+  const timer = setTimeout(() => jobs.delete(id), 60_000)
+  timer.unref?.()
+  jobs.set(id, { job, timer })
   return '<!--tx-wait:' + id + '-->'
 }
 /** The HTML of render(), with the parts that arrive later. */
-export async function complete(html) {
+export async function complete(html, keep = false) {
   if (typeof html !== 'string' || !html.includes('<!--tx-wait:')) return html
   const parts = html.split(/<!--tx-wait:([\w-]+)-->/)
-  return (await Promise.all(parts.map((part, i) => (i % 2 ? Promise.resolve(globalThis[waits]?.get(part)).then(complete) : part)))).join('')
+  const jobs = globalThis[waits]
+  return (
+    await Promise.all(
+      parts.map((part, i) => {
+        if (!(i % 2)) return part
+        const entry = jobs?.get(part)
+        if (entry && !keep) {
+          clearTimeout(entry.timer)
+          jobs.delete(part)
+        }
+        return Promise.resolve(entry?.job).then((value) => complete(value, keep))
+      }),
+    )
+  ).join('')
 }
 async function lateChildren(html, slots) {
   const at = globalThis[place]
   const { context } = at
-  await complete(html)
+  await complete(html, true)
   const previous = globalThis[place]
   const before = at.context
   globalThis[place] = Object.assign(at, { context })
@@ -848,12 +861,12 @@ function placeOf(text) {
   return '["/","",{},[],{}]'
 }
 /** The value that an action returned, ready to send, with its elements as HTML. */
-export async function answered(value, place) {
+export async function answered(value, place, actionPath) {
   if (value === undefined) return
   const jobs = []
   const draw = async (node, tag) => {
     // Two answers in the same page never have the same identifiers.
-    const at = { scope: 'a' + crypto.randomUUID().slice(0, 8), text: placeOf(place) }
+    const at = { scope: 'a' + crypto.randomUUID().slice(0, 8), text: placeOf(place), ...(actionPath && { actionPath }) }
     const view = () => settle(h(Fragment, null, node))
     const tree = await (globalThis[rendering] ? globalThis[rendering].run(at, view) : view())
     tag.v = await complete(render(tree, at))

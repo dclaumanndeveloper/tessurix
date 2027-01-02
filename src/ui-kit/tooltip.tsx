@@ -17,42 +17,58 @@ function renderTooltip({
     const btn = el.querySelector('button')!,
       tip = el.querySelector<HTMLElement>('[role=tooltip]')!
     let timer: ReturnType<typeof setTimeout>
+    let leaveTimer: ReturnType<typeof setTimeout>
     const controller = new AbortController(),
       opts = { signal: controller.signal }
     function open() {
       clearTimeout(timer)
+      clearTimeout(leaveTimer)
       if (!tip.matches(':popover-open')) tip.showPopover()
     }
     function close() {
       clearTimeout(timer)
+      clearTimeout(leaveTimer)
       if (tip.matches(':popover-open')) tip.hidePopover()
+    }
+    function scheduleClose() {
+      clearTimeout(timer)
+      clearTimeout(leaveTimer)
+      leaveTimer = setTimeout(() => {
+        if (!el.matches(':focus-within') && !el.matches(':hover') && !tip.matches(':hover')) close()
+      }, 150)
     }
     el.addEventListener(
       'pointerenter',
       () => {
-        clearTimeout(timer)
-        timer = setTimeout(open, delay)
+        clearTimeout(leaveTimer)
+        if (!tip.matches(':popover-open')) {
+          clearTimeout(timer)
+          timer = setTimeout(open, delay)
+        }
       },
       opts,
     )
-    el.addEventListener(
-      'pointerleave',
+    tip.addEventListener(
+      'pointerenter',
       () => {
-        if (!el.matches(':focus-within')) close()
+        clearTimeout(leaveTimer)
       },
       opts,
     )
+    el.addEventListener('pointerleave', scheduleClose, opts)
+    tip.addEventListener('pointerleave', scheduleClose, opts)
     btn.addEventListener('focus', open, opts)
     btn.addEventListener('blur', close, opts)
-    btn.addEventListener(
+    document.addEventListener(
       'keydown',
       (e) => {
-        if (e.key === 'Escape') close()
+        if (e.key === 'Escape' && tip.matches(':popover-open')) close()
       },
       opts,
     )
     return () => {
       clearTimeout(timer)
+      clearTimeout(leaveTimer)
       controller.abort()
     }
   }
@@ -61,7 +77,7 @@ function renderTooltip({
       <button type="button" class="tx-btn outline" aria-describedby={id}>
         {trigger}
       </button>
-      <div id={id} popover="auto" data-side={side} role="tooltip" class="tx-panel tx-float">
+      <div id={id} popover="manual" data-side={side} role="tooltip" class="tx-panel tx-float">
         {children}
       </div>
     </div>

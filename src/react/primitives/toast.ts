@@ -1,4 +1,4 @@
-import { createElement, Fragment, type FunctionComponent, type PointerEvent, type ReactNode, type RefObject, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createElement, Fragment, type FunctionComponent, type PointerEvent, type ReactNode, type RefObject, startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { el, flush, focused, inOrder, type Of, on, part, type Part, parts, Presence, type Props, useControlled, useLast, useRefs } from './base.js'
 import { asBranch, type DismissProps, pageOf, Portal, useLayer, viewOf } from './layer.js'
@@ -174,7 +174,7 @@ const far = ({ x, y }: { x: number; y: number }, across: boolean, least: number)
 const View = ({ type = 'foreground', duration: own, open, onClose, onEscapeKeyDown, onPause, onResume, onSwipeStart, onSwipeMove, onSwipeCancel, onSwipeEnd, ...props }: Props) => {
   const { duration: usual, viewport, paused, add, toasts, direction, threshold } = useToasts('Toast')
   const [node, setNode] = useState<HTMLElement | null>(null)
-  const duration: number = own || usual
+  const duration: number = own ?? usual
   const time = useRef({ timer: 0, start: 0, left: duration })
   const close = useLast(() => {
     if (node?.contains(focused(node))) viewport?.focus()
@@ -182,11 +182,14 @@ const View = ({ type = 'foreground', duration: own, open, onClose, onEscapeKeyDo
   })
   const pause = useLast(onPause)
   const resume = useLast(onResume)
+  const timed = useLast(() => open && duration > 0 && Number.isFinite(duration))
   const run = useCallback(
     (left: number) => {
       const now = time.current
       clearTimeout(now.timer)
-      if (!left || !Number.isFinite(left)) return
+      now.timer = 0
+      now.start = 0
+      if (left <= 0 || !Number.isFinite(left)) return
       now.start = Date.now()
       now.timer = window.setTimeout(close, left)
     },
@@ -196,12 +199,19 @@ const View = ({ type = 'foreground', duration: own, open, onClose, onEscapeKeyDo
     if (!viewport) return
     const now = time.current
     const stop = () => {
-      now.left -= Date.now() - now.start
+      if (now.start) {
+        now.left = Math.max(0, now.left - (Date.now() - now.start))
+        now.start = 0
+      }
       clearTimeout(now.timer)
+      now.timer = 0
       pause()
     }
     const go = () => {
-      run(now.left)
+      if (timed()) {
+        if (now.left <= 0) close()
+        else run(now.left)
+      }
       resume()
     }
     viewport.addEventListener(PAUSE, stop)
@@ -210,7 +220,7 @@ const View = ({ type = 'foreground', duration: own, open, onClose, onEscapeKeyDo
       viewport.removeEventListener(PAUSE, stop)
       viewport.removeEventListener(RESUME, go)
     }
-  }, [viewport, run, pause, resume])
+  }, [viewport, run, pause, resume, timed, close])
   useEffect(() => {
     time.current.left = duration
     if (open && !paused.current) run(duration)
@@ -319,9 +329,13 @@ const View = ({ type = 'foreground', duration: own, open, onClose, onEscapeKeyDo
       onLostPointerCapture: on(props.onLostPointerCapture, (event: PointerEvent) => finish(event)),
     },
   )
-  const text = useMemo(() => node && textOf(node), [node])
+  const [text, setText] = useState<string[] | null>(null)
+  useLayoutEffect(() => {
+    const next = node ? textOf(node) : null
+    setText((prev) => (prev && next && prev.join('\0') === next.join('\0') ? prev : next))
+  }, [node, props.children])
   if (!viewport) return null
-  return createElement(Fragment, null, text && createElement(Announce, { live: type === 'foreground' ? 'assertive' : 'polite', text }), provideClose(close, createPortal(around(el('li', layer)), viewport)))
+  return createElement(Fragment, null, text && createElement(Announce, { key: text.join('\0'), live: type === 'foreground' ? 'assertive' : 'polite', text }), provideClose(close, createPortal(around(el('li', layer)), viewport)))
 }
 
 // ---------- Screen reader ----------
@@ -331,7 +345,7 @@ const textOf = (box: Element): string[] =>
     if (node.nodeType === 3) return node.textContent || []
     if (node.nodeType !== 1) return []
     const one = node as HTMLElement
-    if (one.ariaHidden || one.hidden || one.style.display === 'none') return []
+    if (one.getAttribute('aria-hidden') === 'true' || one.hidden || one.style.display === 'none') return []
     return one.dataset.radixToastAnnounceExclude === '' ? one.dataset.radixToastAnnounceAlt || [] : textOf(one)
   })
 /** An element that already lives there when the text comes, or some screen readers say nothing. */

@@ -1,7 +1,30 @@
 # Histórico do Tessurix
 
-## Próxima versão
+## 0.6.0-alpha.12
 
+- Correção: `lateChildren()` usa `complete(html, true)` em `ssr/renderer.mjs` para preservar entradas em `tessurix.waits` durante a resolução de componentes filhos aninhados com `<Suspense>`.
+- Correção: regra `@media(prefers-reduced-motion:reduce)` minificada e sincronizada entre `src/react/tooltip.css` e `src/react/small/tooltip.ts` (paridade validada por `test-own-parts.mjs`).
+
+## 0.6.0-alpha.11
+
+- Segurança (Fase 1 e Fase 2): `pinnedGet()` com DNS fixado e sub-redes IPv6 completas em `ssr/images.mjs` (fechando SSRF/DNS rebinding em `remoteImages` e `picture()`); teto de 10 MB para `data:` URIs; endurecimento da denylist `withoutDanger` e validação de `scope` em `compileMDX`; allowlist de tags/atributos em `head` e assinatura HMAC em `<template data-tx-heads>`; validação de `data-video`, `data-google` e `lazyScripts()` em `ssr/navigation.mjs`; neutralização em `src/react/server.ts`; proteção CSRF via `Sec-Fetch-Site`/`Referer` em `endpoint()`; `Permissions-Policy`, `X-Frame-Options: DENY` e `HSTS` em HTTPS; proteção contra prototype pollution em `unset()` e `invertBy()`; e confinamento via `realpath()` (bloqueando `.git` e `.env*`) em `remarkInclude`.
+- Autenticação: consumo único server-side de desafios passkey; vínculo de `Flow.uId` a sessão recente antes de vincular OAuth; `Cache-Control: no-store` direto nos endpoints sensíveis de `src/auth/index.ts`; normalização e teto por IP no rate-limit de credenciais (`TESSURIX_TRUST_PROXY=1`); remoção de enumeração de e-mail em `askDevice()`; suporte à rotação de `AUTH_SECRET` em `byLink()`; e ticket de uso único em `form_post` sem expor `code`/`state`/`user` na URL.
+- Cache e confiabilidade: despejo incondicional de 60 s em `tessurix.waits`; LRU O(1) por hash em `compress`, `tagOf`, `inline`, `route-css`, `images` e cotas separadas para rotas dinâmicas; `Vary: Sec-Fetch-Dest` em páginas `page.cdn`; Lua `expire`/`unlock` atômicos, contador de geração em `sharedPage` e serialização em `handlerStore`; `id` SHA-256 calculado antes de `initialize()`; cancelamento por `AbortController` e limpeza de `coder` no streaming; escrita atômica no `build-cache`, reaquisição atômica de `lock()` e prerender paralelo (concorrência 4).
+- UI, acessibilidade e estado: `@media (prefers-reduced-motion: reduce)` em `animate.css`, `calendar.css`, `image-crop.css` e `tooltip.css`; `Tooltip` (`popover="manual"`, `Escape` global e grace delay de 150 ms) e `DropdownMenu` (toggle sem reabrir e `aria-controls` em submenus); correções em `toast.ts`, `trap.ts`, `layer.ts`, `modal.ts`, `navigation.mjs` (`WeakMap`), `chat.ts` e `query.ts`; fallback de `<option>` no SSR de `Select`; `rAF` em `place.ts`; tratamento de `QuotaExceededError` em `persist()`; guarda de navegação em `search.ts`; tree-shaking de `chart.js`; e reabilitação das 6 regras `a11y/*` no Biome em `src/ui-kit/`.
+- Build, CI, licenças e release: `--locked` nos comandos `cargo`, `rust-toolchain.toml`, `.github/dependabot.yml`, gerador de SBOM CycloneDX 1.5 (`tools/sbom.mjs`), job `supply-chain` no CI, `--ignore-scripts` em instalações globais de `pnpm`, watchdog de timeout multiplataforma em `tools/test-all.mjs`, cobertura ampliada em `test-safari.mjs`, `NOTICE` completo (incluindo `LGPL-3.0-or-later`/`MPL-2.0`/clean-room), alinhamento de `LANCAMENTO.md`/`SUPORTE.md`/`REVISAO-LANCAMENTO.md` com runbook de rollback npm e fail-closed em `tools/package-vercel.mjs` sem `--allow-missing-sharp`.
+
+## 0.6.0-alpha.10
+
+- Segurança: `formAction()` e `clientAction()` vinculam o token ao caminho canônico da rota e rejeitam tokens sem selo, impedindo que uma ação protegida seja chamada por outra rota.
+- Segurança: o roteamento de idiomas e o servidor rejeitam redirecionamentos protocol-relative (`//` e `/\`).
+- Segurança: `tessurix upgrade` valida estritamente os nomes `@tessurix/*` antes de chamar o gerenciador de pacotes no Windows.
+- Correção: modais fechados com `forceMount` em `Popover`, `DropdownMenu`/`ContextMenu` e `DialogOverlay` não travam mais rolagem, cliques ou leitores de tela.
+- Licença e entrega: `@tessurix/server` passa a declarar `Apache-2.0 AND OFL-1.1` pela fonte Inter embutida (`ssr/inter.woff2` e `ssr/inter-LICENSE.txt`); o workflow de release valida o digest SHA-256 do manifesto fora de banda e exige `npm >= 11.21.0`; e `test:tooling` inclui as 12 suítes que faltavam.
+
+- Páginas de leitura sem links, formulários ou ilhas podem abrir em produção sem baixar o módulo de navegação. O HTML inclui um módulo menor que restaura o tema e acompanha a conexão.
+- Páginas de servidor sem ilhas ou scripts extras podem receber automaticamente o CSS da rota no HTML. Quando a seleção cabe no limite, a folha completa só é baixada quando há intenção de navegar ou começa a primeira navegação interna. Use `export const criticalCss = false` na página para desligar a seleção automática.
+- Páginas com folhas grandes podem exportar `criticalCss` para exibir o conteúdo inicial enquanto a folha completa é baixada. O comando `pnpm bench:critical` compara as duas formas com o Next.js no Lighthouse móvel.
+- Em produção, quando o CSS do projeto e o das fontes ficam fora do HTML, o navegador pede uma única folha de estilos. Páginas com `stylesheet = false` continuam recebendo só as fontes.
 - `tessurix build` guarda no cache o TypeScript já compilado pelo Node, e cada processo do build o carrega em um terço do tempo. Em um projeto com 70 páginas e rotas, o build com um componente mudado foi de 3,5 s para 3,1 s.
 - No servidor, as páginas dividem um arquivo só com o React, em vez de cada uma levar a sua cópia. No mesmo projeto, o build sem cache foi de 7,7 s para 6,4 s, e com um componente mudado, de 3,4 s para 2,7 s. O servidor inicia em 0,9 s, e não em 1,4 s, com 178 MB, e não 216 MB. A ordem em que os módulos rodam e os contextos de cada página não mudam.
 - O navegador baixa menos JavaScript: cada arquivo pede ao pedaço comum só o que usa. Antes, com duas ou mais ilhas em React, o runtime inteiro ia junto. Em um projeto convertido do Next.js, uma página comum foi de 127 KB para 106 KB transferidos, e a inicial, de 172 KB para 142 KB.

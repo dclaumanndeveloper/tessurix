@@ -12,6 +12,7 @@ function renderMarker({
   busy?: boolean
 }) {
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-label is only passed when role is separator
     <div
       class={'tx-row tx-marker ' + (variant === 'row' ? 'tx-panel' : '')}
       role={variant === 'status' ? 'status' : variant === 'separator' ? 'separator' : 'note'}

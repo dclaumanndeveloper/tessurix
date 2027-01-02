@@ -122,8 +122,8 @@ export function dialogKit(name: string): DialogKit {
   const Background = (props: Props) => {
     const { open, content, branches } = useDialog(name + 'Overlay')
     const own = useRef<HTMLElement>(null)
-    const lock = useScrollLock(() => [own.current, content.current, ...branches.nodes])
-    return el('div', { 'data-state': stateOf(open), ...lock, ...props, ref: useRefs(props.ref, own, asSurface as (node: HTMLElement | null) => void), style: { pointerEvents: 'auto', ...props.style } })
+    const lock = useScrollLock(() => [own.current, content.current, ...branches.nodes], { active: open })
+    return el('div', { 'data-state': stateOf(open), ...lock, ...props, ref: useRefs(props.ref, own, asSurface as (node: HTMLElement | null) => void), style: { ...(open ? { pointerEvents: 'auto' } : {}), ...props.style } })
   }
   const Overlay: Part<DialogOverlayProps> = part(name + 'Overlay', ({ forceMount, ...props }) => {
     const { open, modal } = useDialog(name + 'Overlay')
@@ -178,7 +178,7 @@ export function dialogKit(name: string): DialogKit {
       layer,
     )
     useHideOthers(content, sent, modal && open)
-    useGuards(node)
+    useGuards(open ? node : null)
     const view = withBranches(branches, aroundTrap(aroundLayer(el('div', { ...trap, ref: useRefs(trap.ref, content, setNode) }))))
     return modal ? aroundSent(view) : view
   }

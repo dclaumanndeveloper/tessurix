@@ -212,6 +212,18 @@ assert.equal((await pixels(box('width:100%;height:100%;background:red'))).size, 
   await refuses(box('background:conic-gradient(red,blue)'), /Unsupported background/)
   await refuses(box('width:calc(1px + 2px)'), /Unsupported length/)
   await refuses(h('img', { src: 'data:text/plain,x' }), /unsupported image/i)
+  await refuses(h('img', { src: 'data:image/png;base64,' + 'A'.repeat(15 * 1024 * 1024) }), /Image larger than 10 MB/)
+  {
+    const { createServer } = await import('node:http')
+    const srv = createServer((_, res) => res.writeHead(200, { 'content-type': 'image/svg+xml' }).end('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'))
+    await new Promise((done) => srv.listen(0, '127.0.0.1', done))
+    try {
+      const localUrl = 'http://127.0.0.1:' + srv.address().port + '/a.png'
+      await refuses(h('img', { src: localUrl }), /private network/i)
+    } finally {
+      srv.close()
+    }
+  }
   await assert.rejects(new ImageResponse(box(''), { width: 0 }).arrayBuffer(), /Invalid size/)
   console.error = error
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { Chat, chatResponse, DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls, partialJson } from './dist/chat.js'
+import { answerStore, Chat, chatResponse, complete, DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls, partialJson } from './dist/chat.js'
 import { ownPackages } from './tools/next-own.mjs'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 
@@ -100,6 +100,55 @@ const wait = (time) => new Promise((done) => setTimeout(done, time))
   await sent
   await wait(5)
   assert.deepEqual([chat.status, stopped, chat.messages.at(-1).parts.at(-1)?.text], ['ready', true, 'um'])
+}
+{
+  // AnswerStore: starting a second request aborts the first and suppresses its onFinish/onError.
+  const store = answerStore(undefined, '')
+  let firstAborted = false
+  let firstFinished = false
+  let firstErrored = false
+  let secondFinished = ''
+  const first = complete(store, 'um', {
+    streamProtocol: 'text',
+    fetch: (_url, init) =>
+      new Promise((resolve) => {
+        const signal = init.signal
+        signal.addEventListener('abort', () => {
+          firstAborted = true
+          resolve(new Response('parcial'))
+        })
+      }),
+    onFinish: () => {
+      firstFinished = true
+    },
+    onError: () => {
+      firstErrored = true
+    },
+  })
+  const second = complete(store, 'dois', {
+    streamProtocol: 'text',
+    fetch: async () => new Response('ok'),
+    onFinish: (_prompt, text) => {
+      secondFinished = text
+    },
+  })
+  await Promise.all([first, second])
+  assert.deepEqual([firstAborted, firstFinished, firstErrored, secondFinished], [true, false, false, 'ok'])
+  // answerStore() caps inactive entries at 200.
+  const prevDoc = globalThis.document
+  globalThis.document = {}
+  const slot = Symbol.for('tessurix.answers')
+  delete globalThis[slot]
+  try {
+    for (let i = 0; i < 230; i++) answerStore('k-' + i, '')
+    assert.equal(globalThis[slot].size, 200)
+    assert.equal(globalThis[slot].has('k-0'), false)
+    assert.equal(globalThis[slot].has('k-229'), true)
+  } finally {
+    delete globalThis[slot]
+    if (prevDoc === undefined) delete globalThis.document
+    else globalThis.document = prevDoc
+  }
 }
 {
   const convert = (files) => {

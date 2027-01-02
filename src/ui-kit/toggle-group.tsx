@@ -19,6 +19,7 @@ function renderToggleGroup({
 }) {
   const first = options.findIndex((o) => !disabled.includes(o))
   return (
+    // biome-ignore lint/a11y/useSemanticElements: visual toggle button toolbar group, not a form fieldset
     <div
       role="group"
       aria-label={label}

@@ -10,7 +10,7 @@ const renderTable = ({
   columns: string[]
   rows: Child[][]
 }): HTMLElement => (
-  <div class="tx-scroll" tabindex={0} role="region" aria-label={caption}>
+  <section class="tx-scroll" tabindex={0} aria-label={caption}>
     <table class="tx-table">
       <caption>{caption}</caption>
       <thead>
@@ -30,7 +30,7 @@ const renderTable = ({
         ))}
       </tbody>
     </table>
-  </div>
+  </section>
 )
 
 export const Table = uiComponent('table', renderTable)

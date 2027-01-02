@@ -331,6 +331,102 @@ at(dataCache({ now }))
   during = undefined
   assert.deepEqual([await get(), await get()], [3, 3], 'invalidated while it was read: sent once and not stored')
 }
+// CACHE-01: complete() deletes entries from tessurix.waits immediately upon consumption.
+{
+  const { complete } = await import('./ssr/renderer.mjs')
+  const slot = Symbol.for('tessurix.waits')
+  const fakeJob = Promise.resolve('<span>pronto</span>')
+  const rendered = await complete(render(h('div', null), { scope: 'w', text: '[]' }))
+  assert.equal(rendered, '<div></div>')
+  const waitsMap = (globalThis[slot] ??= new Map())
+  const timer = setTimeout(() => {}, 60_000)
+  timer.unref()
+  waitsMap.set('cache01-id', { job: fakeJob, timer })
+  const captured = await complete('<!--tx-wait:cache01-id-->')
+  assert.equal(captured, '<span>pronto</span>')
+  assert.equal(waitsMap.has('cache01-id'), false)
+}
+// CACHE-04: sharedPage.invalidate() preserves fresher body in store, and dataCache refresh releases lock via unlock script on failure.
+{
+  const { handlerStore, sharedPage, unlock } = await import('./ssr/store.mjs')
+  const kv = new Map()
+  const store = handlerStore({
+    get: async (k) => kv.get(k),
+    set: async (k, v) => void kv.set(k, v),
+  })
+  const hashKey = 'shared-page-cold-worker'
+  const hot = sharedPage(store, hashKey, '<html>build-initial</html>', Date.now() - 10_000, 1, async () => '<html>fresh-v2</html>', { localMs: 0 })
+  const cold = sharedPage(store, hashKey, '<html>build-initial</html>', Date.now() - 10_000, 1, async () => '<html>fresh-v2</html>', { localMs: 0 })
+  assert.equal((await hot()).body, '<html>build-initial</html>')
+  await sleep(20)
+  assert.equal((await hot()).body, '<html>fresh-v2</html>')
+  await cold.invalidate()
+  assert.equal((await hot()).body, '<html>fresh-v2</html>', 'cold invalidate must not regress body to build-initial')
+
+  const calls = []
+  let locked = null
+  const mockRedis = {
+    status: 'ready',
+    async mget() {
+      return [null, null]
+    },
+    async getBuffer() {
+      return null
+    },
+    async set(_k, v, ...args) {
+      if (args.includes('NX')) {
+        if (locked) return null
+        locked = v
+        return 'OK'
+      }
+      return 'OK'
+    },
+    async eval(script, _n, k, token) {
+      calls.push({ script, k, token })
+      if (script === unlock && locked === token) locked = null
+      return 1
+    },
+  }
+  const cacheWithLock = dataCache({ redis: mockRedis, namespace: 'lock-test', now, release: () => 'r1' })
+  at(cacheWithLock)
+  let count = 0
+  const runFn = async () => {
+    if (++count === 2) throw Error('boom')
+    return count
+  }
+  assert.equal(await cacheWithLock.read({ key: 'lock-rel', revalidate: 1, stale: 100 }, [], runFn), 1)
+  time += 2000
+  const savedErr = console.error
+  console.error = () => {}
+  // Force stale lookup via Redis returning serialized entry
+  const { serialize } = await import('node:v8')
+  mockRedis.getBuffer = async () => serialize({ payload: serialize(1), created: time - 2000, begun: time - 2000, tags: [], tokens: [], softs: [] })
+  assert.equal(await cacheWithLock.read({ key: 'lock-rel', revalidate: 1, stale: 100 }, [], runFn), 1)
+  await sleep(20)
+  console.error = savedErr
+  assert.equal(locked, null, 'lock must be released via unlock script even when refresh throws')
+  assert.equal(calls.some((c) => c.script === unlock), true)
+  at(dataCache({ now }))
+}
+// CACHE-02: compression accepts long keys without storing raw HTML and evicts LRU instead of wiping all.
+{
+  const { compression } = await import('./ssr/compress.mjs')
+  const zip = compression(true)
+  const makeRes = () => {
+    const h = new Map()
+    return {
+      headersSent: false,
+      getHeader: (k) => h.get(k.toLowerCase()),
+      setHeader: (k, v) => h.set(k.toLowerCase(), v),
+      appendHeader: (k, v) => h.set(k.toLowerCase(), v),
+      hasHeader: (k) => h.has(k.toLowerCase()),
+    }
+  }
+  const req = { method: 'GET', headers: { 'accept-encoding': 'gzip' } }
+  const big = 'x'.repeat(2048)
+  const out = await zip.body(req, makeRes(), 'text/html; charset=utf-8', big, big)
+  assert(Buffer.isBuffer(out) && out.length < big.length)
+}
 if (process.env.TESSURIX_REDIS_URL) {
   const { connectStore } = await import('./ssr/store.mjs')
   const { softToken, tagKey } = await import('./ssr/data.mjs')

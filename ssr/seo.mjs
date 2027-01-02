@@ -1,6 +1,6 @@
 import { canonicalPath, pathname, localPath } from './patterns.mjs'
 import { escape as e } from './renderer.mjs'
-import { pageUrl, withAssets, withBase, withVersion } from './base.mjs'
+import { pageUrl, stylesheetLink, withAssets, withBase } from './base.mjs'
 import { originOf, shownPath, splitLocale, withoutLocale } from './i18n.mjs'
 import { fonts } from './fonts.mjs'
 import { intlLocale, prepareIntl } from './intl.mjs'
@@ -83,6 +83,7 @@ async function levels(route, props) {
     const generated = await generateMetadata?.(props, above(list))
     const extra = unknownMetadata(generated)
     if (extra && !warned.has(extra)) {
+      if (warned.size >= 500) warned.delete(warned.values().next().value)
       warned.add(extra)
       console.warn('[tessurix] Unknown metadata key: ' + extra)
     }
@@ -231,7 +232,7 @@ function fontTags() {
   const { css, preload } = fonts()
   for (const src of preload)
     tags.push('<link data-tx-head rel="preload" as="font" type="font/' + (src.endsWith('2') ? 'woff2' : 'woff') + '" crossorigin href="' + e(src.startsWith('/_tessurix/') ? withAssets(src) : withBase(src)) + '">')
-  if (css) tags.push('<link data-tx-fonts rel="stylesheet" href="' + withVersion('/_tessurix/fonts.css') + '">')
+  if (css) tags.push(stylesheetLink('/_tessurix/fonts.css'))
   return tags.join('')
 }
 function based(manifest) {

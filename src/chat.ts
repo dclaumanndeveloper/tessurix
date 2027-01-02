@@ -565,9 +565,10 @@ export class Chat<M extends AnyMessage = UIMessage> {
     })
     const running: Running = { state: resume && this.#cut ? this.#cut : assemblyOf(continued, this.#newId()), abort, done }
     const { state } = running
+    this.#running?.abort.abort()
     this.#running = running
     const ready = () => {
-      if (!current()) return
+      if (!current() || this.#running !== running) return
       this.#setStatus('ready')
       if (this.#cut === state) this.#cut = undefined
     }
@@ -613,7 +614,7 @@ export class Chat<M extends AnyMessage = UIMessage> {
       if (aborted || (error as Error)?.name === 'AbortError') {
         aborted = true
         ready()
-      } else if (current()) {
+      } else if (current() && this.#running === running) {
         failed = true
         disconnect = disconnected(error)
         if (disconnect) this.#cut = state
@@ -629,7 +630,7 @@ export class Chat<M extends AnyMessage = UIMessage> {
       try {
         this.options.onFinish?.({ message: message as M, messages: this.#messages, isAbort: aborted, isDisconnect: disconnect, isError: failed, finishReason })
       } finally {
-        if (aborted || failed || interrupted) this.#paused = true
+        if ((aborted || failed || interrupted) && this.#running === running) this.#paused = true
         if (this.#running === running) this.#running = undefined
         leave()
       }
@@ -722,6 +723,9 @@ export class AnswerStore<T> {
     this.state = { ...this.state, ...change }
     for (const run of [...this.#listeners]) run()
   }
+  get active(): boolean {
+    return this.#listeners.size > 0 || this.#abort !== undefined
+  }
   stop = (): void => {
     this.#abort?.abort()
     this.#abort = undefined
@@ -729,6 +733,7 @@ export class AnswerStore<T> {
   }
   /** Runs a request. Another one, or stop(), leaves this one without effect. */
   async run<R>(empty: T, wait: number | undefined, job: (signal: AbortSignal, show: (value: T) => void) => Promise<R>, onError: ((error: Error) => void) | undefined, by?: object): Promise<R | null | undefined> {
+    this.#abort?.abort()
     const abort = new AbortController()
     this.#abort = abort
     const mine = () => this.#abort === abort
@@ -744,7 +749,7 @@ export class AnswerStore<T> {
     } catch (error) {
       slow?.flush()
       if ((error as Error)?.name === 'AbortError') return null
-      if (error instanceof Error) onError?.(error)
+      if (mine() && error instanceof Error) onError?.(error)
       if (mine()) this.set({ error: error instanceof Error ? error : Error(String(error)) })
       return undefined
     } finally {
@@ -756,13 +761,26 @@ export class AnswerStore<T> {
   }
 }
 const slot = Symbol.for('tessurix.answers')
+const maxAnswerStores = 200
 /** The answer of an id, one for the whole page. On the server each component has its own. */
 export function answerStore<T>(name: string | undefined, value: T): AnswerStore<T> {
   if (name === undefined || typeof document === 'undefined') return new AnswerStore(value)
   const place = globalThis as { [slot]?: Map<string, AnswerStore<Any>> }
-  place[slot] ??= new Map()
-  const store = place[slot].get(name) ?? new AnswerStore(value)
-  place[slot].set(name, store)
+  const map = (place[slot] ??= new Map())
+  const existing = map.get(name)
+  if (existing) {
+    map.delete(name)
+    map.set(name, existing)
+    return existing
+  }
+  const store = new AnswerStore(value)
+  map.set(name, store)
+  if (map.size > maxAnswerStores) {
+    for (const [key, candidate] of map) {
+      if (map.size <= maxAnswerStores) break
+      if (key !== name && !candidate.active) map.delete(key)
+    }
+  }
   return store
 }
 const post = async (api: string, body: unknown, { fetch: own = fetch, headers, credentials, signal }: { fetch?: typeof globalThis.fetch | undefined; headers: Record<string, string>; credentials: RequestCredentials | undefined; signal: AbortSignal }) =>
@@ -784,6 +802,7 @@ export function complete(store: AnswerStore<string>, prompt: string, { api = '/a
           if (chunk.type === 'text-delta') add(chunk.delta)
           else if (chunk.type === 'error') throw Error(chunk.errorText)
         }
+      if (signal.aborted) return null
       onFinish?.(prompt, text)
       return text
     },
@@ -818,7 +837,9 @@ export function requestObject<R>(store: AnswerStore<DeepPartial<R> | undefined>,
         ;[value, before] = [next, written]
         show(value)
       }
+      if (signal.aborted) return null
       const { value: object, error } = onFinish ? await checkSchema(schema, value) : {}
+      if (signal.aborted) return null
       await onFinish?.({ object, error })
     },
     onError,

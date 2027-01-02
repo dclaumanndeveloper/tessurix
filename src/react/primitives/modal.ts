@@ -202,7 +202,8 @@ export function useScrollLock(boxes: () => (Element | null | undefined)[], optio
     )
     return () => {
       end.abort()
-      locks.splice(locks.indexOf(lock), 1)
+      const index = locks.indexOf(lock)
+      if (index >= 0) locks.splice(index, 1)
     }
   }, [lock, active])
   const mark = (event: { nativeEvent: Event }) => void lock.mine.add(event.nativeEvent)

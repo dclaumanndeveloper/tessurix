@@ -193,7 +193,7 @@ export function menuKit(name: string, css: string): MenuKit {
     const fall = useRef(0)
     const pending = useRef<(() => void) | null>(null)
     useBranch(node)
-    useGuards(node)
+    useGuards(open ? node : null)
     const enabled = () => inOrder(items.keys()).filter((item) => !items.get(item)?.disabled)
     const forget = useLast(() => {
       clearTimeout(waiting.current)
@@ -337,11 +337,12 @@ export function menuKit(name: string, css: string): MenuKit {
     return withBranches(branches, provideInside(inside, aroundTrap(aroundLayer(aroundRoving(createElement(popper.Content, { ...trap, ref: useRefs(trap.ref, box, setContent, setNode) }))))))
   }
   const Modal = (props: Props) => {
+    const { open } = useMenu(name + 'Content')
     const box = useRef<HTMLElement>(null)
     const [sent, around] = useSent()
     const branches = useBranches()
-    const extra = useScrollLock(() => [box.current, ...branches.nodes])
-    useHideOthers(box, sent, true)
+    const extra = useScrollLock(() => [box.current, ...branches.nodes], { active: open })
+    useHideOthers(box, sent, open)
     return around(createElement(Panel, { ...props, trapped: true, branches, extra, ref: useRefs(props.ref, box), onFocusOutside: on(props.onFocusOutside, (event: FocusOutsideEvent) => event.preventDefault(), true) }))
   }
   const Content = part<Props>(name + 'Content', ({ forceMount, ...props }) => {

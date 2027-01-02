@@ -55,6 +55,7 @@ export function titleText(levels) {
   }
   return text
 }
+const validAttr = (key) => /^[a-z][a-z0-9-]*$/i.test(key) && !/^on/i.test(key)
 export function headTags(m, { url, title, og, twitter, images, card }) {
   const tags = []
   const text = (value) => (value instanceof Date ? value.toISOString() : String(value))
@@ -63,7 +64,7 @@ export function headTags(m, { url, title, og, twitter, images, card }) {
   }
   const property = (key, value) => meta(key, value, 'property')
   const link = (rel, href, more = {}) => {
-    const extra = Object.entries(more).map(([key, value]) => (value == null ? '' : ' ' + key + '="' + e(String(value)) + '"'))
+    const extra = Object.entries(more).map(([key, value]) => (value == null || !validAttr(key) ? '' : ' ' + key + '="' + e(String(value)) + '"'))
     tags.push('<link data-tx-head rel="' + e(rel) + '"' + extra.join('') + ' href="' + e(url(href)) + '">')
   }
   /** An address of the site may be local. Any other text stays as it is. */

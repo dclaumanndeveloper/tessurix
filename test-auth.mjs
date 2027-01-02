@@ -289,6 +289,13 @@ await serve('start', async (base, log) => {
   // The same address by another way.
   const twin = visitor(base)
   assert.equal(await twin.enter('github', db), '/entrar?error=AccountNotLinked&callbackUrl=%2Fpainel')
+  // An OAuth flow started while logged out cannot be linked onto a logged-in session at callback time.
+  const hijacked = visitor(base)
+  const hijackHtml = await (await hijacked.post(db.path + '/signin/github', { callbackUrl: '/painel' })).text()
+  const hijackAway = /content="0;url=([^"]+)"/.exec(hijackHtml)[1].replaceAll('&amp;', '&')
+  const hijackBack = await hijacked.go(hijackAway)
+  hijacked.jar.set('tessurix.session', first.jar.get('tessurix.session'))
+  assert.equal((await hijacked.go(hijackBack.headers.get('location'))).headers.get('location'), '/entrar?error=AccountNotLinked&callbackUrl=%2Fpainel')
   assert.equal(await first.enter('github', db), '/painel', 'who is inside adds a way')
   assert.equal(await twin.enter('github', db), '/painel')
   assert.equal((await twin.session(db.path)).user.id, state.users[0].id)

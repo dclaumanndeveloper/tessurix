@@ -28,8 +28,8 @@ import { installFetch, locate, memoryOf, oneRender } from './fetch.mjs'
 import { installIntl, prepareIntl, textsOf } from './intl.mjs'
 import { withoutVisitor } from './request.mjs'
 import { complete, escape, styleText } from './renderer.mjs'
-import { basePath, crossOrigin, fillVersions, pageUrl, setAssets, setCrossOrigin, setBase, setSlash, versions, withAssets, withVersion } from './base.mjs'
-import { fonts, loadFonts } from './fonts.mjs'
+import { basePath, combinedPath, crossOrigin, fillVersions, pageUrl, setAssets, setCrossOrigin, setBase, setSlash, stylesheetLink, versions, withAssets, withVersion } from './base.mjs'
+import { combinedCss, fonts, loadFonts } from './fonts.mjs'
 import { selected, withProps } from './slots.mjs'
 import { control } from './control.mjs'
 import { anonymous, attempt, digest, drawShell, fillHoles, holeMark, holeView, pack, unread, withData, withFill } from './shell.mjs'
@@ -154,7 +154,8 @@ async function documentParts(route, props, meta = {}, regions, frames) {
   const parts = selected(route.tree ?? [], props.params ?? {})
   const places = regionsOf(route, props)
   frames ??= await framesOf(route, props, regions)
-  const css = page.stylesheet === false ? '' : '<link rel="stylesheet" href="' + withVersion('/style.css') + '">'
+  const marker = page.criticalCss !== undefined ? '<!--tx-critical:' + route.id + '-->' : ''
+  const css = page.stylesheet === false ? '' : marker + stylesheetLink('/style.css')
   const script = serverOnly ? '' : withAssets('/_tessurix/' + route.asset + '.js')
   const preload = script ? '<link rel="modulepreload"' + credentials() + ' href="' + script + '">' : ''
   let head = `<!doctype html><html lang="${escape(meta.locale ?? 'pt-BR')}" dir="${escape(meta.dir ?? 'ltr')}"${rootAttributes(route.site?.html)}><head><meta charset="utf-8"><meta name="viewport" content="${escape(meta.viewport ?? viewportText())}">${meta.title === null ? '' : '<title>' + escape(meta.title ?? page.title ?? 'Tessurix') + '</title>'}${css}${meta.html ?? '<meta data-tx-head name="robots" content="noindex">'}${meta.fonts ?? ''}${preload}${boot()}</script></head><body><div id="tessurix"${basePath() ? ' data-base="' + basePath() + '"' : ''}>`
@@ -226,7 +227,7 @@ const withoutMarks = (html) => html.replace(/<!--tx-region:[\w-]+-->/g, '')
 /** regions: receives the parts of the page that are sent later. Without it, the page is complete.
  * frame: the document, when it is known. */
 async function output(route, props, regions, frame) {
-  locate(at(props, 'p'))
+  locate(at(props, 'p'), memoryOf()?.actionPath ?? canonicalPath(props.path ?? '/'))
   // The layouts may read it before the metadata is ready.
   props.locale ??= language(route.site, props.params)
   await prepareIntl(route, props)
@@ -253,16 +254,27 @@ async function output(route, props, regions, frame) {
   liftHeads(whole)
   return regions?.length || regions?.head ? streamed(whole) : whole.join('')
 }
+const headAllowed = new Set(['title', 'base', 'link', 'meta', 'style', 'script', 'noscript'])
 /** What Head of @tessurix/react received inside the page goes to the head of the document. */
 function liftHeads(parts) {
   if (!parts.some((part) => part.includes('<template data-tx-heads="'))) return
+  const sign = globalThis[Symbol.for('tessurix.sign')]
   const list = []
   for (const [i, part] of parts.entries())
-    parts[i] = part.replace(/<template data-tx-heads="([^"]*)"><\/template>/g, (_, json) => {
-      list.push(...JSON.parse(json.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code))))
+    parts[i] = part.replace(/<template data-tx-heads="([^"]*)"(?: data-tx-code="([\w-]*)")?><\/template>/g, (_, json, mark) => {
+      const raw = json.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code))
+      if (sign && !(mark && sign('heads\0' + raw, mark))) return ''
+      try {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed))
+          for (const item of parsed)
+            if (Array.isArray(item) && typeof item[0] === 'string' && headAllowed.has(item[0]) && typeof item[1] === 'string' && typeof item[2] === 'string')
+              list.push(item)
+      } catch {}
       return ''
     })
   const end = parts[0].indexOf('</head>')
+  if (end < 0) return
   let head = parts[0].slice(0, end)
   for (const [name, about, html] of list) {
     if (name === 'title') head = head.replace(/<title>[^<]*<\/title>|$/, () => html)
@@ -357,6 +369,7 @@ async function shellOf(route, params, path) {
   let contexts
   const { why, failed, values, parts, holes, shapes, data, fill, tags, life } = await drawShell(() => {
     contexts = memoryOf()?.contexts
+    locate(at(here, 'p'), canonicalPath(path))
     return pageParts(route, anonymous(here, route.nonce), here)
   }, intl)
   // A failure may pass, such as a database that was away.
@@ -904,7 +917,13 @@ export async function loadRoutes(redis, waitUntil) {
   await loadFonts()
   const version = (body) => createHash('sha256').update(body).digest('hex').slice(0, 12)
   versions['/_tessurix/navigation.js'] = version(scripts.get('/_tessurix/navigation.js'))
-  versions['/style.css'] = version(await readFile('dist/style.css'))
+  const reading = await readFile('.tessurix/reading.js', 'utf8').catch((error) => {
+    if (error.code !== 'ENOENT') throw error
+  })
+  const style = await readFile('dist/style.css')
+  const combined = combinedCss(style)
+  if (combined) versions[combinedPath] = version(combined)
+  versions['/style.css'] = version(style)
   versions['/_tessurix/fonts.css'] = version(fonts().css)
   const rules = await compileRules(config)
   const outer = await compileRules(config, true)
@@ -942,6 +961,7 @@ export async function loadRoutes(redis, waitUntil) {
   }
   pages.forEach(placed)
   const assets = resources(config, pages, JSON.parse(await readFile('.tessurix/assets.json', 'utf8')))
+  if (combined) assets.set(combinedPath, { type: 'text/css; charset=utf-8', body: combined })
   setManifest(routes.some((r) => r.meta === 'manifest'))
   for (const { meta, segments, file } of routes)
     if (meta) {
@@ -1031,10 +1051,21 @@ export async function loadRoutes(redis, waitUntil) {
       .then(() => instrumentation?.onRequestError?.(error, { id: '', method: 'GET', route: name, path, headers: {}, type: 'render', revalidate: 'stale' }))
       .catch(() => {})
   }
+  const release = createHash('sha256')
+    .update(JSON.stringify(manifest))
+    .update(JSON.stringify(config.site ?? {}))
+  for (const r of routes)
+    if (r.kind !== 'island' && !r.pending) release.update(await readFile('.tessurix/' + r.id + '.mjs'))
+  release
+    .update(await readFile('.tessurix/assets.json'))
+    .update(await readFile('.tessurix/navigation.js'))
+    .update(reading ?? '')
+    .update(await readFile('dist/style.css'))
+  const id = release.digest('hex').slice(0, 16)
   const data = installCache(dataCache({ redis, namespace, waitUntil, release: () => id, maxBytes: size, failed: (key, error) => lateFailure('cache("' + key + '") refresh failed; retaining the last value', error, 'cache("' + key + '")') }))
-  let id = ''
   const cache = new Map(),
     pending = new Map()
+  let dynamicCount = 0
   const key = (type, value) => tagKey(namespace, type, value)
   const usedKey = (route, path) =>
     'tessurix:used:' + createHash('sha256').update(JSON.stringify([namespace, route.digest, path])).digest('hex')
@@ -1215,15 +1246,23 @@ export async function loadRoutes(redis, waitUntil) {
       begun,
       indirect: route.dynamic || !!route.shells || tags.length > 0 || seen.size > 0 || !ttl,
     }
-    if ((route.dynamic || route.shells) && cache.size >= 512) {
+    if ((route.dynamic || route.shells) && dynamicCount >= 512) {
       for (const [k, v] of cache)
         if (v.route.dynamic || v.route.shells) {
           cache.delete(k)
+          dynamicCount--
           break
         }
     }
     // A version that started before the one in place is older.
-    if ((cache.get(path)?.begun ?? 0) < begun) cache.set(path, entry)
+    const prev = cache.get(path)
+    if ((prev?.begun ?? 0) < begun) {
+      const wasDynamic = !!(prev?.route.dynamic || prev?.route.shells)
+      const isDynamic = !!(entry.route.dynamic || entry.route.shells)
+      cache.set(path, entry)
+      if (isDynamic && !wasDynamic) dynamicCount++
+      else if (!isDynamic && wasDynamic) dynamicCount--
+    }
     return entry
   }
   for (const route of pages)
@@ -1245,7 +1284,7 @@ export async function loadRoutes(redis, waitUntil) {
     let epoch = '',
       hard = '',
       until = entry?.until
-    if (redis && (entry?.indirect ?? true)) {
+    if (redis) {
       const own = labels(route, params)
       const seen = used(route, path)
       if (redis.status === 'ready') {
@@ -1428,20 +1467,10 @@ export async function loadRoutes(redis, waitUntil) {
       },
     }
   }
-  const release = createHash('sha256')
-    .update(JSON.stringify(manifest))
-    .update(JSON.stringify(config.site ?? {}))
-  for (const r of routes)
-    if (r.kind !== 'island' && !r.pending) release.update(await readFile('.tessurix/' + r.id + '.mjs'))
-  release
-    .update(await readFile('.tessurix/assets.json'))
-    .update(await readFile('.tessurix/navigation.js'))
-    .update(await readFile('dist/style.css'))
   const fixedLabels = new Map()
   for (const r of [...apis, ...pages])
     if (!r.segments.some((x) => x.startsWith(':')))
       fixedLabels.set('/' + r.segments.join('/'), '/' + r.segments.join('/'))
-  id = release.digest('hex').slice(0, 16)
   const editions = new Map()
   /** Development: builds the page and puts it in the place of the empty one. */
   const open = (route) =>
@@ -1522,6 +1551,8 @@ export async function loadRoutes(redis, waitUntil) {
     },
     scripts,
     assets,
+    reading: reading && !config.assetPrefix && !config.crossOrigin && { code: reading, tag: boot() + '</script>' },
+    criticalCss: new Map(pages.filter((r) => r.page.criticalCss !== undefined).map((r) => [r.id, r.page.criticalCss])),
     cdn,
     config,
     origins,
@@ -1546,7 +1577,7 @@ export async function loadRoutes(redis, waitUntil) {
         const params = match(route.segments, path)
         if (!params) continue
         const { actions } = route.page
-        const action = actions && Object.hasOwn(actions, name) ? actions[name] : openedAction(name)
+        const action = actions && Object.hasOwn(actions, name) ? actions[name] : openedAction(name, canonicalPath(path))
         return { path, name, params, action }
       }
     },
@@ -1569,7 +1600,7 @@ export async function loadRoutes(redis, waitUntil) {
     const { segments, tree, page, View } = route.intercepts[i]
     const params = match(segments, path)
     const props = { params, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
-    locate(at(props, 'i'))
+    locate(at(props, 'i'), canonicalPath(path))
     try {
       const { title, locale } = await metadata({ site: route.site, page, segments }, props)
       const view = await route.settle(await View(props))
@@ -1586,7 +1617,7 @@ export async function loadRoutes(redis, waitUntil) {
     const { early } = context
     if (early && live) return
     const fixed = live ? undefined : cache.get(path)
-    if (fixed?.route.static && !fixed.indirect && !early) return { status: 200, ...(await fixed.get()) }
+    if (fixed?.route.static && !fixed.indirect && !redis && !early) return { status: 200, ...(await fixed.get()) }
     for (const route of pages) {
       const params = match(route.segments, path)
       if (!params) continue
@@ -1596,7 +1627,7 @@ export async function loadRoutes(redis, waitUntil) {
       // The shared part is all that the project allows before the click.
       if (early && ['prefetch', 'navigation'].includes(staticLevel(route))) context = { ...context, early: 'shell' }
       const props = { locale, params, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
-      locate(at(props, 'p'))
+      locate(at(props, 'p'), canonicalPath(path))
       try {
         if (route.files && !route.shells && !live) {
           const result = await serveStatic(route, params).catch((error) => {
@@ -1647,7 +1678,7 @@ export async function loadRoutes(redis, waitUntil) {
       if (unknown) {
         const props = { params: {}, path, query: new URLSearchParams(query), user, ssoEnabled, ...context }
         await prepareIntl(unknown, props)
-        locate(at(props, 'p'))
+        locate(at(props, 'p'), canonicalPath(path))
         const [head, tail] = await documentParts(unknown, props, await metadata(unknown, props))
         return { status: 404, body: head + await complete(unknown.render(await unknown.settle(await unknown.page.default(props)), at(props, 'p'))) + tail }
       }

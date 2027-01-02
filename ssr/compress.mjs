@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { constants, crc32, createBrotliCompress, createGzip, brotliCompress, deflateRawSync, gzip } from 'node:zlib'
 import { promisify } from 'node:util'
 
@@ -46,7 +47,7 @@ export function compression(enabled, sheet) {
   // Vercel compresses at the edge.
   if (process.env.VERCEL === '1') enabled = false
   // Scripts, styles and stored pages do not change between requests, so each is compressed once.
-  const saved = { br: new Map(), gzip: new Map() }
+  const saved = new Map()
   let bytes = 0
   const splice = enabled && sheet?.length >= minimum ? spliced(sheet) : undefined
   /** Only when the CSS is most of the page. In the others, Brotli makes a smaller file, outside the main thread. */
@@ -67,7 +68,14 @@ export function compression(enabled, sheet) {
     async body(req, res, type, body, key) {
       const name = encoding(req, res, type)
       if (!name || body == null || req.method === 'HEAD') return body
-      const ready = key === undefined ? undefined : saved[name].get(key)
+      const cacheKey = key === undefined ? undefined : typeof key === 'string' && key.length > 128 ? createHash('sha256').update(key).digest('hex') : String(key)
+      const entryKey = cacheKey === undefined ? undefined : name + ':' + cacheKey
+      const hit = entryKey === undefined ? undefined : saved.get(entryKey)
+      if (hit) {
+        saved.delete(entryKey)
+        saved.set(entryKey, hit)
+      }
+      const ready = hit?.data
       // A text never has fewer bytes than its length, and counting them reads all of it.
       if (!ready && body.length < minimum && Buffer.byteLength(body) < minimum) return body
       const joined = key === undefined ? join(req, body) : undefined
@@ -76,13 +84,14 @@ export function compression(enabled, sheet) {
         joined ??
         (await (name === 'br' ? asyncBrotli(body, quality(key === undefined ? 4 : 9)) : asyncGzip(body)))
       if (!res.headersSent) res.setHeader('Content-Encoding', joined ? 'gzip' : name)
-      if (!ready && key !== undefined && data.length < 4 * 1024 * 1024) {
-        saved[name].set(key, data)
-        bytes += data.length
-        if (bytes > 32 * 1024 * 1024) {
-          saved.br.clear()
-          saved.gzip.clear()
-          bytes = 0
+      if (!ready && entryKey !== undefined && data.length < 4 * 1024 * 1024) {
+        const cost = data.length + entryKey.length * 2
+        saved.set(entryKey, { data, cost })
+        bytes += cost
+        for (const [oldKey, oldVal] of saved) {
+          if (bytes <= 32 * 1024 * 1024) break
+          saved.delete(oldKey)
+          bytes -= oldVal.cost
         }
       }
       return data

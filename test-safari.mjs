@@ -31,6 +31,19 @@ try {
   const input = await find('#team')
   await input.sendKeys('Eng', Key.ENTER)
   assert.equal(await input.getAttribute('value'), 'Engenharia')
+  const menuTrigger = await find('[data-example=DropdownMenu] button[aria-controls]')
+  await menuTrigger.click()
+  await driver.actions().sendKeys(Key.ESCAPE).perform()
+  assert.equal(await menuTrigger.getAttribute('aria-expanded'), 'false')
+  assert(await driver.executeScript('return document.activeElement===arguments[0]', menuTrigger))
+  const accordionSummary = await find('[data-example=Accordion] summary')
+  const accordionDetails = await find('[data-example=Accordion] details')
+  const wasOpen = await accordionDetails.getAttribute('open')
+  await accordionSummary.click()
+  assert.notEqual(await accordionDetails.getAttribute('open'), wasOpen)
+  const switchInput = await find('[data-example=Switch] input[role=switch]')
+  await switchInput.click()
+  assert.equal(await switchInput.isSelected(), true)
   const result = {
     browser: (await driver.getCapabilities()).getBrowserVersion(),
     examples: elements.length,

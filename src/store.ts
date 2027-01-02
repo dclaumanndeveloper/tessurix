@@ -157,7 +157,16 @@ export function persist<T, X = Nothing, P = T>(creator: Creator<T, X>, given: Pe
     const starting = new Set<(state: T) => void>()
     const finished = new Set<(state: T) => void>()
     let hydrated = false
-    const save = () => options.storage!.setItem(options.name, { state: options.partialize({ ...get() }), version: options.version })
+    const save = () => {
+      try {
+        const result = options.storage!.setItem(options.name, { state: options.partialize({ ...get() }), version: options.version })
+        if (result && typeof (result as PromiseLike<void>).then === 'function')
+          return Promise.resolve(result).catch((error) => console.warn('[tessurix] The state "' + options.name + '" could not be saved', error))
+      } catch (error) {
+        console.warn('[tessurix] The state "' + options.name + '" could not be saved', error)
+      }
+      return undefined
+    }
     const plain = store.setState
     store.setState = (...values) => {
       plain(...values)

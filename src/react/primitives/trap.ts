@@ -5,7 +5,7 @@ import { pageOf, viewOf } from './layer.js'
 
 // ---------- What Tab reaches ----------
 const isRadio = (node: Element | null | undefined): node is HTMLInputElement => (node as HTMLInputElement | null | undefined)?.type === 'radio' && node?.tagName === 'INPUT'
-export const canTab = (node: HTMLElement) => !(node as HTMLInputElement).disabled && !node.matches(':disabled') && !node.hidden && !(node.tagName === 'INPUT' && (node as HTMLInputElement).type === 'hidden') && node.tabIndex >= 0
+export const canTab = (node: HTMLElement) => !(node as HTMLInputElement).disabled && !node.matches(':disabled') && !node.hidden && !(node.tagName === 'INPUT' && (node as HTMLInputElement).type === 'hidden') && node.tabIndex >= 0 && !node.closest('[inert]')
 export function isVisible(node: Element): boolean {
   if (node.checkVisibility) return node.checkVisibility({ checkVisibilityCSS: true })
   if (viewOf(node).getComputedStyle(node).visibility === 'hidden') return false
@@ -17,6 +17,17 @@ const sameGroup = (a: HTMLInputElement, b: HTMLInputElement) => a === b || (a.na
 const skipped = (node: Element) =>
   isRadio(node) && !node.checked && node.name !== '' && [...(node.getRootNode() as Document).querySelectorAll<HTMLInputElement>('input[type=radio]')].some((other) => other.checked && sameGroup(other, node) && canTab(other) && isVisible(other) && !other.closest('[inert]'))
 export const tabStops = (box: Element, also?: Element): HTMLElement[] => [...box.querySelectorAll<HTMLElement>('*')].filter((node) => node === also || (canTab(node) && !skipped(node)))
+const allStops = (box: Element, branches?: HTMLElement[], also?: Element): HTMLElement[] => {
+  const seen = new Set<HTMLElement>()
+  const out: HTMLElement[] = []
+  for (const part of [box, ...(branches ?? []).filter((branch) => !box.contains(branch))])
+    for (const stop of tabStops(part, also))
+      if (!seen.has(stop)) {
+        seen.add(stop)
+        out.push(stop)
+      }
+  return out
+}
 /** The ones after it. From a radio, the others of its group are not the next stop. */
 export const stopsAfter = (stops: HTMLElement[], now: Element | null): HTMLElement[] => stops.slice(stops.indexOf(now as HTMLElement) + 1).filter((stop) => !(isRadio(now) && isRadio(stop) && !stop.checked && sameGroup(stop, now)))
 /** The first one that takes the focus. */
@@ -64,6 +75,7 @@ export function useBranch(node: HTMLElement | null): void {
 // ---------- The focus ----------
 interface Scope {
   paused: boolean
+  closing?: boolean
 }
 let scopes: Scope[] = []
 const leave = (scope: Scope) => {
@@ -147,6 +159,7 @@ export function useTrap(node: HTMLElement | null, { loop = false, trapped = fals
     let undo: (() => void) | undefined
     const mount = (box: HTMLElement, before: Element | null, late: boolean) => {
       clearTimeout(closing.current)
+      scope.closing = false
       enter(scope)
       const now = focused(box)
       const from = box.contains(now) ? before : now
@@ -170,10 +183,16 @@ export function useTrap(node: HTMLElement | null, { loop = false, trapped = fals
       }
       return () => {
         wait.abort()
+        scope.closing = true
         // React may take it away and bring it back in the same moment.
         closing.current = window.setTimeout(() => {
-          if (autoFocus(box, 'autoFocusOnUnmount', close)) moveFocus(from ?? pageOf(box).body, { select: true })
+          closing.current = 0
+          const idx = scopes.indexOf(scope)
+          const superseded = idx < 0 || scopes.slice(0, idx).some((other) => !other.closing)
           leave(scope)
+          if (superseded) return
+          const target = from?.isConnected ? from : pageOf(box).body
+          if (autoFocus(box, 'autoFocusOnUnmount', close)) moveFocus(target, { select: true })
         })
       }
     }
@@ -199,14 +218,14 @@ export function useTrap(node: HTMLElement | null, { loop = false, trapped = fals
     const box = event.currentTarget
     const now = focused(box) as HTMLElement | null
     if (!now) return
-    const stops = tabStops(box).filter(isVisible)
+    const stops = allStops(box, branches).filter(isVisible)
     if (event.shiftKey) stops.reverse()
     const edge = stops.at(-1)
     if (!edge) return void (now === box && event.preventDefault())
     let ends = now === edge
-    if (!ends && box.contains(now) && (isRadio(now) || isRadio(edge))) {
+    if (!ends && owns(now) && (isRadio(now) || isRadio(edge))) {
       // From a radio, the next stop is out of its group.
-      const all = tabStops(box, now)
+      const all = allStops(box, branches, now)
       if (event.shiftKey) all.reverse()
       const next = stopsAfter(all, now).filter(isVisible)
       if (!next[0]) ends = isRadio(now)

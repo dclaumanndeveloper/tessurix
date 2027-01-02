@@ -418,7 +418,10 @@ async function lock(file) {
   try {
     if (pid && pid !== process.pid) process.kill(pid, 0)
   } catch (error) {
-    if (error.code === 'ESRCH') return writeFile(file, String(process.pid)).then(() => true)
+    if (error.code === 'ESRCH') {
+      await rm(file, { force: true })
+      return writeFile(file, String(process.pid), { flag: 'wx' }).then(() => true, () => false)
+    }
   }
   return false
 }
@@ -826,7 +829,8 @@ setInterval(async()=>{try{const now=await read();first??=now;if(now!==first||JSO
       },
     )
     upstream.on('error', () => {
-      res.statusCode = 502
+      if (res.destroyed) return
+      if (!res.headersSent) res.statusCode = 502
       res.end()
     })
     req.pipe(upstream)

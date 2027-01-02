@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import ts from 'typescript'
-import { environmentManager, hydrate, dehydrate, InfiniteQueryObserver, MutationObserver, notifyManager, QueryClient, QueryObserver, streamedQuery } from './dist/query.js'
+import { environmentManager, hydrate, dehydrate, InfiniteQueryObserver, MutationObserver, notifyManager, onlineManager, QueryClient, QueryObserver, streamedQuery } from './dist/query.js'
 import { own, ownPackages, sharedPackages } from './tools/next-own.mjs'
 import { installedApp, launchBrowser } from './tools/installed-app.mjs'
 
@@ -20,6 +20,55 @@ const wait = (time) => new Promise((done) => setTimeout(done, time))
     const found = new Set(checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(fileOf(place)))).map(({ name }) => name))
     assert.deepEqual([...names].filter((name) => name !== '*' && name && !found.has(name)), [], place)
   }
+}
+{
+  // Cancelling during retry backoff resolves immediately without waiting for retryDelay.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 60_000 } } })
+  let calls = 0
+  const started = Date.now()
+  const run = client.fetchQuery({
+    queryKey: ['backoff-cancel'],
+    queryFn: async () => {
+      calls++
+      throw Error('falha')
+    },
+  })
+  await wait(20)
+  await client.cancelQueries({ queryKey: ['backoff-cancel'] })
+  await assert.rejects(run)
+  assert.equal(calls, 1)
+  assert(Date.now() - started < 1000, 'cancel must clear retry backoff timer promptly')
+
+  // Unsubscribing a QueryObserver listener before microtask flush prevents stale callback execution.
+  const obs = new QueryObserver(client, { queryKey: ['obs-unsub'], enabled: false })
+  let notified = 0
+  const stop = obs.subscribe(() => notified++)
+  client.setQueryData(['obs-unsub'], 'novo')
+  stop()
+  await wait(5)
+  assert.equal(notified, 0)
+
+  // Double unmount() must not corrupt #mounted so a subsequent mount() still subscribes.
+  const reconnectClient = new QueryClient()
+  reconnectClient.unmount()
+  reconnectClient.unmount()
+  reconnectClient.mount()
+  let hits = 0
+  const obs2 = new QueryObserver(reconnectClient, {
+    queryKey: ['remount-wake'],
+    queryFn: async () => ++hits,
+    staleTime: 0,
+    refetchOnReconnect: true,
+  })
+  const unsub = obs2.subscribe(() => {})
+  for (let n = 0; n < 50 && hits < 1; n++) await wait(5)
+  assert.equal(hits, 1)
+  onlineManager.setOnline(false)
+  onlineManager.setOnline(true)
+  for (let n = 0; n < 50 && hits < 2; n++) await wait(5)
+  assert.equal(hits, 2)
+  unsub()
+  reconnectClient.unmount()
 }
 {
   // One request for many, new tries, and data that stays while it is new.

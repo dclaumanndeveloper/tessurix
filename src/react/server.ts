@@ -11,16 +11,19 @@ const clean = (html: string) => checked(html.includes('$$reactFormReplay') ? htm
 const signer = () => Reflect.get(globalThis, Symbol.for('tessurix.sign')) as ((code: string, mark?: string) => unknown) | undefined
 /** The code in HTML that a visitor wrote cannot say that it is from the project. */
 function checked(html: string) {
-  if (!/data-tx-(code|style)/i.test(html)) return html
+  if (!/data-tx-(code|style)|tessurix\/lazy|data-google/i.test(html)) return html
   const sign = signer()
   return html.replace(/<(style|script)(?=[\s/])(?:"[^"]*"|'[^']*'|[^>"'])*>/gi, (tag: string, name: string, at: number) => {
-    if (!/data-tx-(code|style)/i.test(tag)) return tag
+    let next = tag
+    if (name.toLowerCase() === 'script' && /type\s*=\s*["']?tessurix\/lazy["']?|data-google/i.test(next))
+      next = next.replace(/tessurix\/lazy/gi, 'tessurix/blocked').replace(/data-google/gi, 'data-blocked-google').replace(/data-src/gi, 'data-blocked-src')
+    if (!/data-tx-(code|style)/i.test(next)) return next
     const start = at + tag.length
     const end = html.slice(start).search(new RegExp('</' + name, 'i'))
-    const mark = / data-tx-code="([\w-]*)"/.exec(tag)?.[1]
+    const mark = / data-tx-code="([\w-]*)"/.exec(next)?.[1]
     const code = html.slice(start, end < 0 ? undefined : start + end)
-    if (sign ? mark && sign(code, mark) : / data-tx-style=""/.test(tag)) return tag
-    return tag.replace(/data-tx-(code|style)/gi, 'data-blocked')
+    if (sign ? mark && sign(code, mark) : / data-tx-style=""/.test(next)) return next
+    return next.replace(/data-tx-(code|style)/gi, 'data-blocked')
   })
 }
 

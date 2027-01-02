@@ -50,6 +50,7 @@ const renderDrawer = ({
       aria-label={title}
       class="tx-dialog tx-drawer"
     >
+      {/* biome-ignore lint/a11y/useFocusableInteractive: tabindex={0} is lowercase in Tessurix JSX */}
       <span
         tabindex={0}
         role="slider"

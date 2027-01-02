@@ -33,7 +33,7 @@ async function start() {
   return (value, format, react, found) =>
     compile(value, {
       format,
-      remarkPlugins: found ? [[remarkInclude, found, (text) => createProcessor({ format, remarkPlugins }).parse(text)], ...remarkPlugins, [remarkDocs, found]] : remarkPlugins,
+      remarkPlugins: found ? [[remarkInclude, found, (text) => createProcessor({ format, remarkPlugins }).parse(text), process.env.TESSURIX_ROOT ?? process.cwd()], ...remarkPlugins, [remarkDocs, found]] : remarkPlugins,
       rehypePlugins: found ? [[rehypeDocs, { root: process.env.TESSURIX_ROOT ?? '.', ...(options.docs?.themes && { themes: options.docs.themes }) }], ...rehypePlugins] : rehypePlugins,
       ...(react ? { providerImportSource: 'tessurix:react-components' } : { jsx: true, elementAttributeNameCase: 'html', providerImportSource: 'tessurix:components' }),
     })

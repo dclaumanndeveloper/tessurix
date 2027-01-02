@@ -267,3 +267,8 @@
     height: var(--rc-drag-handle-mobile-size);
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .ReactCrop__crop-selection {
+    animation: none;
+  }
+}

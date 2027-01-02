@@ -350,7 +350,7 @@ export function createAuth(config: AuthConfig): Auth {
     return typeof answer === 'string' ? local(answer, at.origin) : undefined
   }
   /** Finds or creates the account, and opens the session. Returns the path that comes next. */
-  async function enter(at: Visitor, provider: RemoteProvider, data: ProviderUser, account: Account, profile: Profile, next: string): Promise<string> {
+  async function enter(at: Visitor, provider: RemoteProvider, data: ProviderUser, account: Account, profile: Profile, next: string, flow?: Flow): Promise<string> {
     const { emailVerified = false, ...person } = data
     if (!person.id || person.id === 'undefined') throw Error('The profile has no id')
     account.providerAccountId = String(person.id)
@@ -364,7 +364,8 @@ export function createAuth(config: AuthConfig): Auth {
       const here = (await auth())?.user
       if (owner) user = owner
       else if (here) {
-        // Who is already inside adds one more way to enter.
+        // Only link when the OAuth flow was started by this same, recently authenticated user.
+        if (!flow?.uId || flow.uId !== here.id) throw new AuthError('AccountNotLinked')
         user = here
         link = true
       } else {
@@ -409,10 +410,22 @@ export function createAuth(config: AuthConfig): Auth {
     attempts.set(key, entry)
     if (++entry.count > most) throw new AuthError('TooManyAttempts')
   }
+  const clientIp = (at: Visitor): string => {
+    if (process.env.TESSURIX_TRUST_PROXY === '1') {
+      const forwarded = at.request.req!.headers['x-forwarded-for']
+      const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim()
+      if (first) return first
+    }
+    return at.request.req!.socket.remoteAddress ?? ''
+  }
   async function byCredentials(at: Visitor, provider: CredentialsProvider, given: Record<string, string>, next: string): Promise<string> {
     const values = Object.fromEntries(Object.keys(provider.fields).map((name) => [name, text(given[name]).slice(0, 4096)]))
-    const visible = Object.entries(values).filter(([name]) => provider.fields[name]?.type !== 'password')
-    const key = hashOf(JSON.stringify([provider.id, at.request.req!.socket.remoteAddress, visible]))
+    const visible = Object.entries(values)
+      .filter(([name]) => provider.fields[name]?.type !== 'password')
+      .map(([name, value]) => [name, value.trim().toLowerCase()])
+    const ip = clientIp(at)
+    const key = hashOf(JSON.stringify([provider.id, ip, visible]))
+    limit(hashOf('cred-ip ' + provider.id + ' ' + ip), 40, 60)
     limit(key, 10, 60)
     const headers = new Headers()
     for (const [name, value] of Object.entries(at.request.req!.headers)) if (value !== undefined && !name.startsWith(':')) headers.set(name, String(value))
@@ -439,7 +452,7 @@ export function createAuth(config: AuthConfig): Auth {
     return localePath(page, says ? own : current()?.locale, false)
   }
   const verifyPage = (next: string) => (pages.verifyRequest ? inLanguage(pages.verifyRequest, next) : path + '/verify-request')
-  const summary = (token: string) => hashOf(token + secrets()[0])
+  const summary = (token: string, secret = secrets()[0]) => hashOf(token + secret)
   async function sendLink(at: Visitor, provider: EmailProvider, given: Record<string, string>, next: string): Promise<string> {
     const to = normal(given.email)
     if (!to) throw new AuthError('EmailSignin')
@@ -460,7 +473,13 @@ export function createAuth(config: AuthConfig): Auth {
   }
   async function byLink(at: Visitor, provider: EmailProvider, given: Record<string, string>, next: string): Promise<string> {
     const to = normal(given.email)
-    const saved = to && given.token ? await adapter!.useVerificationToken!({ identifier: to, token: summary(given.token) }) : undefined
+    let saved: Awaited<ReturnType<NonNullable<AuthAdapter['useVerificationToken']>>> | null | undefined
+    if (to && given.token) {
+      for (const secret of secrets()) {
+        saved = await adapter!.useVerificationToken!({ identifier: to, token: summary(given.token, secret) })
+        if (saved) break
+      }
+    }
     if (!to || !saved || !(new Date(saved.expires).getTime() > Date.now())) throw new AuthError('Verification')
     let user = await adapter!.getUserByEmail!(to)
     // Someone may have registered an address that is not theirs, and would keep the access.
@@ -475,6 +494,21 @@ export function createAuth(config: AuthConfig): Auth {
     } else if (!user.emailVerified) user = await adapter!.updateUser!({ id: user.id, emailVerified: new Date() })
     await openSession(at, user, account, undefined, isNew)
     return isNew && pages.newUser ? inLanguage(pages.newUser, next) : next
+  }
+  // Fallback single-use challenge store when the adapter does not provide verification tokens.
+  const passkeyChallenges = new Map<string, number>()
+  async function recentSessionUser(at: Visitor, windowMs = 900_000): Promise<string | undefined> {
+    if (strategy === 'jwt') {
+      const saved = readToken(at)
+      return saved && Date.now() - saved.i <= windowMs ? saved.t.sub : undefined
+    }
+    const value = readCookie(at, at.session)
+    if (!value) return undefined
+    const found = await adapter!.getSessionAndUser!(hashOf(value))
+    if (!found) return undefined
+    const expires = new Date(found.session.expires).getTime()
+    const issuedAt = expires - maxAge
+    return expires > Date.now() && Date.now() - issuedAt <= windowMs ? found.user.id : undefined
   }
   // ---- passkeys
   interface Asked {
@@ -494,11 +528,7 @@ export function createAuth(config: AuthConfig): Auth {
       const here = (await auth())?.user
       const email = here ? here.email ?? '' : normal(given.email)
       if (email === undefined) throw new AuthError('EmailSignin')
-      if (!here) {
-        limit(hashOf('passkey ' + at.request.req!.socket.remoteAddress), 20, 60)
-        // Whoever already has an account enters first, and then adds the passkey.
-        if (await adapter!.getUserByEmail!(email)) throw new AuthError('AccountNotLinked')
-      }
+      if (!here) limit(hashOf('passkey ' + clientIp(at)), 20, 60)
       const name = text(given.name).trim().slice(0, 200) || here?.name || null
       asked.u = { id: here?.id ?? randomUUID(), name, email, isNew: !here }
       const saved = here ? await adapter!.listAuthenticatorsByUserId!(here.id) : []
@@ -514,7 +544,21 @@ export function createAuth(config: AuthConfig): Auth {
         excludeCredentials: saved.map(({ credentialID, transports }) => ({ type: 'public-key', id: Buffer.from(credentialID, 'base64').toString('base64url'), ...(transports && { transports: transports.split(',') }) })),
       }
     }
-    writeCookie(at, at.passkey, seal({ ...asked, c: hashOf(provider.id + asked.c) } satisfies Asked, 'passkey', secrets()), asked.e)
+    const challengeHash = hashOf(provider.id + asked.c)
+    if (adapter?.createVerificationToken && adapter?.useVerificationToken) {
+      await adapter.createVerificationToken({ identifier: 'passkey:' + provider.id, token: challengeHash, expires: new Date(asked.e) })
+    } else {
+      const now = Date.now()
+      if (passkeyChallenges.size >= 10_000) {
+        for (const [k, exp] of passkeyChallenges) if (exp <= now) passkeyChallenges.delete(k)
+        for (const k of passkeyChallenges.keys()) {
+          if (passkeyChallenges.size < 10_000) break
+          passkeyChallenges.delete(k)
+        }
+      }
+      passkeyChallenges.set(challengeHash, asked.e)
+    }
+    writeCookie(at, at.passkey, seal({ ...asked, c: challengeHash } satisfies Asked, 'passkey', secrets()), asked.e)
     return { ok: true, options }
   }
   async function byPasskey(at: Visitor, provider: PasskeyProvider, given: Record<string, string>, next: string): Promise<string> {
@@ -526,6 +570,14 @@ export function createAuth(config: AuthConfig): Auth {
       const answer = JSON.parse(text(given.answer)) as PasskeyAnswer
       const challenge = text((JSON.parse(Buffer.from(text(answer.response?.clientDataJSON), 'base64url').toString()) as { challenge?: unknown }).challenge)
       if (!same(hashOf(provider.id + challenge), asked.c)) throw Error('Another challenge')
+      if (adapter?.createVerificationToken && adapter?.useVerificationToken) {
+        const used = await adapter.useVerificationToken({ identifier: 'passkey:' + provider.id, token: asked.c })
+        if (!used || !(new Date(used.expires).getTime() > Date.now())) throw Error('The challenge was already used')
+      } else {
+        const until = passkeyChallenges.get(asked.c)
+        passkeyChallenges.delete(asked.c)
+        if (!until || !(until > Date.now())) throw Error('The challenge was already used')
+      }
       const expected = { challenge, origin: at.origin }
       const account = (id: string): Account => ({ type: 'webauthn', provider: provider.id, providerAccountId: id })
       if (asked.a === 'use') {
@@ -575,7 +627,8 @@ export function createAuth(config: AuthConfig): Auth {
     if (provider.type === 'email') return sendLink(at, provider, given, next)
     if (provider.type === 'passkey') return byPasskey(at, provider, given, next)
     const flow = await begin(provider, callbackOf(at, provider), next)
-    writeCookie(at, at.flow, seal(flow, 'flow', secrets()), flow.e)
+    const linkUserId = adapter ? await recentSessionUser(at) : undefined
+    writeCookie(at, at.flow, seal({ ...flow, ...(linkUserId && { uId: linkUserId }) }, 'flow', secrets()), flow.e)
     return flow.u
   }
   const flowOf = (at: Visitor) => {
@@ -624,33 +677,47 @@ export function createAuth(config: AuthConfig): Auth {
         } catch {}
       }
       const account: Account = { ...tokens, type: provider.type, provider: provider.id, providerAccountId: '' }
-      return see(await enter(at, provider, await provider.profile(profile, tokens), account, profile, next))
+      return see(await enter(at, provider, await provider.profile(profile, tokens), account, profile, next, flow))
     } catch (error) {
       return see(refused(failure(error, 'OAuthCallbackError'), next))
     }
   }
+  const noStore = (res: Response) => {
+    res.headers.set('cache-control', 'no-store')
+    return res
+  }
+  const formPosts = new Map<string, { providerId: string; params: [string, string][]; expires: number }>()
   async function GET(request: Request): Promise<Response> {
     const at = visitor()
     const { url, action, id } = parts(request)
     const error = url.searchParams.get('error')
     const back = local(url.searchParams.get('callbackUrl'), at.origin)
-    if (action === 'session' && !id) return Response.json(await auth())
+    if (action === 'session' && !id) return noStore(Response.json(await auth()))
     if (action === 'providers' && !id) {
       const address = (kind: string, key: string) => at.origin + withBase(path + '/' + kind + '/' + key)
-      return Response.json(Object.fromEntries(providers.map(({ id: key, name, type }) => [key, { id: key, name, type, signinUrl: address('signin', key), callbackUrl: address('callback', key) }])))
+      return noStore(Response.json(Object.fromEntries(providers.map(({ id: key, name, type }) => [key, { id: key, name, type, signinUrl: address('signin', key), callbackUrl: address('callback', key) }]))))
     }
     if (action === 'passkey.js' && !id) return new Response(passkeyScript, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=3600' } })
-    if (action === 'callback' && id) return callback(at, id, url.searchParams)
-    if (action === 'signin' && !id) return pages.signIn ? see(entry(back, error ?? undefined)) : signInPage(providers, withBase(path), back, error)
-    if (action === 'signout' && !id) return page('Sair', form(withBase(path + '/signout'), { callbackUrl: back }, 'Sair'))
-    if (action === 'verify-request' && !id) return page('Confira seu e-mail', '<p>Enviamos um link para você entrar. Ele funciona uma vez.</p>')
+    if (action === 'callback' && id) {
+      if (url.searchParams.has('ticket')) {
+        const ticket = url.searchParams.get('ticket')!
+        const entry = formPosts.get(ticket)
+        formPosts.delete(ticket)
+        const params = entry && entry.providerId === id && entry.expires > Date.now() ? new URLSearchParams(entry.params) : new URLSearchParams()
+        return noStore(await callback(at, id, params))
+      }
+      return noStore(await callback(at, id, url.searchParams))
+    }
+    if (action === 'signin' && !id) return noStore(pages.signIn ? see(entry(back, error ?? undefined)) : signInPage(providers, withBase(path), back, error))
+    if (action === 'signout' && !id) return noStore(page('Sair', form(withBase(path + '/signout'), { callbackUrl: back }, 'Sair')))
+    if (action === 'verify-request' && !id) return noStore(page('Confira seu e-mail', '<p>Enviamos um link para você entrar. Ele funciona uma vez.</p>'))
     if (action === 'error' && !id)
-      return page('Não foi possível entrar', `<p role="alert">${escape(messages[error ?? ''] ?? 'Tente de novo.')}</p><p><a href="${escape(withBase(entry('/')))}">Voltar</a></p>`)
+      return noStore(page('Não foi possível entrar', `<p role="alert">${escape(messages[error ?? ''] ?? 'Tente de novo.')}</p><p><a href="${escape(withBase(entry('/')))}">Voltar</a></p>`))
     if (action === 'go' && !id) {
       const flow = flowOf(at)
-      return flow ? leaving(flow.u) : see(entry('/'))
+      return noStore(flow ? leaving(flow.u) : see(entry('/')))
     }
-    return new Response(null, { status: 404 })
+    return noStore(new Response(null, { status: 404 }))
   }
   async function bodyOf(request: Request): Promise<Record<string, string>> {
     const chunks: Uint8Array[] = []
@@ -672,25 +739,35 @@ export function createAuth(config: AuthConfig): Auth {
     if (formAnswer(new URL(request.url).pathname)) {
       // The form comes from the site of the provider, so the browser leaves the cookies out. The same address with GET receives them.
       const sent = await bodyOf(request).catch(() => ({}) as Record<string, string>)
-      const query = Object.entries(sent).filter(([name, value]) => /^(code|state|error|iss|user)$/.test(name) && value.length <= 4096)
-      return see(path + '/callback/' + id + '?' + new URLSearchParams(query))
+      const params = Object.entries(sent).filter(([name, value]) => /^(code|state|error|iss|user)$/.test(name) && value.length <= 4096)
+      const now = Date.now()
+      if (formPosts.size >= 10_000) {
+        for (const [k, v] of formPosts) if (v.expires <= now) formPosts.delete(k)
+        for (const k of formPosts.keys()) {
+          if (formPosts.size < 10_000) break
+          formPosts.delete(k)
+        }
+      }
+      const ticket = random()
+      formPosts.set(ticket, { providerId: id!, params, expires: now + 60_000 })
+      return noStore(see(path + '/callback/' + id + '?' + new URLSearchParams({ ticket })))
     }
     // The server already compared the origin. Every browser sends it here.
-    if (!request.headers.has('origin')) return new Response(null, { status: 403 })
+    if (!request.headers.has('origin')) return noStore(new Response(null, { status: 403 }))
     const script = request.headers.get('x-tessurix-auth') === '1'
     let given: Record<string, string>
     try {
       given = await bodyOf(request)
     } catch {
-      return new Response(null, { status: 400 })
+      return noStore(new Response(null, { status: 400 }))
     }
     const next = local(given.callbackUrl, at.origin)
-    if (action === 'session' && !id) return Response.json(await updateSession(given.data))
-    const arrive = (to: string) => (script ? Response.json({ ok: true, url: to }) : /^https?:/.test(to) ? leaving(to) : see(to))
+    if (action === 'session' && !id) return noStore(Response.json(await updateSession(given.data)))
+    const arrive = (to: string) => noStore(script ? Response.json({ ok: true, url: to }) : /^https?:/.test(to) ? leaving(to) : see(to))
     try {
       if (action === 'passkey' && id) {
         const provider = providers.find((item) => item.id === id)
-        if (provider?.type === 'passkey') return Response.json(await askDevice(at, provider, given))
+        if (provider?.type === 'passkey') return noStore(Response.json(await askDevice(at, provider, given)))
       }
       if (action === 'signin' && id) return arrive(await start(at, id, given, next))
       if (action === 'callback' && id) {
@@ -705,10 +782,10 @@ export function createAuth(config: AuthConfig): Auth {
       }
     } catch (error) {
       const why = failure(error, 'Configuration')
-      if (script) return Response.json({ ok: false, error: why.type, ...(why.code && { code: why.code }) }, { status: why.type === 'TooManyAttempts' ? 429 : 401 })
-      return see(refused(why, next))
+      if (script) return noStore(Response.json({ ok: false, error: why.type, ...(why.code && { code: why.code }) }, { status: why.type === 'TooManyAttempts' ? 429 : 401 }))
+      return noStore(see(refused(why, next)))
     }
-    return new Response(null, { status: 404 })
+    return noStore(new Response(null, { status: 404 }))
   }
 
   Object.assign(POST, { [Symbol.for('tessurix.anyOrigin')]: formAnswer })
