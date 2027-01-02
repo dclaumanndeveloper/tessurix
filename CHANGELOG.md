@@ -1,5 +1,10 @@
 # Histórico do Tessurix
 
+## 0.6.0-alpha.12
+
+- Correção: `lateChildren()` usa `complete(html, true)` em `ssr/renderer.mjs` para preservar entradas em `tessurix.waits` durante a resolução de componentes filhos aninhados com `<Suspense>`.
+- Correção: regra `@media(prefers-reduced-motion:reduce)` minificada e sincronizada entre `src/react/tooltip.css` e `src/react/small/tooltip.ts` (paridade validada por `test-own-parts.mjs`).
+
 ## 0.6.0-alpha.11
 
 - Segurança (Fase 1 e Fase 2): `pinnedGet()` com DNS fixado e sub-redes IPv6 completas em `ssr/images.mjs` (fechando SSRF/DNS rebinding em `remoteImages` e `picture()`); teto de 10 MB para `data:` URIs; endurecimento da denylist `withoutDanger` e validação de `scope` em `compileMDX`; allowlist de tags/atributos em `head` e assinatura HMAC em `<template data-tx-heads>`; validação de `data-video`, `data-google` e `lazyScripts()` em `ssr/navigation.mjs`; neutralização em `src/react/server.ts`; proteção CSRF via `Sec-Fetch-Site`/`Referer` em `endpoint()`; `Permissions-Policy`, `X-Frame-Options: DENY` e `HSTS` em HTTPS; proteção contra prototype pollution em `unset()` e `invertBy()`; e confinamento via `realpath()` (bloqueando `.git` e `.env*`) em `remarkInclude`.
