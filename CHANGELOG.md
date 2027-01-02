@@ -1,5 +1,11 @@
 # Histórico do Tessurix
 
+## 0.6.0-alpha.13
+
+- Correção: restaurada a instalação de `firefox` e `webkit` do Playwright no job `verify (windows-latest)` em `.github/workflows/release.yml` para `test-phase2.mjs`.
+- Correção: `test-login.mjs` remove a credencial virtual CDP criada durante tentativa recusada com `AccountNotLinked`, mantendo o comportamento anti-enumeração de `askDevice()` e tornando o login seguinte determinístico.
+- Correção: `remarkInclude()` em `ssr/mdx-docs.mjs` preserva `file` em `txPath` e `found.files` mantendo `realpath()` para confinamento de segurança, `.git`/`.env*` e leitura — corrigindo caminhos curtos 8.3 (`RUNNER~1`) no Windows.
+
 ## 0.6.0-alpha.12
 
 - Correção: `lateChildren()` usa `complete(html, true)` em `ssr/renderer.mjs` para preservar entradas em `tessurix.waits` durante a resolução de componentes filhos aninhados com `<Suspense>`.

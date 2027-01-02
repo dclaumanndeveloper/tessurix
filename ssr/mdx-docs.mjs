@@ -127,19 +127,19 @@ export function remarkInclude(found, parse, root = process.env.TESSURIX_ROOT ?? 
         } catch {
           throw Error('<include>: o arquivo ' + target + ' não existe')
         }
-        found.files.push(real)
+        found.files.push(file)
         const lang = attribute(node, 'lang')
         let nodes
-        if (lang || !/\.mdx?$/.test(real)) {
+        if (lang || !/\.mdx?$/.test(file)) {
           const region = section && new RegExp('#region\\s+' + section.replace(/[^\w-]/g, '') + '\\b.*\\n([\\s\\S]*?)\\n.*#endregion').exec(text)
-          nodes = [{ type: 'code', lang: lang ?? /\.(\w+)$/.exec(real)?.[1], meta: attribute(node, 'meta'), value: (region ? region[1] : text).replace(/\s+$/, '') }]
+          nodes = [{ type: 'code', lang: lang ?? /\.(\w+)$/.exec(file)?.[1], meta: attribute(node, 'meta'), value: (region ? region[1] : text).replace(/\s+$/, '') }]
         } else {
           if (depth > 8) throw Error('<include>: os arquivos incluem uns aos outros')
           const inside = parse(text.replace(frontmatter, ''))
           walk(inside, (item) => {
-            if (item.type === 'image') item.data = { txPath: real }
+            if (item.type === 'image') item.data = { txPath: file }
           })
-          await include(inside, dirname(real), depth + 1)
+          await include(inside, dirname(file), depth + 1)
           nodes = inside.children
           if (section) {
             const own = nodes.find((item) => item.name === 'section' && attribute(item, 'id') === section)

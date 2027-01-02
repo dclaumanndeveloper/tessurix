@@ -233,8 +233,12 @@ try {
     // Unauthenticated passkey creation challenge must not enumerate existing accounts.
     const askExisting = await post('/api/chaves/passkey/passkey', { action: 'create', email: 'bia@exemplo.com' })
     assert.deepEqual([askExisting.status, askExisting.headers.get('cache-control')], [200, 'no-store'])
+    const beforeCreds = new Set((await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials.map((c) => c.credentialId))
     await tab.getByRole('button', { name: 'criar' }).click()
     await shows('#fim', 'AccountNotLinked')
+    for (const cred of (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials)
+      if (!beforeCreds.has(cred.credentialId))
+        await cdp.send('WebAuthn.removeCredential', { authenticatorId, credentialId: cred.credentialId })
     await tab.getByRole('button', { name: 'entrar' }).click()
     await shows('#quem', 'authenticated bia@exemplo.com')
     assert((await spy()).keys[0].counter > 0)

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { describe } from './errors.mjs'
 import { watching } from './logging.mjs'
 
-export const version = '0.6.0-alpha.12'
+export const version = '0.6.0-alpha.13'
 const bounds = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 15000, Infinity]
 export function operations({ router, store, logger, requests, timeoutMs = 30000, maxActive = 1024 }) {
   if (

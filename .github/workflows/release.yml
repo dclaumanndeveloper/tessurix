@@ -36,7 +36,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: pnpm test:all
       - if: runner.os == 'Windows'
-        run: pnpm exec playwright install chromium
+        run: pnpm exec playwright install chromium firefox webkit
       - if: runner.os == 'Windows'
         run: pnpm test
       - if: runner.os == 'Windows'
