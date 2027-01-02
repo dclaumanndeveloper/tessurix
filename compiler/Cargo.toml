@@ -7,5 +7,5 @@ authors = ["Diego Ramos Claumann"]
 repository = "https://github.com/dclaumanndeveloper/tessurix"
 
 [dependencies]
-oxc = { version = "0.163.0", features = ["transformer", "codegen", "semantic"] }
+oxc = { version = "0.165.1", features = ["transformer", "codegen", "semantic"] }
 serde_json = "1"
