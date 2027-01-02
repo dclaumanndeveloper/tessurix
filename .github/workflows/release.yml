@@ -81,10 +81,11 @@ jobs:
       matrix:
         node: ['22.18.0', '26']
         # Side by side: one after another, they no longer fit in the time of the job.
-        part: [tooling, parity]
+        part: [tooling, own, parity]
         os: [ubuntu-latest]
         include:
           - { node: '24', part: tooling, os: windows-latest }
+          - { node: '24', part: own, os: windows-latest }
           - { node: '24', part: parity, os: windows-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -106,6 +107,8 @@ jobs:
       - run: pnpm run pack:artifacts
       - run: pnpm test:foundations && pnpm test:react && pnpm test:tooling
         if: matrix.part == 'tooling'
+      - run: pnpm test:own
+        if: matrix.part == 'own'
       - run: pnpm test:parity
         if: matrix.part == 'parity'
 
